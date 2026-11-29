@@ -104,10 +104,10 @@ func TestRuntimeTaskRetentionProtectsRunningRowsAndOtherCopies(t *testing.T) {
 	if err = store.DeleteRuntimeTasks(ctx, "browser:one"); err != nil {
 		t.Fatal(err)
 	}
-	if _, found, _ := store.FindAppTask(ctx, "browser:one", "running"); found {
+	if _, found, err := store.FindAppTask(ctx, "browser:one", "running"); err != nil || found {
 		t.Fatal("deleted task retained")
 	}
-	if _, found, _ := store.FindAppTask(ctx, "browser:two", "other"); !found {
+	if _, found, err := store.FindAppTask(ctx, "browser:two", "other"); err != nil || !found {
 		t.Fatal("another copy was deleted")
 	}
 }
@@ -139,5 +139,92 @@ func TestRuntimeTaskStartupReconciliationOnlyRemovesMissingCopies(t *testing.T) 
 	}
 	if _, found, err := store.FindAppTask(ctx, "browser:deleted", "task"); err != nil || found {
 		t.Fatalf("orphan survived: %v", err)
+	}
+}
+
+func TestRuntimeBrowserSettlementJournalReplaysAndOrphansRemainDiscardable(t *testing.T) {
+	core, err := OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	file := filepath.Join(t.TempDir(), "tasks.sqlite")
+	store, err := OpenAppRuntimeTasks(core, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	snapshot := ProviderSnapshot{ProviderID: "test", ModelID: "model"}
+	for _, id := range []string{"accepted", "orphan"} {
+		if err := store.BeginBrowserAppTask(ctx, "browser:one", id, "frozen", "{}", snapshot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verified := GenerationVerification{Status: VerificationGateway}
+	if err := store.StageRuntimeSettlement(ctx, RuntimeSettlement{Instance: "browser:one", ID: "accepted", Fingerprint: "frozen", State: "completed", Result: "Paid result", Verification: &verified, Receipt: "exact-receipt"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.tasks.Exec("UPDATE app_runtime_tasks SET created_at=unixepoch()-8*86400"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CloseTasks(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = OpenAppRuntimeTasks(core, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseTasks()
+	task, found, err := store.FindAppTask(ctx, "browser:one", "accepted")
+	if err != nil || !found || task.State != "completed" || task.Result != "Paid result" {
+		t.Fatal("journal lost accepted result", task, err)
+	}
+	if accepted, err := store.AppBrowserSettlement(ctx, "browser:one", "accepted", "exact-receipt"); err != nil || !accepted {
+		t.Fatal("exact receipt lost", err)
+	}
+	task, found, err = store.FindAppTask(ctx, "browser:one", "orphan")
+	if err != nil || !found || !task.PendingSave || task.State != "save_failed" {
+		t.Fatal("orphan was pruned or silently failed", task, err)
+	}
+	if err := store.RetryRuntimeSettlement(ctx, "browser:one", "orphan"); err == nil {
+		t.Fatal("missing output pretended saved")
+	}
+	if err := store.DiscardRuntimeSettlement(ctx, "browser:one", "orphan"); err != nil {
+		t.Fatal(err)
+	}
+	task, _, err = store.FindAppTask(ctx, "browser:one", "orphan")
+	if err != nil || task.State != "cancelled" || task.PendingSave {
+		t.Fatal("discard not durable", task, err)
+	}
+}
+
+func TestRuntimeReadsHideExpiredTerminalResultsWithoutPruningPending(t *testing.T) {
+	core, err := OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	store, err := OpenAppRuntimeTasks(core, filepath.Join(t.TempDir(), "tasks.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseTasks()
+	for _, id := range []string{"expired", "pending"} {
+		if err := store.BeginAppTask(t.Context(), "browser:one", id, "frozen", "{}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.FinishAppTask(t.Context(), "browser:one", "expired", "completed", "old", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.tasks.Exec("UPDATE app_runtime_tasks SET created_at=unixepoch()-8*86400"); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.FindAppTask(t.Context(), "browser:one", "expired"); err != nil || found {
+		t.Fatal("expired task readable", err)
+	}
+	rows, err := store.ListRuntimeTasks(t.Context(), "browser:one")
+	if err != nil || len(rows) != 1 || rows[0].ID != "pending" {
+		t.Fatal("read retention pruned pending work", rows, err)
 	}
 }

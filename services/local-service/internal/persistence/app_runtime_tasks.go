@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 )
 
@@ -14,7 +15,8 @@ import (
 // is host-owned in a separate database, never in an App's SQL database.
 type AppRuntimeTasks struct {
 	*SQLiteStore
-	tasks *sql.DB
+	tasks       *sql.DB
+	settlements string
 }
 
 func OpenAppRuntimeTasks(core *SQLiteStore, path string) (*AppRuntimeTasks, error) {
@@ -28,13 +30,24 @@ func OpenAppRuntimeTasks(core *SQLiteStore, path string) (*AppRuntimeTasks, erro
  request TEXT NOT NULL,state TEXT NOT NULL,result TEXT NOT NULL DEFAULT '',
  snapshot TEXT NOT NULL DEFAULT '',verification TEXT NOT NULL DEFAULT '',receipt TEXT NOT NULL DEFAULT '',
  detail TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL DEFAULT (unixepoch()),
- PRIMARY KEY(instance,id));
- UPDATE app_runtime_tasks SET state='failed',detail='The preview stopped before completion.' WHERE state='running';`)
+ PRIMARY KEY(instance,id));`)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	store := &AppRuntimeTasks{SQLiteStore: core, tasks: db}
+	store := &AppRuntimeTasks{SQLiteStore: core, tasks: db, settlements: path + ".pending"}
+	if err := os.MkdirAll(store.settlements, 0700); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := store.replayRuntimeSettlements(context.Background()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec("UPDATE app_runtime_tasks SET state='failed',detail='The model task stopped before completion.' WHERE state='running' AND snapshot=''; UPDATE app_runtime_tasks SET detail=? WHERE state='running' AND snapshot!=''", interruptedBrowserTask); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := store.PruneRuntimeTasks(context.Background()); err != nil {
 		db.Close()
 		return nil, err
@@ -57,10 +70,14 @@ func (store *AppRuntimeTasks) FinishAppTask(ctx context.Context, instance, id, s
 	if !runtimeOwner(instance) {
 		return store.SQLiteStore.FinishAppTask(ctx, instance, id, state, result, detail)
 	}
-	return store.writeRuntimeTask(ctx, func(tx *sql.Tx) error {
+	err := store.writeRuntimeTask(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "UPDATE app_runtime_tasks SET state=?,result=?,detail=?,created_at=unixepoch() WHERE instance=? AND id=? AND state='running'", state, result, detail, instance, id)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	return store.clearRuntimeSettlement(instance, id)
 }
 func (store *AppRuntimeTasks) FindAppTask(ctx context.Context, instance, id string) (AppTask, bool, error) {
 	if !runtimeOwner(instance) {
@@ -68,7 +85,7 @@ func (store *AppRuntimeTasks) FindAppTask(ctx context.Context, instance, id stri
 	}
 	var task AppTask
 	var snapshot, verification string
-	err := store.tasks.QueryRowContext(ctx, "SELECT id,fingerprint,state,result,detail,snapshot,verification FROM app_runtime_tasks WHERE instance=? AND id=?", instance, id).Scan(&task.ID, &task.Fingerprint, &task.State, &task.Result, &task.Error, &snapshot, &verification)
+	err := store.tasks.QueryRowContext(ctx, "SELECT id,fingerprint,state,result,detail,snapshot,verification FROM app_runtime_tasks WHERE instance=? AND id=? AND (state='running' OR created_at>=unixepoch()-7*86400)", instance, id).Scan(&task.ID, &task.Fingerprint, &task.State, &task.Result, &task.Error, &snapshot, &verification)
 	if err == nil && snapshot != "" {
 		task.Browser = true
 		err = json.Unmarshal([]byte(snapshot), &task.Snapshot)
@@ -78,6 +95,19 @@ func (store *AppRuntimeTasks) FindAppTask(ctx context.Context, instance, id stri
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return AppTask{}, false, nil
+	}
+	if err == nil && task.State == "running" {
+		if saved, readErr := readRuntimeSettlement(store.settlementPath(instance, id)); readErr == nil {
+			if saved.Instance != instance || saved.ID != id || saved.Fingerprint != task.Fingerprint {
+				return AppTask{}, false, errors.New("runtime settlement identity mismatch")
+			}
+			task.State, task.PendingSave, task.Result, task.Verification = "save_failed", true, saved.Result, saved.Verification
+			task.Error = "A retained result is waiting to be saved. Retry saving; the model will not run again."
+		} else if !os.IsNotExist(readErr) {
+			return AppTask{}, false, readErr
+		} else if task.Browser && task.Error == interruptedBrowserTask {
+			task.State, task.PendingSave = "save_failed", true
+		}
 	}
 	return task, err == nil, err
 }
@@ -101,17 +131,27 @@ func (store *AppRuntimeTasks) FinishBrowserAppTask(ctx context.Context, instance
 	if err != nil {
 		return err
 	}
-	return store.writeRuntimeTask(ctx, func(tx *sql.Tx) error {
+	err = store.writeRuntimeTask(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, "UPDATE app_runtime_tasks SET state=?,result=?,detail=?,verification=?,receipt=?,created_at=unixepoch() WHERE instance=? AND id=? AND state='running'", state, result, detail, string(raw), receipt, instance, id)
 		if err != nil {
 			return err
 		}
 		count, err := res.RowsAffected()
 		if err == nil && count == 0 {
-			return sql.ErrNoRows
+			var existing string
+			if err := tx.QueryRowContext(ctx, "SELECT receipt FROM app_runtime_tasks WHERE instance=? AND id=?", instance, id).Scan(&existing); err != nil {
+				return err
+			}
+			if existing != receipt {
+				return sql.ErrNoRows
+			}
 		}
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	return store.clearRuntimeSettlement(instance, id)
 }
 func (store *AppRuntimeTasks) AppBrowserSettlement(ctx context.Context, instance, id, receipt string) (bool, error) {
 	if !runtimeOwner(instance) {
@@ -128,7 +168,7 @@ func (store *AppRuntimeTasks) AppBrowserSettlement(ctx context.Context, instance
 // ListRuntimeTasks returns host-owned outcomes so closing an App never makes a
 // completed or paid result disappear from the owner's recovery interface.
 func (store *AppRuntimeTasks) ListRuntimeTasks(ctx context.Context, instance string) ([]AppTask, error) {
-	rows, err := store.tasks.QueryContext(ctx, "SELECT id FROM app_runtime_tasks WHERE instance=? ORDER BY (state='running') DESC,created_at DESC,rowid DESC LIMIT 31", instance)
+	rows, err := store.tasks.QueryContext(ctx, "SELECT id FROM app_runtime_tasks WHERE instance=? AND (state='running' OR rowid IN (SELECT rowid FROM app_runtime_tasks WHERE instance=? AND state!='running' AND created_at>=unixepoch()-7*86400 ORDER BY created_at DESC,rowid DESC LIMIT 30)) ORDER BY (state='running') DESC,created_at DESC,rowid DESC", instance, instance)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +229,25 @@ func (store *AppRuntimeTasks) DeleteRuntimeTasks(ctx context.Context, instance s
 	if !runtimeOwner(instance) {
 		return errors.New("expected a browser runtime task owner")
 	}
-	_, err := store.tasks.ExecContext(ctx, "DELETE FROM app_runtime_tasks WHERE instance=?", instance)
+	entries, err := os.ReadDir(store.settlements)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		value, err := readRuntimeSettlement(store.settlements + string(os.PathSeparator) + entry.Name())
+		if err != nil {
+			return err
+		}
+		if value.Instance == instance {
+			if err := store.clearRuntimeSettlement(value.Instance, value.ID); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = store.tasks.ExecContext(ctx, "DELETE FROM app_runtime_tasks WHERE instance=?", instance)
 	return err
 }
 

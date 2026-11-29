@@ -1,3 +1,4 @@
+import { debugPort, debuggerSocket } from "./browser-test-transport.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -49,10 +50,10 @@ try {
   const profile = path.join(temporary, "chrome");
   await mkdir(profile);
   chrome = spawn(process.env.COVE_BROWSER_BIN ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
-  const port = await until(async () => (await readFile(path.join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0], "Chrome startup");
+  const port = await until(async () => debugPort(await readFile(path.join(profile, "DevToolsActivePort"), "utf8")), "Chrome startup");
   const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
   const target = targets.find(value => value.type === "page");
-  socket = new WebSocket(target.webSocketDebuggerUrl); await once(socket, "open", { signal: AbortSignal.timeout(5000) });
+  socket = new WebSocket(debuggerSocket(target.webSocketDebuggerUrl, port)); await once(socket, "open", { signal: AbortSignal.timeout(5000) });
   let sequence = 0; const pending = new Map();
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
@@ -71,7 +72,7 @@ try {
     const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
     const target = targets.find(value => value.type === "iframe" && value.url.startsWith(launch.address + "/app-assets/"));
     if (!target) throw new Error("App target not ready");
-    const child = new WebSocket(target.webSocketDebuggerUrl);
+    const child = new WebSocket(debuggerSocket(target.webSocketDebuggerUrl, port));
     try {
       await once(child, "open", { signal: AbortSignal.timeout(5000) });
       return await new Promise((resolve, reject) => {
@@ -89,8 +90,8 @@ try {
   }
   async function ready() { await until(() => app("document.getElementById('status')?.textContent === 'Your journal is ready.'"), "App migration/module loading"); }
   diagnose = async () => {
-    console.error("Host:", await evaluate("document.getElementById('status')?.textContent").catch(error => error.message));
-    console.error("App:", await app("document.getElementById('status')?.textContent").catch(error => error.message));
+    console.error("Host:", JSON.stringify(await evaluate("document.getElementById('status')?.textContent").catch(error => error.message)));
+    console.error("App:", JSON.stringify(await app("document.getElementById('status')?.textContent").catch(error => error.message)));
   };
   async function snapshot(name) { const metrics = await cdp("Page.getLayoutMetrics"); const shot = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: metrics.cssContentSize.width, height: metrics.cssContentSize.height, scale: 1 } }); await writeFile(path.join(evidence, name + ".png"), Buffer.from(shot.data, "base64")); }
   await cdp("Page.enable"); await cdp("Runtime.enable");
@@ -121,7 +122,7 @@ try {
   await evaluate("document.querySelector('#review button[value=approve]').click()");
   await until(() => app("!document.getElementById('save').disabled"), "model completion", 180000);
   const reading = await app("document.getElementById('interpretationText').textContent");
-  const taskID = await evaluate("sessionStorage.getItem('cove.spike-last-task')");
+  const taskID = await evaluate("sessionStorage.getItem('cove.preview-last-task')");
   assert.ok(reading.length > 10);
   assert.equal(reading.includes("SIMULATED RESPONSE"), !endpoint);
   await app("document.getElementById('save').click()");
@@ -144,13 +145,16 @@ try {
   await app("document.getElementById('interpret').click()");
   await until(() => evaluate("document.getElementById('review').open"), "second trusted model review");
   await evaluate("document.querySelector('#review button[value=approve]').click()");
-  const survivingTaskID = await until(async () => { const id = await evaluate("sessionStorage.getItem('cove.spike-last-task')"); return id && id !== taskID && id; }, "task admission before restore");
+  const survivingTaskID = await until(async () => { const id = await evaluate("sessionStorage.getItem('cove.preview-last-task')"); return id && id !== taskID && id; }, "task admission before restore");
   await app("cove.sql.execute('DELETE FROM readings')");
-  await evaluate("document.getElementById('restore').click()"); await ready();
+  await evaluate("document.getElementById('restore').click()");
+  await until(() => evaluate("document.getElementById('status').textContent==='Backup restored.' && !document.getElementById('restore').disabled"), "restore completion");
+  await ready();
   assert.equal(await app("document.querySelectorAll('.history-item').length"), 1);
-  const stale = await evaluate(`(async()=>{const s=JSON.parse(sessionStorage.getItem('cove.runtime-spike'));const r=await fetch('/api/rpc',{method:'POST',headers:{'Content-Type':'application/json','X-Cove-Session-Token':s.token,'X-Cove-CSRF-Token':s.csrf},body:JSON.stringify({generation:1,method:'sql.query',statement:{sql:'SELECT 1'}})});return r.status})()`);
+  const stale = await evaluate(`(async()=>{const s=JSON.parse(sessionStorage.getItem('cove.browser-preview'));const r=await fetch('/api/rpc',{method:'POST',headers:{'Content-Type':'application/json','X-Cove-Session-Token':s.token,'X-Cove-CSRF-Token':s.csrf},body:JSON.stringify({generation:1,method:'sql.query',statement:{sql:'SELECT 1'}})});return r.status})()`);
   assert.equal(stale, 409); check("Backup/restore and stale-generation rejection");
-  const survivingTask = await until(async () => { const task = await evaluate(`api('/api/task?id='+${JSON.stringify(survivingTaskID)})`); if (task.state === 'failed' || task.state === 'cancelled') throw new Error('Restore discarded admitted model work'); return task.state === 'completed' && task; }, "model completion after restore", 180000);
+  const survivingTask = await until(async () => { const task = await evaluate(`api('/api/task?id='+${JSON.stringify(survivingTaskID)})`); return task.state !== 'running' && task; }, "model completion after restore", 180000);
+  assert.equal(survivingTask.state, 'completed', 'Restore discarded admitted model work');
   assert.ok(survivingTask.result.length > 0);
   check("Database restore keeps independently admitted model results");
 

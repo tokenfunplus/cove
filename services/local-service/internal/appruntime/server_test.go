@@ -91,6 +91,15 @@ func TestRuntimeDocumentHeadersAndAuthentication(t *testing.T) {
 
 func TestRuntimePackageRejectsSymlinksAndMissingEntry(t *testing.T) {
 	root := t.TempDir()
+	valid := testPackage(t)
+	for name, raw := range valid.Files {
+		if err := os.WriteFile(filepath.Join(root, name), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := LoadDirectory(root); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "outside")); err != nil {
 		t.Fatal(err)
 	}
@@ -118,5 +127,53 @@ func TestRuntimePackageRejectsSymlinksAndMissingEntry(t *testing.T) {
 	}
 	if safeResource("assets/card.svg") != true || len(pkg.ResourceID) < 32 {
 		t.Fatal("safe path or opaque release failed")
+	}
+}
+
+func TestPreviewSourceReloadRetainsDataAndFencesOldPage(t *testing.T) {
+	root := t.TempDir()
+	pkg := testPackage(t)
+	for name, raw := range pkg.Files {
+		if err := os.WriteFile(filepath.Join(root, name), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := persistence.OpenAppDatabase(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	host := &Host{Package: pkg, Database: db, sourceDirectory: root}
+	steps := [][]persistence.AppSQLStatement{{{SQL: "CREATE TABLE notes(text TEXT)"}, {SQL: "INSERT INTO notes VALUES('saved')"}}}
+	if _, err := db.Migrate(context.Background(), 1, steps); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "index.html"), []byte("<title>Changed</title>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.reloadSource(true); err != nil {
+		t.Fatal(err)
+	}
+	if host.packageSnapshot().ResourceID != pkg.ResourceID {
+		t.Fatal("reload invalidated document CSP resource prefix")
+	}
+	if string(host.packageSnapshot().Files["index.html"]) != "<title>Changed</title>" {
+		t.Fatal("reload did not read source")
+	}
+	if _, err := db.SQL(context.Background(), 1, persistence.AppSQLStatement{SQL: "SELECT * FROM notes"}, true); err != persistence.ErrAppGeneration {
+		t.Fatal("old page survived source reload", err)
+	}
+	result, err := db.SQL(context.Background(), db.Generation(), persistence.AppSQLStatement{SQL: "SELECT * FROM notes"}, true)
+	if err != nil || len(result.Rows) != 1 {
+		t.Fatal("source reload lost data", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "manifest.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.reloadSource(true); err == nil || host.reloadError == "" {
+		t.Fatal("invalid source not reported")
+	}
+	if db.Generation() != 2 {
+		t.Fatal("invalid save replaced the working preview")
 	}
 }

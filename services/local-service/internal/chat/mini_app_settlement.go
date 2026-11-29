@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
@@ -16,6 +17,26 @@ type appTaskSettlement struct {
 	instance, id, state, result, detail string
 	verification                        *persistence.GenerationVerification
 	receipt                             string
+	fingerprint                         string
+}
+
+type durableRuntimeTaskStore interface {
+	StageRuntimeSettlement(context.Context, persistence.RuntimeSettlement) error
+	RetryRuntimeSettlement(context.Context, string, string) error
+	DiscardRuntimeSettlement(context.Context, string, string) error
+}
+
+func runtimeTaskOwner(instance string) bool {
+	return instance == "preview" || strings.HasPrefix(instance, "browser:")
+}
+func stageRuntimeSettlement(ctx context.Context, store AppTaskStore, saved appTaskSettlement) error {
+	if !runtimeTaskOwner(saved.instance) {
+		return nil
+	}
+	if durable, ok := store.(durableRuntimeTaskStore); ok {
+		return durable.StageRuntimeSettlement(ctx, persistence.RuntimeSettlement{Instance: saved.instance, ID: saved.id, Fingerprint: saved.fingerprint, State: saved.state, Result: saved.result, Detail: saved.detail, Verification: saved.verification, Receipt: saved.receipt})
+	}
+	return nil
 }
 
 const appTaskSaveTimeout = 3 * time.Second
@@ -65,6 +86,10 @@ func finishAppTaskWithRetry(ctx context.Context, store AppTaskStore, saved appTa
 func (s *Service) settleAppTaskLocked(store AppTaskStore, saved appTaskSettlement) error {
 	ctx, cancel := context.WithTimeout(context.Background(), appTaskSaveTimeout)
 	defer cancel()
+	// A private write-ahead record survives SQLite lock failures and restart.
+	// If both staging and the final write fail, the projection stays explicitly
+	// memory-only and never acknowledges durability.
+	_ = stageRuntimeSettlement(ctx, store, saved)
 	if err := finishAppTaskWithRetry(ctx, store, saved); err != nil {
 		s.appTask.pending = &saved
 		return err
@@ -79,7 +104,8 @@ func (s *Service) hasPendingAppTaskSave() bool {
 }
 
 // ProjectAppTask is called only after the API checks the stored task's ordinary
-// visibility. Unsaved output stays in memory and never pretends to be durable.
+// visibility. Pending output is labelled durable only when the runtime store
+// confirms its private journal; memory-only fallback remains explicitly labelled.
 func (s *Service) ProjectAppTask(instance string, task persistence.AppTask) persistence.AppTask {
 	s.appTask.Lock()
 	defer s.appTask.Unlock()
@@ -100,11 +126,15 @@ func (s *Service) projectAppTaskLocked(instance string, task persistence.AppTask
 	if pending == nil || pending.instance != instance || pending.id != task.ID {
 		return task
 	}
+	durable := task.PendingSave
 	task.State = "save_failed"
 	task.Result = pending.result
 	task.Verification = pending.verification
 	task.PendingSave = true
 	task.Error = "Cove could not save this task. Its final state and any result are only in memory. Retry saving before restarting Cove; the model will not run again."
+	if durable {
+		task.Error = "Cove retained this result locally, but its final database write is pending. Retry saving; the model will not run again."
+	}
 	return task
 }
 
@@ -119,6 +149,9 @@ func (s *Service) RetryAppTaskSave(ctx context.Context, instance, id string) err
 	defer s.appTask.Unlock()
 	pending := s.appTask.pending
 	if pending == nil || pending.instance != instance || pending.id != id {
+		if durable, ok := store.(durableRuntimeTaskStore); ok && runtimeTaskOwner(instance) {
+			return durable.RetryRuntimeSettlement(ctx, instance, id)
+		}
 		task, found, err := store.FindAppTask(ctx, instance, id)
 		if err != nil {
 			return err
@@ -162,19 +195,25 @@ func (s *Service) DiscardAppTaskResult(ctx context.Context, instance, id string)
 		return ErrAppTaskConflict
 	}
 	if pending == nil || pending.instance != instance || pending.id != id {
+		if durable, ok := store.(durableRuntimeTaskStore); ok && runtimeTaskOwner(instance) && task.PendingSave {
+			return durable.DiscardRuntimeSettlement(ctx, instance, id)
+		}
 		if task.State == "cancelled" {
 			return nil
 		}
 		return ErrAppTaskConflict
 	}
-	if task.State != "running" {
+	if task.State != "running" && !task.PendingSave {
 		// A terminal write may have committed before the connection failed.
 		s.appTask.pending = nil
 		return nil
 	}
 	bounded, cancel := context.WithTimeout(ctx, appTaskSaveTimeout)
 	defer cancel()
-	discarded := appTaskSettlement{instance: instance, id: id, state: "cancelled", detail: "The owner discarded this unsaved result."}
+	discarded := appTaskSettlement{instance: instance, id: id, fingerprint: task.Fingerprint, state: "cancelled", detail: "The owner discarded this unsaved result."}
+	if err := stageRuntimeSettlement(bounded, store, discarded); err != nil {
+		return ErrAppTaskSavePending
+	}
 	if err := finishAppTaskWithRetry(bounded, store, discarded); err != nil {
 		return ErrAppTaskSavePending
 	}

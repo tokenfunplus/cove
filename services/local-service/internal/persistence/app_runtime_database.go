@@ -2,7 +2,9 @@ package persistence
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,8 +26,8 @@ const appResultBytes = 256 << 10
 var ErrAppGeneration = errors.New("the app data changed; refresh this page")
 var appDriverOnce sync.Once
 
-// AppDatabase is independent of the core store. It is initially exercised by the
-// developer Spike; no normal Local Service path opens these databases yet.
+// AppDatabase owns one installed copy or developer preview, independently of
+// the core Chat store. Reserved migration metadata travels with its backups.
 type AppDatabase struct {
 	mu         sync.Mutex
 	db         *sql.DB
@@ -182,7 +184,15 @@ func ValidateAppSQL(source string) error {
 			if !closed {
 				return errors.New("unterminated SQL quote")
 			}
-			tokens = append(tokens, strings.ToUpper(word.String()))
+			token := strings.ToUpper(word.String())
+			// SQLite permits single-quoted identifiers in some positions. Reserve
+			// our metadata name even there, but do not inspect ordinary literals.
+			if strings.HasPrefix(token, "_COVE_") {
+				return errors.New("SQL names beginning with _cove_ are reserved for Cove")
+			}
+			if c != '\'' || strings.HasPrefix(token, "PRAGMA_") || token == "LOAD_EXTENSION" || token == "READFILE" || token == "WRITEFILE" {
+				tokens = append(tokens, token)
+			}
 			continue
 		}
 		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' {
@@ -204,6 +214,9 @@ func ValidateAppSQL(source string) error {
 		return errors.New("unsupported app SQL statement")
 	}
 	for _, token := range tokens {
+		if strings.HasPrefix(token, "_COVE_") {
+			return errors.New("SQL names beginning with _cove_ are reserved for Cove")
+		}
 		switch token {
 		case "PRAGMA", "VACUUM", "ATTACH", "DETACH", "LOAD_EXTENSION", "READFILE", "WRITEFILE", "VIRTUAL", "TRIGGER":
 			return errors.New("SQL operation is unavailable to apps")
@@ -373,12 +386,37 @@ func (app *AppDatabase) transaction(ctx context.Context, generation uint64, run 
 	return err
 }
 
+// Migration checksums are host-owned metadata, not an App table. Keeping them
+// in the same SQLite transaction makes commits, snapshots and restores atomic.
+func migrationDigest(step []AppSQLStatement) (string, error) {
+	normalized := make([]AppSQLStatement, len(step))
+	for i, statement := range step {
+		params, err := normalizeAppParams(statement.Params)
+		if err != nil {
+			return "", err
+		}
+		normalized[i] = AppSQLStatement{SQL: statement.SQL, Params: params}
+	}
+	raw, err := json.Marshal(normalized)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 func (app *AppDatabase) Migrate(ctx context.Context, generation uint64, steps [][]AppSQLStatement) (int, error) {
 	if len(steps) > 64 {
 		return 0, errors.New("too many migration steps")
 	}
-	for _, step := range steps {
+	digests := make([]string, len(steps))
+	for i, step := range steps {
 		if err := validateAppBatch(step); err != nil {
+			return 0, err
+		}
+		var err error
+		digests[i], err = migrationDigest(step)
+		if err != nil {
 			return 0, err
 		}
 	}
@@ -387,11 +425,36 @@ func (app *AppDatabase) Migrate(ctx context.Context, generation uint64, steps []
 		if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
 		}
+		if version < 0 {
+			return errors.New("invalid negative database schema version")
+		}
 		if version > len(steps) {
 			return errors.New("database schema is newer than this app; restore a matching backup")
 		}
+		if _, err := conn.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS _cove_migrations (version INTEGER PRIMARY KEY, digest TEXT NOT NULL)"); err != nil {
+			return err
+		}
+		var count int
+		if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM _cove_migrations").Scan(&count); err != nil {
+			return err
+		}
+		if count != version {
+			return errors.New("database migration history is missing or inconsistent; keep an export and create a new copy with this runtime")
+		}
+		for i := 0; i < version; i++ {
+			var digest string
+			if err := conn.QueryRowContext(ctx, "SELECT digest FROM _cove_migrations WHERE version=?", i+1).Scan(&digest); err != nil {
+				return err
+			}
+			if digest != digests[i] {
+				return fmt.Errorf("migration step %d changed; restore the original step and append a new step", i+1)
+			}
+		}
 		for ; version < len(steps); version++ {
 			if err := executeAppBatch(ctx, conn, steps[version]); err != nil {
+				return err
+			}
+			if _, err := conn.ExecContext(ctx, "INSERT INTO _cove_migrations(version,digest) VALUES(?,?)", version+1, digests[version]); err != nil {
 				return err
 			}
 		}
@@ -399,6 +462,13 @@ func (app *AppDatabase) Migrate(ctx context.Context, generation uint64, steps []
 		return err
 	})
 	return version, err
+}
+
+// Invalidate advances the preview generation after a validated source reload.
+func (app *AppDatabase) Invalidate() {
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	app.generation++
 }
 
 func copyAppDatabase(ctx context.Context, conn *sql.Conn, target string, restore bool) error {

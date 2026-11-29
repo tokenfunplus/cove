@@ -29,7 +29,7 @@ import (
 
 func RunDev(args []string) error {
 	flag := flag.NewFlagSet("coveapp dev", flag.ContinueOnError)
-	appDir := flag.String("app-dir", "", "directory containing the experimental manifest")
+	appDir := flag.String("app-dir", "", "directory containing manifest.json and App resources")
 	dataDir := flag.String("data-dir", os.Getenv("COVE_DATA_DIR"), "explicit, separate preview data directory")
 	endpoint := flag.String("model-endpoint", "", "author-selected loopback OpenAI-compatible endpoint")
 	modelID := flag.String("model-id", "", "model ID; defaults to the first listed model")
@@ -48,7 +48,7 @@ func RunDev(args []string) error {
 		*dataDir = temporary
 	}
 	if *appDir == "" || flag.NArg() != 0 {
-		return errors.New("provide --app-dir and --data-dir (or a temporary COVE_DATA_DIR)")
+		return errors.New("provide --app-dir; --data-dir is optional and must be a separate preview directory")
 	}
 	if *simulate && *endpoint != "" {
 		return errors.New("choose exactly one of --model-endpoint or --simulate")
@@ -73,12 +73,12 @@ func RunDev(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	core, err := persistence.OpenSQLite(filepath.Join(dataRoot, "spike-core.sqlite"))
+	core, err := persistence.OpenSQLite(filepath.Join(dataRoot, "preview-core.sqlite"))
 	if err != nil {
 		return err
 	}
 	defer core.Close()
-	tasks, err := persistence.OpenAppRuntimeTasks(core, filepath.Join(dataRoot, "spike-tasks.sqlite"))
+	tasks, err := persistence.OpenAppRuntimeTasks(core, filepath.Join(dataRoot, "preview-tasks.sqlite"))
 	if err != nil {
 		return err
 	}
@@ -134,6 +134,11 @@ func RunDev(args []string) error {
 	defer lifecycle.StopAppTask("", "")
 	security := localsecurity.New(nil, nil)
 	host := &Host{Package: pkg, Database: database, Tasks: tasks, Chat: lifecycle, Security: security, Model: ModelConfig{ProfileID: profile.ID, ModelID: selected, Destination: destination, Label: label, Simulated: *simulate, Disabled: !*simulate && *endpoint == ""}}
+	host.sourceDirectory = appRoot
+	host.sourceStamp, _ = sourceStamp(appRoot)
+	watchDone := make(chan struct{})
+	go func() { defer close(watchDone); host.watchSource(ctx) }()
+	defer func() { cancel(); <-watchDone }()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -155,12 +160,18 @@ func RunDev(args []string) error {
 	}
 	address := "http://" + listener.Addr().String()
 	launch := address + "/launch#token=" + url.QueryEscape(proof)
+	if *launchFile == "" {
+		*launchFile = filepath.Join(dataRoot, "launch.json")
+	}
 	if *launchFile != "" {
 		raw, _ := json.Marshal(map[string]string{"url": launch, "address": address})
 		if err = writeLaunchDescriptor(*launchFile, raw); err != nil {
 			return err
 		}
 	}
+	fmt.Fprintln(os.Stdout, "Developer preview:", address)
+	fmt.Fprintln(os.Stdout, "Private launch descriptor:", *launchFile)
+	fmt.Fprintln(os.Stdout, "The descriptor contains a single-use launch URL. Keep it private; browser reloads reuse the current session.")
 	if !*noOpen {
 		opener := "open"
 		if runtime.GOOS != "darwin" {
@@ -170,7 +181,6 @@ func RunDev(args []string) error {
 			return errors.New("could not open preview browser")
 		}
 	}
-	fmt.Fprintln(os.Stdout, "Developer runtime listening at", address)
 	fmt.Fprintln(os.Stdout, "Separate data directory selected. Model:", label)
 	select {
 	case <-ctx.Done():
@@ -187,7 +197,7 @@ func (fixtureModel) RoundTrip(request *http.Request) (*http.Response, error) {
 	switch {
 	case request.Method == "GET" && request.URL.Path == "/v1/models":
 		content = "application/json"
-		body = `{"data":[{"id":"spike-fixture","object":"model"}]}`
+		body = `{"data":[{"id":"preview-fixture","object":"model"}]}`
 	case request.Method == "POST" && request.URL.Path == "/v1/chat/completions":
 		content = "text/event-stream"
 		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]string{"content": "SIMULATED RESPONSE: Reflect on a fresh beginning, a choice, and a practical next step. This is fixture output, not a real reading."}}}})
@@ -207,11 +217,11 @@ func prepareDataDirectory(directory string) error {
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return err
 	}
-	marker := filepath.Join(directory, "runtime-spike.marker")
+	marker := filepath.Join(directory, "browser-app-preview.marker")
 	raw, err := os.ReadFile(marker)
 	if err == nil {
 		if string(raw) != Format {
-			return errors.New("invalid Spike data marker")
+			return errors.New("invalid preview data marker")
 		}
 		return nil
 	}

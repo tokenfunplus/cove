@@ -20,6 +20,11 @@ const service = spawn(
     env: { ...process.env, COVE_DATA_DIR: temporary },
   },
 );
+let ended = false;
+const terminated = new Promise(resolve => {
+  service.once("exit", () => { ended=true;resolve(); });
+  service.once("error", () => { ended=true;resolve(); });
+});
 try {
   const lines = createInterface({ input: service.stdout });
   const ready = JSON.parse(
@@ -185,13 +190,15 @@ try {
     "SQLite format 3",
   );
   await call(route(second), undefined, 200, "DELETE");
-  assert.equal((await call("/api/browser-apps")).apps.length, 1);
+  assert.deepEqual((await call("/api/browser-apps")).apps.map(app=>app.id),[first.id]);
   console.log(
     "Normal browser App installation passed: permissions, isolation, CSP, stale generations, update preservation, database export and scoped deletion.",
   );
 } finally {
-  service.kill("SIGTERM");
-  if (service.exitCode === null)
-    await once(service, "exit", { signal: AbortSignal.timeout(10000) });
-  await rm(temporary, { recursive: true, force: true });
+  try {
+    if (!ended) service.kill("SIGTERM");
+    let timer;
+    try { await Promise.race([terminated,new Promise(resolve=>{timer=setTimeout(resolve,10000)})]); }
+    finally { clearTimeout(timer); }
+  } finally { await rm(temporary, { recursive: true, force: true }); }
 }

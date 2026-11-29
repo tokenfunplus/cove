@@ -1,3 +1,4 @@
+import { debugPort, debuggerSocket, boundedCDP, callBrowserFunction } from "./browser-test-transport.mjs";
 // Acceptance for an independently authored public-kit App. Build the normal
 // service first; supply the author outputs under .artifacts/browser-author/author.
 import { fileURLToPath } from "node:url";
@@ -45,31 +46,20 @@ async function until(fn, label, milliseconds = 20000) {
 
 const port = await until(
   async () =>
-    (await readFile(path.join(temporary, "DevToolsActivePort"), "utf8")).split(
-      "\n",
-    )[0],
+    debugPort(await readFile(path.join(temporary, "DevToolsActivePort"), "utf8")),
   "Chrome",
 );
 const targets = async () =>
   (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
 const target = (await targets()).find((t) => t.type === "page");
-const socket = new WebSocket(target.webSocketDebuggerUrl);
-await once(socket, "open");
-let seq = 0;
-const pending = new Map();
+const socket = new WebSocket(debuggerSocket(target.webSocketDebuggerUrl, port));
+await once(socket, "open", { signal: AbortSignal.timeout(5000) });
+const cdp = boundedCDP(socket);
+const call = (fn, ...args) => callBrowserFunction(cdp, fn, args);
 let appRPCs = 0,
   dialogCount = 0;
 socket.addEventListener("message", ({ data }) => {
   const message = JSON.parse(data);
-  if (message.id) {
-    const item = pending.get(message.id);
-    if (item) {
-      pending.delete(message.id);
-      message.error
-        ? item.reject(new Error(message.error.message))
-        : item.resolve(message.result);
-    }
-  }
   if (
     message.method === "Network.requestWillBeSent" &&
     message.params.request.url.includes("/rpc")
@@ -79,13 +69,6 @@ socket.addEventListener("message", ({ data }) => {
   if (message.method === "Page.javascriptDialogOpening")
     void cdp("Page.handleJavaScriptDialog", { accept: true });
 });
-function cdp(method, params = {}) {
-  return new Promise((resolve, reject) => {
-    const id = ++seq;
-    pending.set(id, { resolve, reject });
-    socket.send(JSON.stringify({ id, method, params }));
-  });
-}
 async function evaluate(expression) {
   const value = await cdp("Runtime.evaluate", {
     expression,
@@ -112,33 +95,12 @@ async function app(expression) {
       t.url.includes("/browser-app-assets/" + release + "/"),
   );
   if (!target) throw new Error("App not ready");
-  const child = new WebSocket(target.webSocketDebuggerUrl);
-  await once(child, "open");
+  const child = new WebSocket(debuggerSocket(target.webSocketDebuggerUrl, port));
   try {
-    return await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("App timeout")), 12000);
-      child.addEventListener("message", ({ data }) => {
-        const value = JSON.parse(data);
-        if (value.id !== 1) return;
-        clearTimeout(timer);
-        if (value.result?.exceptionDetails)
-          reject(
-            new Error(
-              value.result.exceptionDetails.exception?.description ??
-                "App error",
-            ),
-          );
-        else if (value.error) reject(new Error(value.error.message));
-        else resolve(value.result.result.value);
-      });
-      child.send(
-        JSON.stringify({
-          id: 1,
-          method: "Runtime.evaluate",
-          params: { expression, returnByValue: true, awaitPromise: true },
-        }),
-      );
-    });
+    await once(child, "open", { signal: AbortSignal.timeout(5000) });
+    const result = await boundedCDP(child)("Runtime.evaluate", {expression,returnByValue:true,awaitPromise:true});
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result.value;
   } finally {
     child.close();
   }
@@ -154,9 +116,11 @@ async function screenshot(name) {
   );
 }
 async function click(text) {
-  return evaluate(
-    `(()=>{const target=[...document.querySelectorAll('button')].find(button=>button.textContent.trim()===${JSON.stringify(text)});if(!target)throw new Error('Button missing: '+${JSON.stringify(text)});target.click();return true})()`,
-  );
+  return call(label => {
+    const target = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === label);
+    if (!target) throw new Error('Button missing: ' + label);
+    target.click(); return true;
+  }, text);
 }
 async function upload(file) {
   const doc = await cdp("DOM.getDocument");
@@ -195,9 +159,7 @@ try {
   await cdp("Page.navigate", { url: webOrigin + "/build" });
   await until(
     () =>
-      evaluate(
-        `document.getElementById('build-app-prompt')?.textContent.includes(${JSON.stringify(webOrigin)})`,
-      ),
+      call(origin => document.getElementById('build-app-prompt')?.textContent.includes(origin), webOrigin),
     "preview-origin prompt",
   );
   await cdp("Page.bringToFront");
@@ -381,6 +343,9 @@ try {
       ),
     "focus session",
   );
+  const savedNotes = await app("cove.sql.query('SELECT id,text,created_ms FROM notes ORDER BY id')");
+  const savedSessions = await app("cove.sql.query('SELECT id,ended_ms,duration_ms FROM sessions ORDER BY id')");
+  assert.equal(savedSessions.length,1);
   await screenshot("03-app-in-use");
   pass("Task, reflection note and focus session saved");
   assert.equal(
@@ -434,6 +399,9 @@ try {
       ),
     "updated app",
   );
+  assert.ok(await app("document.getElementById('notes').textContent.includes('Built with the public CoveWeb prompt.')"));
+  assert.deepEqual(await app("cove.sql.query('SELECT id,text,created_ms FROM notes ORDER BY id')"),savedNotes);
+  assert.deepEqual(await app("cove.sql.query('SELECT id,ended_ms,duration_ms FROM sessions ORDER BY id')"),savedSessions);
   await screenshot("06-updated-app");
   pass("1.1 update retains original task, note and session with new labels UI");
 
@@ -660,19 +628,13 @@ try {
       "manual study question",
     );
     await click("App settings");
-    await evaluate(
-      `(()=>{const select=document.querySelector('.browser-app-settings select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(profile.id)});select.dispatchEvent(new Event('change',{bubbles:true}))})()`,
-    );
+    await call(id => { const select=document.querySelector('.browser-app-settings select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,id);select.dispatchEvent(new Event('change',{bubbles:true})); }, profile.id);
     await until(
       () =>
-        evaluate(
-          `document.querySelectorAll('.browser-app-settings select')[1]?.textContent.includes(${JSON.stringify(modelID)})`,
-        ),
+        call(id => document.querySelectorAll('.browser-app-settings select')[1]?.textContent.includes(id), modelID),
       "book model catalog",
     );
-    await evaluate(
-      `(()=>{const select=document.querySelectorAll('.browser-app-settings select')[1];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(modelID)});select.dispatchEvent(new Event('change',{bubbles:true}));const label=[...document.querySelectorAll('.browser-app-settings label')].find(label=>label.textContent.includes('Allow external'));label.querySelector('input').click()})()`,
-    );
+    await call(id => {const select=document.querySelectorAll('.browser-app-settings select')[1];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,id);select.dispatchEvent(new Event('change',{bubbles:true}));const label=[...document.querySelectorAll('.browser-app-settings label')].find(label=>label.textContent.includes('Allow external'));label.querySelector('input').click();}, modelID);
     await click("Save settings");
     await until(
       () =>
@@ -701,9 +663,9 @@ try {
       assert.ok(dialogCount > beforeDialogs);
       console.log(
         "Real candidate preview:",
-        await app(
+        JSON.stringify(await app(
           "[...document.querySelectorAll('#candidates article')].map(card=>({question:card.querySelectorAll('textarea')[0].value,answer:card.querySelectorAll('textarea')[1].value}))",
-        ),
+        )),
       );
       await screenshot("10-japanese-ai-candidates");
       // Explicit user edits provide known ground truth; model transport success
@@ -935,19 +897,13 @@ try {
       "Tarot installs as an ordinary packaged browser App without host changes",
     );
     await click("App settings");
-    await evaluate(
-      `(()=>{const select=document.querySelector('.browser-app-settings select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(profile.id)});select.dispatchEvent(new Event('change',{bubbles:true}))})()`,
-    );
+    await call(id => { const select=document.querySelector('.browser-app-settings select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,id);select.dispatchEvent(new Event('change',{bubbles:true})); }, profile.id);
     await until(
       () =>
-        evaluate(
-          `document.querySelectorAll('.browser-app-settings select')[1]?.textContent.includes(${JSON.stringify(modelID)})`,
-        ),
+        call(id => document.querySelectorAll('.browser-app-settings select')[1]?.textContent.includes(id), modelID),
       "Tarot model catalog",
     );
-    await evaluate(
-      `(()=>{const select=document.querySelectorAll('.browser-app-settings select')[1];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(modelID)});select.dispatchEvent(new Event('change',{bubbles:true}));const label=[...document.querySelectorAll('.browser-app-settings label')].find(label=>label.textContent.includes('Allow external'));label.querySelector('input').click()})()`,
-    );
+    await call(id => {const select=document.querySelectorAll('.browser-app-settings select')[1];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,id);select.dispatchEvent(new Event('change',{bubbles:true}));const label=[...document.querySelectorAll('.browser-app-settings label')].find(label=>label.textContent.includes('Allow external'));label.querySelector('input').click();}, modelID);
     await click("Save settings");
     await until(
       () =>
@@ -1099,7 +1055,7 @@ try {
 } catch (error) {
   await screenshot("failure").catch(() => {});
   console.error(
-    (await evaluate("document.body.innerText").catch(() => "")).slice(-2500),
+    JSON.stringify((await evaluate("document.body.innerText").catch(() => "")).slice(-2500)),
   );
   throw error;
 } finally {

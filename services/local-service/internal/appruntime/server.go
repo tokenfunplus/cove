@@ -34,13 +34,17 @@ type ModelConfig struct {
 }
 
 type Host struct {
-	Package  *Package
-	Database *persistence.AppDatabase
-	Tasks    *persistence.AppRuntimeTasks
-	Chat     *chat.Service
-	Security *localsecurity.Manager
-	Model    ModelConfig
-	changes  sync.Mutex
+	Package         *Package
+	Database        *persistence.AppDatabase
+	Tasks           *persistence.AppRuntimeTasks
+	Chat            *chat.Service
+	Security        *localsecurity.Manager
+	Model           ModelConfig
+	changes         sync.Mutex
+	packageMu       sync.RWMutex
+	sourceDirectory string
+	sourceStamp     string
+	reloadError     string
 }
 
 func (host *Host) headers(w http.ResponseWriter) {
@@ -108,7 +112,7 @@ func (host *Host) Handler() http.Handler {
 		switch r.URL.Path {
 		case "/", "/launch":
 			origin := "http://" + r.Host
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-src "+origin+"/app-assets/"+host.Package.ResourceID+"/; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-src "+origin+"/app-assets/"+host.packageSnapshot().ResourceID+"/; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'")
 			w.Header().Set("X-Frame-Options", "DENY")
 			host.static(w, r, "host.html", false)
 		case "/host.js":
@@ -137,7 +141,8 @@ func (host *Host) static(w http.ResponseWriter, r *http.Request, file string, co
 }
 
 func (host *Host) resource(w http.ResponseWriter, r *http.Request) {
-	prefix := "/app-assets/" + host.Package.ResourceID + "/"
+	pkg := host.packageSnapshot()
+	prefix := "/app-assets/" + pkg.ResourceID + "/"
 	if !strings.HasPrefix(r.URL.Path, prefix) {
 		http.NotFound(w, r)
 		return
@@ -147,7 +152,7 @@ func (host *Host) resource(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	raw, ok := host.Package.Files[name]
+	raw, ok := pkg.Files[name]
 	if !ok || name == "manifest.json" {
 		http.NotFound(w, r)
 		return
@@ -186,7 +191,10 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		switch r.URL.Path {
 		case "/api/config":
-			writeJSON(w, 200, map[string]any{"manifest": host.Package.Manifest, "entry": "/app-assets/" + host.Package.ResourceID + "/" + host.Package.Manifest.Entry, "generation": host.Database.Generation(), "model": host.Model.Label, "simulated": host.Model.Simulated})
+			host.packageMu.RLock()
+			value := map[string]any{"manifest": host.Package.Manifest, "entry": "/app-assets/" + host.Package.ResourceID + "/" + EncodeResourcePath(host.Package.Manifest.Entry), "generation": host.Database.Generation(), "model": host.Model.Label, "simulated": host.Model.Simulated, "disabled": host.Model.Disabled, "reloadError": host.reloadError}
+			host.packageMu.RUnlock()
+			writeJSON(w, 200, value)
 		case "/api/task":
 			task, found, err := host.Tasks.FindAppTask(r.Context(), "preview", r.URL.Query().Get("id"))
 			if err != nil {
@@ -205,6 +213,54 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", 405)
+		return
+	}
+	if r.URL.Path == "/api/reload" {
+		if err := host.reloadSource(true); err != nil {
+			replyError(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	if r.URL.Path == "/api/action" {
+		var in struct {
+			Generation uint64          `json:"generation"`
+			Name       string          `json:"name"`
+			Input      map[string]any  `json:"input,omitempty"`
+			Result     json.RawMessage `json:"result,omitempty"`
+		}
+		if err := readBody(w, r, &in); err != nil {
+			replyError(w, err)
+			return
+		}
+		host.changes.Lock()
+		defer host.changes.Unlock()
+		if in.Generation != host.Database.Generation() {
+			replyError(w, persistence.ErrAppGeneration)
+			return
+		}
+		for _, action := range host.packageSnapshot().Manifest.Actions {
+			if action.Name != in.Name {
+				continue
+			}
+			if len(in.Result) > 0 {
+				value, err := ValidateResult(in.Result)
+				if err != nil {
+					replyError(w, err)
+					return
+				}
+				writeJSON(w, 200, value)
+			} else {
+				if err := ValidateInputs(action, in.Input); err != nil {
+					replyError(w, err)
+					return
+				}
+				writeJSON(w, 200, map[string]bool{"ok": true})
+			}
+			return
+		}
+		replyError(w, errors.New("choose a declared App action"))
 		return
 	}
 	if r.URL.Path == "/api/backup" || r.URL.Path == "/api/restore" {
@@ -263,7 +319,7 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		allowed := false
-		for _, capability := range host.Package.Manifest.Capabilities {
+		for _, capability := range host.packageSnapshot().Manifest.Capabilities {
 			allowed = allowed || capability == "ai.generate"
 		}
 		if !allowed || len(in.Prompt) == 0 || len(in.Prompt) > 32<<10 || len(in.ID) < 16 || len(in.ID) > 80 {

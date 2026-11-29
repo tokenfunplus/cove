@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
@@ -129,11 +130,27 @@ func TestArchivePathsAndContract(t *testing.T) {
 	for _, name := range []string{"../escape.html", "/escape.html", "ui/../../escape.html", "ui\\escape.html"} {
 		var buffer bytes.Buffer
 		writer := zip.NewWriter(&buffer)
-		file, _ := writer.Create(name)
-		file.Write([]byte("bad"))
-		writer.Close()
-		if _, err = ReadArchive(buffer.Bytes()); err == nil {
-			t.Fatalf("unsafe archive accepted: %s", name)
+		for resource, raw := range pkg.Files {
+			file, err := writer.Create(resource)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := file.Write(raw); err != nil {
+				t.Fatal(err)
+			}
+		}
+		file, err := writer.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write([]byte("bad")); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = ReadArchive(buffer.Bytes()); err == nil || !strings.Contains(err.Error(), "unsafe") {
+			t.Fatalf("unsafe archive path not rejected: %s: %v", name, err)
 		}
 	}
 	input := Action{Name: "notes.add", Description: "Add a note", InputSchema: InputSchema{Type: "object", Properties: map[string]InputProperty{"text": {Type: "string"}}, Required: []string{"text"}}}
@@ -178,7 +195,13 @@ func TestDatabaseExportImportInvalidatesPagesAndPreservesOtherCopy(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.SQL(ctx, 1, persistence.AppSQLStatement{SQL: "DELETE FROM notes"}, false)
+	if _, err := db.SQL(ctx, 1, persistence.AppSQLStatement{SQL: "DELETE FROM notes"}, false); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := db.SQL(ctx, 1, persistence.AppSQLStatement{SQL: "SELECT * FROM notes"}, true)
+	if err != nil || len(empty.Rows) != 0 {
+		t.Fatal("live database was not emptied", empty, err)
+	}
 	restored, err := store.ImportDatabase(ctx, app.ID, snapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +213,7 @@ func TestDatabaseExportImportInvalidatesPagesAndPreservesOtherCopy(t *testing.T)
 		t.Fatal("old page survived restore")
 	}
 	out, err := db.SQL(ctx, 2, persistence.AppSQLStatement{SQL: "SELECT * FROM notes"}, true)
-	if err != nil || len(out.Rows) != 1 {
+	if err != nil || len(out.Rows) != 1 || out.Rows[0]["text"] != "original" {
 		t.Fatal("restore lost exported data", err)
 	}
 	if _, err = store.ImportDatabase(ctx, app.ID, []byte("not SQLite")); err == nil {
@@ -307,5 +330,77 @@ func TestDeletingAppAlsoDeletesItsHostModelHistory(t *testing.T) {
 	}
 	if _, found, err := tasks.FindAppTask(ctx, owner, "task"); err != nil || found {
 		t.Fatal("deleted app history retained", err)
+	}
+}
+
+func TestCancelBeforeDatabaseStartupAndStaleGeneration(t *testing.T) {
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	service := New(store, nil, nil, nil)
+	preview, _ := service.Preview("owner", fixturePackage(t, "1.0.0"))
+	app, err := service.Install(t.Context(), "owner", preview.ID, "", "Notes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RPC(t.Context(), "owner", app.ID, Request{Generation: app.Generation, Method: "ai.cancel"}); err != nil {
+		t.Fatal("cancel required a startup migration", err)
+	}
+	if _, err := service.RPC(t.Context(), "owner", app.ID, Request{Generation: 0, Method: "ai.cancel"}); err != persistence.ErrAppGeneration {
+		t.Fatal("stale cancellation admitted", err)
+	}
+}
+func TestFailedCopyDeletionPreservesHostHistory(t *testing.T) {
+	root := t.TempDir()
+	appRoot := filepath.Join(root, "apps")
+	store, err := persistence.OpenBrowserApps(appRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	core, err := persistence.OpenSQLite(filepath.Join(root, "core.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	tasks, err := persistence.OpenAppRuntimeTasks(core, filepath.Join(root, "tasks.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tasks.CloseTasks()
+	service := New(store, tasks, nil, nil)
+	preview, _ := service.Preview("owner", fixturePackage(t, "1.0.0"))
+	app, err := service.Install(t.Context(), "owner", preview.ID, "", "Notes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := "browser:" + app.ID
+	if err := tasks.BeginAppTask(t.Context(), owner, "task", "frozen", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tasks.FinishAppTask(t.Context(), owner, "task", "completed", "retained", ""); err != nil {
+		t.Fatal(err)
+	}
+	moved := appRoot + "-moved"
+	if err := os.Rename(appRoot, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Delete(t.Context(), app.ID); err == nil {
+		t.Fatal("expected registry failure")
+	}
+	if err := os.Rename(moved, appRoot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Instance(app.ID); err != nil {
+		t.Fatal("failed deletion lost copy", err)
+	}
+	task, found, err := tasks.FindAppTask(t.Context(), owner, "task")
+	if err != nil || !found || task.Result != "retained" {
+		t.Fatal("failed deletion lost task history", task, err)
+	}
+	if err := service.Delete(t.Context(), app.ID); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -134,3 +134,31 @@ standalone Chat draft and manual action. The portable
 `scripts/test-browser-app-installation.mjs LOCAL_SERVICE` also checks the packaged
 service on macOS. Retired DSL browser/native acceptance scenarios are no longer
 release gates; native capabilities deferred in this iteration remain unverified.
+
+
+## Review follow-up, 2026-11-29
+
+The developer preview supports private launch descriptors with `--no-open`,
+validated source reload, eight theme tokens, a narrow viewport, simulated drafts,
+and manual actions using the normal validators. Its draft never touches private
+conversations. AI disabled feedback occurs before review; SDK cancellation also
+closes a pending review. `scripts/test-browser-app-preview.mjs COVEAPP_BINARY`
+checks these paths with temporary data and a separate Chrome profile; its AI
+is explicitly simulated, not real-model evidence.
+
+Applied migration steps are checksum-verified in a host-reserved SQLite table.
+Their SQL and normalized parameters are immutable, with step-numbered errors on
+changes. Keeping the history inside the same transaction and snapshots avoids a
+sidecar consistency window. Older experimental databases without this history
+are not silently trusted or erased: retain an export and use a new test copy.
+The public author guide lists SQL limits and pagination guidance; oversized
+queries still fail explicitly rather than returning incomplete results.
+
+
+PR review follow-up adds fault-injection coverage for interrupted database
+replacement, retryable deletion, retained task history after failed deletion,
+and verified model settlement replay after service restart. The browser helper
+uses bounded DevTools commands, one readiness deadline, numeric loopback port
+validation and data arguments for dynamic browser controls. App handoffs refuse
+navigation away from unsaved interactive answers; session failures provide a
+Launcher recovery link before querying the runtime inventory.

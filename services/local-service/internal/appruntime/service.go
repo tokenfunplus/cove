@@ -259,6 +259,12 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 		_, err := s.Check(id, in.Generation, "chat.attach")
 		return map[string]bool{"ok": err == nil}, err
 	}
+	if in.Method == "ai.cancel" {
+		if s.Chat != nil {
+			s.Chat.StopAppTask("browser:"+id, "")
+		}
+		return map[string]bool{"ok": true}, nil
+	}
 	db, err := s.Store.Database(id, in.Generation, in.Method != "sql.migrate")
 	if err != nil {
 		return nil, err
@@ -275,9 +281,6 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 			err = s.Store.MarkReady(id, in.Generation)
 		}
 		return value, err
-	case "ai.cancel":
-		s.Chat.StopAppTask("browser:"+id, "")
-		return map[string]bool{"ok": true}, nil
 	default:
 		return nil, errors.New("unsupported app operation")
 	}
@@ -286,6 +289,9 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	app, err := s.Check(id, in.Generation, "ai.generate")
 	if err != nil {
 		return nil, err
+	}
+	if app.ProviderID == "" || app.ModelID == "" {
+		return nil, errors.New("choose a model in App settings before using AI")
 	}
 	if s.Chat == nil || s.Providers == nil || s.Tasks == nil {
 		return nil, errors.New("model execution unavailable")
@@ -325,6 +331,15 @@ func (s *Service) Package(releaseID string) (*Package, error) {
 	}
 	return pkg, err
 }
+
+// Snapshot fences local storage, then returns bytes without holding a lifecycle
+// lock while an HTTP adapter writes to a potentially slow download client.
+func (s *Service) Snapshot(ctx context.Context, id string) ([]byte, error) {
+	s.Store.Changes.Lock()
+	defer s.Store.Changes.Unlock()
+	return s.Store.Snapshot(ctx, id)
+}
+
 func (s *Service) Export(id string) ([]byte, error) {
 	row, err := s.Store.Instance(id)
 	if err != nil {
@@ -354,12 +369,15 @@ func (s *Service) Resource(releaseID, name string) ([]byte, error) {
 func (s *Service) Delete(ctx context.Context, id string) error {
 	s.Store.Changes.Lock()
 	defer s.Store.Changes.Unlock()
-	if _, err := s.Store.Instance(id); err != nil {
+	if _, err := s.Store.Instance(id); err != nil && !errors.Is(err, persistence.ErrBrowserAppMissing) {
 		return err
 	}
 	owner := "browser:" + id
 	if s.Chat != nil {
 		s.Chat.StopAppTask(owner, "")
+	}
+	if err := s.Store.Delete(id); err != nil && !errors.Is(err, persistence.ErrBrowserAppMissing) {
+		return err
 	}
 	if s.Tasks != nil {
 		rows, err := s.Tasks.ListRuntimeTasks(ctx, owner)
@@ -369,15 +387,13 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		if s.Chat != nil {
 			for _, row := range rows {
 				if s.Chat.ProjectAppTask(owner, row).PendingSave {
-					if err = s.Chat.DiscardAppTaskResult(ctx, owner, row.ID); err != nil {
+					if err := s.Chat.DiscardAppTaskResult(ctx, owner, row.ID); err != nil {
 						return err
 					}
 				}
 			}
 		}
-		if err = s.Tasks.DeleteRuntimeTasks(ctx, owner); err != nil {
-			return err
-		}
+		return s.Tasks.DeleteRuntimeTasks(ctx, owner)
 	}
-	return s.Store.Delete(id)
+	return nil
 }

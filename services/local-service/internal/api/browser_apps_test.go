@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
+	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -56,8 +58,21 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 		}
 	}
 	denied := call("POST", "/api/browser-apps/instances/"+app.ID+"/rpc", "http://127.0.0.1:47123", `{"generation":1,"method":"chat.attach"}`)
-	if denied.Code == 200 {
-		t.Fatal("ungranted chat access allowed")
+	if denied.Code != 400 || !strings.Contains(denied.Body.String(), "allow chat.attach") {
+		t.Fatal("missing grant was not rejected by RPC", denied.Code, denied.Body)
+	}
+	if _, err := runtime.Configure(app.ID, app.Revision, "Notes", true, []string{"chat.attach"}, false, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if allowed := call("POST", "/api/browser-apps/instances/"+app.ID+"/rpc", "http://127.0.0.1:47123", `{"generation":1,"method":"chat.attach"}`); allowed.Code != 200 {
+		t.Fatal("granted RPC failed", allowed.Code, allowed.Body)
+	}
+	sessionResponse := call("GET", "/api/session", "", "")
+	if !strings.Contains(sessionResponse.Body.String(), `"has_mini_apps":true`) {
+		t.Fatal("browser inventory flag was lost", sessionResponse.Body)
+	}
+	if head := call("HEAD", "/api/mini-apps/instances", "", ""); head.Code != 405 || head.Header().Get("Allow") != "GET" {
+		t.Fatal("retired HEAD bypassed method guard", head.Code)
 	}
 	resource := call("GET", "/browser-app-assets/"+app.ReleaseID+"/index.html", "", "")
 	if resource.Code != 200 || !strings.Contains(resource.Header().Get("Content-Security-Policy"), "sandbox allow-scripts;") || !strings.Contains(resource.Header().Get("Content-Security-Policy"), "connect-src 'none'") {
@@ -70,5 +85,147 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	guessed := call("GET", "/browser-app-assets/000000000000000000000000000000000000000000000000/index.html", "", "")
 	if guessed.Code != http.StatusNotFound {
 		t.Fatal("unknown release resource exposed")
+	}
+}
+
+type blockedAppDownload struct {
+	header  http.Header
+	writing chan struct{}
+	release chan struct{}
+}
+
+func (w *blockedAppDownload) Header() http.Header { return w.header }
+func (w *blockedAppDownload) WriteHeader(int)     {}
+func (w *blockedAppDownload) Write(raw []byte) (int, error) {
+	close(w.writing)
+	<-w.release
+	return len(raw), nil
+}
+func TestAppDatabaseDownloadDoesNotHoldLifecycleLock(t *testing.T) {
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	runtime := appruntime.New(store, nil, nil, nil)
+	manifest, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Name: "Notes", Version: "1.0.0", Entry: "index.html"})
+	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": manifest, "index.html": []byte("Notes")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, _ := runtime.Preview("owner", pkg)
+	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "Notes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{browserAppsRuntime: runtime}
+	request := httptest.NewRequest("GET", "http://127.0.0.1/?export=database", nil)
+	request.SetPathValue("copy", app.ID)
+	writer := &blockedAppDownload{header: http.Header{}, writing: make(chan struct{}), release: make(chan struct{})}
+	done := make(chan struct{})
+	go func() { defer close(done); server.browserCopy(writer, request) }()
+	defer func() { close(writer.release); <-done }()
+	select {
+	case <-writer.writing:
+	case <-time.After(3 * time.Second):
+		t.Fatal("download did not start")
+	}
+	if !store.Changes.TryLock() {
+		t.Fatal("slow download holds the lifecycle lock")
+	}
+	store.Changes.Unlock()
+}
+
+func TestBrowserEntryEscapingAndPrivateExports(t *testing.T) {
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	core, err := persistence.OpenSQLite(filepath.Join(t.TempDir(), "core.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	runtime := appruntime.New(store, nil, nil, nil)
+	manifest, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "escaped", Name: "Escaped", Version: "1.0.0", Entry: "ui%20.html"})
+	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": manifest, "ui%20.html": []byte("<title>Escaped</title>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, _ := runtime.Preview("owner", pkg)
+	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "Escaped", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(Config{BrowserApps: runtime, Store: core, LaunchToken: "launch-token"})
+	token, _ := launchBrowserSession(t, server)
+	call := func(url string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "http://127.0.0.1:47123"+url, nil)
+		req.Header.Set("X-Cove-Session-Token", token)
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, req)
+		return w
+	}
+	container := call("/browser-app-container/" + app.ReleaseID + "/ui%2520.html")
+	if container.Code != 200 || !strings.Contains(container.Body.String(), "/ui%2520.html") {
+		t.Fatal("literal percent entry did not open", container.Code, container.Body)
+	}
+	if asset := call("/browser-app-assets/" + app.ReleaseID + "/ui%2520.html"); asset.Code != 200 {
+		t.Fatal("encoded asset not served", asset.Code)
+	}
+	for _, kind := range []string{"package", "database"} {
+		w := call("/api/browser-apps/instances/" + app.ID + "?export=" + kind)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("private export can be cached", kind, w.Code, w.Header())
+		}
+	}
+}
+func TestBrowserTaskHistoryHEADCannotDiscard(t *testing.T) {
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	core, err := persistence.OpenSQLite(filepath.Join(t.TempDir(), "core.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	tasks, err := persistence.OpenAppRuntimeTasks(core, filepath.Join(t.TempDir(), "tasks.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tasks.CloseTasks()
+	runtime := appruntime.New(store, tasks, chat.NewService(tasks, nil, nil), nil)
+	manifest, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Name: "Notes", Version: "1.0.0", Entry: "index.html"})
+	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": manifest, "index.html": []byte("Notes")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, _ := runtime.Preview("owner", pkg)
+	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "Notes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := "browser:" + app.ID
+	if err := tasks.BeginBrowserAppTask(t.Context(), owner, "pending", "frozen", "{}", persistence.ProviderSnapshot{ProviderID: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tasks.StageRuntimeSettlement(t.Context(), persistence.RuntimeSettlement{Instance: owner, ID: "pending", Fingerprint: "frozen", State: "completed", Result: "retained"}); err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(Config{BrowserApps: runtime, Store: core, LaunchToken: "launch-token"})
+	token, _ := launchBrowserSession(t, server)
+	req := httptest.NewRequest("HEAD", "http://127.0.0.1:47123/api/browser-apps/instances/"+app.ID+"/tasks", strings.NewReader(`{"Operation":"discard","Task":"pending"}`))
+	req.Header.Set("X-Cove-Session-Token", token)
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, req)
+	if response.Code != 200 {
+		t.Fatal("HEAD read rejected", response.Code)
+	}
+	task, found, err := tasks.FindAppTask(t.Context(), owner, "pending")
+	if err != nil || !found || !task.PendingSave || task.Result != "retained" {
+		t.Fatal("HEAD mutated retained work", task, err)
 	}
 }

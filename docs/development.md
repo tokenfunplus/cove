@@ -200,10 +200,11 @@ After building web assets and an isolated Local Service executable, run `COVE_BR
 
 ## Mini App authors
 
-For the experimental App-owned HTML runtime, use the separate [P0 Spike guide](mini-app-runtime-spike.md). Normal startup still uses the current declarative runtime.
-
-Use the [Mini App authoring guide](mini-apps.md) to scaffold a package, run
-an isolated preview, and test its rules against the production interpreter.
+Normal startup uses the App-owned browser runtime and retires the declarative
+endpoints. Start with the [browser App author guide](browser-app-authoring.md)
+and [installation workflow](browser-app-workflow.md). The separate
+[P0 Spike guide](mini-app-runtime-spike.md) documents the earlier isolated probe.
+The [legacy fixture guide](mini-apps.md) applies only to retired DSL tests.
 
 ### Mini App native acceptance on a Mac
 

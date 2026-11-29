@@ -210,6 +210,12 @@ export default function MiniAppsPage(props: {
     queryFn: browserApps.list,
     enabled: session.status === "success",
   });
+  if (!session.isSuccess) return <main>
+    {session.isPending ? <p role="status">Connecting to Cove…</p> : <>
+      <ErrorMessage error={session.error} />
+      <p>Reopen this page from the Cove Launcher to start a browser session. <a href="cove://apps" className="underline">Open in Cove</a></p>
+    </>}
+  </main>;
   if (runtime.data?.enabled) return <BrowserAppsPage {...props} />;
   if (runtime.isPending) return <p role="status">Opening apps…</p>;
   if (runtime.isError)

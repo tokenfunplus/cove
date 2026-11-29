@@ -45,9 +45,11 @@ type BrowserInstance struct {
 	ModelID           string   `json:"modelId,omitempty"`
 }
 type browserIndex struct {
-	Version   int                        `json:"version"`
-	Releases  map[string]BrowserRelease  `json:"releases"`
-	Instances map[string]BrowserInstance `json:"instances"`
+	Version      int                           `json:"version"`
+	Releases     map[string]BrowserRelease     `json:"releases"`
+	Instances    map[string]BrowserInstance    `json:"instances"`
+	Replacements map[string]browserReplacement `json:"replacements,omitempty"`
+	Deletions    map[string]bool               `json:"deletions,omitempty"`
 }
 
 // BrowserApps owns local package files, copy metadata and independent databases.
@@ -84,11 +86,48 @@ func OpenBrowserApps(root string) (*BrowserApps, error) {
 		}
 	}
 	for id, instance := range store.index.Instances {
-		if _, err := uuid.Parse(id); err != nil || id != instance.ID || instance.Generation == 0 {
+		if !validBrowserInstanceID(id) || id != instance.ID || instance.Generation == 0 {
 			return nil, errors.New("invalid app copy identity")
 		}
 		if _, ok := store.index.Releases[instance.ReleaseID]; !ok {
 			return nil, errors.New("missing installed app release")
+		}
+	}
+	if store.index.Replacements == nil {
+		store.index.Replacements = map[string]browserReplacement{}
+	}
+	if store.index.Deletions == nil {
+		store.index.Deletions = map[string]bool{}
+	}
+	for id, pending := range store.index.Replacements {
+		if !validBrowserInstanceID(id) || pending.Original.ID != id || pending.Original.Generation == 0 || !validBrowserBackup(pending.Before) {
+			return nil, errors.New("invalid pending App database replacement")
+		}
+		if _, exists := store.index.Instances[id]; !exists {
+			return nil, errors.New("pending replacement has no App copy")
+		}
+		if _, exists := store.index.Releases[pending.Original.ReleaseID]; !exists {
+			return nil, errors.New("pending replacement has no App release")
+		}
+	}
+	for id := range store.index.Deletions {
+		if !validBrowserInstanceID(id) {
+			return nil, errors.New("invalid pending App deletion")
+		}
+	}
+	for _, instance := range store.index.Instances {
+		if instance.PreviousBackup != "" && !validBrowserBackup(instance.PreviousBackup) {
+			return nil, errors.New("invalid App backup path")
+		}
+	}
+	if err := store.recoverReplacements(context.Background()); err != nil {
+		store.Close()
+		return nil, err
+	}
+	for id := range store.index.Deletions {
+		if err := store.cleanupDeletedLocked(id); err != nil {
+			store.Close()
+			return nil, err
 		}
 	}
 	return store, nil
@@ -141,6 +180,9 @@ func (store *BrowserApps) Instance(id string) (BrowserInstance, error) {
 	row, ok := store.index.Instances[id]
 	if !ok {
 		return row, ErrBrowserAppMissing
+	}
+	if _, pending := store.index.Replacements[id]; pending {
+		return row, ErrBrowserAppRecovery
 	}
 	return cloneBrowserInstance(row), nil
 }
@@ -238,6 +280,9 @@ func (store *BrowserApps) Configure(row BrowserInstance, revision uint64) (Brows
 	if !ok {
 		return row, ErrBrowserAppMissing
 	}
+	if _, pending := store.index.Replacements[row.ID]; pending {
+		return row, ErrBrowserAppRecovery
+	}
 	if old.Revision != revision {
 		return row, errors.New("app settings changed; refresh and retry")
 	}
@@ -281,6 +326,9 @@ func (store *BrowserApps) Database(id string, generation uint64, requireReady bo
 	if !row.Enabled {
 		return nil, ErrBrowserAppDisabled
 	}
+	if _, pending := store.index.Replacements[id]; pending {
+		return nil, ErrBrowserAppRecovery
+	}
 	if row.Generation != generation {
 		return nil, ErrAppGeneration
 	}
@@ -295,6 +343,9 @@ func (store *BrowserApps) MarkReady(id string, generation uint64) error {
 	row, ok := store.index.Instances[id]
 	if !ok {
 		return ErrBrowserAppMissing
+	}
+	if _, pending := store.index.Replacements[id]; pending {
+		return ErrBrowserAppRecovery
 	}
 	if row.Generation != generation {
 		return ErrAppGeneration
@@ -321,8 +372,14 @@ func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, gra
 	if !ok {
 		return row, ErrBrowserAppMissing
 	}
+	if _, pending := store.index.Replacements[id]; pending {
+		return row, ErrBrowserAppRecovery
+	}
 	if _, ok := store.index.Releases[releaseID]; !ok {
 		return row, ErrBrowserAppMissing
+	}
+	if row.PreviousBackup != "" && !validBrowserBackup(row.PreviousBackup) {
+		return row, errors.New("invalid App backup path")
 	}
 	db, err := store.databaseLocked(id)
 	if err != nil {
@@ -377,8 +434,8 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string) (Browse
 	if !ok {
 		return row, ErrBrowserAppMissing
 	}
-	if row.PreviousReleaseID == "" {
-		return row, errors.New("no previous app version is available")
+	if row.PreviousReleaseID == "" || !validBrowserBackup(row.PreviousBackup) {
+		return row, errors.New("no valid previous app version and backup are available")
 	}
 	db, err := store.databaseLocked(id)
 	if err != nil {
@@ -391,13 +448,11 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string) (Browse
 		return row, err
 	}
 	defer conn.Close()
-	before := filepath.Join(db.directory, "before-recovery.sqlite")
-	_ = os.Remove(before)
-	if err = copyAppDatabase(ctx, conn, before, false); err != nil {
+	if err = store.beginReplacementLocked(ctx, db, conn, row, "recovery"); err != nil {
 		return row, err
 	}
 	if err = copyAppDatabase(ctx, conn, filepath.Join(db.directory, row.PreviousBackup), true); err != nil {
-		return row, err
+		return row, errors.Join(err, ErrBrowserAppRecovery)
 	}
 	old := row
 	row.ReleaseID = row.PreviousReleaseID
@@ -408,12 +463,10 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string) (Browse
 	row.Revision++
 	row.CloudEnabled = false
 	row.Grants = []string{}
-	store.index.Instances[id] = row
-	if err = store.saveLocked(); err != nil {
-		store.index.Instances[id] = old
-		_ = copyAppDatabase(context.Background(), conn, before, true)
+	if err = store.finishReplacementLocked(row); err != nil {
 		return old, err
 	}
+
 	db.generation = row.Generation
 	delete(store.ready, id)
 	return cloneBrowserInstance(row), nil
@@ -421,6 +474,9 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string) (Browse
 func (store *BrowserApps) Snapshot(ctx context.Context, id string) ([]byte, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if _, pending := store.index.Replacements[id]; pending {
+		return nil, ErrBrowserAppRecovery
+	}
 	db, err := store.databaseLocked(id)
 	if err != nil {
 		return nil, err
@@ -433,6 +489,12 @@ func (store *BrowserApps) Snapshot(ctx context.Context, id string) ([]byte, erro
 func (store *BrowserApps) Delete(id string) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if !validBrowserInstanceID(id) {
+		return ErrBrowserAppMissing
+	}
+	if store.index.Deletions[id] {
+		return store.cleanupDeletedLocked(id)
+	}
 	row, ok := store.index.Instances[id]
 	if !ok {
 		return ErrBrowserAppMissing
@@ -443,13 +505,20 @@ func (store *BrowserApps) Delete(id string) error {
 		}
 		delete(store.databases, id)
 	}
+	pending, replacing := store.index.Replacements[id]
 	delete(store.index.Instances, id)
-	delete(store.ready, id)
+	delete(store.index.Replacements, id)
+	store.index.Deletions[id] = true
 	if err := store.saveLocked(); err != nil {
 		store.index.Instances[id] = row
+		delete(store.index.Deletions, id)
+		if replacing {
+			store.index.Replacements[id] = pending
+		}
 		return err
 	}
-	return os.RemoveAll(filepath.Join(store.root, "instances", id))
+	delete(store.ready, id)
+	return store.cleanupDeletedLocked(id)
 }
 func (store *BrowserApps) Close() error {
 	store.mu.Lock()
@@ -505,26 +574,21 @@ func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, raw []b
 		return row, err
 	}
 	defer conn.Close()
-	before := filepath.Join(db.directory, "before-import.sqlite")
-	_ = os.Remove(before)
-	if err = copyAppDatabase(ctx, conn, before, false); err != nil {
+	if err = store.beginReplacementLocked(ctx, db, conn, row, "import"); err != nil {
 		return row, err
 	}
 	if err = copyAppDatabase(ctx, conn, filepath.Join(staging, "data.sqlite"), true); err != nil {
-		rollback := copyAppDatabase(context.Background(), conn, before, true)
-		return row, errors.Join(err, rollback)
+		return row, errors.Join(err, ErrBrowserAppRecovery)
 	}
 	old := row
 	row.Generation++
 	row.Revision++
 	row.Grants = []string{}
 	row.CloudEnabled = false
-	store.index.Instances[id] = row
-	if err = store.saveLocked(); err != nil {
-		store.index.Instances[id] = old
-		rollback := copyAppDatabase(context.Background(), conn, before, true)
-		return old, errors.Join(err, rollback)
+	if err = store.finishReplacementLocked(row); err != nil {
+		return old, err
 	}
+
 	db.generation = row.Generation
 	delete(store.ready, id)
 	return cloneBrowserInstance(row), nil

@@ -20,6 +20,14 @@ build supplies this runtime; do not assume an older public Mac release does.
    `coveapp dev APP_FOLDER` to inspect and repair the actual UI. `--simulate`
    explicitly enables simulated AI; `--model-endpoint LOOPBACK_URL` enables a
    real local compatible model with review. Simulation is not real-model proof.
+   Use `--no-open --launch-file /private/path/launch.json` for automation. The CLI
+   reports the private descriptor path; its `url` is a single-use launch link,
+   never printed to shared logs. Reload the existing tab to reuse its session.
+   Valid source edits reload automatically, preserving preview data. Invalid
+   edits keep the last valid UI and report the error. Reload source also rereads
+   files. Preview includes all theme tokens, a narrow-width control, a simulated
+   Chat draft and manual actions using the real input/result validators. These
+   controls never access real conversations; repeat installation checks in Cove.
 4. Deliver the folder, or run `coveapp pack APP_FOLDER OUTPUT.coveapp`. A user of
    a browser AI can save the generated files into a folder and select that folder
    in Cove. They do not need Node, a build tool, ZIP renaming or a terminal.
@@ -84,7 +92,7 @@ point, not the required appearance for every App.
   const input = document.getElementById('text');
   const status = document.getElementById('status');
   async function listNotes() {
-    return cove.sql.query('SELECT id,text FROM notes ORDER BY id DESC LIMIT 50');
+    return cove.sql.query('SELECT id,text FROM notes ORDER BY id DESC LIMIT 16');
   }
   async function render() {
     const list = document.getElementById('notes'); list.replaceChildren();
@@ -98,19 +106,30 @@ point, not the required appearance for every App.
   }
   function showError(error) { status.textContent = error.message; }
   async function addNote({text}) {
-    await cove.sql.execute('INSERT INTO notes(text) VALUES (?)', [text.trim()]);
+    text = text.trim();
+    if (!text || [...text].length > 2000) throw new Error('Enter a note of 1 to 2000 characters.');
+    await cove.sql.execute('INSERT INTO notes(text) VALUES (?)', [text]);
     await render(); return {text: 'Note saved.'};
   }
   (async () => {
     await cove.sql.migrate([[{sql:'CREATE TABLE notes(id INTEGER PRIMARY KEY,text TEXT NOT NULL)'}]]);
-    cove.actions.register('notes.list', async () => ({items:(await listNotes()).map(note => ({label:note.text.slice(0,70),content:note.text}))}));
+    cove.actions.register('notes.list', async () => {
+      const items = [];
+      for (const note of await listNotes()) {
+        const item = {label:note.text.slice(0,70),content:note.text};
+        if (new TextEncoder().encode(JSON.stringify({items:[...items,item]})).length > 60*1024) break;
+        items.push(item);
+      }
+      return {items};
+    });
     cove.actions.register('notes.add', addNote);
     await render(); document.getElementById('save').disabled = false;
     status.textContent = 'Ready.';
   })().catch(showError);
   document.getElementById('save').onclick = async () => {
     if (!input.value.trim()) return;
-    try { await addNote({text:input.value}); input.value=''; status.textContent='Saved.'; }
+    const submitted = input.value;
+    try { await addNote({text:submitted}); if (input.value === submitted) input.value=''; status.textContent='Saved.'; }
     catch(error) { showError(error); }
   };
 </script></body></html>
@@ -131,8 +150,14 @@ not the App's persistence contract in this opaque-origin sandbox.
   batch. Never send BEGIN/COMMIT, PRAGMA, ATTACH or VACUUM yourself.
 - `await cove.sql.migrate([step1, step2, ...])` runs missing steps atomically.
   Each step is an array of `{sql,params}`. Steps are immutable and append-only.
-  Call it before rendering editable UI or registering actions. No JavaScript
-  callbacks or async work run inside a SQL transaction.
+  Call it before rendering editable UI or registering actions. Returns the
+  resulting integer schema version. Cove records SHA-256 digests of each step's
+  SQL and normalized parameters in host-reserved `_cove_` metadata. Changing an
+  applied step fails with its step number; restore that step and append a new
+  one. Metadata commits and travels in backups with the database. Experimental
+  databases created before checksum tracking cannot be verified: startup refuses
+  them without erasing data; keep an export and create a fresh copy for testing.
+  No JavaScript callbacks or async work run inside a SQL transaction.
 - `await cove.ai.generate(prompt)` returns final text; requires `ai.generate`.
   The user selects the model in Cove. Calls may require trusted review. Trigger
   AI from an explicit user control, show progress/errors, allow cancel through
@@ -148,13 +173,35 @@ not the App's persistence contract in this opaque-origin sandbox.
   text/checkboxes, not arbitrary JSON or your App UI. No action chains or model
   tool calling in this version.
 
+### SQL limits
+
+- A query returns at most **500 rows** and **256 KiB of encoded row data**.
+  Exceeding either limit fails the whole query; results are never silently
+  truncated. Use `LIMIT` with keyset pagination, and SQL aggregation for charts
+  or counts instead of loading the complete history into JavaScript.
+- A SQL statement has a **2-second** deadline. A transaction or complete
+  migration call has a **3-second** deadline. These include waiting for the
+  database connection; split large work into bounded batches.
+- Each statement is at most **64 KiB** of SQL. A batch holds at most **64
+  statements** and **256 KiB** of SQL; a migration has at most **64 steps**, each
+  with those batch limits. Databases are limited to **16 MiB**. SQL connection
+  limits also cap columns at 128, bound parameters at 1,024 and values at 1 MiB.
+- App SQL cannot use PRAGMA (including table-valued pragma functions), ATTACH,
+  DETACH, VACUUM, extension/file functions, triggers or virtual tables. FTS is
+  therefore unavailable. `_cove_` names are reserved for the host; do not access
+  or edit them. Supply user values through `?` parameters; validation is a
+  conservative guardrail, not a complete SQLite parser or malware sandbox.
+- `execute` returns `{changes,lastInsertId}`. `transaction` returns `{ok:true}`
+  after the atomic batch commits. Neither writes nor AI calls automatically
+  retry; inspect saved state after a lost acknowledgement.
+
 Action inputs are flat objects with string, number, integer or boolean fields;
 primitive enums, required fields and length/range limits are supported. Nested
 objects, array inputs, `$ref` and `oneOf` are rejected. Undeclared capabilities
 or unsupported schemas fail validation with an error to repair.
 
-Theme tokens: `--cove-bg`, `--cove-text`, `--cove-muted`, `--cove-border` and
-`--cove-accent`; adapt with responsive CSS and reduced motion. Keep the App usable
+Theme tokens: `--cove-bg`, `--cove-surface`, `--cove-text`, `--cove-muted`,
+`--cove-border`, `--cove-accent`, `--cove-radius` and `--cove-font`; adapt with responsive CSS and reduced motion. Keep the App usable
 with the keyboard. Cove owns window permissions and credential controls.
 
 ## Common repairs

@@ -387,19 +387,23 @@ export function useChatWorkspace({
   }
   // Read the live composer only through a window-owned binding. Navigation
   // remains under the workspace's control; a blocked handoff never discards it.
+  const appDraftClaim = useRef<{ destination?: string } | undefined>(undefined);
   const appDraftState = useRef({
     selectedId,
     conversationView,
     draft: generationState.draft,
     attachments: attachmentDraft.attachments,
+    interactiveDirty,
     busy: false,
   });
   useLayoutEffect(() => {
+    if (appDraftClaim.current?.destination && appDraftClaim.current.destination === selectedId) appDraftClaim.current = undefined;
     appDraftState.current = {
       selectedId,
       conversationView,
       draft: generationState.draft,
       attachments: attachmentDraft.attachments,
+      interactiveDirty,
       busy:
         generationState.isSending ||
         answerTools.busy ||
@@ -430,6 +434,7 @@ export function useChatWorkspace({
         throw new Error(
           "The destination changed. Reopen the app to add this reference.",
         );
+      if (appDraftClaim.current) throw new Error("An App reference handoff is already in progress");
       if (current.busy)
         throw new Error(
           "Chat is busy. Wait for it to finish, then reopen the app.",
@@ -439,22 +444,32 @@ export function useChatWorkspace({
         workspaceUi.setProjectPage(undefined);
         return;
       }
+      if (current.interactiveDirty)
+        throw new Error("Your current answer has unsaved changes. Save it before adding this App reference.");
       if (current.draft.trim() || current.attachments.length)
         throw new Error(
           "Your current chat has an unsent draft. Open the app from that composer's Tools menu to append without discarding it.",
         );
+      const claim: { destination?: string } = {};
+      appDraftClaim.current = claim;
+      let adopted = false;
       workspaceUi.setIsNavigating(true);
       try {
         const next = await createConversation();
-        if (!isCurrent() || appDraftState.current.selectedId !== target)
+        if (!isCurrent() || appDraftState.current.selectedId !== target ||
+          appDraftState.current.interactiveDirty || appDraftState.current.draft.trim() ||
+          appDraftState.current.attachments.length)
           throw new Error(
             "The destination changed. Reopen the app to add this reference.",
           );
         pendingDraftTransfer.current = { id: next.id, body };
+        claim.destination = next.id;
+        adopted = true;
         workspaceState.setSelectedId(next.id);
         workspaceUi.setShowingArchived(false);
         workspaceUi.setProjectPage(undefined);
       } finally {
+        if (!adopted && appDraftClaim.current === claim) appDraftClaim.current = undefined;
         workspaceUi.setIsNavigating(false);
       }
     };

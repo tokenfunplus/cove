@@ -1,3 +1,4 @@
+import { boundedCDP, waitForBrowserState } from "../../../scripts/browser-test-transport.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 
@@ -60,12 +61,13 @@ export async function runBrowserAppsAcceptance({
       grants: ["chat.attach"],
     });
   }
-  async function app(expression) {
+  async function app(expression, signal) {
     const container = await evaluate(
       "document.querySelector('.browser-app-frame>iframe')?.getAttribute('src')",
     );
     const release = container?.split("/")[2];
-    const targets = await (await fetch(new URL("/json/list", debugURL))).json();
+    if (signal?.aborted) throw new Error("App readiness deadline expired");
+    const targets = await (await fetch(new URL("/json/list", debugURL), {signal})).json();
     const target = targets.find(
       (t) =>
         release &&
@@ -74,44 +76,19 @@ export async function runBrowserAppsAcceptance({
     );
     assert(target, "The packaged App frame is not ready");
     const socket = new WebSocket(target.webSocketDebuggerUrl);
-    await once(socket, "open", { signal: AbortSignal.timeout(5000) });
+    const onAbort = () => socket.close();
+    signal?.addEventListener("abort", onAbort, {once:true});
     try {
-      return await new Promise((resolve, reject) => {
-        const timer = setTimeout(
-          () => reject(new Error("App evaluation timed out")),
-          10000,
-        );
-        socket.addEventListener("message", ({ data }) => {
-          const message = JSON.parse(data);
-          if (message.id !== 1) return;
-          clearTimeout(timer);
-          message.result?.exceptionDetails
-            ? reject(new Error(message.result.exceptionDetails.text))
-            : message.error
-              ? reject(new Error(message.error.message))
-              : resolve(message.result.result.value);
-        });
-        socket.send(
-          JSON.stringify({
-            id: 1,
-            method: "Runtime.evaluate",
-            params: { expression, awaitPromise: true, returnByValue: true },
-          }),
-        );
-      });
+      await once(socket, "open", { signal: signal ?? AbortSignal.timeout(5000) });
+      const value = await boundedCDP(socket, 10000)("Runtime.evaluate", {expression,awaitPromise:true,returnByValue:true});
+      if (value.exceptionDetails) throw new Error(value.exceptionDetails.exception?.description ?? value.exceptionDetails.text);
+      return value.result.value;
     } finally {
+      signal?.removeEventListener("abort", onAbort);
       socket.close();
     }
   }
-  async function waitApp(expression) {
-    for (let i = 0; i < 100; i++) {
-      try {
-        if (await app(expression)) return;
-      } catch {}
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error("App startup or state timed out");
-  }
+  const waitApp = expression => waitForBrowserState(signal => app(expression,signal), "App startup or state timed out");
   const first = await install("1.0.0");
   await loadPage("Page.navigate", { url: origin + "/apps" });
   await click(".browser-app-card");

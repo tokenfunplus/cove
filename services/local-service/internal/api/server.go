@@ -330,8 +330,7 @@ func (server *Server) session(writer http.ResponseWriter, request *http.Request)
 	response := map[string]any{"csrf_token": session.CSRFToken}
 	if server.browserAppsRuntime != nil {
 		response["has_mini_apps"] = len(server.browserAppsRuntime.Store.List()) > 0
-	}
-	if server.apps != nil && server.browserAppsRuntime == nil {
+	} else if server.apps != nil {
 		instances, err := server.apps.Instances(request.Context())
 		if err == nil {
 			response["has_mini_apps"] = len(instances) > 0

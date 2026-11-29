@@ -36,7 +36,12 @@ same opener-bound draft destination.
 
 Each instance has an independent SQLite file. A separate App driver and pinned
 connections apply limits without changing the core driver. Atomic migration
-batches read and advance user_version inside BEGIN IMMEDIATE. A host generation
+batches read and advance user_version inside BEGIN IMMEDIATE. Applied SQL and
+normalized parameters are checked against host-reserved migration digests in the
+same transaction. The reserved table travels in SQLite snapshots, avoiding a
+separate sidecar commit/recovery protocol. App SQL cannot address `_cove_` names;
+this remains a trusted-code guardrail rather than an authorizer. Untracked
+experimental databases fail startup without being erased. A host generation
 invalidates stale pages on import, restore and update. Ordinary writes are not
 automatically retried. Conservative SQL validation is a trusted-code guardrail,
 not an authorizer-based SQL sandbox.
@@ -63,3 +68,22 @@ privileged HTTP dispatch, including primitive operation names; App fields cannot
 replace host generations, operations or approval metadata. Host task outcomes
 retain the last 30 terminal results per copy for at most seven days, preserve
 running/pending settlements, and are removed when that copy is deleted.
+
+
+## Interrupted local operations
+
+Before replacing an installed database for recovery or import, persistence saves
+an intent with the original copy metadata and a SQLite rollback snapshot. The
+final registry rename switches the metadata and clears the intent together.
+Startup rolls back an incomplete replacement before admitting App operations.
+Deletion records a tombstone before file cleanup and retries cleanup on restart
+or repeated deletion. Host task history is removed only after copy removal.
+
+Accepted runtime model outcomes are staged to a private host-owned settlement
+journal before the final task-database write. Startup replays the frozen result
+and exact verification receipt without inference. Browser tasks without a saved
+outcome remain visible and protected from retention until explicitly discarded;
+startup does not silently convert them into failed/expired results. If both local
+journal and database writes fail, the UI still labels that result memory-only.
+These guarantees concern process interruption and do not promise recovery from
+arbitrary filesystem corruption or loss of the storage device.

@@ -44,6 +44,7 @@ export function BrowserAppFrame({
   const frame = useRef<HTMLIFrameElement>(null),
     latest = useRef({ app, attach });
   latest.current = { app, attach };
+  const lifetime = useRef(0);
   const [registered, setRegistered] = useState<string[]>([]),
     [actionName, setAction] = useState(app.manifest.actions?.[0]?.name ?? ""),
     [input, setInput] = useState<Record<string, unknown>>(() =>
@@ -64,7 +65,9 @@ export function BrowserAppFrame({
     >(),
   );
   async function attachReference(text: string) {
+    const epoch = lifetime.current;
     await browserApps.rpc(app, "chat.attach");
+    if (epoch !== lifetime.current || !frame.current) throw new Error("App closed before reference handoff");
     await attach(referenceText(app, text));
   }
   const send = useCallback(
@@ -76,6 +79,7 @@ export function BrowserAppFrame({
     [],
   );
   useEffect(() => {
+    const epoch = ++lifetime.current;
     let active = true;
     const inflight = new Set<string>();
     const controllers = new Set<AbortController>();
@@ -155,9 +159,16 @@ export function BrowserAppFrame({
           if (!frozen.app.grants.includes("chat.attach"))
             throw new Error("Allow chat.attach in this app's settings");
           await browserApps.rpc(frozen.app, "chat.attach");
+          if (!active || epoch !== lifetime.current) throw new Error("App closed before reference handoff");
           await frozen.attach(referenceText(frozen.app, params.text));
           value = { ok: true };
         } else if (data.method === "ai.generate") {
+          if (!frozen.app.manifest.capabilities.includes("ai.generate"))
+            throw new Error("This app must declare ai.generate in its manifest");
+          if (!frozen.app.grants.includes("ai.generate"))
+            throw new Error("Allow ai.generate in App settings");
+          if (!frozen.app.providerId || !frozen.app.modelId)
+            throw new Error("Choose a model in App settings before using AI");
           let approved = false,
             destination = "";
           if (frozen.app.providerId !== "cove-local") {
@@ -242,6 +253,7 @@ export function BrowserAppFrame({
     window.addEventListener("message", receive);
     return () => {
       active = false;
+      if (lifetime.current === epoch) lifetime.current++;
       observer.disconnect();
       window.removeEventListener("message", receive);
       for (const controller of controllers) controller.abort();
@@ -291,7 +303,7 @@ export function BrowserAppFrame({
         ref={frame}
         title={app.name + " app"}
         src={
-          "/browser-app-container/" + app.releaseId + "/" + app.manifest.entry
+          "/browser-app-container/" + app.releaseId + "/" + app.manifest.entry.split("/").map(encodeURIComponent).join("/")
         }
         referrerPolicy="no-referrer"
       />
@@ -365,8 +377,6 @@ export function BrowserAppFrame({
                     }
                     min={property.minimum}
                     max={property.maximum}
-                    minLength={property.minLength}
-                    maxLength={property.maxLength}
                     onChange={(e) =>
                       setInput({
                         ...input,

@@ -22,7 +22,8 @@ var starter []byte
 
 const usage = `Browser Apps:
   coveapp validate DIRECTORY_OR_PACKAGE
-  coveapp dev DIRECTORY [--data-dir EMPTY_PREVIEW_DIRECTORY] [--model-endpoint LOOPBACK_URL]
+  coveapp dev DIRECTORY [--no-open] [--launch-file PRIVATE_JSON] [--data-dir EMPTY_PREVIEW_DIRECTORY]
+                        [--simulate | --model-endpoint LOOPBACK_URL [--model-id MODEL]]
   coveapp pack DIRECTORY OUTPUT.coveapp
 
 Browser Apps use manifest.json and packaged HTML/CSS/JavaScript. A folder can
@@ -51,6 +52,10 @@ func run(args []string, out io.Writer) error {
 		return err
 	}
 	if args[0] == "dev" {
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h" || args[1] == "help") {
+			_, err := fmt.Fprintln(out, usage)
+			return err
+		}
 		if len(args) < 2 {
 			return errors.New("Usage: coveapp dev DIRECTORY [options]")
 		}
@@ -64,11 +69,26 @@ func run(args []string, out io.Writer) error {
 		if isBrowser {
 			pkg, err = appruntime.LoadDirectory(args[1])
 		} else if statErr == nil {
-			raw, readErr := os.ReadFile(args[1])
-			if readErr == nil && bytes.HasPrefix(raw, []byte("PK")) {
-				isBrowser = true
-				pkg, err = appruntime.ReadArchive(raw)
+			file, openErr := os.Open(args[1])
+			if openErr != nil {
+				return openErr
 			}
+			var prefix [2]byte
+			_, readErr := io.ReadFull(file, prefix[:])
+			if readErr == nil && bytes.Equal(prefix[:], []byte("PK")) {
+				isBrowser = true
+				if _, err = file.Seek(0, io.SeekStart); err == nil {
+					var raw []byte
+					raw, err = io.ReadAll(io.LimitReader(file, (33<<20)+1))
+					if err == nil && len(raw) > 33<<20 {
+						err = errors.New("archive exceeds 33 MiB")
+					}
+					if err == nil {
+						pkg, err = appruntime.ReadArchive(raw)
+					}
+				}
+			}
+			file.Close()
 		}
 		if isBrowser {
 			if err != nil {

@@ -8,14 +8,14 @@ import { miniApps } from "@/api/mini-apps";
 import { browserApps } from "@/api/browser-apps";
 import MiniAppsPage from "./MiniAppsPage";
 
-vi.mock("@/api/hooks/useSession", () => ({
-  useLocalSession: () => ({ isSuccess: true, status: "success" }),
-}));
+const session = vi.hoisted(() => ({ isSuccess:true,isPending:false,status:"success",error:undefined as Error | undefined }));
+vi.mock("@/api/hooks/useSession", () => ({ useLocalSession: () => session }));
 vi.mock("@/hooks/use-mini-app-scroll", () => ({
   useMiniAppScroll: () => ({}),
 }));
 
 beforeEach(() => {
+  Object.assign(session,{isSuccess:true,isPending:false,status:"success",error:undefined});
   vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: false, apps: [] });
   vi.spyOn(miniApps, "instances").mockResolvedValue({ instances: [] });
   vi.spyOn(miniApps, "releases").mockResolvedValue({ packages: [] });
@@ -114,4 +114,12 @@ test("runtime discovery failure shows retry without entering the retired workspa
   await screen.findByRole("alert");
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(miniApps.instances).not.toHaveBeenCalled();
+});
+
+test("session failure offers Launcher recovery without fetching runtime inventory", async () => {
+  Object.assign(session,{isSuccess:false,status:"error",error:new Error("Session expired")});
+  show();
+  expect((await screen.findByRole("link",{name:"Open in Cove"})).getAttribute("href")).toBe("cove://apps");
+  expect(screen.queryByText("Opening apps…")).toBeNull();
+  expect(browserApps.list).not.toHaveBeenCalled();
 });

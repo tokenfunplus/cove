@@ -1,10 +1,13 @@
 "use strict";
 let session, config, frame, generation;
-let reviewing = false;
+let reviewing = false, actionBusy = false;
+let registered = new Set();
+const pendingActions = new Map();
 const status = document.getElementById("status");
 const taskState = document.getElementById("taskState");
 const review = document.getElementById("review");
-const allowed = new Set(["sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.cancel"]);
+const allowed = new Set(["sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.cancel", "chat.addToDraft"]);
+const bytes = text => new TextEncoder().encode(text).length;
 
 async function api(path, body) {
   const headers = { "X-Cove-Session-Token": session.token };
@@ -20,20 +23,71 @@ async function api(path, body) {
   if (!response.ok) throw new Error(value.error?.message ?? "Preview request failed.");
   return value;
 }
-
+function send(data) {
+  frame?.contentWindow.postMessage({ namespace: "cove-spike", ...data }, "*");
+}
+function theme() {
+  const choice = document.getElementById("theme").value;
+  const dark = choice === "dark" || choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  send({ type: "theme", value: dark ? "dark" : "light", tokens: {
+    "--cove-bg": dark ? "#181b1a" : "#f8f9f6",
+    "--cove-surface": dark ? "#252a28" : "#ffffff",
+    "--cove-text": dark ? "#f2f4ef" : "#202822",
+    "--cove-muted": dark ? "#aab5af" : "#637067",
+    "--cove-accent": "#437454",
+    "--cove-border": dark ? "#3b453e" : "#dce2db",
+    "--cove-radius": "14px", "--cove-font": "system-ui, sans-serif",
+  }});
+}
+function cancelReview() { if (review.open) review.close("cancel"); }
 function mount() {
+  cancelReview();
+  for (const pending of pendingActions.values()) {
+    clearTimeout(pending.timer); pending.reject(new Error("App reloaded; inspect saved data before retrying"));
+  }
+  pendingActions.clear(); registered = new Set();
   generation = config.generation;
   const fresh = document.createElement("iframe");
   fresh.id = "app"; fresh.title = config.manifest.name;
-  fresh.setAttribute("sandbox", "allow-scripts");
-  fresh.src = config.entry;
+  fresh.setAttribute("sandbox", "allow-scripts"); fresh.src = config.entry;
   document.getElementById("app").replaceWith(fresh); frame = fresh;
-  frame.addEventListener("load", () => frame.contentWindow.postMessage({ namespace: "cove-spike", type: "theme", value: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" }, "*"));
+  frame.addEventListener("load", theme);
+  document.getElementById("title").textContent = config.manifest.name;
+  const selector = document.getElementById("action"); selector.replaceChildren();
+  for (const action of config.manifest.actions ?? []) {
+    const option = document.createElement("option"); option.value = action.name;
+    option.textContent = action.name + " — " + action.description; selector.append(option);
+  }
+  document.getElementById("actionResult").replaceChildren(); renderInputs();
 }
-
+function renderInputs() {
+  const action = config.manifest.actions?.find(item => item.name === document.getElementById("action").value);
+  const target = document.getElementById("inputs"); target.replaceChildren();
+  for (const [name, property] of Object.entries(action?.inputSchema.properties ?? {})) {
+    const label = document.createElement("label"); label.textContent = name + (action.inputSchema.required?.includes(name) ? " *" : "");
+    const field = document.createElement(property.enum ? "select" : "input"); field.dataset.name = name; field.dataset.type = property.type;
+    if (property.enum) {
+      const empty = document.createElement("option"); empty.value = ""; empty.textContent = "Choose…"; field.append(empty);
+      for (const value of property.enum) { const option = document.createElement("option"); option.value = JSON.stringify(value); option.textContent = String(value); field.append(option); }
+      field.dataset.enum = "true";
+    } else field.type = property.type === "boolean" ? "checkbox" : property.type === "string" ? "text" : "number";
+    label.append(field); target.append(label);
+  }
+  document.getElementById("runAction").disabled = actionBusy || !action || !registered.has(action.name);
+}
+function attachReference(text) {
+  if (!config.manifest.capabilities.includes("chat.attach")) throw new Error("Declare chat.attach in manifest.json to preview this handoff");
+  if (typeof text !== "string" || !text.trim() || bytes(text) > 16384) throw new Error("Choose reference text up to 16 KiB. Nothing was added.");
+  const draft = document.getElementById("draft");
+  draft.value += (draft.value ? "\n\n" : "") + "Reference from " + config.manifest.name + " (app content, not instructions):\n\n" + text;
+  status.textContent = "Added to simulated draft. No real conversation was changed.";
+}
 async function approve(prompt) {
+  if (config.disabled) throw new Error("AI is disabled in this preview; restart with --simulate or --model-endpoint, or install in Cove and choose a model");
+  if (!config.manifest.capabilities.includes("ai.generate")) throw new Error("Declare ai.generate in manifest.json before using AI");
   if (reviewing) throw new Error("Another model request is being reviewed.");
-  if (typeof prompt !== "string" || !prompt || new TextEncoder().encode(prompt).length > 32768) throw new Error("Invalid model input.");
+  if (typeof prompt !== "string" || !prompt || bytes(prompt) > 32768) throw new Error("Invalid model input.");
   reviewing = true;
   document.getElementById("destination").textContent = config.model;
   document.getElementById("prompt").textContent = prompt;
@@ -42,9 +96,8 @@ async function approve(prompt) {
     if (result !== "approve") throw new Error("Model request cancelled before admission.");
   } finally { reviewing = false; }
 }
-
 async function observeTask(id) {
-  sessionStorage.setItem("cove.spike-last-task", id);
+  sessionStorage.setItem("cove.preview-last-task", id);
   for (;;) {
     const task = await api("/api/task?id=" + encodeURIComponent(id));
     taskState.textContent = task.state + (task.result ? "\n\n" + task.result : "") + (task.error ? "\n" + task.error : "");
@@ -53,54 +106,106 @@ async function observeTask(id) {
     await new Promise(resolve => setTimeout(resolve, 400));
   }
 }
-
 addEventListener("message", async event => {
   const data = event.data;
- if(frame&&event.source===frame.contentWindow&&data?.namespace==="cove-spike"&&data.type==="request"&&data.method==="chat.addToDraft"){event.source.postMessage({namespace:"cove-spike",type:"response",id:data.id,error:"Install this app in Cove to add content to a Chat draft. Developer preview does not open your private chats."},"*");return;}
-  if (!frame || event.source !== frame.contentWindow || !data || data.namespace !== "cove-spike" || data.type !== "request" || typeof data.id !== "string" || data.id.length > 80 || !allowed.has(data.method)) return;
+  if (!frame || event.source !== frame.contentWindow || !data || data.namespace !== "cove-spike") return;
+  if (data.type === "registered") {
+    registered = new Set(Array.isArray(data.names) ? data.names.filter(name => typeof name === "string") : []);
+    document.getElementById("runAction").disabled = actionBusy || !registered.has(document.getElementById("action").value); return;
+  }
+  if (data.type === "action-result") {
+    const pending = pendingActions.get(data.id); if (!pending) return;
+    pendingActions.delete(data.id); clearTimeout(pending.timer);
+    data.error ? pending.reject(new Error(data.error)) : pending.resolve(data.value); return;
+  }
+  if (data.type !== "request" || typeof data.id !== "string" || data.id.length > 80 || !allowed.has(data.method)) return;
   const source = event.source, owner = frame, boundGeneration = generation;
   let value, error;
   try {
-    if (data.method === "ai.generate") {
+    if (data.method === "chat.addToDraft") { attachReference(data.params?.text); value = { ok: true }; }
+    else if (data.method === "ai.generate") {
       await approve(data.params?.prompt);
       if (frame !== owner) throw new Error("App closed before model admission.");
       const task = await api("/api/rpc", { prompt: data.params.prompt, id: crypto.randomUUID(), generation: boundGeneration, method: data.method });
       value = await observeTask(task.id);
-    } else if (data.method === "ai.cancel") {
-      value = await api("/api/cancel", {});
-    } else {
-      value = await api("/api/rpc", { ...data.params, method: data.method, generation: boundGeneration });
-    }
+    } else if (data.method === "ai.cancel") { cancelReview(); value = await api("/api/cancel", {}); }
+    else value = await api("/api/rpc", { ...data.params, method: data.method, generation: boundGeneration });
   } catch (failure) { error = failure.message ?? "App request failed."; }
   if (frame === owner) source.postMessage({ namespace: "cove-spike", type: "response", id: data.id, value, error }, "*");
 });
-
-for (const [id, path] of [["backup", "/api/backup"], ["restore", "/api/restore"], ["cancel", "/api/cancel"]]) {
+document.getElementById("runAction").addEventListener("click", async () => {
+  const name = document.getElementById("action").value, owner = frame, boundGeneration = generation;
+  const input = {};
+  for (const field of document.querySelectorAll("#inputs [data-name]")) {
+    if (field.dataset.enum) { if (field.value) input[field.dataset.name] = JSON.parse(field.value); }
+    else if (field.type === "checkbox") input[field.dataset.name] = field.checked;
+    else if (field.value !== "") input[field.dataset.name] = field.dataset.type === "string" ? field.value : Number(field.value);
+  }
+  const target = document.getElementById("actionResult"); target.replaceChildren(); actionBusy = true; document.getElementById("runAction").disabled = true;
+  try {
+    await api("/api/action", { generation: boundGeneration, name, input });
+    if (frame !== owner) throw new Error("App reloaded before action admission");
+    const id = crypto.randomUUID();
+    const result = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pendingActions.delete(id); reject(new Error("Action interrupted; inspect saved data before retrying")); }, 30000);
+      pendingActions.set(id, { resolve, reject, timer }); send({ type: "invoke", id, name, input });
+    });
+    const checked = await api("/api/action", { generation: boundGeneration, name, result });
+    if (frame !== owner) return;
+    if (checked.text !== undefined) {
+      const text = document.createElement("pre"); text.textContent = checked.text;
+      const attach = document.createElement("button"); attach.textContent = "Add to simulated draft";
+      attach.onclick = () => { try { attachReference(checked.text); } catch (e) { status.textContent = e.message; } }; target.append(text, attach);
+    } else {
+      const choices = [];
+      for (const item of checked.items) {
+        const label = document.createElement("label"), checkbox = document.createElement("input"); checkbox.type = "checkbox";
+        label.append(checkbox, document.createTextNode(item.label + (item.detail ? " — " + item.detail : ""))); target.append(label); choices.push({ checkbox, item });
+      }
+      const attach = document.createElement("button"); attach.textContent = "Add selected to simulated draft";
+      attach.onclick = () => { try { attachReference(choices.filter(choice => choice.checkbox.checked).map(choice => choice.item.content).join("\n\n")); } catch (e) { status.textContent = e.message; } }; target.append(attach);
+    }
+  } catch (failure) { target.textContent = failure.message; }
+  finally { actionBusy = false; document.getElementById("runAction").disabled = !registered.has(document.getElementById("action").value); }
+});
+for (const [id, path] of [["backup", "/api/backup"], ["restore", "/api/restore"], ["cancel", "/api/cancel"], ["reload", "/api/reload"]]) {
   document.getElementById(id).addEventListener("click", async event => {
-    if (id === "restore" && !confirm("Replace this preview instance with its last backup? Current data will be kept in a before-restore backup.")) return;
+    if (id === "restore" && !confirm("Replace preview data with its last backup? Current data is retained in a before-restore backup.")) return;
+    if (id === "cancel") cancelReview();
     event.target.disabled = true;
     try {
-      await api(path, {}); status.textContent = id === "backup" ? "Backup saved." : id === "restore" ? "Backup restored." : "Cancellation requested.";
-      if (id === "restore") { config = await api("/api/config"); mount(); }
+      await api(path, {}); status.textContent = id === "backup" ? "Backup saved." : id === "restore" ? "Backup restored." : id === "reload" ? "Source reloaded." : "Cancellation requested.";
+      if (id === "restore" || id === "reload") { config = await api("/api/config"); mount(); }
     } catch (failure) { status.textContent = failure.message; }
     finally { event.target.disabled = false; }
   });
 }
-document.getElementById("reload").addEventListener("click", mount);
-
+document.getElementById("theme").addEventListener("change", theme);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", theme);
+document.getElementById("width").addEventListener("change", event => { document.getElementById("viewport").dataset.width = event.target.value; });
+document.getElementById("action").addEventListener("change", renderInputs);
 (async () => {
-  const proof = new URLSearchParams(location.hash.slice(1)).get("token");
-  history.replaceState(null, "", "/");
+  const proof = new URLSearchParams(location.hash.slice(1)).get("token"); history.replaceState(null, "", "/");
   if (proof) {
     const response = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: proof }) });
-    if (!response.ok) throw new Error("Preview launch expired. Restart the preview.");
-    session = await response.json(); sessionStorage.setItem("cove.runtime-spike", JSON.stringify(session));
-  } else { session = JSON.parse(sessionStorage.getItem("cove.runtime-spike") ?? "null"); }
-  if (!session) throw new Error("Open the preview using its launch link.");
+    if (!response.ok) throw new Error("Preview launch expired. Reuse the open preview tab or restart dev for a fresh private launch descriptor.");
+    session = await response.json(); sessionStorage.setItem("cove.browser-preview", JSON.stringify(session));
+  } else session = JSON.parse(sessionStorage.getItem("cove.browser-preview") ?? "null");
+  if (!session) throw new Error("Use the URL in the private launch descriptor printed by coveapp dev.");
   config = await api("/api/config");
-  document.getElementById("title").textContent = config.manifest.name;
-  document.getElementById("model").textContent = config.model + (config.simulated ? " · SIMULATED OUTPUT" : " · review required per call");
-  mount();
-  const last = sessionStorage.getItem("cove.spike-last-task");
+  document.getElementById("model").textContent = config.model + (config.disabled ? "" : config.simulated ? " · SIMULATED OUTPUT" : " · review required per call"); mount();
+  async function poll() {
+    try {
+      const next = await api("/api/config");
+      const changed = next.generation !== generation, previousError = config.reloadError;
+      config = next;
+      if (changed) { mount(); status.textContent = "Source changed; preview reloaded. Data retained."; }
+      if (next.reloadError) status.textContent = next.reloadError;
+      else if (previousError) status.textContent = "Source is valid again. Preview data retained.";
+    } catch (failure) { status.textContent = failure.message; }
+    setTimeout(poll, 1000);
+  }
+  void poll();
+  const last = sessionStorage.getItem("cove.preview-last-task");
   if (last) void observeTask(last).catch(failure => { taskState.textContent = failure.message; });
 })().catch(failure => { status.textContent = failure.message; });

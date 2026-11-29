@@ -45,6 +45,13 @@ func (s *Server) miniAppRoutes(mux *http.ServeMux, session func(http.Handler) ht
 	const prefix = "/api/mini-apps"
 	register := func(method, path string, fn http.HandlerFunc) {
 		mux.Handle(method+" "+prefix+path, session(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// ServeMux also matches HEAD to GET. Shared handlers dispatch on the
+			// method, so do not let an implicit HEAD reach a mutation branch.
+			if r.Method != method {
+				w.Header().Set("Allow", method)
+				writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "This Mini App endpoint does not support this method.")
+				return
+			}
 			if s.browserAppsRuntime != nil {
 				if method == "GET" && path == "/instances" {
 					writeJSON(w, 200, map[string]any{"instances": []any{}})
@@ -57,13 +64,7 @@ func (s *Server) miniAppRoutes(mux *http.ServeMux, session func(http.Handler) ht
 				writeError(w, 410, "format_retired", "This build installs browser App folders or ZIP packages. Use the current author guide.")
 				return
 			}
-			// ServeMux also matches HEAD to GET. Shared handlers dispatch on the
-			// method, so do not let an implicit HEAD reach a mutation branch.
-			if r.Method != method {
-				w.Header().Set("Allow", method)
-				writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "This Mini App endpoint does not support this method.")
-				return
-			}
+
 			if s.apps == nil {
 				writeError(w, 503, "unavailable", "Mini Apps are unavailable.")
 				return

@@ -48,12 +48,19 @@ jobs:
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=debate-controls COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/debate-controls node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=web-sources COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/web-sources node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=web-search COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/web-search node apps/web/e2e/acceptance.mjs
+      - name: Run developer App preview acceptance
+        run: |
+          browser_binary="$(command -v google-chrome || command -v chromium)"
+          (cd services/local-service && ../../scripts/go build -o ../../.artifacts/coveapp-preview ./cmd/coveapp)
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" node scripts/test-browser-app-preview.mjs .artifacts/coveapp-preview
       - name: Upload browser acceptance evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cove-browser-acceptance
-          path: .artifacts/frontend-acceptance/
+          path: |
+            .artifacts/frontend-acceptance/
+            .artifacts/browser-preview-review/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

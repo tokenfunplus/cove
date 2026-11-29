@@ -163,19 +163,19 @@ func (s *Server) browserCopy(w http.ResponseWriter, r *http.Request) {
 			}
 			w.Header().Set("Content-Type", "application/zip")
 			w.Header().Set("Content-Disposition", `attachment; filename="app.coveapp"`)
+			w.Header().Set("Cache-Control", "no-store")
 			_, _ = w.Write(raw)
 			return
 		}
 		if r.URL.Query().Get("export") == "database" {
-			srt.Store.Changes.Lock()
-			defer srt.Store.Changes.Unlock()
-			raw, err := srt.Store.Snapshot(r.Context(), id)
+			raw, err := srt.Snapshot(r.Context(), id)
 			if err != nil {
 				browserReply(w, nil, err)
 				return
 			}
 			w.Header().Set("Content-Type", "application/vnd.sqlite3")
 			w.Header().Set("Content-Disposition", `attachment; filename="app.sqlite"`)
+			w.Header().Set("Cache-Control", "no-store")
 			_, _ = w.Write(raw)
 			return
 		}
@@ -347,8 +347,12 @@ func (s *Server) browserContainer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	release, entry := r.PathValue("release"), r.PathValue("entry")
-	pkg, err := s.browserAppsRuntime.Package(release)
-	if err != nil || pkg.Manifest.Entry != entry {
+	stored, err := s.browserAppsRuntime.Store.Release(release)
+	var manifest appruntime.Manifest
+	if err == nil {
+		err = json.Unmarshal(stored.Manifest, &manifest)
+	}
+	if err != nil || manifest.Entry != entry {
 		http.NotFound(w, r)
 		return
 	}
@@ -357,7 +361,7 @@ func (s *Server) browserContainer(w http.ResponseWriter, r *http.Request) {
 	prefix := origin + "/browser-app-assets/" + release + "/"
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src "+prefix+"; frame-ancestors "+origin+"; base-uri 'none'; form-action 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = io.WriteString(w, `<!doctype html><html><head><title>App</title><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}body{overflow:hidden}</style></head><body><iframe title="App interface" sandbox="allow-scripts" referrerpolicy="no-referrer" src="`+html.EscapeString("/browser-app-assets/"+release+"/"+entry)+`"></iframe><script src="/browser-container.js"></script></body></html>`)
+	_, _ = io.WriteString(w, `<!doctype html><html><head><title>App</title><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}body{overflow:hidden}</style></head><body><iframe title="App interface" sandbox="allow-scripts" referrerpolicy="no-referrer" src="`+html.EscapeString("/browser-app-assets/"+release+"/"+appruntime.EncodeResourcePath(entry))+`"></iframe><script src="/browser-container.js"></script></body></html>`)
 }
 
 func (s *Server) browserTaskHistory(w http.ResponseWriter, r *http.Request) {
@@ -372,7 +376,7 @@ func (s *Server) browserTaskHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := "browser:" + copy
-	if r.Method == "GET" {
+	if r.Method != "POST" {
 		rows, err := rt.Tasks.ListRuntimeTasks(r.Context(), id)
 		if err == nil {
 			for i := range rows {

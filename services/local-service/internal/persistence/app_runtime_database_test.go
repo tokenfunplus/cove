@@ -3,7 +3,9 @@ package persistence
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -143,6 +145,89 @@ func TestAppSQLValidation(t *testing.T) {
 	for _, source := range []string{"SELECT 'a; b' AS text; -- trailing comment", "/* comment */ SELECT ? AS value", "CREATE TABLE notes(body TEXT NOT NULL)", "UPDATE notes SET body=? WHERE rowid=?"} {
 		if err := ValidateAppSQL(source); err != nil {
 			t.Errorf("valid SQL %q: %v", source, err)
+		}
+	}
+}
+
+func TestAppMigrationHistoryRejectsChangedStepsAndSurvivesRestore(t *testing.T) {
+	ctx := context.Background()
+	directory := t.TempDir()
+	app, err := OpenAppDatabase(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := [][]AppSQLStatement{{{SQL: "CREATE TABLE notes(body TEXT)"}, {SQL: "INSERT INTO notes VALUES(?)", Params: []any{"original"}}}}
+	if _, err := app.Migrate(ctx, 1, steps); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Backup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Close(); err != nil {
+		t.Fatal(err)
+	}
+	app, err = OpenAppDatabase(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	changed := [][]AppSQLStatement{{{SQL: "CREATE TABLE notes(body TEXT)"}, {SQL: "INSERT INTO notes VALUES(?)", Params: []any{"changed"}}}}
+	if _, err := app.Migrate(ctx, 1, changed); err == nil || !strings.Contains(err.Error(), "step 1 changed") {
+		t.Fatalf("modified migration accepted: %v", err)
+	}
+	next := append(append([][]AppSQLStatement{}, steps...), []AppSQLStatement{{SQL: "ALTER TABLE notes ADD COLUMN label TEXT"}})
+	if _, err := app.Migrate(ctx, 1, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Migrate(ctx, app.Generation(), steps); err != nil {
+		t.Fatalf("restore did not restore checksums: %v", err)
+	}
+	// A new branch after recovery can append a different next step.
+	next[1] = []AppSQLStatement{{SQL: "ALTER TABLE notes ADD COLUMN tag TEXT"}}
+	if _, err := app.Migrate(ctx, app.Generation(), next); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAppMigrationRejectsNegativeAndUntrackedVersions(t *testing.T) {
+	for _, version := range []int{-1, 1} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			app, err := OpenAppDatabase(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer app.Close()
+			if _, err := app.db.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := app.Migrate(context.Background(), 1, [][]AppSQLStatement{{}}); err == nil {
+				t.Fatal("unverifiable version accepted")
+			}
+		})
+	}
+}
+
+func TestAppSQLLiteralValuesAndReservedMetadata(t *testing.T) {
+	app, err := OpenAppDatabase(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	for _, source := range []string{
+		"SELECT 'trigger' AS question WHERE 'trigger'='trigger'", "SELECT 'ATTACH' AS word", "SELECT 'vacuum; -- trigger' AS word",
+	} {
+		if _, err := app.SQL(context.Background(), 1, AppSQLStatement{SQL: source}, true); err != nil {
+			t.Fatalf("literal rejected: %s: %v", source, err)
+		}
+	}
+	for _, source := range []string{
+		"DROP TABLE _cove_migrations", `DELETE FROM "_cove_migrations"`, "DELETE FROM '_cove_migrations'", "SELECT * FROM [_cove_migrations]", "UPDATE `_cove_migrations` SET digest='x'",
+	} {
+		if err := ValidateAppSQL(source); err == nil {
+			t.Fatalf("reserved metadata exposed: %s", source)
 		}
 	}
 }

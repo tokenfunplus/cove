@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -475,5 +476,61 @@ func TestDiscardPendingOutputNeverOverwritesAnAlreadyCommittedResult(t *testing.
 	task, err := store.AppTask(t.Context(), input.Instance, input.ID)
 	if err != nil || task.State != "completed" || task.Result != "Frozen candidate" || service.hasPendingAppTaskSave() {
 		t.Fatal("discard replaced durable output", task, err)
+	}
+}
+
+type failingRuntimeBrowserStore struct {
+	*persistence.AppRuntimeTasks
+}
+
+func (s *failingRuntimeBrowserStore) FinishBrowserAppTask(context.Context, string, string, string, string, string, persistence.GenerationVerification, string) error {
+	return errors.New("fixture terminal SQL write unavailable")
+}
+func TestRuntimeVerifiedPendingResultRecoversAcrossServiceRestart(t *testing.T) {
+	service, core, upstream, input := appBrowserFixture(t, provider.PrivacyModeIncognito)
+	file := filepath.Join(t.TempDir(), "runtime.sqlite")
+	tasks, err := persistence.OpenAppRuntimeTasks(core, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.store = &failingRuntimeBrowserStore{tasks}
+	input.Instance = "browser:journal-test"
+	if _, err := service.StartAppTask(t.Context(), input, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	claim := uuid.NewString()
+	if _, err := service.ClaimAppBrowser(input.Instance, input.ID, input.BrowserOwner, claim); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ProgressAppBrowser(input.Instance, input.ID, input.BrowserOwner, claim, "verifying_response"); err != nil {
+		t.Fatal(err)
+	}
+	result := DebateBrowserResult{ClaimID: claim, Body: "Retained paid result", Verification: verifiedSettlement("").Verification}
+	result.Verification.Status = persistence.VerificationGateway
+	result.Verification.SignatureKind = "gateway"
+	if err := service.SettleAppBrowser(t.Context(), input.Instance, input.ID, input.BrowserOwner, result); !errors.Is(err, ErrAppTaskSavePending) {
+		t.Fatal("expected pending save", err)
+	}
+	// Drop the in-memory result without StopAppTask's best-effort retry, as a
+	// process interruption would. Recovery must come exclusively from the journal.
+	service.appTask.Lock()
+	service.appTask.pending = nil
+	service.appTask.Unlock()
+	if err := tasks.CloseTasks(); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err = persistence.OpenAppRuntimeTasks(core, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tasks.CloseTasks()
+	restarted := NewService(tasks, nil, nil)
+	task, found, err := tasks.FindAppTask(t.Context(), input.Instance, input.ID)
+	if err != nil || !found || task.State != "completed" || task.Result != result.Body {
+		t.Fatal("durable result lost", task, err)
+	}
+	accepted, err := restarted.AcknowledgeAppBrowserSettlement(t.Context(), input.Instance, input.ID, input.BrowserOwner, result)
+	if err != nil || !accepted || upstream.calls() != 0 {
+		t.Fatal("receipt lost or inference repeated", accepted, err)
 	}
 }
