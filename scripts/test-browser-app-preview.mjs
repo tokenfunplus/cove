@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { debugPort, debuggerSocket } from "./browser-test-transport.mjs";
 
 const temporary = await mkdtemp(path.join(os.tmpdir(), "cove-preview-review-"));
 const appDirectory = path.join(temporary, "app");
@@ -64,12 +65,12 @@ async function evaluate(expression, child) {
   if (value.exceptionDetails) throw new Error(value.exceptionDetails.exception?.description ?? value.exceptionDetails.text);
   return value.result.value;
 }
-let debugOrigin;
+let debugOrigin, chromePort;
 async function app(expression) {
   const targets = await (await fetch(debugOrigin + "/json/list")).json();
   const target = targets.find(t => t.type === "iframe" && t.url.startsWith(launch.address + "/app-assets/"));
   if (!target) throw new Error("App not ready");
-  const child = new WebSocket(target.webSocketDebuggerUrl);
+  const child = new WebSocket(debuggerSocket(target.webSocketDebuggerUrl, chromePort));
   await once(child, "open", { signal: AbortSignal.timeout(5000) });
   try { return await evaluate(expression, child); } finally { child.close(); }
 }
@@ -95,10 +96,10 @@ async function stop() {
 try {
   const profile = path.join(temporary, "chrome");
   chrome = spawn(process.env.COVE_BROWSER_BIN ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], {stdio:"ignore"});
-  const port = await until(async () => (await readFile(path.join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0], "Chrome startup");
-  debugOrigin = "http://127.0.0.1:" + port;
+  chromePort = await until(async () => debugPort(await readFile(path.join(profile,"DevToolsActivePort"),"utf8")), "Chrome startup");
+  debugOrigin = "http://127.0.0.1:" + chromePort;
   const target = (await (await fetch(debugOrigin + "/json/list")).json()).find(t => t.type === "page");
-  socket = new WebSocket(target.webSocketDebuggerUrl);
+  socket = new WebSocket(debuggerSocket(target.webSocketDebuggerUrl, chromePort));
   await once(socket,"open",{signal:AbortSignal.timeout(5000)});
   socket.addEventListener("close", () => { for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error("Browser connection closed")); } pending.clear(); });
   socket.addEventListener("message",({data})=>{
