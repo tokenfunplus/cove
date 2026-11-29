@@ -76,6 +76,10 @@ Before replacing an installed database for recovery or import, persistence saves
 an intent with the original copy metadata and a SQLite rollback snapshot. The
 final registry rename switches the metadata and clears the intent together.
 Startup rolls back an incomplete replacement before admitting App operations.
+Version 1 deliberately fences an interrupted copy until restart rather than
+adding an in-process rollback/retry coordinator. Unaffected copies remain usable.
+Successful version recovery removes its consumed upgrade backup; installed-copy
+database exports remove their temporary on-disk snapshot after reading the bytes.
 Deletion records a tombstone before file cleanup and retries cleanup on restart
 or repeated deletion. Host task history is removed only after copy removal.
 

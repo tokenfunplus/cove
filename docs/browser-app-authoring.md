@@ -212,6 +212,9 @@ with the keyboard. Cove owns window permissions and credential controls.
 - A refresh-required error: the copy was updated/restored; reload before writing.
 - Same-version changed content: bump the manifest version, then import again.
 - Older version rejected: restore its matching backup; never erase current data.
+- Interrupted database import or version recovery: restart Cove to roll back the
+  incomplete replacement before reopening that copy. This v1 recovery path keeps
+  the original data and copy settings; other copies remain usable.
 - Lost write acknowledgement: inspect current data before explicitly retrying.
   Do not automatically rerun writes, AI requests or whole action handlers.
 - An AI answer is wrong: repair prompt/output validation in the App, offer edits,

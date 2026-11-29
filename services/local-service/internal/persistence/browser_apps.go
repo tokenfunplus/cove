@@ -469,6 +469,7 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string) (Browse
 
 	db.generation = row.Generation
 	delete(store.ready, id)
+	_ = os.Remove(filepath.Join(db.directory, old.PreviousBackup))
 	return cloneBrowserInstance(row), nil
 }
 func (store *BrowserApps) Snapshot(ctx context.Context, id string) ([]byte, error) {
@@ -481,10 +482,14 @@ func (store *BrowserApps) Snapshot(ctx context.Context, id string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
+	// Installed-copy exports are transient. The standalone developer preview
+	// keeps its explicit Backup/Restore pair through AppDatabase instead.
+	snapshot := filepath.Join(db.directory, "backup.sqlite")
+	defer os.Remove(snapshot)
 	if err = db.Backup(ctx); err != nil {
 		return nil, err
 	}
-	return os.ReadFile(filepath.Join(db.directory, "backup.sqlite"))
+	return os.ReadFile(snapshot)
 }
 func (store *BrowserApps) Delete(id string) error {
 	store.mu.Lock()

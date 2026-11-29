@@ -105,6 +105,51 @@ func TestCommittedReplacementRemovesItsRollbackSnapshot(t *testing.T) {
 		t.Fatal("committed snapshot retained", err)
 	}
 }
+
+func TestInstalledCopyExportAndRecoveryDoNotRetainConsumedBackups(t *testing.T) {
+	store, err := OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	row := recoveryCopy(t, store)
+	db, err := store.Database(row.ID, row.Generation, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		raw, err := store.Snapshot(t.Context(), row.ID)
+		if err != nil || len(raw) < 100 {
+			t.Fatal("export failed", err)
+		}
+		if _, err := os.Stat(filepath.Join(db.directory, "backup.sqlite")); !os.IsNotExist(err) {
+			t.Fatal("export retained a snapshot", err)
+		}
+	}
+	release, err := store.SaveRelease(BrowserRelease{Publisher: "tests", App: "notes", Version: "1.1.0", Digest: uuid.NewString()}, map[string][]byte{"index.html": []byte("Updated notes")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := store.Upgrade(t.Context(), row.ID, release.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(db.directory, updated.PreviousBackup)
+	if _, err := os.Stat(backup); err != nil {
+		t.Fatal("upgrade recovery pair missing", err)
+	}
+	recovered, err := store.RecoverUpgrade(t.Context(), row.ID)
+	if err != nil || recovered.ReleaseID != row.ReleaseID {
+		t.Fatal("recovery failed", recovered, err)
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatal("consumed upgrade backup retained", err)
+	}
+	out, err := db.SQL(t.Context(), recovered.Generation, AppSQLStatement{SQL: "SELECT text FROM notes"}, true)
+	if err != nil || len(out.Rows) != 1 || out.Rows[0]["text"] != "original" {
+		t.Fatal("cleanup changed restored data", out, err)
+	}
+}
 func TestBrowserDeletionTombstoneRetainsRetryAcrossRestart(t *testing.T) {
 	root := t.TempDir()
 	store, err := OpenBrowserApps(root)
