@@ -200,8 +200,11 @@ After building web assets and an isolated Local Service executable, run `COVE_BR
 
 ## Mini App authors
 
-Use the [Mini App authoring guide](mini-apps.md) to scaffold a package, run
-an isolated preview, and test its rules against the production interpreter.
+Normal startup uses the App-owned browser runtime and retires the declarative
+endpoints. Start with the [browser App author guide](browser-app-authoring.md)
+and [installation workflow](browser-app-workflow.md). The separate
+[P0 Spike guide](mini-app-runtime-spike.md) documents the earlier isolated probe.
+The [legacy fixture guide](mini-apps.md) applies only to retired DSL tests.
 
 ### Mini App native acceptance on a Mac
 
@@ -264,3 +267,10 @@ acceptance commands. Supply the pinned model artifact or dedicated test Provider
 credentials described by their diagnostics. Preserve the command, assessed commit,
 exit status and sanitized outcome in local acceptance logs. Keep the public
 catalog deployment and production signing authority with the release operator.
+
+## Browser App author workflow
+
+See the [browser author guide](browser-app-authoring.md) and the
+[workflow verification](browser-app-workflow.md). Build web assets before the
+Local Service. Use a temporary data directory for experiments; the author CLI
+`dev` command uses a separate preview workspace and does not open personal chats.

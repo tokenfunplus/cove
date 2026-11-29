@@ -1,0 +1,170 @@
+// Developer-preview acceptance uses temporary data and a separate headless
+// Chrome profile. It never opens the user's browser or calls a real Provider.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { debugPort, debuggerSocket } from "./browser-test-transport.mjs";
+import { stopTestProcess } from "./test-process.mjs";
+
+const temporary = await mkdtemp(path.join(os.tmpdir(), "cove-preview-review-"));
+const appDirectory = path.join(temporary, "app");
+await mkdir(appDirectory);
+const binary = path.resolve(process.argv[2] ?? ".artifacts/coveapp-review");
+const manifest = {
+  format: "cove.browser-app/1", publisher: "preview-tests", app: "notes",
+  name: "Preview Notes", version: "1.0.0", entry: "index.html",
+  capabilities: ["chat.attach", "ai.generate"],
+  actions: [{ name: "notes.list", description: "Select saved notes", inputSchema: { type: "object", properties: {}, additionalProperties: false } }],
+};
+await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify(manifest));
+const html = `<!doctype html><html><head><script src="/cove-sdk.js"></script></head><body>
+<h1>Preview v1</h1><p id="status">Loading</p><button id="ai">Generate</button><button id="attach">Attach</button>
+<script>
+window.loaded = (async () => {
+  await cove.sql.migrate([[{sql:'CREATE TABLE notes(text TEXT)'}]]);
+  cove.actions.register('notes.list', async () => ({items:(await cove.sql.query('SELECT text FROM notes')).map(row=>({label:row.text,content:row.text}))}));
+  document.getElementById('status').textContent='Ready';
+})();
+document.getElementById('attach').onclick=()=>cove.chat.addToDraft('App reference');
+document.getElementById('ai').onclick=()=>cove.ai.generate('Test prompt').then(text=>document.getElementById('status').textContent=text).catch(error=>document.getElementById('status').textContent=error.message);
+</script></body></html>`;
+await writeFile(path.join(appDirectory, "index.html"), html);
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(run, label) {
+  const deadline = Date.now() + 20000;
+  let last;
+  while (Date.now() < deadline) {
+    try { const value = await run(); if (value) return value; } catch (e) { last = e; }
+    await pause(100);
+  }
+  throw new Error(label + ": " + (last?.message ?? "timed out"));
+}
+let chrome, service, socket, launch, seq = 0;
+const pending = new Map(), checks = [];
+function pass(name) { checks.push(name); console.log("PASS:", name); }
+function cdp(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(method + " timed out")); }, 12000);
+    pending.set(id, { resolve, reject, timer }); socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+async function evaluate(expression, child) {
+  const channel = child ?? socket;
+  const run = child ? (method, params) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("App evaluation timed out")), 12000);
+    child.addEventListener("message", ({data}) => {
+      const result = JSON.parse(data); if (result.id !== 1) return;
+      clearTimeout(timer); result.error ? reject(new Error(result.error.message)) : resolve(result.result);
+    });
+    channel.send(JSON.stringify({id:1,method,params}));
+  }) : cdp;
+  const value = await run("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  if (value.exceptionDetails) throw new Error(value.exceptionDetails.exception?.description ?? value.exceptionDetails.text);
+  return value.result.value;
+}
+let debugOrigin, chromePort;
+async function app(expression) {
+  const targets = await (await fetch(debugOrigin + "/json/list")).json();
+  const target = targets.find(t => t.type === "iframe" && t.url.startsWith(launch.address + "/app-assets/"));
+  if (!target) throw new Error("App not ready");
+  const child = new WebSocket(debuggerSocket(target.webSocketDebuggerUrl, chromePort));
+  await once(child, "open", { signal: AbortSignal.timeout(5000) });
+  try { return await evaluate(expression, child); } finally { child.close(); }
+}
+async function start(simulate) {
+  const descriptor = path.join(temporary, "launch.json");
+  await rm(descriptor, {force:true});
+  service = spawn(binary, ["dev", appDirectory, "--no-open", "--launch-file", descriptor, "--data-dir", path.join(temporary, "data"), ...(simulate ? ["--simulate"] : [])], { stdio: ["ignore", "pipe", "pipe"] });
+  let output = "", errors = "";
+  service.stdout.on("data", data => output += data);
+  service.stderr.on("data", data => errors += data);
+  launch = await until(async () => {
+    if (service.exitCode !== null) throw new Error("Preview exited: " + errors);
+    return JSON.parse(await readFile(descriptor, "utf8"));
+  }, "private launch descriptor");
+  await until(() => output.includes("Private launch descriptor:"), "preview diagnostics");
+  assert.ok(!output.includes(new URLSearchParams(new URL(launch.url).hash.slice(1)).get("token")));
+  await cdp("Page.navigate", {url:launch.url});
+  await until(() => app("document.getElementById('status').textContent==='Ready'"), "App startup");
+}
+async function stop() {
+  const forced = await stopTestProcess(service); service = undefined;
+  if (forced) throw new Error("Developer preview exceeded its shutdown deadline");
+}
+try {
+  const profile = path.join(temporary, "chrome");
+  chrome = spawn(process.env.COVE_BROWSER_BIN ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], {stdio:"ignore"});
+  chromePort = await until(async () => debugPort(await readFile(path.join(profile,"DevToolsActivePort"),"utf8")), "Chrome startup");
+  debugOrigin = "http://127.0.0.1:" + chromePort;
+  const target = (await (await fetch(debugOrigin + "/json/list")).json()).find(t => t.type === "page");
+  socket = new WebSocket(debuggerSocket(target.webSocketDebuggerUrl, chromePort));
+  await once(socket,"open",{signal:AbortSignal.timeout(5000)});
+  socket.addEventListener("close", () => { for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error("Browser connection closed")); } pending.clear(); });
+  socket.addEventListener("message",({data})=>{
+    const message = JSON.parse(data), item = pending.get(message.id);
+    if (!item) return; pending.delete(message.id); clearTimeout(item.timer);
+    message.error ? item.reject(new Error(message.error.message)) : item.resolve(message.result);
+  });
+  await cdp("Page.enable");
+  await start(false);
+  pass("No-open launch descriptor starts preview without logging credentials");
+  await app("document.getElementById('ai').click()");
+  await until(()=>app("document.getElementById('status').textContent.includes('AI is disabled')"), "disabled AI feedback");
+  assert.equal(await evaluate("document.getElementById('review').open"),false);
+  pass("Disabled AI fails before showing model review");
+  await app("cove.sql.execute('INSERT INTO notes VALUES(?)',['Saved note'])");
+  await app("document.getElementById('attach').click()");
+  await until(()=>evaluate("document.getElementById('draft').value.includes('App reference')"),"simulated draft");
+  await until(()=>evaluate("!document.getElementById('runAction').disabled"),"action registration");
+  await evaluate("document.getElementById('runAction').click()");
+  await until(()=>evaluate("document.getElementById('actionResult').textContent.includes('Saved note')"),"manual action result");
+  await evaluate("document.querySelector('#actionResult input').checked=true;document.querySelector('#actionResult button').click()");
+  assert.ok(await evaluate("document.getElementById('draft').value.includes('Saved note')"));
+  pass("Real action handlers, bounded results and simulated Chat references work");
+  await evaluate("document.getElementById('theme').value='dark';document.getElementById('theme').dispatchEvent(new Event('change'))");
+  await until(()=>app("document.documentElement.dataset.coveTheme==='dark'&&getComputedStyle(document.documentElement).getPropertyValue('--cove-surface')==='#252a28'"),"theme tokens");
+  await evaluate("document.getElementById('width').value='narrow';document.getElementById('width').dispatchEvent(new Event('change'))");
+  assert.equal(await evaluate("document.getElementById('viewport').getBoundingClientRect().width"),390);
+  pass("Theme tokens and 390-pixel preview control work");
+  const before = await evaluate("generation");
+  await writeFile(path.join(appDirectory,"index.html"),html.replace("Preview v1","Preview v2"));
+  await until(()=>app("document.querySelector('h1').textContent==='Preview v2'&&document.getElementById('status').textContent==='Ready'"),"automatic source reload");
+  assert.ok(await evaluate("generation") > before);
+  assert.equal((await app("cove.sql.query('SELECT * FROM notes')"))[0].text,"Saved note");
+  pass("Source edit reloads actual HTML and keeps SQLite data");
+  await writeFile(path.join(appDirectory,"manifest.json"),"{");
+  await until(()=>evaluate("document.getElementById('status').textContent.includes('Source reload failed')"),"invalid source feedback");
+  assert.equal(await app("document.querySelector('h1').textContent"),"Preview v2");
+  await writeFile(path.join(appDirectory,"manifest.json"),JSON.stringify(manifest));
+  await until(()=>evaluate("document.getElementById('status').textContent==='Source is valid again. Preview data retained.'"),"source repair feedback");
+  pass("Invalid intermediate edits preserve the last valid preview and clear after repair");
+  await stop(); await start(true);
+  await app("document.getElementById('ai').click()");
+  await until(()=>evaluate("document.getElementById('review').open"),"simulation review");
+  await app("cove.ai.cancel()");
+  await until(()=>evaluate("!document.getElementById('review').open"),"cancel pending review");
+  await until(()=>app("document.getElementById('status').textContent.includes('cancelled before admission')"),"cancel outcome");
+  assert.equal(await evaluate("document.getElementById('taskState').textContent"),"No model task in this session.");
+  pass("SDK cancellation closes pending review without admitting AI work");
+  await app("document.getElementById('ai').click()");
+  await until(()=>evaluate("document.getElementById('review').open"),"second simulation review");
+  await evaluate("document.querySelector('#review button[value=approve]').click()");
+  await until(()=>app("document.getElementById('status').textContent.includes('SIMULATED RESPONSE')"),"simulation completion");
+  pass("Explicit simulation still executes the model task lifecycle");
+  await mkdir(".artifacts/browser-preview-review",{recursive:true});
+  const screenshot = await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+  await writeFile(".artifacts/browser-preview-review/developer-preview.png",Buffer.from(screenshot.data,"base64"));
+  await writeFile(".artifacts/browser-preview-review/results.json",JSON.stringify({checks,model:"simulation only"},null,2));
+  console.log(`${checks.length} preview checks passed.`);
+} finally {
+  socket?.close();
+  const results = await Promise.allSettled([stopTestProcess(service), stopTestProcess(chrome)]);
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) throw failure.reason;
+  await rm(temporary,{recursive:true,force:true});
+  if (results.some(result => result.value)) throw new Error("Preview cleanup required forced process termination");
+}

@@ -1,7 +1,8 @@
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useCreateConversation } from "@/api/hooks/useConversations";
-import { useEffect, useRef } from "react";
+import { type AppDraftTarget } from "@/lib/app-draft-bridge";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { useAnswerTools } from "@/hooks/chat/use-answer-tools";
 import { useConversationSearch } from "@/api/hooks/useConversationSearch";
@@ -384,7 +385,101 @@ export function useChatWorkspace({
       workspaceUi.setIsNavigating(false);
     }
   }
+  // Read the live composer only through a window-owned binding. Navigation
+  // remains under the workspace's control; a blocked handoff never discards it.
+  const appDraftClaim = useRef<{ destination?: string } | undefined>(undefined);
+  const appDraftState = useRef({
+    selectedId,
+    conversationView,
+    draft: generationState.draft,
+    attachments: attachmentDraft.attachments,
+    interactiveDirty,
+    busy: false,
+  });
+  useLayoutEffect(() => {
+    if (appDraftClaim.current?.destination && appDraftClaim.current.destination === selectedId) appDraftClaim.current = undefined;
+    appDraftState.current = {
+      selectedId,
+      conversationView,
+      draft: generationState.draft,
+      attachments: attachmentDraft.attachments,
+      interactiveDirty,
+      busy:
+        generationState.isSending ||
+        answerTools.busy ||
+        workspaceUi.isNavigating ||
+        workspaceUi.isClearingChatData ||
+        !!workspaceUi.confirmation ||
+        conversationView?.active_generation_batch?.state === "pending" ||
+        conversationView?.active_generation_batch?.state === "streaming",
+    };
+  });
+  const emptyGlobal = (state: typeof appDraftState.current) =>
+    !!state.selectedId &&
+    !!state.conversationView &&
+    !state.conversationView.project_id &&
+    !state.conversationView.messages.length &&
+    !state.conversationView.debate_status;
+  function bindStandaloneAppDraft(): AppDraftTarget {
+    const opening = appDraftState.current;
+    const target = opening.selectedId;
+    const wasEmptyGlobal = emptyGlobal(opening);
+    return async (body, isCurrent) => {
+      const current = appDraftState.current;
+      if (
+        !isCurrent() ||
+        current.selectedId !== target ||
+        emptyGlobal(current) !== wasEmptyGlobal
+      )
+        throw new Error(
+          "The destination changed. Reopen the app to add this reference.",
+        );
+      if (appDraftClaim.current) throw new Error("An App reference handoff is already in progress");
+      if (current.busy)
+        throw new Error(
+          "Chat is busy. Wait for it to finish, then reopen the app.",
+        );
+      if (wasEmptyGlobal) {
+        setDraft((previous) => (previous ? previous + "\n\n" + body : body));
+        workspaceUi.setProjectPage(undefined);
+        return;
+      }
+      if (current.interactiveDirty)
+        throw new Error("Your current answer has unsaved changes. Save it before adding this App reference.");
+      if (current.draft.trim() || current.attachments.length)
+        throw new Error(
+          "Your current chat has an unsent draft. Open the app from that composer's Tools menu to append without discarding it.",
+        );
+      const claim: { destination?: string } = {};
+      appDraftClaim.current = claim;
+      let adopted = false;
+      workspaceUi.setIsNavigating(true);
+      try {
+        const next = await createConversation();
+        if (!isCurrent() || appDraftState.current.selectedId !== target ||
+          appDraftState.current.interactiveDirty || appDraftState.current.draft.trim() ||
+          appDraftState.current.attachments.length)
+          throw new Error(
+            "The destination changed. Reopen the app to add this reference.",
+          );
+        pendingDraftTransfer.current = { id: next.id, body };
+        claim.destination = next.id;
+        adopted = true;
+        workspaceState.setSelectedId(next.id);
+        workspaceUi.setShowingArchived(false);
+        workspaceUi.setProjectPage(undefined);
+      } finally {
+        if (!adopted && appDraftClaim.current === claim) appDraftClaim.current = undefined;
+        workspaceUi.setIsNavigating(false);
+      }
+    };
+  }
   return {
+    bindStandaloneAppDraft,
+    appDraftReady:
+      workspaceState.connection === "ready" &&
+      !workspaceState.isLoadingConversation &&
+      (!selectedId || conversationView?.id === selectedId),
     interactiveEnabled,
     handleQuickPanelSend,
     replaceQuickChat,

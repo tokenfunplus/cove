@@ -1,4 +1,14 @@
-import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from "react";
+
+import { browserApps } from "@/api/browser-apps";
+import { BrowserAppPicker } from "@/components/browserapps/BrowserAppsPage";
 import AppPicker from "@/components/miniapps/AppPicker";
 
 interface Props {
@@ -20,6 +30,23 @@ interface Props {
 // ChatComposer keys this picker by conversation. A late snapshot can only be
 // appended to the mounted picker and the current contents of that draft.
 export default function ComposerAppPicker(props: Props) {
+  const [runtime, setRuntime] = useState<boolean | "error">();
+  useEffect(() => {
+    let active = true;
+    setRuntime(undefined);
+    if (props.surface === "chat")
+      void browserApps
+        .list()
+        .then((value) => {
+          if (active) setRuntime(value.enabled);
+        })
+        .catch(() => {
+          if (active) setRuntime("error");
+        });
+    return () => {
+      active = false;
+    };
+  }, [props.surface]);
   const latest = useRef<Props | null>(null);
   useLayoutEffect(() => {
     latest.current = props;
@@ -40,6 +67,17 @@ export default function ComposerAppPicker(props: Props) {
     target.change(target.draft ? target.draft + "\n\n" + snapshot : snapshot);
     target.close();
   }, []);
+  if (props.surface === "chat" && runtime === undefined)
+    return <p role="status">Opening apps…</p>;
+  if (props.surface === "chat" && runtime === "error")
+    return (
+      <div role="alert">
+        <p>Apps could not load. Close this panel and try again.</p>
+        <button onClick={props.close}>Close</button>
+      </div>
+    );
+  if (runtime === true && props.surface === "chat")
+    return <BrowserAppPicker attach={attach} close={props.close} />;
   return (
     <AppPicker
       initialInstance={props.initialInstance}

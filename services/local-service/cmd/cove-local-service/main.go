@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 	"net"
 	"net/http"
 	"os"
@@ -15,7 +16,6 @@ import (
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/api"
-	"github.com/tokenfunplus/cove/services/local-service/internal/appcatalog"
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
@@ -123,7 +123,16 @@ func run() error {
 	defer localModels.Close()
 	localModels.SetDownloadNetwork(network)
 	providerSetup.SetLocalProvider(localModels)
-	chatService := chat.NewServiceWithSettings(store, providerSetup, localmodels.RoutedProvider{Local: localModels, Remote: provider.NewHTTPAdapter(nil)}, store)
+	browserStore, runtimeTasks, appStartupErr := openBrowserAppStores(store, applicationDataDirectory)
+	var chatStore persistence.ChatStore = store
+	if appStartupErr != nil {
+		fmt.Fprintln(os.Stderr, "Mini Apps could not start. App files have been preserved; ordinary Chat remains available.")
+	} else {
+		defer browserStore.Close()
+		defer runtimeTasks.CloseTasks()
+		chatStore = runtimeTasks
+	}
+	chatService := chat.NewServiceWithSettings(chatStore, providerSetup, localmodels.RoutedProvider{Local: localModels, Remote: provider.NewHTTPAdapter(nil)}, store)
 	defer chatService.StopAppTask("", "")
 	chatService.SetLocalModels(localModels, store)
 	speechDirectory := os.Getenv("COVE_SPEECH_RUNTIME")
@@ -157,6 +166,9 @@ func run() error {
 				return
 			case <-ticker.C:
 				_ = store.PruneAppHistory(requestContext)
+				if runtimeTasks != nil {
+					_ = runtimeTasks.PruneRuntimeTasks(requestContext)
+				}
 			}
 		}
 	}()
@@ -178,15 +190,11 @@ func run() error {
 		handlers.Wait()
 	}()
 	chatService.SetDocumentParser(documents.ProcessParser(executable))
-	catalogDefaults, catalogConfigErr := appcatalog.BundledDefaults(filepath.Join(filepath.Dir(executable), "mini-app-catalog-defaults.json"), appcatalog.Catalog{URL: os.Getenv("COVE_APP_CATALOG_URL"), PublicKey: os.Getenv("COVE_APP_CATALOG_PUBLIC_KEY")})
-	if catalogConfigErr != nil {
-		fmt.Fprintln(os.Stderr, "Invalid Mini App distribution settings; remote app downloads are unavailable.")
+	var browserRuntime *appruntime.Service
+	if appStartupErr == nil {
+		browserRuntime = appruntime.New(browserStore, runtimeTasks, chatService, providerSetup)
 	}
-	catalog, err := appcatalog.Open(filepath.Join(applicationDataDirectory, "mini-app-catalog.json"), catalogDefaults)
-	if err != nil {
-		return err
-	}
-	localAPI := api.NewServer(api.Config{AppCatalog: catalog, SearchService: searchService, DownloadNetwork: network,
+	localAPI := api.NewServer(api.Config{BrowserApps: browserRuntime, BrowserAppsUnavailable: appStartupErr != nil, SearchService: searchService, DownloadNetwork: network,
 		Security:      security,
 		ControlToken:  controlToken,
 		Store:         store,

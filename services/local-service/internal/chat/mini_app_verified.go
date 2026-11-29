@@ -23,6 +23,7 @@ type browserAppTask struct {
 	maxTokens                   *int
 	ctx                         context.Context
 	owner, claim, phase, prompt string
+	fingerprint                 string
 	snapshot                    persistence.ProviderSnapshot
 }
 
@@ -43,7 +44,7 @@ func (s *Service) beginBrowserAppTask(ctx context.Context, in AppTaskInput, snap
 		return persistence.AppTask{}, err
 	}
 	run, cancel := context.WithTimeout(context.Background(), s.secureTimeout)
-	browser := &browserAppTask{maxTokens: maxTokens, ctx: run, owner: in.BrowserOwner, snapshot: snapshot, prompt: in.Prompt}
+	browser := &browserAppTask{maxTokens: maxTokens, ctx: run, owner: in.BrowserOwner, fingerprint: in.Fingerprint, snapshot: snapshot, prompt: in.Prompt}
 	done := make(chan struct{})
 	w := &s.appTask
 	w.Lock()
@@ -60,7 +61,7 @@ func (s *Service) beginBrowserAppTask(ctx context.Context, in AppTaskInput, snap
 		if errors.Is(run.Err(), context.DeadlineExceeded) {
 			state, detail = "failed", "The browser did not complete verification before the task expired."
 		}
-		s.settleAppTaskLocked(store, appTaskSettlement{instance: in.Instance, id: in.ID, state: state, detail: detail})
+		s.settleAppTaskLocked(store, appTaskSettlement{instance: in.Instance, id: in.ID, fingerprint: in.Fingerprint, state: state, detail: detail})
 		w.releaseBrowser()
 	}()
 	return persistence.AppTask{ID: in.ID, State: "running", Browser: true, Snapshot: &snapshot}, nil
@@ -165,6 +166,12 @@ func (s *Service) SettleAppBrowser(ctx context.Context, instance, id, owner stri
 	if input.ClaimID == "" || input.ClaimID != b.claim {
 		return ErrAppTaskConflict
 	}
+	if runtimeTaskOwner(instance) {
+		raw, err := json.Marshal(input.Verification)
+		if err != nil || len(raw) > 256<<10 {
+			return ErrAppVerification
+		}
+	}
 	if len(input.Body) > 128<<10 || input.Reasoning != "" || persistence.ValidateBrowserSettlement(persistence.SecureGenerationSettlementInput{Body: input.Body, Verification: input.Verification}) != nil {
 		return ErrAppVerification
 	}
@@ -179,7 +186,7 @@ func (s *Service) SettleAppBrowser(ctx context.Context, instance, id, owner stri
 		v.VerifiedAt = &now
 		state, body, detail = "completed", input.Body, ""
 	}
-	if err = s.settleAppTaskLocked(s.store.(browserAppStore), appTaskSettlement{instance: instance, id: id, state: state, result: body, detail: detail, verification: &v, receipt: receipt}); err != nil {
+	if err = s.settleAppTaskLocked(s.store.(browserAppStore), appTaskSettlement{instance: instance, id: id, fingerprint: b.fingerprint, state: state, result: body, detail: detail, verification: &v, receipt: receipt}); err != nil {
 		w.releaseBrowser()
 		return ErrAppTaskSavePending
 	}

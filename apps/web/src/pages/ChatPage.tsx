@@ -24,22 +24,32 @@ import { privacyStatusFromConversation } from "@/lib/verification/privacy-status
 
 import { useChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { useDebateTopic } from "@/api/hooks/useDebates";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { DebateSetupDialog } from "@/components/debate/DebateSetupDialog";
 import { DebateWorkspace } from "@/components/debate/DebateWorkspace";
+import { type AppDraftBridge } from "@/lib/app-draft-bridge";
+import { useLayoutEffect } from "react";
 import { MessagesSquare } from "lucide-react";
 
-export function ChatPage({ incomingAppDraft, consumedAppDraft }: {
-  incomingAppDraft?: {conversation:string;body:string}; consumedAppDraft?: ()=>void;
+export function ChatPage({
+  registerAppDraftBridge,
+}: {
+  registerAppDraftBridge?: (bridge: AppDraftBridge | undefined) => void;
 } = {}) {
   const [debateSetupOpen, setDebateSetupOpen] = useState(false);
   const workspace = useChatWorkspace();
-  useEffect(() => {
-    if (incomingAppDraft && workspace.selectedId === incomingAppDraft.conversation) {
-      workspace.setDraft(incomingAppDraft.body);
-      consumedAppDraft?.();
-    }
-  }, [incomingAppDraft, consumedAppDraft, workspace.selectedId, workspace.setDraft]);
+  useLayoutEffect(() => {
+    registerAppDraftBridge?.(
+      workspace.appDraftReady
+        ? { bindStandalone: workspace.bindStandaloneAppDraft }
+        : undefined,
+    );
+    return () => registerAppDraftBridge?.(undefined);
+  }, [
+    registerAppDraftBridge,
+    workspace.appDraftReady,
+    workspace.bindStandaloneAppDraft,
+  ]);
   const narrowAnswerTools = useNarrowLayout("(width <= 900px)");
   const {
     appearance,
@@ -311,7 +321,18 @@ export function ChatPage({ incomingAppDraft, consumedAppDraft }: {
                             }
                             copy={copy}
                             isLoading={isLoadingConversation}
-                            onSend={(miniApp,onAccepted) => void handleSend(miniApp ? {body:draft,miniApp,interactive:false,onAccepted} : undefined)}
+                            onSend={(miniApp, onAccepted) =>
+                              void handleSend(
+                                miniApp
+                                  ? {
+                                      body: draft,
+                                      miniApp,
+                                      interactive: false,
+                                      onAccepted,
+                                    }
+                                  : undefined,
+                              )
+                            }
                             onCancel={() => void handleCancel()}
                             onChooseModel={() => {
                               exitFocusMode();

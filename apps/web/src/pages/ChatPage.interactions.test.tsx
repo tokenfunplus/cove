@@ -2997,3 +2997,34 @@ test("workspace switching retains an unsent Debate intervention", async () => {
   expect(screen.getByRole("textbox", { name: "Your intervention" })).toBe(input);
   expect((input as HTMLTextAreaElement).value).toBe("Keep this intervention.");
 });
+
+
+test("standalone App handoff preserves an unsaved interactive answer", async () => {
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  const {result} = mountWorkspaceController();
+  await waitFor(() => expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
+  const before = vi.mocked(transport.createConversation).mock.calls.length;
+  const handoff = result.current.bindStandaloneAppDraft();
+  act(() => setInteractiveDraftDirty("app-handoff-answer",true));
+  try {
+    await act(async () => { await expect(handoff("App reference",()=>true)).rejects.toThrow("unsaved changes"); });
+    expect(transport.createConversation).toHaveBeenCalledTimes(before);
+    expect(result.current.conversationView?.id).toBe(fixture.conversation.id);
+  } finally { act(() => setInteractiveDraftDirty("app-handoff-answer",false)); }
+});
+
+test("overlapping standalone App handoffs cannot create two destinations", async () => {
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  const {result}=mountWorkspaceController();
+  await waitFor(()=>expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
+  let finish!: (value: typeof fixture.conversation) => void;
+  vi.mocked(transport.createConversation).mockImplementation(()=>new Promise(resolve=>{finish=resolve}));
+  const handoff=result.current.bindStandaloneAppDraft();
+  let first!:Promise<void>;
+  await act(async()=>{
+    first=handoff("First reference",()=>true);
+    await expect(handoff("Second reference",()=>true)).rejects.toThrow("already in progress");
+  });
+  expect(transport.createConversation).toHaveBeenCalledOnce();
+  await act(async()=>{finish({...fixture.conversation,id:"app-draft-destination"});await first});
+});

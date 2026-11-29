@@ -1,0 +1,14 @@
+{
+  "format": "cove.browser-app/1",
+  "publisher": "my-tools",
+  "app": "tiny-notes",
+  "name": "Tiny Notes",
+  "description": "A quiet place for short notes.",
+  "version": "1.0.0",
+  "entry": "index.html",
+  "capabilities": ["chat.attach"],
+  "actions": [
+    {"name":"notes.list","description":"Choose notes to discuss","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+    {"name":"notes.add","description":"Save a note","inputSchema":{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":2000}},"required":["text"],"additionalProperties":false}}
+  ]
+}

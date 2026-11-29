@@ -10,6 +10,9 @@ import (
 
 func (server *Server) shell(writer http.ResponseWriter, request *http.Request) {
 	server.writeStaticHeaders(writer)
+	if server.browserAppsRuntime != nil {
+		writer.Header().Set("Content-Security-Policy", strings.Replace(writer.Header().Get("Content-Security-Policy"), "frame-src https://cloud-stg.near.ai;", "frame-src https://cloud-stg.near.ai http://"+request.Host+"/browser-app-container/;", 1))
+	}
 
 	server.serveEmbeddedFile(writer, request, "index.html")
 }

@@ -52,6 +52,19 @@ func (s *Server) miniAppRoutes(mux *http.ServeMux, session func(http.Handler) ht
 				writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "This Mini App endpoint does not support this method.")
 				return
 			}
+			if s.browserAppsRuntime != nil || s.browserAppsUnavailable {
+				if method == "GET" && path == "/instances" {
+					writeJSON(w, 200, map[string]any{"instances": []any{}})
+					return
+				}
+				if method == "GET" && path == "/packages" {
+					writeJSON(w, 200, map[string]any{"packages": []any{}})
+					return
+				}
+				writeError(w, 410, "format_retired", "This build installs browser App folders or ZIP packages. Use the current author guide.")
+				return
+			}
+
 			if s.apps == nil {
 				writeError(w, 503, "unavailable", "Mini Apps are unavailable.")
 				return

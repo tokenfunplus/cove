@@ -41,21 +41,27 @@ jobs:
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=debate-focus COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/debate-focus node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=history COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/history node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=projects COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/projects node apps/web/e2e/acceptance.mjs
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=browser-apps COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/browser-apps node apps/web/e2e/acceptance.mjs
+          node scripts/test-browser-app-installation.mjs .artifacts/cove-local-service
+          node scripts/test-browser-app-startup.mjs .artifacts/cove-local-service
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=interactive COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/interactive node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=local-capabilities COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/local-capabilities node apps/web/e2e/acceptance.mjs
-          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=mini-apps COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/mini-apps node apps/web/e2e/acceptance.mjs
-          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=mini-app-turn COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/mini-app-turn node apps/web/e2e/acceptance.mjs
-          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=mini-app-dialogs COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/mini-app-dialogs node apps/web/e2e/acceptance.mjs
-          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=mini-app-scroll-history COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/mini-app-scroll-history node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=debate-controls COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/debate-controls node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=web-sources COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/web-sources node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=web-search COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/web-search node apps/web/e2e/acceptance.mjs
+      - name: Run developer App preview acceptance
+        run: |
+          browser_binary="$(command -v google-chrome || command -v chromium)"
+          (cd services/local-service && ../../scripts/go build -o ../../.artifacts/coveapp-preview ./cmd/coveapp)
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" node scripts/test-browser-app-preview.mjs .artifacts/coveapp-preview
       - name: Upload browser acceptance evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cove-browser-acceptance
-          path: .artifacts/frontend-acceptance/
+          path: |
+            .artifacts/frontend-acceptance/
+            .artifacts/browser-preview-review/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
@@ -91,11 +97,13 @@ jobs:
         env:
           COVE_INSECURE_FILE_SECRET_STORE: "1"
         run: make dmg
-      - name: Test Mini App Launcher intents and private picker transport
+      - name: Test packaged browser App installation
         run: |
           test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw -o - .artifacts/Cove.app/Contents/Info.plist)" = "cove"
-          scripts/native/test-mini-apps.sh .artifacts/Cove.app/Contents/Resources/cove-local-service --os-handoff
-          scripts/native/test-mini-app-compatible.sh .artifacts/Cove.app/Contents/Resources/cove-local-service
+          # Native file/selection/model actions belong to the retired DSL runtime.
+          # Their browser-runtime replacements are explicitly deferred in ADR 0074.
+          node scripts/test-browser-app-installation.mjs .artifacts/Cove.app/Contents/Resources/cove-local-service
+          node scripts/test-browser-app-startup.mjs .artifacts/Cove.app/Contents/Resources/cove-local-service
       - name: Verify test Secret Store is enabled
         run: test "$(plutil -extract CoveInsecureFileSecretStore raw -o - .artifacts/Cove.app/Contents/Info.plist)" = "true"
       - name: Run macOS package acceptance test

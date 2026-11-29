@@ -2,6 +2,9 @@
 
 Date: 2026-11-27
 
+The replacement direction is recorded in [ADR 0074](0074-run-app-owned-mini-app-interfaces.md).
+The normal service now uses the browser runtime. Legacy source remains only during cleanup.
+
 Cove accepts versioned, data-only JSON packages that declare typed collections,
 bounded named operations, and pages containing those operations. The browser
 renders trusted controls. The Go host resolves package expressions and derives

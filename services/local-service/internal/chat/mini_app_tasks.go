@@ -148,7 +148,7 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 		} else if err != nil || run.Err() != nil {
 			state, result, detail = "failed", "", "The model task did not complete."
 		}
-		s.settleAppTaskLocked(store, appTaskSettlement{instance: in.Instance, id: in.ID, state: state, result: result, detail: detail})
+		s.settleAppTaskLocked(store, appTaskSettlement{instance: in.Instance, id: in.ID, fingerprint: in.Fingerprint, state: state, result: result, detail: detail})
 		w.instance, w.id, w.cancel, w.done = "", "", nil, nil
 		close(done)
 	}()
