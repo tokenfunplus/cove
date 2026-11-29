@@ -64,6 +64,10 @@ func RunDev(args []string) error {
 	if rel, err := filepath.Rel(appRoot, dataRoot); err == nil && (rel == "." || !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != "..") {
 		return errors.New("preview data must be outside the package directory")
 	}
+	initialStamp, err := sourceStamp(appRoot)
+	if err != nil {
+		return err
+	}
 	pkg, err := LoadDirectory(appRoot)
 	if err != nil {
 		return err
@@ -135,7 +139,7 @@ func RunDev(args []string) error {
 	security := localsecurity.New(nil, nil)
 	host := &Host{Package: pkg, Database: database, Tasks: tasks, Chat: lifecycle, Security: security, Model: ModelConfig{ProfileID: profile.ID, ModelID: selected, Destination: destination, Label: label, Simulated: *simulate, Disabled: !*simulate && *endpoint == ""}}
 	host.sourceDirectory = appRoot
-	host.sourceStamp, _ = sourceStamp(appRoot)
+	host.sourceStamp = initialStamp
 	watchDone := make(chan struct{})
 	go func() { defer close(watchDone); host.watchSource(ctx) }()
 	defer func() { cancel(); <-watchDone }()

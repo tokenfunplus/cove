@@ -3,7 +3,9 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +48,35 @@ func TestAppRuntimeTasksRetainResultsAndRecoverInterruptedWork(t *testing.T) {
 	stopped, found, err := reopened.FindAppTask(ctx, "browser:two", "interrupted")
 	if err != nil || !found || stopped.State != "failed" {
 		t.Fatalf("interrupted task not recovered: %#v %v", stopped, err)
+	}
+}
+
+func TestRuntimeSettlementRejectsOversizeBeforeReplacingRetainedOutcome(t *testing.T) {
+	core, err := OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	store, err := OpenAppRuntimeTasks(core, filepath.Join(t.TempDir(), "tasks.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseTasks()
+	value := RuntimeSettlement{Instance: "browser:one", ID: "pending", Fingerprint: "frozen", State: "completed", Result: "retained"}
+	if err := store.StageRuntimeSettlement(t.Context(), value); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(store.settlementPath(value.Instance, value.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	value.Result = strings.Repeat("x", maxRuntimeSettlementBytes)
+	if err := store.StageRuntimeSettlement(t.Context(), value); err == nil {
+		t.Fatal("oversize record published")
+	}
+	after, err := os.ReadFile(store.settlementPath(value.Instance, value.ID))
+	if err != nil || string(after) != string(before) {
+		t.Fatal("retained journal changed", err)
 	}
 }
 

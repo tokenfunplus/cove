@@ -8,6 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { stopTestProcess } from "./test-process.mjs";
 
 const temporary = await mkdtemp(
   path.join(os.tmpdir(), "cove-browser-install-"),
@@ -20,11 +21,6 @@ const service = spawn(
     env: { ...process.env, COVE_DATA_DIR: temporary },
   },
 );
-let ended = false;
-const terminated = new Promise(resolve => {
-  service.once("exit", () => { ended=true;resolve(); });
-  service.once("error", () => { ended=true;resolve(); });
-});
 try {
   const lines = createInterface({ input: service.stdout });
   const ready = JSON.parse(
@@ -195,10 +191,7 @@ try {
     "Normal browser App installation passed: permissions, isolation, CSP, stale generations, update preservation, database export and scoped deletion.",
   );
 } finally {
-  try {
-    if (!ended) service.kill("SIGTERM");
-    let timer;
-    try { await Promise.race([terminated,new Promise(resolve=>{timer=setTimeout(resolve,10000)})]); }
-    finally { clearTimeout(timer); }
-  } finally { await rm(temporary, { recursive: true, force: true }); }
+  const forced = await stopTestProcess(service);
+  await rm(temporary, { recursive: true, force: true });
+  if (forced) throw new Error("The service required SIGKILL after its shutdown deadline");
 }

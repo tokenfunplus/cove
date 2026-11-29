@@ -58,6 +58,7 @@ func (store *BrowserApps) finishReplacementLocked(row BrowserInstance) error {
 		store.index.Replacements[row.ID] = pending
 		return errors.Join(err, ErrBrowserAppRecovery)
 	}
+	_ = os.Remove(filepath.Join(store.root, "instances", row.ID, pending.Before))
 	return nil
 }
 func (store *BrowserApps) recoverReplacements(ctx context.Context) error {
@@ -82,6 +83,7 @@ func (store *BrowserApps) recoverReplacements(ctx context.Context) error {
 		if err := store.saveLocked(); err != nil {
 			return err
 		}
+		_ = os.Remove(filepath.Join(db.directory, pending.Before))
 	}
 	return nil
 }

@@ -27,6 +27,7 @@ type RuntimeSettlement struct {
 }
 
 const interruptedBrowserTask = "Cove restarted before browser settlement. Retry saving a retained result, or explicitly discard this task; do not repeat inference."
+const maxRuntimeSettlementBytes = 2 << 20
 
 func (store *AppRuntimeTasks) settlementPath(instance, id string) string {
 	sum := sha256.Sum256([]byte(instance + "\x00" + id))
@@ -39,11 +40,11 @@ func readRuntimeSettlement(file string) (RuntimeSettlement, error) {
 		return value, err
 	}
 	defer handle.Close()
-	raw, err := io.ReadAll(io.LimitReader(handle, (2<<20)+1))
+	raw, err := io.ReadAll(io.LimitReader(handle, maxRuntimeSettlementBytes+1))
 	if err != nil {
 		return value, err
 	}
-	if len(raw) > 2<<20 {
+	if len(raw) > maxRuntimeSettlementBytes {
 		return value, errors.New("invalid runtime settlement size")
 	}
 	if err = json.Unmarshal(raw, &value); err != nil {
@@ -73,6 +74,9 @@ func (store *AppRuntimeTasks) StageRuntimeSettlement(ctx context.Context, value 
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err
+	}
+	if len(raw) > maxRuntimeSettlementBytes {
+		return errors.New("runtime settlement exceeds size limit")
 	}
 	file, err := os.CreateTemp(store.settlements, ".pending-")
 	if err != nil {

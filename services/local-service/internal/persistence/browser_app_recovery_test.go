@@ -46,6 +46,7 @@ func TestBrowserReplacementRollbackBeforeRegistryCommit(t *testing.T) {
 			if err := store.beginReplacementLocked(t.Context(), db, conn, row, purpose); err != nil {
 				t.Fatal(err)
 			}
+			before := filepath.Join(db.directory, store.index.Replacements[row.ID].Before)
 			// Simulate a durable data replacement followed by process loss before the
 			// registry commit. No normal rollback/defer runs in this intermediate state.
 			if _, err := conn.ExecContext(t.Context(), "UPDATE notes SET text='replacement'"); err != nil {
@@ -70,7 +71,38 @@ func TestBrowserReplacementRollbackBeforeRegistryCommit(t *testing.T) {
 			if err != nil || out.Rows[0]["text"] != "original" {
 				t.Fatal("data rollback failed", out, err)
 			}
+			if _, err := os.Stat(before); !os.IsNotExist(err) {
+				t.Fatal("consumed rollback snapshot retained", err)
+			}
 		})
+	}
+}
+
+func TestCommittedReplacementRemovesItsRollbackSnapshot(t *testing.T) {
+	store, err := OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	row := recoveryCopy(t, store)
+	db, err := store.Database(row.ID, row.Generation, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.connection(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.beginReplacementLocked(t.Context(), db, conn, row, "import"); err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	before := filepath.Join(db.directory, store.index.Replacements[row.ID].Before)
+	if err := store.finishReplacementLocked(row); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(before); !os.IsNotExist(err) {
+		t.Fatal("committed snapshot retained", err)
 	}
 }
 func TestBrowserDeletionTombstoneRetainsRetryAcrossRestart(t *testing.T) {

@@ -123,3 +123,9 @@ test("session failure offers Launcher recovery without fetching runtime inventor
   expect(screen.queryByText("Opening apps…")).toBeNull();
   expect(browserApps.list).not.toHaveBeenCalled();
 });
+
+test("session recovery preserves the requested install and version", async () => {
+  Object.assign(session,{isSuccess:false,status:"error",error:new Error("Session expired")});
+  show("/apps/install/cove/review?version=1.0.0");
+  expect((await screen.findByRole("link",{name:"Open in Cove"})).getAttribute("href")).toBe("cove://install/cove/review?version=1.0.0");
+});

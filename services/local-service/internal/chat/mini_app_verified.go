@@ -166,6 +166,12 @@ func (s *Service) SettleAppBrowser(ctx context.Context, instance, id, owner stri
 	if input.ClaimID == "" || input.ClaimID != b.claim {
 		return ErrAppTaskConflict
 	}
+	if runtimeTaskOwner(instance) {
+		raw, err := json.Marshal(input.Verification)
+		if err != nil || len(raw) > 256<<10 {
+			return ErrAppVerification
+		}
+	}
 	if len(input.Body) > 128<<10 || input.Reasoning != "" || persistence.ValidateBrowserSettlement(persistence.SecureGenerationSettlementInput{Body: input.Body, Verification: input.Verification}) != nil {
 		return ErrAppVerification
 	}

@@ -86,6 +86,12 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if guessed.Code != http.StatusNotFound {
 		t.Fatal("unknown release resource exposed")
 	}
+	for range 2 {
+		response := call("DELETE", "/api/browser-apps/instances/"+app.ID, "http://127.0.0.1:47123", "")
+		if response.Code != 200 {
+			t.Fatal("deletion retry did not reach cleanup", response.Code, response.Body)
+		}
+	}
 }
 
 type blockedAppDownload struct {

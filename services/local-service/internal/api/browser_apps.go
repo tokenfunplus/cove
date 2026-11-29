@@ -149,6 +149,11 @@ func (s *Server) browserCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("copy")
+	if r.Method == "DELETE" {
+		err := srt.Delete(r.Context(), id)
+		browserReply(w, map[string]bool{"ok": err == nil}, err)
+		return
+	}
 	row, err := srt.Store.Instance(id)
 	if err != nil {
 		browserReply(w, nil, err)
@@ -181,11 +186,6 @@ func (s *Server) browserCopy(w http.ResponseWriter, r *http.Request) {
 		}
 		value, err := srt.Describe(row)
 		browserReply(w, value, err)
-		return
-	}
-	if r.Method == "DELETE" {
-		err := srt.Delete(r.Context(), id)
-		browserReply(w, map[string]bool{"ok": err == nil}, err)
 		return
 	}
 	if r.Method != "POST" {

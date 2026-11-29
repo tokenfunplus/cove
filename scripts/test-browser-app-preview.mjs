@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { debugPort, debuggerSocket } from "./browser-test-transport.mjs";
+import { stopTestProcess } from "./test-process.mjs";
 
 const temporary = await mkdtemp(path.join(os.tmpdir(), "cove-preview-review-"));
 const appDirectory = path.join(temporary, "app");
@@ -91,7 +92,8 @@ async function start(simulate) {
   await until(() => app("document.getElementById('status').textContent==='Ready'"), "App startup");
 }
 async function stop() {
-  const exiting = once(service, "exit"); service.kill("SIGTERM"); await exiting; service = undefined;
+  const forced = await stopTestProcess(service); service = undefined;
+  if (forced) throw new Error("Developer preview exceeded its shutdown deadline");
 }
 try {
   const profile = path.join(temporary, "chrome");
@@ -159,8 +161,10 @@ try {
   await writeFile(".artifacts/browser-preview-review/results.json",JSON.stringify({checks,model:"simulation only"},null,2));
   console.log(`${checks.length} preview checks passed.`);
 } finally {
-  if (service) await stop();
   socket?.close();
-  if (chrome) { const exiting = once(chrome,"exit");chrome.kill("SIGTERM");await exiting; }
+  const results = await Promise.allSettled([stopTestProcess(service), stopTestProcess(chrome)]);
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) throw failure.reason;
   await rm(temporary,{recursive:true,force:true});
+  if (results.some(result => result.value)) throw new Error("Preview cleanup required forced process termination");
 }

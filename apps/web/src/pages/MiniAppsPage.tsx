@@ -57,6 +57,13 @@ function subscribe(fn: () => void) {
   window.addEventListener("popstate", fn);
   return () => window.removeEventListener("popstate", fn);
 }
+function recoveryDestination(address: string) {
+  const { id, view, target } = route(address.split("?")[0]!);
+  if (id && view) return appBookmark(id, view);
+  if (target) return "cove://install/" + target.publisher + "/" + target.app +
+    (target.version ? "?version=" + encodeURIComponent(target.version) : "");
+  return "cove://apps";
+}
 function LegacyMiniAppsPage({
   attach,
 }: {
@@ -95,18 +102,7 @@ function LegacyMiniAppsPage({
     },
     [],
   );
-  const resume =
-    id && view
-      ? appBookmark(id, view)
-      : target
-        ? "cove://install/" +
-          target.publisher +
-          "/" +
-          target.app +
-          (target.version
-            ? "?version=" + encodeURIComponent(target.version)
-            : "")
-        : "cove://apps";
+  const resume = recoveryDestination(address);
   return (
     <main
       ref={scroll.main}
@@ -205,6 +201,7 @@ export default function MiniAppsPage(props: {
   attach: (body: string) => Promise<void>;
 }) {
   const session = useLocalSession();
+  const address = useSyncExternalStore(subscribe, () => window.location.pathname + window.location.search);
   const runtime = useQuery({
     queryKey: ["browser-apps"],
     queryFn: browserApps.list,
@@ -213,7 +210,7 @@ export default function MiniAppsPage(props: {
   if (!session.isSuccess) return <main>
     {session.isPending ? <p role="status">Connecting to Cove…</p> : <>
       <ErrorMessage error={session.error} />
-      <p>Reopen this page from the Cove Launcher to start a browser session. <a href="cove://apps" className="underline">Open in Cove</a></p>
+      <p>Reopen this page from the Cove Launcher to start a browser session. <a href={recoveryDestination(address)} className="underline">Open in Cove</a></p>
     </>}
   </main>;
   if (runtime.data?.enabled) return <BrowserAppsPage {...props} />;

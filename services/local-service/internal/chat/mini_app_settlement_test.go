@@ -3,7 +3,9 @@ package chat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -508,6 +510,11 @@ func TestRuntimeVerifiedPendingResultRecoversAcrossServiceRestart(t *testing.T) 
 	result := DebateBrowserResult{ClaimID: claim, Body: "Retained paid result", Verification: verifiedSettlement("").Verification}
 	result.Verification.Status = persistence.VerificationGateway
 	result.Verification.SignatureKind = "gateway"
+	oversized := result
+	oversized.Verification.Evidence = &persistence.VerificationEvidence{Kind: "test", Raw: map[string]interface{}{"data": strings.Repeat("x", 256<<10)}}
+	if err := service.SettleAppBrowser(t.Context(), input.Instance, input.ID, input.BrowserOwner, oversized); !errors.Is(err, ErrAppVerification) {
+		t.Fatal("oversized verification admitted", err)
+	}
 	if err := service.SettleAppBrowser(t.Context(), input.Instance, input.ID, input.BrowserOwner, result); !errors.Is(err, ErrAppTaskSavePending) {
 		t.Fatal("expected pending save", err)
 	}
@@ -532,5 +539,68 @@ func TestRuntimeVerifiedPendingResultRecoversAcrossServiceRestart(t *testing.T) 
 	accepted, err := restarted.AcknowledgeAppBrowserSettlement(t.Context(), input.Instance, input.ID, input.BrowserOwner, result)
 	if err != nil || !accepted || upstream.calls() != 0 {
 		t.Fatal("receipt lost or inference repeated", accepted, err)
+	}
+}
+
+type blockedRuntimeCancellationStore struct {
+	*persistence.AppRuntimeTasks
+	blocked bool
+}
+
+func (s *blockedRuntimeCancellationStore) FinishAppTask(ctx context.Context, instance, id, state, result, detail string) error {
+	if s.blocked {
+		return errors.New("terminal write unavailable")
+	}
+	return s.AppRuntimeTasks.FinishAppTask(ctx, instance, id, state, result, detail)
+}
+func TestRuntimeDiscardHasSameOutcomeAfterRetryOrRestart(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprint(restart), func(t *testing.T) {
+			core, err := persistence.OpenSQLite(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer core.Close()
+			file := filepath.Join(t.TempDir(), "tasks.sqlite")
+			tasks, err := persistence.OpenAppRuntimeTasks(core, file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { tasks.CloseTasks() }()
+			store := &blockedRuntimeCancellationStore{AppRuntimeTasks: tasks, blocked: true}
+			service := NewService(store, nil, nil)
+			saved := appTaskSettlement{instance: "browser:one", id: "task", fingerprint: "frozen", state: "completed", result: "paid result"}
+			if err := tasks.BeginAppTask(t.Context(), saved.instance, saved.id, saved.fingerprint, "{}"); err != nil {
+				t.Fatal(err)
+			}
+			if err := stageRuntimeSettlement(t.Context(), store, saved); err != nil {
+				t.Fatal(err)
+			}
+			service.appTask.pending = &saved
+			if err := service.DiscardAppTaskResult(t.Context(), saved.instance, saved.id); !errors.Is(err, ErrAppTaskSavePending) {
+				t.Fatal(err)
+			}
+			if service.appTask.pending.state != "cancelled" || service.appTask.pending.result != "" {
+				t.Fatal("discard resurrected completed output")
+			}
+			if restart {
+				if err := tasks.CloseTasks(); err != nil {
+					t.Fatal(err)
+				}
+				tasks, err = persistence.OpenAppRuntimeTasks(core, file)
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				store.blocked = false
+				if err := service.RetryAppTaskSave(t.Context(), saved.instance, saved.id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			row, found, err := tasks.FindAppTask(t.Context(), saved.instance, saved.id)
+			if err != nil || !found || row.State != "cancelled" || row.Result != "" {
+				t.Fatal("inconsistent discard outcome", row, err)
+			}
+		})
 	}
 }

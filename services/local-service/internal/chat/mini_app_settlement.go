@@ -211,6 +211,11 @@ func (s *Service) DiscardAppTaskResult(ctx context.Context, instance, id string)
 	bounded, cancel := context.WithTimeout(ctx, appTaskSaveTimeout)
 	defer cancel()
 	discarded := appTaskSettlement{instance: instance, id: id, fingerprint: task.Fingerprint, state: "cancelled", detail: "The owner discarded this unsaved result."}
+	if runtimeTaskOwner(instance) {
+		// Once explicitly discarded, retries must settle cancellation just as a
+		// restart replays it. Never resurrect the previously completed output.
+		s.appTask.pending = &discarded
+	}
 	if err := stageRuntimeSettlement(bounded, store, discarded); err != nil {
 		return ErrAppTaskSavePending
 	}
