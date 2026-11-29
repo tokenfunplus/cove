@@ -1,4 +1,4 @@
-import { debugPort, debuggerSocket } from "./browser-test-transport.mjs";
+import { debugPort, debuggerSocket, boundedCDP, callBrowserFunction } from "./browser-test-transport.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -68,24 +68,19 @@ try {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     return result.result.value;
   }
-  async function app(expression) {
+  const call = (fn, ...args) => callBrowserFunction(cdp, fn, args);
+  async function app(expression, ...args) {
     const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
     const target = targets.find(value => value.type === "iframe" && value.url.startsWith(launch.address + "/app-assets/"));
     if (!target) throw new Error("App target not ready");
     const child = new WebSocket(debuggerSocket(target.webSocketDebuggerUrl, port));
     try {
       await once(child, "open", { signal: AbortSignal.timeout(5000) });
-      return await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { child.close(); reject(new Error("App browser command timed out")); }, 12000);
-        child.addEventListener("message", ({ data }) => {
-          const message = JSON.parse(data); if (message.id !== 1) return;
-          clearTimeout(timer);
-          if (message.error) reject(new Error(message.error.message));
-          else if (message.result.exceptionDetails) reject(new Error(message.result.exceptionDetails.exception?.description ?? message.result.exceptionDetails.text));
-          else resolve(message.result.result.value);
-        });
-        child.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true, awaitPromise: true } }));
-      });
+      const command = boundedCDP(child);
+      if (typeof expression === "function") return await callBrowserFunction(command, expression, args);
+      const result = await command("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+      return result.result.value;
     } finally { child.close(); }
   }
   async function ready() { await until(() => app("document.getElementById('status')?.textContent === 'Your journal is ready.'"), "App migration/module loading"); }
@@ -128,7 +123,7 @@ try {
   await app("document.getElementById('save').click()");
   await until(() => app("document.querySelectorAll('.history-item').length===1"), "journal save");
   const appHeight = await app("document.documentElement.scrollHeight");
-  await evaluate(`document.getElementById('app').style.height=${JSON.stringify(String(appHeight) + "px")}`);
+  await call(height => { document.getElementById('app').style.height = height + "px"; }, appHeight);
   await snapshot("02-reading-saved");
   check(endpoint ? "Real local model through Chat task lifecycle and trusted per-call review" : "Labelled simulation through Chat task lifecycle");
   await evaluate("document.getElementById('reload').click()"); await ready();
@@ -153,16 +148,16 @@ try {
   assert.equal(await app("document.querySelectorAll('.history-item').length"), 1);
   const stale = await evaluate(`(async()=>{const s=JSON.parse(sessionStorage.getItem('cove.browser-preview'));const r=await fetch('/api/rpc',{method:'POST',headers:{'Content-Type':'application/json','X-Cove-Session-Token':s.token,'X-Cove-CSRF-Token':s.csrf},body:JSON.stringify({generation:1,method:'sql.query',statement:{sql:'SELECT 1'}})});return r.status})()`);
   assert.equal(stale, 409); check("Backup/restore and stale-generation rejection");
-  const survivingTask = await until(async () => { const task = await evaluate(`api('/api/task?id='+${JSON.stringify(survivingTaskID)})`); return task.state !== 'running' && task; }, "model completion after restore", 180000);
+  const survivingTask = await until(async () => { const task = await call(id => api('/api/task?id=' + encodeURIComponent(id)), survivingTaskID); return task.state !== 'running' && task; }, "model completion after restore", 180000);
   assert.equal(survivingTask.state, 'completed', 'Restore discarded admitted model work');
   assert.ok(survivingTask.result.length > 0);
   check("Database restore keeps independently admitted model results");
 
-  assert.equal(await app(`fetch(${JSON.stringify(probeURL)}).then(()=>false,()=>true)`), true);
-  assert.equal(await app(`new Promise(resolve=>{const image=new Image();image.onload=()=>resolve(false);image.onerror=()=>resolve(true);image.src=${JSON.stringify(probeURL)};})`), true);
+  assert.equal(await app(url => fetch(url).then(() => false, () => true), probeURL), true);
+  assert.equal(await app(url => new Promise(resolve => { const image = new Image(); image.onload = () => resolve(false); image.onerror = () => resolve(true); image.src = url; }), probeURL), true);
   await pause(100); assert.equal(outbound, 0);
   check("CSP blocks Fetch and external image egress");
-  await app(`location.href=${JSON.stringify(probeURL)}`).catch(() => {});
+  await app(url => { location.href = url; }, probeURL).catch(() => {});
   await pause(500); assert.equal(outbound, 0); check("Parent frame-src blocks external frame navigation");
   await evaluate("document.getElementById('reload').click()"); await ready();
   await cdp("Emulation.setDeviceMetricsOverride", { width: 480, height: 1100, deviceScaleFactor: 1, mobile: true });
@@ -176,7 +171,7 @@ try {
   await app("document.querySelector('.history-item').click()");
   assert.equal(await app("document.getElementById('interpretationText').textContent"), reading);
   check("Process restart preserves instance SQLite and saved reading");
-  const retained = await evaluate(`api('/api/task?id='+${JSON.stringify(taskID)})`);
+  const retained = await call(id => api('/api/task?id=' + encodeURIComponent(id)), taskID);
   assert.equal(retained.result, reading);
   check("Host-owned model result survives frame closure and process restart");
   const entry = await evaluate("document.getElementById('app').getAttribute('src')");
