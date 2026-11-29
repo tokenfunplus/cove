@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { browserApps } from "@/api/browser-apps";
 import ComposerAppPicker from "./ComposerAppPicker";
 
 const calls = vi.hoisted(() => ({
@@ -17,7 +18,7 @@ afterEach(cleanup);
 test("pending snapshots append to the latest draft and expire when the destination changes", () => {
   const change = vi.fn(),
     close = vi.fn();
-  const props = { surface: "chat" as const, change, close, busy: false };
+  const props = { surface: "panel" as const, change, close, busy: false };
   const ui = render(
     <ComposerAppPicker key="first" {...props} draft="Old draft" />,
   );
@@ -53,4 +54,27 @@ test("pending snapshots append to the latest draft and expire when the destinati
     "Kept while busy\n\nRetried snapshot",
   );
   expect(close).toHaveBeenCalledTimes(2);
+});
+
+test("failed runtime discovery never mounts the retired picker", async () => {
+  const before = calls.attach;
+  const list = vi
+    .spyOn(browserApps, "list")
+    .mockRejectedValue(new Error("offline"));
+  try {
+    render(
+      <ComposerAppPicker
+        draft="Preserve me"
+        surface="chat"
+        busy={false}
+        change={vi.fn()}
+        close={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("status")).toBeTruthy();
+    await screen.findByRole("alert");
+    expect(calls.attach).toBe(before);
+  } finally {
+    list.mockRestore();
+  }
 });

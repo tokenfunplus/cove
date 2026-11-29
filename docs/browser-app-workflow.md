@@ -1,0 +1,136 @@
+# Browser App author workflow
+
+The primary acceptance is a new personal App authored from CoveWeb's public
+prompt, without changes to Cove business logic. Browser Apps require the current
+development build; this document does not claim that the public Mac release or
+production CoveWeb has been updated.
+
+## Author and install
+
+1. Open CoveWeb `/build` and copy the prompt. Its Markdown URL must use that
+   deployment's own origin, including on preview deployments.
+2. Give the prompt and an idea to a fresh coding assistant. It reads the public
+   browser author guide and produces a folder containing `manifest.json`, an
+   HTML entry and local resources. It needs no host source checkout.
+3. With a terminal, run `coveapp validate APP_DIRECTORY`,
+   `coveapp dev APP_DIRECTORY`, and `coveapp pack APP_DIRECTORY APP.coveapp`.
+   Keep output packages outside their source directory. Without a terminal,
+   request the complete folder from the assistant instead.
+4. In Cove, open Mini Apps and choose Import app or Import folder. Review the
+   local author identity and optional access, then click Install app. Each copy
+   receives an independent local database. External AI is off by default.
+5. Use the App and reopen it. Ordinary edits save through its own UI without a
+   host confirmation for each write. A standalone Add to Chat appends to this
+   window's empty, ungrouped New chat draft, preserving its existing text and
+   attachments. Other unsent conversations block the handoff; open the App from
+   that composer instead. In the Chat picker, both SDK additions and selected action results go to the opening
+   composer. Nothing sends automatically.
+6. Ask the assistant for a revision. It increases the version and appends SQL
+   migration steps without editing the old steps. Reimport the new package,
+   select the existing copy, and choose Back up & update. The copy identity and
+   data remain; stale pages must refresh. Exact reimports do not update data.
+7. App settings provides database/package export, database import, previous-version
+   recovery, optional grants and saved AI outcomes. Import a database with its
+   matching App version. Restore clears optional permissions and advances the
+   generation. Deleting a copy removes its database and backups, not another
+   copy's data.
+
+## Independent experiment, 2026-11-29
+
+A fresh independent Agent received only the public prompt/guide URL, the public
+CLI binary and a private output directory. It was explicitly prohibited from
+reading Cove or CoveWeb implementation source. The idea was **Focus Desk**:
+three-column tasks, a timestamp-based focus timer, session reflections and a
+weekly visual summary. AI inference is optional and was not needed by this App.
+
+The Agent produced 1.0.0 and 1.1.0. The second release adds labels and a filter
+through an appended migration. It tested task creation, menu movement, drag/drop,
+timer persistence across preview restarts, notes, sessions and narrow layout.
+Public-kit testing exposed an old-format pack check and an incomplete preview
+SDK; both host/tool issues were fixed and the Agent revalidated and repacked.
+Native form navigation is disabled by the sandbox, so the guide now explains
+explicit button handlers or preventing form submission. This was an iterative
+build/test/repair experiment, not a claim of flawless first-attempt generation.
+
+The coordinator then checked the normal Local Service in an isolated temporary
+data directory, rather than treating the developer preview as installation:
+
+- CoveWeb Copy prompt uses the current origin.
+- Package review starts with optional permissions unselected.
+- Installation, custom UI startup, task/note/session saving and reopening work.
+- 1.0.0 to 1.1.0 updates the original copy and retains its data.
+- The opaque App cannot read parent/session storage.
+- App reference text reaches an unsent Chat draft.
+- Manual Chat read results can be selected and attached; a separate write action
+  creates a task visible in the App.
+- Folder import creates an independent copy. Database export/import restores its
+  content through a new generation; deleting that copy leaves the original intact.
+
+The default browser harness uses a labelled local catalog fixture and performs
+no inference. An optional acceptance run uses a real, keyless local compatible
+endpoint with `COVE_TEST_MODEL_ENDPOINT`, and includes the unpublished Japanese
+Review Book from `COVE_APP_REVIEW_BOOK_DIR`. On 2026-11-29 this expanded run passed
+25 checks through the normal Local Service, including real Qwen question
+generation, editing a candidate before saving, review scheduling and reopening,
+three selected due questions, and a separate Chat write. It also checked that
+App database restore and standalone reference handoff preserve the existing
+unsent Chat draft. Pocket Tarot was then installed from its folder package in the
+same normal service: eight draws varied and contained no duplicate cards,
+individual flips and horizontal layout worked, a reviewed real-model request
+rendered below the cards, and SQLite journal save/reopen restored the exact
+cards and output. No App-specific host code was added. Model transport success does not guarantee correct answers;
+candidates remain editable and require review. Repeated runs also produced weak
+questions and incorrect Japanese spelling. The example proves integration, not
+model-quality acceptance. A separate Chinese-question Tarot probe also observed
+an English response from the small model; Chinese-answer quality is still open.
+This is local compatible endpoint evidence, not managed-model or HTTPS cloud-model acceptance. Screenshots,
+packages and the independent report are local artifacts under `.artifacts/browser-author/`; they are not committed media.
+
+## Verification and remaining release work
+
+Run `make check`, the Go race suite, Web/contract/script tests, and CoveWeb
+`test:apps`, `check` and `build`. Build web assets before compiling a runnable
+Local Service. Always use a temporary `COVE_DATA_DIR` for acceptance.
+
+Chrome is exercised by this author/install experiment. Safari WebDriver session
+creation was attempted but blocked because Allow remote automation is disabled
+in Safari settings; Safari acceptance remains open. Native deferred capabilities
+and live cloud-model acceptance are not implied.
+The separate runtime Spike has its own real loopback-model evidence, which does
+not establish this App's model quality. The five deferred capabilities in the
+refactor plan remain deferred.
+
+The normal Local Service retires the declarative endpoints. Legacy fixture
+source/tests and old unpublished schema tables remain for a separate removal
+pass; ordinary Chat databases are not reset. Official browser Apps, public
+production deployment and signed distribution are separate release work. Old
+public package downloads are withdrawn in the CoveWeb source during transition.
+
+The repeatable coordinator harness is `scripts/test-browser-app-author-flow.mjs`.
+Place the independently authored folders/packages under
+`.artifacts/browser-author/author/`, build the normal service to
+`.artifacts/browser-author/cove-local-service`, and set `COVEWEB_APP_AUTHOR_URL`
+to the running local website. The harness starts its own temporary service and
+headless Chrome profile; it never opens the user's normal data directory.
+
+## Review fixes verified in the expanded run
+
+The forwarding transport rejects reserved or unknown operation fields and boxed
+operation names before HTTP dispatch; legitimate SQL and reviewed AI still work.
+Failed consecutive upgrades retain the last working code/database recovery pair
+across restarts. Host AI history retains up to 30 terminal outcomes per copy for
+seven days after completion, leaves unsettled work intact, and is removed with
+the App. Startup reconciliation removes history left by previously deleted
+copies. These lifecycle cases also have Go regression coverage.
+
+Required unchecked boolean inputs submit false. Runtime discovery failures show
+an explicit retry/error rather than falling through to the retired interface.
+CoveWeb's guide link and copied prompt both use the current origin, and its
+sitemap excludes withdrawn App listings. Source examples are not public releases.
+
+CI runs `COVE_BROWSER_SCENARIO=browser-apps` against the normal service for a
+synthetic custom interface, data-preserving update, opaque-frame isolation,
+standalone Chat draft and manual action. The portable
+`scripts/test-browser-app-installation.mjs LOCAL_SERVICE` also checks the packaged
+service on macOS. Retired DSL browser/native acceptance scenarios are no longer
+release gates; native capabilities deferred in this iteration remain unverified.

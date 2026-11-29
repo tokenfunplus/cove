@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/appcatalog"
 	"github.com/tokenfunplus/cove/services/local-service/internal/miniapps"
@@ -17,7 +20,15 @@ import (
 //go:embed starter.coveapp
 var starter []byte
 
-const usage = `Usage:
+const usage = `Browser Apps:
+  coveapp validate DIRECTORY_OR_PACKAGE
+  coveapp dev DIRECTORY [--data-dir EMPTY_PREVIEW_DIRECTORY] [--model-endpoint LOOPBACK_URL]
+  coveapp pack DIRECTORY OUTPUT.coveapp
+
+Browser Apps use manifest.json and packaged HTML/CSS/JavaScript. A folder can
+also be imported directly in Cove. AI is disabled in dev unless explicitly selected.
+
+Legacy declarative fixture commands (not browser Apps):
   coveapp init PUBLISHER APP OUTPUT.json
   coveapp validate SOURCE
   coveapp preview SOURCE [--browser [--fixture SCENARIO.json] [--allow blobs.import] [--model-endpoint LOOPBACK_URL]]
@@ -39,6 +50,52 @@ func run(args []string, out io.Writer) error {
 		_, err := fmt.Fprintln(out, usage)
 		return err
 	}
+	if args[0] == "dev" {
+		if len(args) < 2 {
+			return errors.New("Usage: coveapp dev DIRECTORY [options]")
+		}
+		return appruntime.RunDev(append([]string{"--app-dir", args[1]}, args[2:]...))
+	}
+	if (args[0] == "validate" || args[0] == "pack") && len(args) >= 2 {
+		info, statErr := os.Stat(args[1])
+		isBrowser := statErr == nil && info.IsDir()
+		var pkg *appruntime.Package
+		var err error
+		if isBrowser {
+			pkg, err = appruntime.LoadDirectory(args[1])
+		} else if statErr == nil {
+			raw, readErr := os.ReadFile(args[1])
+			if readErr == nil && bytes.HasPrefix(raw, []byte("PK")) {
+				isBrowser = true
+				pkg, err = appruntime.ReadArchive(raw)
+			}
+		}
+		if isBrowser {
+			if err != nil {
+				return err
+			}
+			if args[0] == "validate" {
+				_, err = fmt.Fprintf(out, "%s/%s %s is valid (%d resources)\n", pkg.Manifest.Publisher, pkg.Manifest.App, pkg.Manifest.Version, len(pkg.Files))
+				return err
+			}
+			if len(args) != 3 {
+				return errors.New("Usage: coveapp pack DIRECTORY OUTPUT.coveapp")
+			}
+			dest, _ := filepath.Abs(args[2])
+			src, _ := filepath.Abs(args[1])
+			if info.IsDir() {
+				if rel, e := filepath.Rel(src, dest); e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					return errors.New("write the package outside its source directory")
+				}
+			}
+			raw, err := pkg.Archive()
+			if err != nil {
+				return err
+			}
+			return writePackage(args[2], raw)
+		}
+	}
+
 	switch args[0] {
 	case "init":
 		if len(args) != 4 {
@@ -120,7 +177,11 @@ func readBounded(path string) ([]byte, error) {
 }
 
 func writePackage(path string, source []byte) error {
-	if _, err := miniapps.Validate(source); err != nil {
+	if bytes.HasPrefix(source, []byte("PK")) {
+		if _, err := appruntime.ReadArchive(source); err != nil {
+			return err
+		}
+	} else if _, err := miniapps.Validate(source); err != nil {
 		return err
 	}
 	output, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

@@ -1,5 +1,10 @@
 # Develop a Cove Mini App
 
+> Authoring transition: this guide describes the current declarative runtime.
+> An App-owned HTML runtime is in developer validation. Pause new App projects
+> until its public author kit is ready; experimental packages do not install in
+> the current release. Existing declarative Apps continue to use this guide.
+
 A Mini App is an installable package with its own data, actions and views.
 The Japanese Review Book uses the same due-date query in the app and in Chat.
 Reading Inbox uses a different rule that hides deferred and archived reading.

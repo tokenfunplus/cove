@@ -1,0 +1,195 @@
+// Package appruntime implements App-owned browser interfaces and their local
+// installation, author tools and host capability admission.
+package appruntime
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+const Format = "cove.browser-app/1"
+const maxPackageBytes = 32 << 20
+const maxPackageFiles = 512
+
+var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
+var version = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`)
+
+type Manifest struct {
+	Format       string   `json:"format"`
+	Publisher    string   `json:"publisher"`
+	App          string   `json:"app"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description,omitempty"`
+	Icon         string   `json:"icon,omitempty"`
+	Actions      []Action `json:"actions,omitempty"`
+	Version      string   `json:"version"`
+	Entry        string   `json:"entry"`
+	Capabilities []string `json:"capabilities"`
+}
+
+type Package struct {
+	Manifest   Manifest
+	Files      map[string][]byte
+	ResourceID string
+}
+
+func opaqueID() string {
+	var b [24]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic("secure random unavailable")
+	}
+	return hex.EncodeToString(b[:])
+}
+
+func safeResource(name string) bool {
+	return name != "" && fs.ValidPath(name) && !strings.ContainsAny(name, "\\\x00:?#") && !strings.HasPrefix(name, ".") && !strings.Contains(name, "/.")
+}
+
+func decodeStrict(raw []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return errors.New("one JSON value is required")
+	}
+	return nil
+}
+
+// LoadDirectory takes an immutable in-memory snapshot. It does not serve files
+// from a mutable author directory or follow symlinks into the user's machine.
+func LoadDirectory(root string) (*Package, error) {
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(absolute)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("select a real app directory")
+	}
+	pkg := &Package{Files: map[string][]byte{}, ResourceID: opaqueID()}
+	total := 0
+	err = filepath.WalkDir(absolute, func(file string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if file == absolute {
+			return nil
+		}
+		relative, err := filepath.Rel(absolute, file)
+		if err != nil {
+			return err
+		}
+		name := filepath.ToSlash(relative)
+		if !safeResource(name) || entry.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("unsafe app resource %q", name)
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("app resources must be regular files")
+		}
+		if len(pkg.Files) >= maxPackageFiles || info.Size() > maxPackageBytes-int64(total) {
+			return errors.New("app package exceeds file or size limit")
+		}
+		switch strings.ToLower(path.Ext(name)) {
+		case ".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff", ".woff2", ".txt", ".md":
+		default:
+			return fmt.Errorf("unsupported app resource type %q", name)
+		}
+		fileHandle, err := os.Open(file)
+		if err != nil {
+			return err
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(fileHandle, int64(maxPackageBytes-total)+1))
+		closeErr := fileHandle.Close()
+		if readErr != nil {
+			return readErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		total += len(raw)
+		if total > maxPackageBytes {
+			return errors.New("app package exceeds expanded size limit")
+		}
+		pkg.Files[name] = raw
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return validatePackage(pkg)
+}
+
+func validatePackage(pkg *Package) (*Package, error) {
+	for name, raw := range pkg.Files {
+		if path.Ext(name) == ".html" && regexp.MustCompile(`(?i)<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["']?(?:https?:|//)`).Match(raw) {
+			return nil, fmt.Errorf("%s loads remote code or styles; bundle dependencies locally instead of using a CDN", name)
+		}
+		switch strings.ToLower(path.Ext(name)) {
+		case ".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff", ".woff2", ".txt", ".md":
+		default:
+			return nil, fmt.Errorf("unsupported app resource type %q", name)
+		}
+	}
+	if err := decodeStrict(pkg.Files["manifest.json"], &pkg.Manifest); err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
+	m := pkg.Manifest
+	if m.Format != Format || !identifier.MatchString(m.Publisher) || !identifier.MatchString(m.App) || !version.MatchString(m.Version) || len(m.Name) == 0 || utf8.RuneCountInString(m.Name) > 120 || !safeResource(m.Entry) || path.Ext(m.Entry) != ".html" {
+		return nil, errors.New("invalid browser App manifest")
+	}
+	if _, ok := pkg.Files[m.Entry]; !ok {
+		return nil, errors.New("app entry is missing")
+	}
+	for _, capability := range m.Capabilities {
+		if capability != "ai.generate" && capability != "chat.attach" {
+			return nil, errors.New("unsupported app capability")
+		}
+	}
+	if m.Icon != "" {
+		if !safeResource(m.Icon) {
+			return nil, errors.New("invalid app icon")
+		}
+		if _, ok := pkg.Files[m.Icon]; !ok {
+			return nil, errors.New("app icon is missing")
+		}
+	}
+	if len(m.Description) > 2048 || len(m.Actions) > 24 {
+		return nil, errors.New("app metadata is too large")
+	}
+	names := map[string]bool{}
+	for _, action := range m.Actions {
+		if names[action.Name] {
+			return nil, errors.New("duplicate action name")
+		}
+		names[action.Name] = true
+		if err := ValidateAction(action); err != nil {
+			return nil, err
+		}
+	}
+	return pkg, nil
+}

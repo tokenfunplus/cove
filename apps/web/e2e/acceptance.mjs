@@ -1,3 +1,4 @@
+import { runBrowserAppsAcceptance } from "./browser-apps.mjs";
 import { miniAppFixtures, fixtureInstaller } from "./mini-app-fixtures.mjs";
 import { runMiniAppTurn } from "./mini-app-turn.mjs";
 import { runMiniAppDialogs } from "./mini-app-dialogs.mjs";
@@ -727,7 +728,12 @@ try {
     );
     await cdp("Input.insertText", { text: value });
   }
-  if (process.env.COVE_BROWSER_SCENARIO === "mini-app-scroll-history") {
+  if (process.env.COVE_BROWSER_SCENARIO === "browser-apps") {
+    await runBrowserAppsAcceptance({api,cdp,evaluate,until,click,snapshot,loadPage,origin,headers,debugURL:tab.webSocketDebuggerUrl.replace(/^ws:/,"http:")});
+    assert.equal(exceptions.length,0);
+    socket.close();
+    console.log("Browser App installation, custom UI, migration and Chat acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "mini-app-scroll-history") {
     await runMiniAppScrollHistory({packageFixtures,installPackageFixture,api,cdp,evaluate,until,click,fill,loadPage,origin,snapshot});
     assert.equal(exceptions.length, 0);
     socket.close();

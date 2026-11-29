@@ -1,0 +1,383 @@
+package appruntime
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
+)
+
+// Service coordinates local installation and admission. Persistence owns files
+// and SQL; Chat continues to own all model execution and settlement.
+type Service struct {
+	Store     *persistence.BrowserApps
+	Tasks     *persistence.AppRuntimeTasks
+	Chat      *chat.Service
+	Providers *providerconfig.Service
+	mu        sync.Mutex
+	previews  map[string]packagePreview
+}
+type packagePreview struct {
+	owner   string
+	pkg     *Package
+	expires time.Time
+}
+type Installed struct {
+	persistence.BrowserInstance
+	Manifest Manifest `json:"manifest"`
+}
+type Preview struct {
+	ID       string      `json:"id"`
+	Manifest Manifest    `json:"manifest"`
+	Matches  []Installed `json:"matches"`
+}
+
+func New(store *persistence.BrowserApps, tasks *persistence.AppRuntimeTasks, model *chat.Service, providers *providerconfig.Service) *Service {
+	return &Service{Store: store, Tasks: tasks, Chat: model, Providers: providers, previews: map[string]packagePreview{}}
+}
+func (s *Service) Describe(row persistence.BrowserInstance) (Installed, error) {
+	release, err := s.Store.Release(row.ReleaseID)
+	if err != nil {
+		return Installed{}, err
+	}
+	var manifest Manifest
+	err = decodeStrict(release.Manifest, &manifest)
+	return Installed{row, manifest}, err
+}
+func (s *Service) List() ([]Installed, error) {
+	rows := []Installed{}
+	for _, row := range s.Store.List() {
+		item, err := s.Describe(row)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, item)
+	}
+	return rows, nil
+}
+func (s *Service) Preview(owner string, pkg *Package) (Preview, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for id, item := range s.previews {
+		if now.After(item.expires) {
+			delete(s.previews, id)
+		}
+	}
+	if len(s.previews) >= 8 {
+		return Preview{}, errors.New("too many pending imports; finish an import or wait ten minutes")
+	}
+	id := opaqueID()
+	s.previews[id] = packagePreview{owner, pkg, now.Add(10 * time.Minute)}
+	out := Preview{ID: id, Manifest: pkg.Manifest, Matches: []Installed{}}
+	rows, err := s.List()
+	if err != nil {
+		return out, err
+	}
+	for _, row := range rows {
+		if row.Manifest.Publisher == pkg.Manifest.Publisher && row.Manifest.App == pkg.Manifest.App {
+			out.Matches = append(out.Matches, row)
+		}
+	}
+	return out, nil
+}
+func newer(next, old string) bool {
+	a, b := strings.Split(next, "."), strings.Split(old, ".")
+	for i := range 3 {
+		av, _ := strconv.ParseUint(a[i], 10, 32)
+		bv, _ := strconv.ParseUint(b[i], 10, 32)
+		if av != bv {
+			return av > bv
+		}
+	}
+	return false
+}
+func validGrants(manifest Manifest, grants []string) error {
+	seen := map[string]bool{}
+	for _, grant := range grants {
+		if seen[grant] || !slices.Contains(manifest.Capabilities, grant) {
+			return errors.New("grant was not requested by this app")
+		}
+		seen[grant] = true
+	}
+	return nil
+}
+func (s *Service) Install(ctx context.Context, owner, preview, target, name string, grants []string) (Installed, error) {
+	s.Store.Changes.Lock()
+	defer s.Store.Changes.Unlock()
+	s.mu.Lock()
+	pending, ok := s.previews[preview]
+	s.mu.Unlock()
+	if !ok || pending.owner != owner || time.Now().After(pending.expires) {
+		return Installed{}, errors.New("import preview expired; choose the package again")
+	}
+	pkg := pending.pkg
+	if err := validGrants(pkg.Manifest, grants); err != nil {
+		return Installed{}, err
+	}
+	if strings.TrimSpace(name) == "" {
+		name = pkg.Manifest.Name
+	}
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 120 {
+		return Installed{}, errors.New("choose an app copy name up to 120 characters")
+	}
+	if target != "" {
+		row, err := s.Store.Instance(target)
+		if err != nil {
+			return Installed{}, err
+		}
+		old, err := s.Describe(row)
+		if err != nil {
+			return Installed{}, err
+		}
+		if old.Manifest.Publisher != pkg.Manifest.Publisher || old.Manifest.App != pkg.Manifest.App {
+			return Installed{}, errors.New("choose a copy of this app")
+		}
+		if pkg.Manifest.Version == old.Manifest.Version {
+			release, err := s.Store.Release(row.ReleaseID)
+			if err != nil {
+				return Installed{}, err
+			}
+			if release.Digest != pkg.Digest() {
+				return Installed{}, errors.New("this version has different contents; increase the app version")
+			}
+			s.mu.Lock()
+			delete(s.previews, preview)
+			s.mu.Unlock()
+			return old, nil
+		}
+		if !newer(pkg.Manifest.Version, old.Manifest.Version) {
+			return Installed{}, errors.New("updates must increase the version; restore a backup to recover an older version")
+		}
+	}
+	raw, _ := json.Marshal(pkg.Manifest)
+	release, err := s.Store.SaveRelease(persistence.BrowserRelease{Publisher: pkg.Manifest.Publisher, App: pkg.Manifest.App, Version: pkg.Manifest.Version, Digest: pkg.Digest(), Manifest: raw}, pkg.Files)
+	if err != nil {
+		return Installed{}, err
+	}
+	var row persistence.BrowserInstance
+	if target == "" {
+		row, err = s.Store.Create(release.ID, name, grants)
+	} else {
+		row, err = s.Store.Upgrade(ctx, target, release.ID, grants)
+	}
+	if err != nil {
+		return Installed{}, err
+	}
+	s.mu.Lock()
+	delete(s.previews, preview)
+	s.mu.Unlock()
+	return s.Describe(row)
+}
+func (s *Service) Configure(id string, revision uint64, name string, enabled bool, grants []string, cloud bool, providerID, modelID string) (Installed, error) {
+	s.Store.Changes.Lock()
+	defer s.Store.Changes.Unlock()
+	row, err := s.Store.Instance(id)
+	if err != nil {
+		return Installed{}, err
+	}
+	app, err := s.Describe(row)
+	if err != nil {
+		return Installed{}, err
+	}
+	if err = validGrants(app.Manifest, grants); err != nil {
+		return Installed{}, err
+	}
+	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 120 {
+		return Installed{}, errors.New("choose a name up to 120 characters")
+	}
+	row.Name = name
+	row.Enabled = enabled
+	row.Grants = grants
+	row.CloudEnabled = cloud
+	row.ProviderID = providerID
+	row.ModelID = modelID
+	row, err = s.Store.Configure(row, revision)
+	if err != nil {
+		return Installed{}, err
+	}
+	return s.Describe(row)
+}
+func (s *Service) Check(id string, generation uint64, capability string) (Installed, error) {
+	row, err := s.Store.Instance(id)
+	if err != nil {
+		return Installed{}, err
+	}
+	if row.Generation != generation {
+		return Installed{}, persistence.ErrAppGeneration
+	}
+	if !row.Enabled {
+		return Installed{}, persistence.ErrBrowserAppDisabled
+	}
+	app, err := s.Describe(row)
+	if err != nil {
+		return Installed{}, err
+	}
+	if capability != "" && (!HasCapability(app.Manifest, capability) || !slices.Contains(row.Grants, capability)) {
+		return Installed{}, fmt.Errorf("allow %s in this app's settings", capability)
+	}
+	return app, nil
+}
+
+type Request struct {
+	Generation  uint64                          `json:"generation"`
+	Method      string                          `json:"method"`
+	Statement   persistence.AppSQLStatement     `json:"statement,omitempty"`
+	Statements  []persistence.AppSQLStatement   `json:"statements,omitempty"`
+	Steps       [][]persistence.AppSQLStatement `json:"steps,omitempty"`
+	Prompt      string                          `json:"prompt,omitempty"`
+	ID          string                          `json:"id,omitempty"`
+	Approved    bool                            `json:"approved,omitempty"`
+	Destination string                          `json:"destination,omitempty"`
+}
+
+func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, error) {
+	if in.Method == "ai.generate" {
+		return s.generate(ctx, owner, id, in)
+	}
+	// Admission and SQL execution share the lifecycle fence. A deleted or upgraded
+	// copy cannot continue through a previously obtained database pointer.
+	s.Store.Changes.Lock()
+	defer s.Store.Changes.Unlock()
+	if _, err := s.Check(id, in.Generation, ""); err != nil {
+		return nil, err
+	}
+	if in.Method == "chat.attach" {
+		_, err := s.Check(id, in.Generation, "chat.attach")
+		return map[string]bool{"ok": err == nil}, err
+	}
+	db, err := s.Store.Database(id, in.Generation, in.Method != "sql.migrate")
+	if err != nil {
+		return nil, err
+	}
+	switch in.Method {
+	case "sql.query", "sql.execute":
+		return db.SQL(ctx, in.Generation, in.Statement, in.Method == "sql.query")
+	case "sql.transaction":
+		err = db.Transaction(ctx, in.Generation, in.Statements)
+		return map[string]bool{"ok": err == nil}, err
+	case "sql.migrate":
+		value, err := db.Migrate(ctx, in.Generation, in.Steps)
+		if err == nil {
+			err = s.Store.MarkReady(id, in.Generation)
+		}
+		return value, err
+	case "ai.cancel":
+		s.Chat.StopAppTask("browser:"+id, "")
+		return map[string]bool{"ok": true}, nil
+	default:
+		return nil, errors.New("unsupported app operation")
+	}
+}
+func (s *Service) generate(ctx context.Context, owner, id string, in Request) (any, error) {
+	app, err := s.Check(id, in.Generation, "ai.generate")
+	if err != nil {
+		return nil, err
+	}
+	if s.Chat == nil || s.Providers == nil || s.Tasks == nil {
+		return nil, errors.New("model execution unavailable")
+	}
+	if len(in.Prompt) == 0 || len(in.Prompt) > 32<<10 || len(in.ID) < 16 || len(in.ID) > 80 {
+		return nil, errors.New("invalid model request")
+	}
+	profile, _, err := s.Providers.Resolve(ctx, app.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	local := profile.ID == "cove-local" // Managed local identity is checked by Chat too.
+	if !local && (!app.CloudEnabled || !in.Approved || in.Destination != profile.Endpoint) {
+		return nil, errors.New("review and approve this model destination in Cove")
+	}
+	frozen, _ := json.Marshal(map[string]any{"prompt": in.Prompt, "provider": profile.ID, "model": app.ModelID, "destination": profile.Endpoint})
+	fingerprint := sha256.Sum256(frozen)
+	return s.Chat.StartAppTask(ctx, chat.AppTaskInput{InstanceChanges: &s.Store.Changes, BrowserOwner: owner, Instance: "browser:" + id, ID: in.ID, Fingerprint: hex.EncodeToString(fingerprint[:]), Request: string(frozen), Prompt: in.Prompt, ProviderID: profile.ID, ModelID: app.ModelID, Destination: profile.Endpoint, LocalOnly: local}, func() error {
+		current, err := s.Check(id, in.Generation, "ai.generate")
+		if err != nil {
+			return err
+		}
+		if current.ProviderID != app.ProviderID || current.ModelID != app.ModelID || (!local && !current.CloudEnabled) {
+			return errors.New("model access changed; review the destination again")
+		}
+		return nil
+	})
+}
+func (s *Service) Package(releaseID string) (*Package, error) {
+	dir, err := s.Store.ReleaseDirectory(releaseID)
+	if err != nil {
+		return nil, err
+	}
+	pkg, err := LoadDirectory(dir)
+	if err == nil {
+		pkg.ResourceID = releaseID
+	}
+	return pkg, err
+}
+func (s *Service) Export(id string) ([]byte, error) {
+	row, err := s.Store.Instance(id)
+	if err != nil {
+		return nil, err
+	}
+	pkg, err := s.Package(row.ReleaseID)
+	if err != nil {
+		return nil, err
+	}
+	return pkg.Archive()
+}
+
+// Resource bytes are read only from an already validated immutable release.
+func (s *Service) Resource(releaseID, name string) ([]byte, error) {
+	if !safeResource(name) || name == "manifest.json" {
+		return nil, os.ErrNotExist
+	}
+	dir, err := s.Store.ReleaseDirectory(releaseID)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(dir + "/" + name)
+}
+
+// Delete cancels and settles in Chat before removing host-owned task data and
+// the instance files. The lifecycle fence rejects a concurrent new admission.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	s.Store.Changes.Lock()
+	defer s.Store.Changes.Unlock()
+	if _, err := s.Store.Instance(id); err != nil {
+		return err
+	}
+	owner := "browser:" + id
+	if s.Chat != nil {
+		s.Chat.StopAppTask(owner, "")
+	}
+	if s.Tasks != nil {
+		rows, err := s.Tasks.ListRuntimeTasks(ctx, owner)
+		if err != nil {
+			return err
+		}
+		if s.Chat != nil {
+			for _, row := range rows {
+				if s.Chat.ProjectAppTask(owner, row).PendingSave {
+					if err = s.Chat.DiscardAppTaskResult(ctx, owner, row.ID); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if err = s.Tasks.DeleteRuntimeTasks(ctx, owner); err != nil {
+			return err
+		}
+	}
+	return s.Store.Delete(id)
+}

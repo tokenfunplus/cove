@@ -21,8 +21,8 @@ export function runVerifiedAppTask(
   loadTransport?: () => Promise<SecureInferenceTransport>,
 ) {
   const base =
-    "/api/mini-apps/instances/" +
-    encodeURIComponent(instance) +
+    (instance.startsWith("browser:")?"/api/browser-apps/instances/":"/api/mini-apps/instances/") +
+    encodeURIComponent(instance.startsWith("browser:")?instance.slice(8):instance) +
     "/tasks/" +
     encodeURIComponent(task) +
     "/browser/";

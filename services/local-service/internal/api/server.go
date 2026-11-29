@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/tokenfunplus/cove/services/local-service/internal/appcatalog"
+	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 	"github.com/tokenfunplus/cove/services/local-service/internal/miniapps"
 	"io"
 	"mime"
@@ -35,6 +36,7 @@ import (
 const maxNvidiaEvidenceBytes = 2 << 20
 
 type Config struct {
+	BrowserApps     *appruntime.Service
 	AppCatalog      *appcatalog.Directory
 	SearchService   *websearch.Service
 	DownloadNetwork *downloadnetwork.Service
@@ -52,20 +54,21 @@ type Config struct {
 }
 
 type Server struct {
-	apps            *miniapps.Service
-	appStore        *persistence.SQLiteStore
-	files           appFileBroker
-	catalog         *appcatalog.Directory
-	searchService   *websearch.Service
-	downloadNetwork *downloadnetwork.Service
-	security        *localsecurity.Manager
-	controlToken    string
-	shutdown        func()
-	settings        persistence.SettingsStore
-	chat            chat.Chat
-	providerSetup   *providerconfig.Service
-	nearAIProxy     *provider.NearAIProxy
-	nvidiaNRASProxy *provider.NvidiaNRASProxy
+	browserAppsRuntime *appruntime.Service
+	apps               *miniapps.Service
+	appStore           *persistence.SQLiteStore
+	files              appFileBroker
+	catalog            *appcatalog.Directory
+	searchService      *websearch.Service
+	downloadNetwork    *downloadnetwork.Service
+	security           *localsecurity.Manager
+	controlToken       string
+	shutdown           func()
+	settings           persistence.SettingsStore
+	chat               chat.Chat
+	providerSetup      *providerconfig.Service
+	nearAIProxy        *provider.NearAIProxy
+	nvidiaNRASProxy    *provider.NvidiaNRASProxy
 }
 
 type ErrorEnvelope struct {
@@ -105,22 +108,23 @@ func NewServer(config Config) *Server {
 	}
 	appStore, _ := config.Store.(*persistence.SQLiteStore)
 	var apps *miniapps.Service
-	if appStore != nil {
+	if appStore != nil && config.BrowserApps == nil {
 		apps = miniapps.New(appStore)
-		if chatHost, ok := chatService.(*chat.Service); ok {
+		if chatHost, ok := chatService.(*chat.Service); ok && config.BrowserApps == nil {
 			chatHost.SetAppActions(apps)
 		}
 	}
 	if config.AppCatalog == nil {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
-	return &Server{apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	browserSession := server.security.RequireBrowserSession(server.writeSecurityError)
 	server.miniAppRoutes(mux, browserSession)
+	server.browserAppRoutes(mux, browserSession)
 	mux.HandleFunc("GET /launch", server.launch)
 	mux.Handle("GET /api/session", browserSession(http.HandlerFunc(server.session)))
 	mux.HandleFunc("GET /api/health", server.health)
@@ -324,7 +328,10 @@ func (server *Server) launch(writer http.ResponseWriter, request *http.Request) 
 func (server *Server) session(writer http.ResponseWriter, request *http.Request) {
 	session, _ := localsecurity.SessionFromRequest(request)
 	response := map[string]any{"csrf_token": session.CSRFToken}
-	if server.apps != nil {
+	if server.browserAppsRuntime != nil {
+		response["has_mini_apps"] = len(server.browserAppsRuntime.Store.List()) > 0
+	}
+	if server.apps != nil && server.browserAppsRuntime == nil {
 		instances, err := server.apps.Instances(request.Context())
 		if err == nil {
 			response["has_mini_apps"] = len(instances) > 0

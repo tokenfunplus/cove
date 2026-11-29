@@ -1,0 +1,65 @@
+# Run App-owned Mini App interfaces
+
+Date: 2026-11-29
+
+Mini Apps carry HTML, CSS, JavaScript and packaged resources, rendered in an
+opaque-origin sandbox. Application code owns layout, state and business rules.
+Cove owns instance identity, permissions, SQLite access and model lifecycles.
+This replaces the declarative UI/operation direction in
+[ADR 0073](0073-host-declarative-mini-apps-on-the-mac.md).
+
+The normal Local Service now initializes the browser runtime and its installed
+App surface. The separate developer preview uses temporary data and the same
+package/SQL/SDK implementation. Core Chat schema migrations remain unchanged.
+The old declarative API is retired in the normal service; its source fixtures
+and tests remain for a separate removal pass. This is not a parallel product
+runtime.
+See the [implementation plan](../mini-app-runtime-refactor-plan.md).
+
+## Execution and trust
+
+Use both iframe sandbox attributes and a CSP sandbox response header, including
+when App URLs open directly. App code receives no Cove session credentials or
+Provider Keys. A trusted shell checks the sending frame and binds the instance;
+Go validates the capability and arguments. Package resources use private,
+release-scoped paths with narrowly scoped CORS. External requests and resources
+are blocked where browser controls permit. WebRTC and browser availability
+remain known limits; imported code is explicitly trusted, not malware-isolated.
+
+The initial runtime has no server-side JavaScript, hidden command executor,
+background scheduling or App network grant. Manual Chat actions execute
+in a visible App frame. Flat action inputs and fixed text/item-list results
+keep host rendering bounded. Result attachment and App SDK attachment share the
+same opener-bound draft destination.
+
+## Storage and models
+
+Each instance has an independent SQLite file. A separate App driver and pinned
+connections apply limits without changing the core driver. Atomic migration
+batches read and advance user_version inside BEGIN IMMEDIATE. A host generation
+invalidates stale pages on import, restore and update. Ordinary writes are not
+automatically retried. Conservative SQL validation is a trusted-code guardrail,
+not an authorizer-based SQL sandbox.
+
+Persistence owns consistent backups and instance data. Updates take a backup;
+normal downgrades are rejected. A pending upgrade does not replace the last
+recovery pair until its startup migration succeeds, including across restarts.
+Explicit recovery pairs old code with matching old data. Model tasks use Chat's
+existing lifecycle, admission and frozen target policy, with credentials outside the frame and retained completion results.
+
+## P0 evidence and cutover
+
+The Spike must demonstrate the full Tarot interaction, persistence, migration,
+backup/restore and an AI request, plus the five baseline checks in the plan.
+Simulation must be labelled and cannot stand in for real-model acceptance.
+The public author kit and normal installation workflow are checked with an
+independent author App and a retained-data update. Official browser App publication
+and removal of legacy fixture source remain separate cleanup/distribution work. Native selection,
+file picking, Quick Panel actions, model-proposed actions and speech are deferred
+for this iteration as confirmed in the plan.
+
+Host forwarding validates an exact operation-specific parameter allowlist before
+privileged HTTP dispatch, including primitive operation names; App fields cannot
+replace host generations, operations or approval metadata. Host task outcomes
+retain the last 30 terminal results per copy for at most seven days, preserve
+running/pending settlements, and are removed when that copy is deleted.

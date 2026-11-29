@@ -1,3 +1,6 @@
+import { BrowserAppsPage } from "@/components/browserapps/BrowserAppsPage";
+import { useQuery } from "@tanstack/react-query";
+import { browserApps } from "@/api/browser-apps";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { observeBrowserSessionExpiry } from "@/api/client";
 import { useLocalSession } from "@/api/hooks/useSession";
@@ -54,7 +57,7 @@ function subscribe(fn: () => void) {
   window.addEventListener("popstate", fn);
   return () => window.removeEventListener("popstate", fn);
 }
-export default function MiniAppsPage({
+function LegacyMiniAppsPage({
   attach,
 }: {
   attach: (body: string) => Promise<void>;
@@ -113,13 +116,12 @@ export default function MiniAppsPage({
       }
     >
       {session.isSuccess && !expired && (
-        <AppSidebar
-          current={section}
-          instance={id}
-          navigate={navigate}
-        />
+        <AppSidebar current={section} instance={id} navigate={navigate} />
       )}
-      <div ref={scroll.content} className="mx-auto max-w-5xl space-y-7 sm:space-y-9">
+      <div
+        ref={scroll.content}
+        className="mx-auto max-w-5xl space-y-7 sm:space-y-9"
+      >
         <header className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
@@ -197,4 +199,25 @@ export default function MiniAppsPage({
       </div>
     </main>
   );
+}
+
+export default function MiniAppsPage(props: {
+  attach: (body: string) => Promise<void>;
+}) {
+  const session = useLocalSession();
+  const runtime = useQuery({
+    queryKey: ["browser-apps"],
+    queryFn: browserApps.list,
+    enabled: session.status === "success",
+  });
+  if (runtime.data?.enabled) return <BrowserAppsPage {...props} />;
+  if (runtime.isPending) return <p role="status">Opening apps…</p>;
+  if (runtime.isError)
+    return (
+      <main role="alert">
+        <p>Apps could not load. Your installed apps have not changed.</p>
+        <Button onClick={() => void runtime.refetch()}>Try again</Button>
+      </main>
+    );
+  return <LegacyMiniAppsPage {...props} />;
 }

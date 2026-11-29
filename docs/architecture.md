@@ -148,4 +148,13 @@ Local speech follows the same boundary: HTTP adapts session-authenticated settin
 
 ## Mini Apps
 
-Mini Apps owns package installation, instance lifecycle and the declarative action interpreter. The authenticated browser and Quick Panel render host controls from the installed package. Persistence owns instance records, permissions, action receipts and model tasks in SQLite. Chat admits an app-owned task through the same active-work gate as a conversation or debate. Native file requests are bound to an instance and Browser Session. The Launcher claims a pending request through its private control channel and returns the chosen text. A public deep link carries a validated navigation target. See the [authoring contract](mini-apps.md) and [catalog distribution](mini-app-catalog.md).
+Browser Apps own HTML/CSS/JavaScript. `internal/appruntime` coordinates installation
+and capability admission; HTTP handlers adapt requests. Persistence owns private
+package files, instance SQLite databases and pre-update backups. Chat owns model
+lifecycles and credentials. A trusted container scopes frame navigation to one
+release; the App document has its own CSP sandbox and an opaque origin.
+Manual Chat actions run in the visible frame, returning bounded text/items.
+Discovery belongs to CoveWeb, while Cove imports folders/packages and opens local
+copies. Previous declarative routes are retired in the normal service; legacy
+source fixtures remain during cleanup. See [ADR 0074](adr/0074-run-app-owned-mini-app-interfaces.md)
+and the [browser author guide](browser-app-authoring.md).
