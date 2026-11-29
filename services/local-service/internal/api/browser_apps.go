@@ -17,6 +17,16 @@ import (
 )
 
 func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handler) http.Handler) {
+	session := middleware
+	middleware = func(next http.Handler) http.Handler {
+		return session(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if s.browserAppsUnavailable {
+				writeError(w, http.StatusServiceUnavailable, "apps_unavailable", "Mini Apps could not start. App files have been preserved. Ordinary Chat remains available; restart Cove after correcting the App storage problem.")
+				return
+			}
+			next.ServeHTTP(w, r)
+		}))
+	}
 	mux.Handle("GET /api/browser-apps", middleware(http.HandlerFunc(s.browserApps)))
 	mux.Handle("POST /api/browser-apps/import", middleware(http.HandlerFunc(s.browserImport)))
 	mux.Handle("POST /api/browser-apps/install", middleware(http.HandlerFunc(s.browserInstall)))

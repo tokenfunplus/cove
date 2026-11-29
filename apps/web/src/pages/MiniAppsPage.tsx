@@ -217,8 +217,13 @@ export default function MiniAppsPage(props: {
   if (runtime.isPending) return <p role="status">Opening apps…</p>;
   if (runtime.isError)
     return (
-      <main role="alert">
+      <main>
         <p>Apps could not load. Your installed apps have not changed.</p>
+        <ErrorMessage error={runtime.error} />
+        <a href="/" className="underline" onClick={(event) => {
+          if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault(); navigate("/");
+        }}>Cove Chat</a>
         <Button onClick={() => void runtime.refetch()}>Try again</Button>
       </main>
     );

@@ -72,6 +72,13 @@ running/pending settlements, and are removed when that copy is deleted.
 
 ## Interrupted local operations
 
+Mini App store initialization is optional for ordinary Chat startup. A failed
+App registry, database recovery or task journal initialization disables the
+browser App API with an authenticated unavailable response, preserving its files
+and leaving Chat on the core store. It never re-enables the retired runtime.
+Correcting the App storage problem and restarting Cove retries initialization;
+there is no automatic data reset or in-process recovery coordinator.
+
 Before replacing an installed database for recovery or import, persistence saves
 an intent with the original copy metadata and a SQLite rollback snapshot. The
 final registry rename switches the metadata and clears the intent together.

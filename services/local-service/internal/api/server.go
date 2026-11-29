@@ -36,39 +36,41 @@ import (
 const maxNvidiaEvidenceBytes = 2 << 20
 
 type Config struct {
-	BrowserApps     *appruntime.Service
-	AppCatalog      *appcatalog.Directory
-	SearchService   *websearch.Service
-	DownloadNetwork *downloadnetwork.Service
-	Security        *localsecurity.Manager
-	LaunchToken     string
-	ControlToken    string
-	Clock           func() time.Time
-	Shutdown        func()
-	Store           persistence.ChatStore
-	Settings        persistence.SettingsStore
-	Chat            chat.Chat
-	ProviderSetup   *providerconfig.Service
-	NearAIProxy     *provider.NearAIProxy
-	NvidiaNRASProxy *provider.NvidiaNRASProxy
+	BrowserAppsUnavailable bool
+	BrowserApps            *appruntime.Service
+	AppCatalog             *appcatalog.Directory
+	SearchService          *websearch.Service
+	DownloadNetwork        *downloadnetwork.Service
+	Security               *localsecurity.Manager
+	LaunchToken            string
+	ControlToken           string
+	Clock                  func() time.Time
+	Shutdown               func()
+	Store                  persistence.ChatStore
+	Settings               persistence.SettingsStore
+	Chat                   chat.Chat
+	ProviderSetup          *providerconfig.Service
+	NearAIProxy            *provider.NearAIProxy
+	NvidiaNRASProxy        *provider.NvidiaNRASProxy
 }
 
 type Server struct {
-	browserAppsRuntime *appruntime.Service
-	apps               *miniapps.Service
-	appStore           *persistence.SQLiteStore
-	files              appFileBroker
-	catalog            *appcatalog.Directory
-	searchService      *websearch.Service
-	downloadNetwork    *downloadnetwork.Service
-	security           *localsecurity.Manager
-	controlToken       string
-	shutdown           func()
-	settings           persistence.SettingsStore
-	chat               chat.Chat
-	providerSetup      *providerconfig.Service
-	nearAIProxy        *provider.NearAIProxy
-	nvidiaNRASProxy    *provider.NvidiaNRASProxy
+	browserAppsUnavailable bool
+	browserAppsRuntime     *appruntime.Service
+	apps                   *miniapps.Service
+	appStore               *persistence.SQLiteStore
+	files                  appFileBroker
+	catalog                *appcatalog.Directory
+	searchService          *websearch.Service
+	downloadNetwork        *downloadnetwork.Service
+	security               *localsecurity.Manager
+	controlToken           string
+	shutdown               func()
+	settings               persistence.SettingsStore
+	chat                   chat.Chat
+	providerSetup          *providerconfig.Service
+	nearAIProxy            *provider.NearAIProxy
+	nvidiaNRASProxy        *provider.NvidiaNRASProxy
 }
 
 type ErrorEnvelope struct {
@@ -108,7 +110,7 @@ func NewServer(config Config) *Server {
 	}
 	appStore, _ := config.Store.(*persistence.SQLiteStore)
 	var apps *miniapps.Service
-	if appStore != nil && config.BrowserApps == nil {
+	if appStore != nil && config.BrowserApps == nil && !config.BrowserAppsUnavailable {
 		apps = miniapps.New(appStore)
 		if chatHost, ok := chatService.(*chat.Service); ok && config.BrowserApps == nil {
 			chatHost.SetAppActions(apps)
@@ -117,7 +119,7 @@ func NewServer(config Config) *Server {
 	if config.AppCatalog == nil {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
-	return &Server{browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {

@@ -113,6 +113,8 @@ test("runtime discovery failure shows retry without entering the retired workspa
   show();
   await screen.findByRole("alert");
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Cove Chat" }).getAttribute("href")).toBe("/");
+  expect(screen.getByRole("alert").textContent).toContain("unavailable");
   expect(miniApps.instances).not.toHaveBeenCalled();
 });
 

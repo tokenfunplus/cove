@@ -52,7 +52,7 @@ func (s *Server) miniAppRoutes(mux *http.ServeMux, session func(http.Handler) ht
 				writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "This Mini App endpoint does not support this method.")
 				return
 			}
-			if s.browserAppsRuntime != nil {
+			if s.browserAppsRuntime != nil || s.browserAppsUnavailable {
 				if method == "GET" && path == "/instances" {
 					writeJSON(w, 200, map[string]any{"instances": []any{}})
 					return

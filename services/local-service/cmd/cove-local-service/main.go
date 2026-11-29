@@ -123,20 +123,16 @@ func run() error {
 	defer localModels.Close()
 	localModels.SetDownloadNetwork(network)
 	providerSetup.SetLocalProvider(localModels)
-	browserStore, err := persistence.OpenBrowserApps(filepath.Join(applicationDataDirectory, "browser-apps"))
-	if err != nil {
-		return err
+	browserStore, runtimeTasks, appStartupErr := openBrowserAppStores(store, applicationDataDirectory)
+	var chatStore persistence.ChatStore = store
+	if appStartupErr != nil {
+		fmt.Fprintln(os.Stderr, "Mini Apps could not start. App files have been preserved; ordinary Chat remains available.")
+	} else {
+		defer browserStore.Close()
+		defer runtimeTasks.CloseTasks()
+		chatStore = runtimeTasks
 	}
-	defer browserStore.Close()
-	runtimeTasks, err := persistence.OpenAppRuntimeTasks(store, filepath.Join(applicationDataDirectory, "browser-app-tasks.sqlite"))
-	if err != nil {
-		return err
-	}
-	defer runtimeTasks.CloseTasks()
-	if err = runtimeTasks.DeleteOrphanRuntimeTasks(context.Background(), browserStore.List()); err != nil {
-		return err
-	}
-	chatService := chat.NewServiceWithSettings(runtimeTasks, providerSetup, localmodels.RoutedProvider{Local: localModels, Remote: provider.NewHTTPAdapter(nil)}, store)
+	chatService := chat.NewServiceWithSettings(chatStore, providerSetup, localmodels.RoutedProvider{Local: localModels, Remote: provider.NewHTTPAdapter(nil)}, store)
 	defer chatService.StopAppTask("", "")
 	chatService.SetLocalModels(localModels, store)
 	speechDirectory := os.Getenv("COVE_SPEECH_RUNTIME")
@@ -170,7 +166,9 @@ func run() error {
 				return
 			case <-ticker.C:
 				_ = store.PruneAppHistory(requestContext)
-				_ = runtimeTasks.PruneRuntimeTasks(requestContext)
+				if runtimeTasks != nil {
+					_ = runtimeTasks.PruneRuntimeTasks(requestContext)
+				}
 			}
 		}
 	}()
@@ -192,7 +190,11 @@ func run() error {
 		handlers.Wait()
 	}()
 	chatService.SetDocumentParser(documents.ProcessParser(executable))
-	localAPI := api.NewServer(api.Config{BrowserApps: appruntime.New(browserStore, runtimeTasks, chatService, providerSetup), SearchService: searchService, DownloadNetwork: network,
+	var browserRuntime *appruntime.Service
+	if appStartupErr == nil {
+		browserRuntime = appruntime.New(browserStore, runtimeTasks, chatService, providerSetup)
+	}
+	localAPI := api.NewServer(api.Config{BrowserApps: browserRuntime, BrowserAppsUnavailable: appStartupErr != nil, SearchService: searchService, DownloadNetwork: network,
 		Security:      security,
 		ControlToken:  controlToken,
 		Store:         store,

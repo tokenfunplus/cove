@@ -154,8 +154,8 @@ func TestBrowserEntryEscapingAndPrivateExports(t *testing.T) {
 	}
 	defer core.Close()
 	runtime := appruntime.New(store, nil, nil, nil)
-	manifest, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "escaped", Name: "Escaped", Version: "1.0.0", Entry: "ui%20.html"})
-	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": manifest, "ui%20.html": []byte("<title>Escaped</title>")})
+	manifest, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "escaped", Name: "Escaped", Version: "1.0.0", Entry: "ui%20.html", Icon: "assets/icon%20.svg"})
+	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": manifest, "ui%20.html": []byte("<title>Escaped</title>"), "assets/icon%20.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg"><title>Literal percent icon</title></svg>`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +179,9 @@ func TestBrowserEntryEscapingAndPrivateExports(t *testing.T) {
 	}
 	if asset := call("/browser-app-assets/" + app.ReleaseID + "/ui%2520.html"); asset.Code != 200 {
 		t.Fatal("encoded asset not served", asset.Code)
+	}
+	if icon := call("/browser-app-assets/" + app.ReleaseID + "/assets/icon%2520.svg"); icon.Code != 200 || !strings.Contains(icon.Body.String(), "Literal percent icon") {
+		t.Fatal("literal percent icon not served", icon.Code)
 	}
 	for _, kind := range []string{"package", "database"} {
 		w := call("/api/browser-apps/instances/" + app.ID + "?export=" + kind)

@@ -28,7 +28,7 @@ function AppIcon({
       {app.manifest.icon && app.releaseId ? (
         <img
           alt=""
-          src={"/browser-app-assets/" + app.releaseId + "/" + app.manifest.icon}
+          src={"/browser-app-assets/" + app.releaseId + "/" + app.manifest.icon.split("/").map(encodeURIComponent).join("/")}
         />
       ) : (
         app.manifest.name.slice(0, 1)
