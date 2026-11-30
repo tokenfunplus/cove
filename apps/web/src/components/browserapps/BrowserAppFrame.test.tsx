@@ -142,3 +142,20 @@ test("host rate limits repeated App dispatch and accepts requests in the next wi
   expect(rpc).toHaveBeenCalledTimes(65);
   cleanup();vi.restoreAllMocks();
 });
+
+test("inline snapshot frames deny data and model RPCs before contacting the service", async () => {
+  const { browserApps } = await import("@/api/browser-apps");
+  const rpc=vi.spyOn(browserApps,"rpc");
+  const attach=vi.fn();
+  const app={id:"copy",generation:1,releaseId:"release",name:"Notes",grants:["ai.generate","chat.attach"],manifest:{entry:"index.html",views:{inline:"inline.html"},capabilities:["ai.generate","chat.attach"]}} as BrowserApp;
+  const {container}=render(createElement(BrowserAppFrame,{app,attach,surface:"inline"}));
+  const frame=container.querySelector("iframe")!;
+  expect(frame.src).toContain("/inline.html");
+  const response=vi.spyOn(frame.contentWindow!,"postMessage");
+  for(const method of ["sql.query","sql.execute","sql.migrate","ai.generate","chat.addToDraft"]) {
+    window.dispatchEvent(new MessageEvent("message",{source:frame.contentWindow,origin:window.location.origin,data:{namespace:"cove-spike",type:"request",id:method,method,params:{}}}));
+    await waitFor(()=>expect(response).toHaveBeenCalledWith(expect.objectContaining({id:method,error:expect.stringContaining("read-only")}),window.location.origin));
+  }
+  expect(rpc).not.toHaveBeenCalled();expect(attach).not.toHaveBeenCalled();
+  cleanup();vi.restoreAllMocks();
+});

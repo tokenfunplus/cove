@@ -20,9 +20,7 @@ export function AppComposerChip({
       <Button variant="outline" size="xs" onClick={open}>
         @{name}
       </Button>
-      <span>
-        Only reference text you add to the draft is shared with your model.
-      </span>
+      <span>Review App context to choose what your model can read.</span>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ExternalLink,
   Grid2X2,
+  MessageSquarePlus,
   Maximize2,
   Minimize2,
   Search,
@@ -118,6 +119,18 @@ export function AppSidePanel() {
           )}
         </div>
         <div className="app-panel-controls">
+          {current && (
+            <Tooltip content="Review App context">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Review App context"
+                onClick={() => workspace.review(true)}
+              >
+                <MessageSquarePlus />
+              </Button>
+            </Tooltip>
+          )}
           {!!current?.manifest.actions?.length && (
             <Tooltip content="App actions">
               <Button
@@ -206,6 +219,8 @@ export function AppSidePanel() {
             surface="panel"
             attach={panel.attach}
             actions
+            contextOpen={panel.review}
+            onContextClose={() => workspace.review(false)}
             actionsOpen={actionsFor === current.id}
             onActionsClose={() => setActionsFor(undefined)}
             requestExpand={() => expand(true)}

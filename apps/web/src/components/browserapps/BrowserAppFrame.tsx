@@ -8,6 +8,9 @@ import {
 import { request } from "@/api/client";
 import { startVerifiedAppTask } from "@/lib/inference/mini-app-task";
 import { Button } from "@/components/ui/button";
+import type { AppReference } from "@cove/api-contract";
+import { AppContextReview } from "./AppContextReview";
+import type { AppReferenceTarget } from "./AppWorkspaceContext";
 import { X } from "lucide-react";
 
 export function actionInputDefaults(
@@ -41,18 +44,26 @@ export function BrowserAppFrame({
   requestExpand,
   actionsOpen,
   onActionsClose,
+  contextOpen = false,
+  onContextClose,
+  snapshot,
+  openPanel,
 }: {
   app: BrowserApp;
-  attach: (text: string) => void | Promise<void>;
+  attach: AppReferenceTarget;
+  contextOpen?: boolean;
+  onContextClose?: () => void;
+  snapshot?: AppReference;
+  openPanel?: () => void;
   actions?: boolean;
-  surface?: "page" | "panel";
+  surface?: "page" | "panel" | "inline";
   requestExpand?: () => void;
   actionsOpen?: boolean;
   onActionsClose?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null),
-    latest = useRef({ app, attach, requestExpand });
-  latest.current = { app, attach, requestExpand };
+    latest = useRef({ app, attach, requestExpand, snapshot, openPanel });
+  latest.current = { app, attach, requestExpand, snapshot, openPanel };
   const hostSurface = useRef(surface);
   hostSurface.current = surface;
   const lifetime = useRef(0);
@@ -104,6 +115,8 @@ export function BrowserAppFrame({
         type: "host-context",
         value: {
           surface: hostSurface.current,
+          readOnly: hostSurface.current === "inline",
+          snapshot: latest.current.snapshot?.result,
           width: frame.current?.clientWidth ?? 0,
           height: frame.current?.clientHeight ?? 0,
         },
@@ -203,9 +216,16 @@ export function BrowserAppFrame({
       try {
         let value: unknown;
         const params = data.params ?? {};
-        if (data.method === "ui.requestExpand") {
+        if (data.method === "ui.openPanel") {
+          frozen.openPanel?.();
+          value = { ok: !!frozen.openPanel };
+        } else if (data.method === "ui.requestExpand") {
           frozen.requestExpand?.();
           value = { ok: !!frozen.requestExpand };
+        } else if (hostSurface.current === "inline") {
+          throw new Error(
+            "This saved App view is read-only. Open the App panel to use live data or AI.",
+          );
         } else if (data.method === "chat.addToDraft") {
           if (!frozen.app.grants.includes("chat.attach"))
             throw new Error("Allow chat.attach in this app's settings");
@@ -322,6 +342,31 @@ export function BrowserAppFrame({
     };
   }, [app.id, app.generation, send]);
   const action = app.manifest.actions?.find((item) => item.name === actionName);
+  async function invokeAction(
+    name: string,
+    values: Record<string, unknown>,
+  ): Promise<ActionResult> {
+    if (surface === "inline")
+      throw new Error("Saved App views cannot run actions");
+    const epoch = lifetime.current;
+    await browserApps.action(app, name, { input: values });
+    if (epoch !== lifetime.current || !frame.current)
+      throw new Error("App closed before action dispatch");
+    const id = crypto.randomUUID();
+    const value = await new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.current.delete(id);
+        reject(
+          new Error("Action interrupted; inspect the App before retrying"),
+        );
+      }, 30000);
+      pending.current.set(id, { resolve, reject, timer });
+      send({ type: "invoke", id, name, input: values });
+    });
+    if (epoch !== lifetime.current)
+      throw new Error("App changed before action completion");
+    return browserApps.action(app, name, { result: value });
+  }
   async function runAction() {
     if (!action) return;
     setBusy(true);
@@ -329,35 +374,39 @@ export function BrowserAppFrame({
     setResult(undefined);
     setSelected([]);
     try {
-      await browserApps.action(app, action.name, { input });
-      const id = crypto.randomUUID();
-      const value = await new Promise<unknown>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.current.delete(id);
-          reject(
-            new Error("Action interrupted; inspect the app before retrying"),
-          );
-        }, 30000);
-        pending.current.set(id, { resolve, reject, timer });
-        send({ type: "invoke", id, name: action.name, input });
-      });
-      const result = await browserApps.action(app, action.name, {
-        result: value,
-      });
-      setResult(result);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Action failed");
+      setResult(await invokeAction(action.name, input));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Action failed");
     } finally {
       setBusy(false);
     }
   }
+  const entry =
+    (surface === "inline"
+      ? app.manifest.views?.inline
+      : surface === "panel"
+        ? app.manifest.views?.panel
+        : app.manifest.views?.page) ?? app.manifest.entry;
   return (
     <div
       className={
         "browser-app-frame" +
-        (surface === "panel" ? " browser-app-frame-panel" : "")
+        (surface === "panel"
+          ? " browser-app-frame-panel"
+          : surface === "inline"
+            ? " browser-app-frame-inline"
+            : "")
       }
     >
+      {contextOpen && surface !== "inline" && onContextClose && (
+        <AppContextReview
+          app={app}
+          registered={registered}
+          invoke={invokeAction}
+          attach={attach}
+          close={onContextClose}
+        />
+      )}
       {actions && surface === "panel" && actionsOpen === undefined && (
         <Button
           type="button"
@@ -378,7 +427,7 @@ export function BrowserAppFrame({
           "/browser-app-container/" +
           app.releaseId +
           "/" +
-          app.manifest.entry.split("/").map(encodeURIComponent).join("/")
+          entry.split("/").map(encodeURIComponent).join("/")
         }
         referrerPolicy="no-referrer"
       />

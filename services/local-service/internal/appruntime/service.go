@@ -38,7 +38,8 @@ type packagePreview struct {
 type Installed struct {
 	PublisherKey string `json:"publisherKey,omitempty"`
 	persistence.BrowserInstance
-	Manifest Manifest `json:"manifest"`
+	Manifest       Manifest `json:"manifest"`
+	AssistantGuide string   `json:"assistantGuide,omitempty"`
 }
 type Preview struct {
 	PublisherKey string      `json:"publisherKey,omitempty"`
@@ -57,7 +58,18 @@ func (s *Service) Describe(row persistence.BrowserInstance) (Installed, error) {
 	}
 	var manifest Manifest
 	err = decodeStrict(release.Manifest, &manifest)
-	return Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest}, err
+	if err != nil {
+		return Installed{}, err
+	}
+	guide := ""
+	if manifest.Assistant != nil {
+		raw, readErr := s.Resource(row.ReleaseID, manifest.Assistant.Guide)
+		if readErr != nil {
+			return Installed{}, readErr
+		}
+		guide = string(raw)
+	}
+	return Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest, AssistantGuide: guide}, nil
 }
 func (s *Service) List() ([]Installed, error) {
 	rows := []Installed{}

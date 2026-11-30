@@ -10,7 +10,9 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/apprefs"
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
@@ -31,6 +33,7 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 	mux.Handle("GET /api/browser-apps", middleware(http.HandlerFunc(s.browserApps)))
 	mux.Handle("POST /api/browser-apps/import", middleware(http.HandlerFunc(s.browserImport)))
 	mux.Handle("POST /api/browser-apps/install", middleware(http.HandlerFunc(s.browserInstall)))
+	mux.Handle("POST /api/browser-apps/instances/{copy}/context", middleware(http.HandlerFunc(s.browserContext)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/open", middleware(http.HandlerFunc(s.browserOpen)))
 	mux.Handle("/api/browser-apps/instances/{copy}", middleware(http.HandlerFunc(s.browserCopy)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/database", middleware(http.HandlerFunc(s.browserImportDatabase)))
@@ -384,7 +387,11 @@ func (s *Server) browserContainer(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = json.Unmarshal(stored.Manifest, &manifest)
 	}
-	if err != nil || manifest.Entry != entry {
+	allowed := manifest.Entry == entry && entry != ""
+	if manifest.Views != nil && entry != "" {
+		allowed = allowed || entry == manifest.Views.Inline || entry == manifest.Views.Panel || entry == manifest.Views.Page
+	}
+	if err != nil || !allowed {
 		http.NotFound(w, r)
 		return
 	}
@@ -449,4 +456,29 @@ func (s *Server) browserImportDatabase(w http.ResponseWriter, r *http.Request) {
 	defer rt.Store.Changes.Unlock()
 	value, err := rt.Store.ImportDatabase(r.Context(), r.PathValue("copy"), raw)
 	browserReply(w, value, err)
+}
+
+// browserContext prepares reference data; it never executes App code or sends data to a provider.
+func (s *Server) browserContext(w http.ResponseWriter, r *http.Request) {
+	if s.browserAppsRuntime == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var in struct {
+		Generation uint64
+		Result     apprefs.Result
+	}
+	if !appInput(w, r, &in) {
+		return
+	}
+	app, err := s.browserAppsRuntime.Check(r.PathValue("copy"), in.Generation, "chat.attach")
+	if err != nil {
+		browserReply(w, nil, err)
+		return
+	}
+	ref := apprefs.Reference{Format: "cove.app-context/1", Instance: app.ID, Release: app.ReleaseID, Name: app.Name, Publisher: app.Manifest.Publisher, App: app.Manifest.App, Version: app.Manifest.Version, Description: app.Manifest.Description, Guide: app.AssistantGuide, Result: in.Result, CapturedAt: time.Now().UTC().Format(time.RFC3339)}
+	if app.Manifest.Assistant != nil {
+		ref.Fields = app.Manifest.Assistant.Fields
+	}
+	browserReply(w, ref, ref.Validate())
 }

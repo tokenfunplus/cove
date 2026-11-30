@@ -729,7 +729,7 @@ try {
     await cdp("Input.insertText", { text: value });
   }
   if (process.env.COVE_BROWSER_SCENARIO === "browser-apps") {
-    await runBrowserAppsAcceptance({api,cdp,evaluate,until,click,snapshot,loadPage,origin,headers,debugURL:tab.webSocketDebuggerUrl.replace(/^ws:/,"http:")});
+    await runBrowserAppsAcceptance({api,cdp,evaluate,until,click,snapshot,loadPage,origin,headers,requests,debugURL:tab.webSocketDebuggerUrl.replace(/^ws:/,"http:")});
     assert.equal(exceptions.length,0);
     socket.close();
     console.log("Browser App installation, custom UI, migration and Chat acceptance passed.");

@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/apprefs"
 )
 
 const Format = "cove.browser-app/1"
@@ -26,17 +28,30 @@ const maxPackageFiles = 512
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 var version = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`)
 
+type Assistant struct {
+	Guide         string          `json:"guide"`
+	ContextAction string          `json:"contextAction,omitempty"`
+	Fields        []apprefs.Field `json:"fields,omitempty"`
+}
+type Views struct {
+	Inline string `json:"inline,omitempty"`
+	Panel  string `json:"panel,omitempty"`
+	Page   string `json:"page,omitempty"`
+}
+
 type Manifest struct {
-	Format       string   `json:"format"`
-	Publisher    string   `json:"publisher"`
-	App          string   `json:"app"`
-	Name         string   `json:"name"`
-	Description  string   `json:"description,omitempty"`
-	Icon         string   `json:"icon,omitempty"`
-	Actions      []Action `json:"actions,omitempty"`
-	Version      string   `json:"version"`
-	Entry        string   `json:"entry"`
-	Capabilities []string `json:"capabilities"`
+	Assistant    *Assistant `json:"assistant,omitempty"`
+	Views        *Views     `json:"views,omitempty"`
+	Format       string     `json:"format"`
+	Publisher    string     `json:"publisher"`
+	App          string     `json:"app"`
+	Name         string     `json:"name"`
+	Description  string     `json:"description,omitempty"`
+	Icon         string     `json:"icon,omitempty"`
+	Actions      []Action   `json:"actions,omitempty"`
+	Version      string     `json:"version"`
+	Entry        string     `json:"entry"`
+	Capabilities []string   `json:"capabilities"`
 }
 
 type Package struct {
@@ -190,6 +205,46 @@ func validatePackage(pkg *Package) (*Package, error) {
 		names[action.Name] = true
 		if err := ValidateAction(action); err != nil {
 			return nil, err
+		}
+	}
+	if m.Views != nil {
+		for _, entry := range []string{m.Views.Inline, m.Views.Panel, m.Views.Page} {
+			if entry == "" {
+				continue
+			}
+			if !safeResource(entry) || path.Ext(entry) != ".html" || pkg.Files[entry] == nil {
+				return nil, errors.New("app view must reference a packaged HTML file")
+			}
+		}
+	}
+	if m.Assistant != nil {
+		a := m.Assistant
+		if !safeResource(a.Guide) || path.Ext(a.Guide) != ".md" || len(pkg.Files[a.Guide]) == 0 || len(pkg.Files[a.Guide]) > 8192 || !utf8.Valid(pkg.Files[a.Guide]) {
+			return nil, errors.New("assistant.guide must reference a packaged UTF-8 Markdown file up to 8 KiB")
+		}
+		if len(a.Fields) > 32 {
+			return nil, errors.New("declare at most 32 assistant fields")
+		}
+		fields := map[string]bool{}
+		for _, field := range a.Fields {
+			if !inputName.MatchString(field.Name) || len(field.Description) == 0 || len(field.Description) > 512 || fields[field.Name] {
+				return nil, errors.New("invalid or duplicate assistant field")
+			}
+			fields[field.Name] = true
+		}
+		if a.ContextAction != "" {
+			found := false
+			for _, action := range m.Actions {
+				if action.Name == a.ContextAction {
+					found = true
+					if len(action.InputSchema.Required) > 0 {
+						return nil, errors.New("assistant.contextAction must accept an empty input object")
+					}
+				}
+			}
+			if !found {
+				return nil, errors.New("assistant.contextAction must name a declared action")
+			}
 		}
 	}
 	if err := pkg.verifySignature(); err != nil {

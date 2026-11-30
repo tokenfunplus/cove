@@ -6,15 +6,25 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { AppReference } from "@cove/api-contract";
 import { rememberApp } from "@/lib/browser-app-workspace";
 
-export type AppReferenceTarget = (text: string) => void | Promise<void>;
-type Panel = { id?: string; attach: AppReferenceTarget; activation: number };
+export type AppReferenceTarget = (
+  text: string,
+  reference?: AppReference,
+) => void | Promise<void>;
+type Panel = {
+  id?: string;
+  attach: AppReferenceTarget;
+  activation: number;
+  review: boolean;
+};
 type Workspace = {
   panel?: Panel;
   expanded: boolean;
   expand: (value: boolean) => void;
-  open: (attach: AppReferenceTarget, id?: string) => void;
+  open: (attach: AppReferenceTarget, id?: string, review?: boolean) => void;
+  review: (value: boolean) => void;
   select: (id: string) => void;
   close: () => void;
 };
@@ -24,19 +34,23 @@ export const useAppWorkspace = () => useContext(Context);
 export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<Panel>();
   const [expanded, expand] = useState(false);
-  const open = useCallback((attach: AppReferenceTarget, id?: string) => {
-    if (id) rememberApp(id);
-    setPanel((current) => ({
-      id,
-      attach,
-      activation: (current?.activation ?? 0) + 1,
-    }));
-  }, []);
+  const open = useCallback(
+    (attach: AppReferenceTarget, id?: string, review = false) => {
+      if (id) rememberApp(id);
+      setPanel((current) => ({
+        id,
+        review,
+        attach,
+        activation: (current?.activation ?? 0) + 1,
+      }));
+    },
+    [],
+  );
   const select = useCallback((id: string) => {
     rememberApp(id);
     setPanel((current) =>
       current
-        ? { ...current, id, activation: current.activation + 1 }
+        ? { ...current, id, review: false, activation: current.activation + 1 }
         : undefined,
     );
   }, []);
@@ -44,9 +58,21 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
     setPanel(undefined);
     expand(false);
   }, []);
+  const review = useCallback(
+    (value: boolean) =>
+      setPanel((current) =>
+        current ? { ...current, review: value } : current,
+      ),
+    [],
+  );
   const value = useMemo(
-    () => ({ panel, open, select, close, expanded, expand }),
-    [panel, open, select, close, expanded],
+    () => ({ panel, open, select, close, expanded, expand, review }),
+    [panel, open, select, close, expanded, review],
   );
   return <Context value={value}>{children}</Context>;
 }
+
+export const AppDraftScope = createContext<
+  (() => AppReferenceTarget) | undefined
+>(undefined);
+export const useAppDraftScope = () => useContext(AppDraftScope);

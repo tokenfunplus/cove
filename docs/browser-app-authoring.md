@@ -61,8 +61,8 @@ The App owns a responsive interface, not a separate version for every surface:
   Avoid fixed viewport widths, page-sized hero areas and nested scrolling boxes.
 - Use Cove theme tokens. Provide labelled controls, visible keyboard focus,
   loading/empty/error states, and explicit save feedback. Support long user text.
-- `cove.ui.getContext()` returns `{surface, width, height}`. `surface` is `panel`
-  or `page`; dimensions describe the available frame, not the browser window.
+- `cove.ui.getContext()` returns `{surface, width, height, readOnly, snapshot?}`.
+  `surface` is `panel`, `page` or the optional saved `inline` view; dimensions describe the available frame, not the browser window.
   `cove.ui.onContextChange(listener)` observes changes and returns an unsubscribe
   function. The first event may arrive after App startup; layout must also work
   with ordinary CSS. `await cove.ui.requestExpand()` asks the host for more room
@@ -77,11 +77,13 @@ The App owns a responsive interface, not a separate version for every surface:
   captured by the existing Generation lifecycle; later App edits do not rewrite
   a sent turn or its retry context. Never automatically export all App rows.
 
-For authoring assistants, an optional `agent.md` may explain domain terms and
-when declared actions are useful. This is documentation, not an executable MCP
-server: Cove does not automatically load it into the model or treat it as system
-instructions. Keep machine-readable action descriptions in the manifest. Model
-initiated tools and executable App views inside saved answers are future work.
+For authoring assistants, ship an `agent.md` explaining domain terms, fields,
+manual action input schemas and documented SDK usage. Declare `assistant.guide`
+and a read-only context action so the user can preview and choose records with
+`@App`. Cove includes this guide as reference material only after confirmation,
+never as system instructions. This is not an executable MCP server; model-
+initiated tools remain out of scope. Optional `views.inline` entries display the
+saved selection in answers; see **App context for Chat and saved answer views**.
 
 Before delivery, inspect both a narrow panel-sized preview and a full page, in
 light and dark themes. Install in Cove and test selecting it with `@`, sharing a
@@ -300,3 +302,70 @@ accepts updates only from the same key. Modified files invalidate the signature.
 Unsigned personal packages still work, but publisher labels do not establish
 identity. A valid first-install signature also does not prove an official author;
 verify the download source yourself. A different signer must use a separate copy.
+
+
+## App context for Chat and saved answer views
+
+An App can ship a short LLM-facing `agent.md` (UTF-8, at most 8 KiB) describing
+its purpose, data fields, units, scope, action names/input schemas and SDK usage. It is reference
+material, never system instructions. Declare it in the manifest:
+
+```json
+"assistant": {
+  "guide": "agent.md",
+  "contextAction": "notes.list",
+  "fields": [{"name": "text", "description": "The user's saved note."}]
+},
+"views": {"inline": "inline.html", "panel": "index.html", "page": "index.html"}
+```
+
+`contextAction` must name a declared action that accepts `{}`. Implement it as a
+bounded read of useful records and register it after migrations. It runs only
+when the user clicks **Load records for review** in the visible App panel.
+Do not mutate data in a context action. This is an author contract; Cove does
+not claim to enforce SQL read-only mode for arbitrary action JavaScript.
+Return at most 100 selectable `{label, detail?, content}` items, or text. Users
+choose what to include. The final selection is limited to 16 KiB of JSON; with
+metadata the reference is limited to 32 KiB. Trim the *candidate set* with
+pagination; never silently truncate a selected record. Ordinary attachment limits
+still apply (four sources per turn and at most 4,000 extracted lines per source).
+
+Selecting `@App` opens **Review App context**; it does not send a message or
+expose the database. The host adds a reviewed `.covecontext` source to the opening
+composer. The App description, guide, fields and selected data enter that turn's
+immutable source snapshot. Local instance/release routing IDs are excluded from
+the text sent to models. Retries and old answers retain the original snapshot.
+The source chip supports preview/removal before sending. An App without an
+assistant declaration can still contribute its description and manual results.
+
+### Frontend conventions across surfaces
+
+- `page`: the normal App workspace and its standalone browser tab.
+- `panel`: a resizable right-hand workspace; support 320 px without horizontal
+  overflow. Prioritize the main task, use compact controls and single-column
+  layouts, and keep settings secondary. Expansion must retain state.
+- `inline`: an explicitly activated view inside a Chat answer. Opt in with a
+  packaged `views.inline` HTML entry. It receives **only the saved selection** as
+  `context.snapshot` (`{text}` or `{items}`), plus `readOnly: true`. Do not query
+  SQL, run actions, attach content or call AI; the host rejects these requests.
+  Use local tabs, flip cards, charts or pagination to explore the snapshot.
+
+Use `cove.ui.getContext()` for the current context and subscribe through
+`cove.ui.onContextChange(listener)`; it returns an unsubscribe function. The
+initial context may arrive after script startup. Context contains `surface`,
+`width`, `height`, `readOnly` and, in inline views, `snapshot`. Respond to actual
+container size, not only the top-level viewport. `cove.ui.requestExpand()` asks
+for more room. `cove.ui.openPanel()` opens the live copy from an inline view.
+The SDK also sets `data-cove-surface` on the document root for surface-specific
+CSS. Use the SDK rather than inventing a postMessage protocol; the host binds the
+installed copy and opening composer. App response HTML/JS comes only from an
+installed package after user activation, never from model-generated HTML.
+
+Keep the App's visual identity while using Cove theme tokens for readability.
+Use semantic headings, associated labels, keyboard controls, visible focus,
+useful empty/loading/error states, reduced motion, and textContent for user data.
+Use local assets and semantic HTML; no mandatory React or CSS framework. Test at
+320/480 px and full-page widths in light and dark themes, plus the saved inline
+view. Validate the package and include screenshots of these surfaces when
+handing the App to its user. The starter's `agent.md` and `inline.html` are working
+examples; an inline view must remain useful without live data.

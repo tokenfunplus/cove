@@ -28,9 +28,9 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	}
 	defer core.Close()
 	runtime := appruntime.New(store, nil, nil, nil)
-	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach"}}
+	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach"}, Views: &appruntime.Views{Inline: "inline.html"}}
 	raw, _ := json.Marshal(manifest)
-	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>")})
+	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>"), "inline.html": []byte("<title>Saved notes</title>"), "other.html": []byte("<title>Undeclared entry</title>")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,11 +62,35 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if denied.Code != 400 || !strings.Contains(denied.Body.String(), "allow chat.attach") {
 		t.Fatal("missing grant was not rejected by RPC", denied.Code, denied.Body)
 	}
+	if contextDenied := call("POST", "/api/browser-apps/instances/"+app.ID+"/context", "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`); contextDenied.Code != 400 {
+		t.Fatal("context without chat.attach grant admitted")
+	}
 	if _, err := runtime.Configure(app.ID, app.Revision, "Notes", true, []string{"chat.attach"}, false, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if allowed := call("POST", "/api/browser-apps/instances/"+app.ID+"/rpc", "http://127.0.0.1:47123", `{"generation":1,"method":"chat.attach"}`); allowed.Code != 200 {
 		t.Fatal("granted RPC failed", allowed.Code, allowed.Body)
+	}
+	contextPath := "/api/browser-apps/instances/" + app.ID + "/context"
+	contextResponse := call("POST", contextPath, "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`)
+	if contextResponse.Code != 200 || !strings.Contains(contextResponse.Body.String(), `"format":"cove.app-context/1"`) || !strings.Contains(contextResponse.Body.String(), app.ReleaseID) {
+		t.Fatal("App context preparation failed", contextResponse.Code, contextResponse.Body)
+	}
+	staleContext := call("POST", contextPath, "http://127.0.0.1:47123", `{"generation":0,"result":{"text":"Selected record"}}`)
+	if staleContext.Code != 409 {
+		t.Fatal("stale App context admitted", staleContext.Code)
+	}
+	if nullContext := call("POST", contextPath, "null", `{"generation":1,"result":{"text":"Selected record"}}`); nullContext.Code != 403 {
+		t.Fatal("opaque App called context API directly")
+	}
+	for _, entry := range []string{"index.html", "inline.html"} {
+		response := call("GET", "/browser-app-container/"+app.ReleaseID+"/"+entry, "", "")
+		if response.Code != 200 || !strings.Contains(response.Body.String(), "/"+entry) || !strings.Contains(response.Header().Get("Content-Security-Policy"), "frame-src") {
+			t.Fatal("declared app entry unavailable", entry, response.Code)
+		}
+	}
+	if response := call("GET", "/browser-app-container/"+app.ReleaseID+"/other.html", "", ""); response.Code != 404 {
+		t.Fatal("undeclared app entry admitted", response.Code)
 	}
 	sessionResponse := call("GET", "/api/session", "", "")
 	if !strings.Contains(sessionResponse.Body.String(), `"has_mini_apps":true`) {

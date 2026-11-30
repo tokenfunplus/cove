@@ -25,13 +25,11 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
+import { useAppWorkspace, useAppDraftScope } from "@/components/browserapps/AppWorkspaceContext";
 import { AppMentionMenu } from "@/components/browserapps/AppMentionMenu";
 import { AppComposerChip } from "@/components/browserapps/AppComposerChip";
 import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
 import { mentionAt } from "@/lib/browser-app-workspace";
-import { isConversationId } from "@/lib/launcher-intent";
-import { navigateWorkspace } from "@/lib/workspace-navigation";
 import {
   type ConversationView,
   type MiniAppTurnScope,
@@ -116,12 +114,15 @@ export function ChatComposer({
   requiresContextChoice,
 }: Props) {
   const appWorkspace = useAppWorkspace();
-  const bindAppDraft = useAppDraftTarget({
+  const scope = useAppDraftScope();
+  const bindLocalAppDraft = useAppDraftTarget({
     id: view.id,
     draft,
     busy: isSending || navigationBusy,
     change: onDraftChange,
+    addContext: attachmentDraft?.addAppContext,
   });
+  const bindAppDraft=scope??bindLocalAppDraft;
   const [caret, setCaret] = useState(-1);
   const [dismissedMention, setDismissedMention] = useState("");
   const mentionKeyboard = useRef<
@@ -133,28 +134,6 @@ export function ChatComposer({
       : undefined;
   const mentionVisible =
     mention && dismissedMention !== `${mention.start}:${mention.query}`;
-  useEffect(() => {
-    if (!appWorkspace || quickPanel || !connectionReady || navigationBusy)
-      return;
-    const openFromAddress = () => {
-      const address = new URL(window.location.href);
-      const id = address.searchParams.get("app");
-      if (!isConversationId(id)) return;
-      appWorkspace.open(bindAppDraft(), id);
-      address.searchParams.delete("app");
-      navigateWorkspace(address.pathname + address.search + address.hash, true);
-    };
-    openFromAddress();
-    window.addEventListener("popstate", openFromAddress);
-    return () => window.removeEventListener("popstate", openFromAddress);
-  }, [
-    appWorkspace?.open,
-    bindAppDraft,
-    quickPanel,
-    connectionReady,
-    navigationBusy,
-    view.id,
-  ]);
   const [appsOpen, setAppsOpen] = useState(false);
   const [discoveryPrompt, setDiscoveryPrompt] = useState(false);
   const [initialApp, setInitialApp] = useState<string>();
@@ -445,7 +424,7 @@ export function ChatComposer({
           <AppComposerChip
             id={appWorkspace.panel.id}
             open={() =>
-              appWorkspace.open(bindAppDraft(), appWorkspace.panel?.id)
+              appWorkspace.open(bindAppDraft(), appWorkspace.panel?.id, true)
             }
           />
         )}
@@ -462,7 +441,7 @@ export function ChatComposer({
               const value =
                 draft.slice(0, mention.start) + draft.slice(mention.end);
               onDraftChange(value);
-              appWorkspace!.open(bindAppDraft(), app.id);
+              appWorkspace!.open(bindAppDraft(), app.id, true);
               setCaret(-1);
               requestAnimationFrame(() => {
                 composerRef.current?.focus();

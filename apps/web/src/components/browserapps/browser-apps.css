@@ -713,3 +713,15 @@
 .app-side-panel-expanded .browser-app-frame {
   border-radius: 0;
 }
+
+.browser-app-frame-inline {
+  min-height: 0;
+  height: 100%;
+  display: block;
+}
+.browser-app-frame-inline > iframe {
+  min-height: 0;
+  display: block;
+  border: 0;
+  border-radius: 0;
+}

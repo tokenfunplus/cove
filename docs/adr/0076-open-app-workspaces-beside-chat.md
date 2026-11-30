@@ -29,3 +29,27 @@ Discovery and downloads remain on CoveWeb.
 This iteration does not introduce model-initiated actions, a background executor,
 automatic App-context retrieval, or executable views inside historical answers.
 Optional author documentation is not automatically injected into model context.
+
+## Extension: reviewed context and saved answer views
+
+The composer mention now opens a context review. Optional manifest `assistant`
+metadata identifies packaged author reference documentation, fields and a manual
+context action. The user loads and selects records before attaching them to the
+opening composer. The Local Service validates metadata, grants and selection
+bounds; ordinary source preparation freezes the reference for every target and
+retry. Guides are untrusted source text, never system instructions. Local view
+routing IDs stay out of provider input. No new background executor or model tool
+calling is introduced.
+
+Optional `views.inline` entries can render that snapshot inside the associated
+answer after explicit user activation. This supersedes the earlier exclusion of
+historical executable views: only the installed matching release may render;
+all SQL, AI, action and Chat-write RPCs are rejected in inline surfaces. Updated,
+disabled or deleted copies retain the plain saved selection. Opening the live
+App uses the original composer's destination and existing permissions. Page and
+panel entries can optionally differ; ordinary single-entry Apps remain valid.
+
+Composer destinations are owned by the workspace rather than a mounted input.
+Hiding the side-conversation input cannot invalidate its handoff. App URL intents
+are consumed by the workspace, including from Projects, with existing guarded
+navigation when leaving a Debate.

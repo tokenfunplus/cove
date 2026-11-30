@@ -1,6 +1,6 @@
 import { usePreviewAttachment } from "@/api/hooks/useGenerations";
 import { LocalServiceError, prepareWebSource, releaseWebSource } from "@/api";
-import type { AttachmentInput, AttachmentSnapshot, PreparedWebSource } from "@cove/api-contract";
+import type { AppReference, AttachmentInput, AttachmentSnapshot, PreparedWebSource } from "@cove/api-contract";
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 
 export type DraftAttachment = {
@@ -80,6 +80,43 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     }
     count.current = items.length;
     setAttachments(expireAttachments(items));
+  }
+  async function addAppContext(reference: AppReference) {
+    if (currentConversation.current !== conversationId) {
+      throw new Error("The destination changed. Reopen the app from this chat.");
+    }
+    if (count.current >= 4) {
+      throw new Error("Attach at most four sources. Remove a source before adding App context.");
+    }
+    const currentEpoch = epoch.current;
+    const key = crypto.randomUUID();
+    const bytes = new TextEncoder().encode(JSON.stringify(reference));
+    const input: AttachmentInput = {
+      name: "App context.covecontext",
+      data: btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join("")),
+    };
+    count.current++;
+    // Reserve a pending source so Send stays disabled during preparation.
+    setAttachments(current => [...current, { key, name: reference.name + " context", input }]);
+    try {
+      const snapshot = await preview(input);
+      if (currentEpoch !== epoch.current || currentConversation.current !== conversationId) {
+        throw new Error("The destination changed. Reopen the app from this chat.");
+      }
+      if (!attachmentsRef.current.some(item => item.key === key)) {
+        throw new Error("This App context was removed before preparation finished.");
+      }
+      if (attachmentsRef.current.some(item => item.snapshot?.id === snapshot.id)) {
+        throw new Error("This App snapshot is already attached.");
+      }
+      setAttachments(current => current.map(item => item.key === key ? { ...item, snapshot } : item));
+      setSelectionError(undefined);
+    } catch (error) {
+      if (currentEpoch === epoch.current && attachmentsRef.current.some(item => item.key === key)) {
+        removeAttachment(key);
+      }
+      throw error;
+    }
   }
   function addRetrievedSources(sources: PreparedWebSource[]) {
     if (currentConversation.current !== conversationId) {
@@ -231,6 +268,7 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     addRetrievedSources,
     restoreAttachments,
     addAttachments,
+    addAppContext,
     addWebSource,
     removeAttachment,
     clearAttachments,

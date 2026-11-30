@@ -17,6 +17,7 @@
     if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
       hostContext = Object.freeze({...hostContext, ...data.value});
+      document.documentElement.dataset.coveSurface = hostContext.surface;
       for (const listener of contextListeners) { try { listener(hostContext); } catch { /* One listener cannot block protocol responses. */ } }
       return;
     }
@@ -44,6 +45,7 @@
         return () => contextListeners.delete(listener);
       },
       requestExpand: () => rpc("ui.requestExpand"),
+      openPanel: () => rpc("ui.openPanel"),
     }),
     sql: Object.freeze({
       query: (sql, params = []) => rpc("sql.query", { statement: { sql, params } }).then(result => result.rows ?? []),

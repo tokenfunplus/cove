@@ -27,6 +27,7 @@ type SavedSource = { document: AttachmentSnapshot; batchId?: string };
 export type SourceNavigation = {
   resolve: (url: string) => (() => void) | undefined;
   sources?: SavedSource[];
+  forMessage?: (id: string) => SavedSource[];
 };
 const Sources = createContext<SourceNavigation>({ resolve: () => undefined });
 export function useSourceNavigation() {
@@ -59,6 +60,10 @@ export function SourceDocuments({
   const navigation = useMemo<SourceNavigation>(
     () => ({
       sources,
+      forMessage(id: string) {
+        const batchId=messages.find(message=>message.id===id)?.generation_batch_id??batches.find(batch=>batch.targets.some(target=>target.generation.assistant_message_id===id))?.id;
+        return batchId?sources.filter(source=>source.batchId===batchId):[];
+      },
       resolve(url: string) {
         const match = /^cove:([a-f0-9]{64}):([LP][1-9]\d*)$/.exec(url);
         if (!match) return undefined;
@@ -72,7 +77,7 @@ export function SourceDocuments({
           : undefined;
       },
     }),
-    [identity],
+    [identity, messages.map(message=>message.id+":"+message.generation_batch_id).join("|")],
   );
   return (
     <Sources.Provider value={navigation}>

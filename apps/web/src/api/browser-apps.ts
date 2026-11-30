@@ -1,3 +1,4 @@
+import type { AppReference } from "@cove/api-contract";
 import { browserAppRequest } from "./browser-app-rpc";
 import { request, fetchLocalService } from "./client";
 export interface Property {
@@ -29,8 +30,15 @@ export interface Manifest {
   entry: string;
   capabilities: string[];
   actions?: Action[];
+  assistant?: {
+    guide: string;
+    contextAction?: string;
+    fields?: { name: string; description: string }[];
+  };
+  views?: { inline?: string; panel?: string; page?: string };
 }
 export interface BrowserApp {
+  assistantGuide?: string;
   publisherKey?: string;
   id: string;
   name: string;
@@ -136,6 +144,11 @@ export const browserApps = {
         body: JSON.stringify({ generation: app.generation, ...values }),
       },
     ),
+  context: (app: BrowserApp, result: ActionResult) =>
+    request<AppReference>(base + "/instances/" + app.id + "/context", {
+      method: "POST",
+      body: JSON.stringify({ generation: app.generation, result }),
+    }),
   task: <T>(app: BrowserApp, id: string) =>
     request<T>(
       base + "/instances/" + app.id + "/tasks/" + encodeURIComponent(id),

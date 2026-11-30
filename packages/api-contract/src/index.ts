@@ -429,7 +429,17 @@ export interface SourceSection {
   text: string;
 }
 
+export interface AppReference {
+ format: "cove.app-context/1";
+ instance: string; release: string; name: string;
+ publisher: string; app: string; version: string;
+ description?: string; guide?: string;
+ fields?: { name: string; description: string }[];
+ result: { text?: string; items?: { label: string; detail?: string; content: string }[] };
+ capturedAt: string;
+}
 export interface AttachmentSnapshot {
+ app_context?: AppReference;
   retrieval?: { project_id?: string; model_id: string; model_sha256: string; index_version: string };
   /** File content hash, or the identity of an immutable webpage capture. */
   id: string;

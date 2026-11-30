@@ -28,6 +28,7 @@ import { lazy, Suspense, useState } from "react";
 import {
   AppWorkspaceProvider,
   useAppWorkspace,
+  AppDraftScope,
 } from "@/components/browserapps/AppWorkspaceContext";
 const AppSidePanel = lazy(() =>
   import("@/components/browserapps/AppSidePanel").then((module) => ({
@@ -37,7 +38,10 @@ const AppSidePanel = lazy(() =>
 import { DebateSetupDialog } from "@/components/debate/DebateSetupDialog";
 import { DebateWorkspace } from "@/components/debate/DebateWorkspace";
 import { type AppDraftBridge } from "@/lib/app-draft-bridge";
-import { useLayoutEffect } from "react";
+import { isConversationId } from "@/lib/launcher-intent";
+import { navigateWorkspace } from "@/lib/workspace-navigation";
+import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
+import { useEffect, useRef, useLayoutEffect } from "react";
 import { MessagesSquare } from "lucide-react";
 
 function ChatWorkspacePage({
@@ -112,6 +116,53 @@ function ChatWorkspacePage({
     catalog,
     selectionStatus,
   } = workspace;
+  const bindMainAppDraft = useAppDraftTarget({
+    id: conversationView?.id ?? "new",
+    draft,
+    busy: isSending || isNavigating || isLoadingConversation,
+    change: setDraft,
+    addContext: workspace.attachmentDraft.addAppContext,
+  });
+  const tools = workspace.answerTools;
+  const bindSideAppDraft = useAppDraftTarget({
+    id: tools.sideConversation?.id ?? "side",
+    draft: tools.state.draft,
+    busy: tools.busy || tools.externalBusy,
+    change: tools.state.setDraft,
+    addContext: tools.attachments.addAppContext,
+  });
+  const routedDebate = useRef("");
+  useEffect(() => {
+    if (connection !== "ready" || isNavigating || !workspace.appDraftReady) return;
+    function openFromAddress() {
+      const address = new URL(window.location.href);
+      const id = address.searchParams.get("app");
+      if (!isConversationId(id)) return;
+      if (conversationView?.debate_id) {
+        if (routedDebate.current !== id) {
+          routedDebate.current = id;
+          void handleCreateConversation();
+        }
+        return;
+      }
+      routedDebate.current = "";
+      workspace.setProjectPage(undefined);
+      appWorkspace.open(bindMainAppDraft(), id);
+      address.searchParams.delete("app");
+      navigateWorkspace(address.pathname + address.search + address.hash, true);
+    }
+    openFromAddress();
+    window.addEventListener("popstate", openFromAddress);
+    return () => window.removeEventListener("popstate", openFromAddress);
+  }, [
+    connection,
+    workspace.appDraftReady,
+    isNavigating,
+    conversationView?.id,
+    conversationView?.debate_id,
+    appWorkspace.open,
+    bindMainAppDraft,
+  ]);
   const debateTopic = useDebateTopic(conversationView?.debate_id);
 
   const privacySummary = privacyStatusFromConversation(
@@ -308,109 +359,122 @@ function ChatWorkspacePage({
                               : workspace.answerTools.open && narrowAnswerTools
                           }
                         >
-                          <ConversationPanel
-                            interactive={{
-                              enabled: workspace.interactiveEnabled,
-                              onContinue: (interaction, question, callbacks) =>
-                                void handleSend({
+                          <AppDraftScope value={bindMainAppDraft}>
+                            <ConversationPanel
+                              interactive={{
+                                enabled: workspace.interactiveEnabled,
+                                onContinue: (
                                   interaction,
-                                  body: question,
-                                  preserveDraft: true,
-                                  ...callbacks,
-                                }),
-                            }}
-                            execution={{
-                              localOnly: workspace.localOnly,
-                              setLocalOnly: workspace.setLocalOnly,
-                              openLocalModels: () =>
-                                setSettingsEntry("local-models"),
-                            }}
-                            webSearch={{
-                              ...workspace.webSearch,
-                              budgetLabel: workspace.webSearch.budgetLabel(
-                                activeModelSet.length,
-                              ),
-                            }}
-                            focusMode={focusMode}
-                            attachmentDraft={workspace.attachmentDraft}
-                            view={
-                              isLoadingConversation
-                                ? undefined
-                                : conversationView
-                            }
-                            copy={copy}
-                            isLoading={isLoadingConversation}
-                            onSend={(miniApp, onAccepted) =>
-                              void handleSend(
-                                miniApp
-                                  ? {
-                                      body: draft,
-                                      miniApp,
-                                      interactive: false,
-                                      onAccepted,
-                                    }
-                                  : undefined,
-                              )
-                            }
-                            onCancel={() => void handleCancel()}
-                            onChooseModel={() => {
-                              exitFocusMode();
-                              requestAnimationFrame(() =>
-                                document
-                                  .querySelector<HTMLInputElement>(
-                                    '.model-selector [aria-label="Model"]',
-                                  )
-                                  ?.focus(),
-                              );
-                            }}
-                            onEditPrompt={(batchId, body, targets, callbacks) =>
-                              void handleSend({
-                                editOfBatchId: batchId,
+                                  question,
+                                  callbacks,
+                                ) =>
+                                  void handleSend({
+                                    interaction,
+                                    body: question,
+                                    preserveDraft: true,
+                                    ...callbacks,
+                                  }),
+                              }}
+                              execution={{
+                                localOnly: workspace.localOnly,
+                                setLocalOnly: workspace.setLocalOnly,
+                                openLocalModels: () =>
+                                  setSettingsEntry("local-models"),
+                              }}
+                              webSearch={{
+                                ...workspace.webSearch,
+                                budgetLabel: workspace.webSearch.budgetLabel(
+                                  activeModelSet.length,
+                                ),
+                              }}
+                              focusMode={focusMode}
+                              attachmentDraft={workspace.attachmentDraft}
+                              view={
+                                isLoadingConversation
+                                  ? undefined
+                                  : conversationView
+                              }
+                              copy={copy}
+                              isLoading={isLoadingConversation}
+                              onSend={(miniApp, onAccepted) =>
+                                void handleSend(
+                                  miniApp
+                                    ? {
+                                        body: draft,
+                                        miniApp,
+                                        interactive: false,
+                                        onAccepted,
+                                      }
+                                    : undefined,
+                                )
+                              }
+                              onCancel={() => void handleCancel()}
+                              onChooseModel={() => {
+                                exitFocusMode();
+                                requestAnimationFrame(() =>
+                                  document
+                                    .querySelector<HTMLInputElement>(
+                                      '.model-selector [aria-label="Model"]',
+                                    )
+                                    ?.focus(),
+                                );
+                              }}
+                              onEditPrompt={(
+                                batchId,
                                 body,
                                 targets,
-                                ...callbacks,
-                              })
-                            }
-                            onRetry={(batchID, targetID) =>
-                              void handleRetry(batchID, targetID)
-                            }
-                            onCreateConversation={(body) =>
-                              void handleCreateConversation(undefined, body)
-                            }
-                            onOpenSettings={() => setSettingsEntry("provider")}
-                            generationBatch={generationBatch}
-                            navigation={conversationNavigation}
-                            generationBatches={
-                              conversationView?.generation_batches ?? []
-                            }
-                            liveTurn={liveTurn}
-                            draft={draft}
-                            onDraftChange={(value) => {
-                              if (!isNavigating) setDraft(value);
-                            }}
-                            privateMode={secureInferenceTargetSelected(
-                              activeModelSet,
-                              providerProfiles,
-                              catalogs,
-                            )}
-                            isSending={isSending}
-                            navigationBusy={isNavigating}
-                            providerStatus={selectionStatus}
-                            activeModelSet={activeModelSet}
-                            profiles={providerProfiles}
-                            onCancelTarget={(batchID, generationID) =>
-                              void handleCancelTarget(batchID, generationID)
-                            }
-                            onSelectAnswer={(batchID, generationID) =>
-                              void handleSelectAnswer(batchID, generationID)
-                            }
-                            onSkipContext={(batchID) =>
-                              void handleSkipContext(batchID)
-                            }
-                            onVerifyAgain={(targetID, kind) =>
-                              handleVerifyAgain(targetID, kind)
-                            }
-                          />
+                                callbacks,
+                              ) =>
+                                void handleSend({
+                                  editOfBatchId: batchId,
+                                  body,
+                                  targets,
+                                  ...callbacks,
+                                })
+                              }
+                              onRetry={(batchID, targetID) =>
+                                void handleRetry(batchID, targetID)
+                              }
+                              onCreateConversation={(body) =>
+                                void handleCreateConversation(undefined, body)
+                              }
+                              onOpenSettings={() =>
+                                setSettingsEntry("provider")
+                              }
+                              generationBatch={generationBatch}
+                              navigation={conversationNavigation}
+                              generationBatches={
+                                conversationView?.generation_batches ?? []
+                              }
+                              liveTurn={liveTurn}
+                              draft={draft}
+                              onDraftChange={(value) => {
+                                if (!isNavigating) setDraft(value);
+                              }}
+                              privateMode={secureInferenceTargetSelected(
+                                activeModelSet,
+                                providerProfiles,
+                                catalogs,
+                              )}
+                              isSending={isSending}
+                              navigationBusy={isNavigating}
+                              providerStatus={selectionStatus}
+                              activeModelSet={activeModelSet}
+                              profiles={providerProfiles}
+                              onCancelTarget={(batchID, generationID) =>
+                                void handleCancelTarget(batchID, generationID)
+                              }
+                              onSelectAnswer={(batchID, generationID) =>
+                                void handleSelectAnswer(batchID, generationID)
+                              }
+                              onSkipContext={(batchID) =>
+                                void handleSkipContext(batchID)
+                              }
+                              onVerifyAgain={(targetID, kind) =>
+                                handleVerifyAgain(targetID, kind)
+                              }
+                            />
+                          </AppDraftScope>
                         </div>
                       </AnswerToolsContext.Provider>
                       {appWorkspace.panel && (
@@ -421,7 +485,9 @@ function ChatWorkspacePage({
                         </Suspense>
                       )}
                       {!appWorkspace.panel && workspace.answerTools.open && (
-                        <AnswerToolsPanel tools={workspace.answerTools} />
+                        <AppDraftScope value={bindSideAppDraft}>
+                          <AnswerToolsPanel tools={workspace.answerTools} />
+                        </AppDraftScope>
                       )}
                     </div>
                   )}

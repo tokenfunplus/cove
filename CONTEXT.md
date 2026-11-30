@@ -180,8 +180,11 @@ pages. Conversation deletion does not remove App data.
 
 **App Workspace**:
 A visible installed-copy interface in the right-hand Chat panel or at its own
-instance address. Composer `@` suggestions open a workspace; opening alone does
-not supply App data to a Provider. Explicit reference handoffs target the chat
+instance address. Composer `@` suggestions open a workspace and a context review; opening alone
+does not supply App data to a Provider. Packaged author guides and explicitly
+selected records become immutable source snapshots. Optional App-owned inline
+views can display those snapshots inside answers with data-changing RPCs
+disabled. Explicit reference handoffs target the chat
 that opened the panel. See [ADR 0076](docs/adr/0076-open-app-workspaces-beside-chat.md).
 
 **Mini App Action**:

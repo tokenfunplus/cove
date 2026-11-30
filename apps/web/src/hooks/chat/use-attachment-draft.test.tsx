@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { AttachmentSnapshot } from "@cove/api-contract";
+import type { AppReference, AttachmentSnapshot } from "@cove/api-contract";
 import * as api from "@/api";
 import { useAttachmentDraft } from "./use-attachment-draft";
 
@@ -104,3 +104,33 @@ test("submission rechecks expiry when background timers have not run, while file
   act(()=>{expect(retained([{source_token:"retrieved-duplicate",snapshot}])).toBe(false);});
   expect(result.current.attachments).toHaveLength(1);expect(result.current.attachments[0].input).toBeTruthy();expect(api.releaseWebSource).toHaveBeenCalledWith("retrieved-duplicate");
  });
+
+
+test("App context is pending until prepared and cannot follow a changed conversation", async () => {
+  let finish!: (value: AttachmentSnapshot) => void;
+  preview.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const {result,rerender}=renderHook(({id})=>useAttachmentDraft(id),{initialProps:{id:"first"}});
+  const reference={name:"Notes",format:"cove.app-context/1",result:{text:"Selected"}} as AppReference;
+  let pending!:Promise<void>;
+  act(()=>{pending=result.current.addAppContext(reference);});
+  expect(result.current.attachments).toHaveLength(1);
+  expect(result.current.invalid).toBe(true);
+  const rejected=expect(pending).rejects.toThrow("destination changed");
+  rerender({id:"second"});
+  await act(async()=>{finish(snapshot);await rejected;});
+  expect(result.current.attachments).toEqual([]);
+  expect(result.current.invalid).toBe(false);
+});
+
+test("removing a pending App source cannot revive it after preparation", async () => {
+  let finish!: (value: AttachmentSnapshot) => void;
+  preview.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const {result}=renderHook(()=>useAttachmentDraft("chat"));
+  const reference={name:"Notes",format:"cove.app-context/1",result:{text:"Selected"}} as AppReference;
+  let pending!:Promise<void>;
+  act(()=>{pending=result.current.addAppContext(reference);});
+  const rejected=expect(pending).rejects.toThrow("removed");
+  act(()=>result.current.removeAttachment(result.current.attachments[0].key));
+  await act(async()=>{finish(snapshot);await rejected;});
+  expect(result.current.attachments).toEqual([]);
+});
