@@ -257,3 +257,8 @@ accepts updates only from the same key. Modified files invalidate the signature.
 Unsigned personal packages still work, but publisher labels do not establish
 identity. A valid first-install signature also does not prove an official author;
 verify the download source yourself. A different signer must use a separate copy.
+Release versions are shared by publisher label and App identifier on this Mac.
+A different signed package cannot reuse an installed version, even for a separate
+copy. Choose an unused version before signing and importing that copy.
+Signing rejects source files that refer to the signing key, including hard links
+and filesystem path aliases.

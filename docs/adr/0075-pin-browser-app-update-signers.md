@@ -19,6 +19,12 @@ Key rotation and public-market trust roots are outside this change. Keep keys
 outside source folders; the CLI creates private key files with mode 0600 and
 never includes the key in a package.
 
+Signing rejects source resources with the same filesystem identity as the private
+key, including hard links and case aliases. Existing release uniqueness by
+publisher label, App identifier and version still applies to separate copies.
+A different signed package must use an unused version; import diagnostics and
+the author guide explain that constraint.
+
 App documents and containers deny optional browser device, capture and clipboard
 permissions and disable DNS prefetch. These are defense in depth, not a complete
 network firewall. WebRTC remains a documented residual risk. The trusted host

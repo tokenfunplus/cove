@@ -149,7 +149,7 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 			return Installed{}, errors.New("choose a copy of this app")
 		}
 		if old.PublisherKey != "" && old.PublisherKey != pkg.PublisherKey {
-			return Installed{}, errors.New("this update is not signed by the installed app key; import it as a separate copy")
+			return Installed{}, errors.New("this update is not signed by the installed app key. A separate copy also requires an unused version for this publisher and app")
 		}
 		if pkg.Manifest.Version == old.Manifest.Version {
 			release, err := s.Store.Release(row.ReleaseID)
