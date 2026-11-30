@@ -34,7 +34,7 @@ fi
 cove_sensitive="$(find "$cove_source" -type f \( -name '*.sqlite' -o -name '*.sqlite-wal' -o -name '*.sqlite-shm' -o -name '*.p12' -o -name '*.p8' -o -name '*.keychain-db' -o -name '.env' -o -name 'insecure-test-provider-secrets.json' \) -print)"
 [ -z "$cove_sensitive" ] || fail 'The source app contains local state or credential files'
 cove_minimum="$(plist_value "$cove_info" LSMinimumSystemVersion)"
-for cove_executable in Contents/MacOS/Cove Contents/Resources/cove-local-service; do
+for cove_executable in Contents/MacOS/Cove Contents/Resources/cove-local-service Contents/MacOS/coveapp; do
   [ -x "$cove_source/$cove_executable" ] || fail "Missing executable: $cove_executable"
   case "$(file -b "$cove_source/$cove_executable")" in
     *arm64*) ;;
@@ -73,6 +73,7 @@ fi
 codesign --force --options runtime --timestamp \
   --identifier io.github.tokenfunplus.cove.local-service \
   --sign "$cove_identity" "$cove_app/Contents/Resources/cove-local-service"
+codesign --force --options runtime --timestamp --sign "$cove_identity" "$cove_app/Contents/MacOS/coveapp"
 codesign --force --options runtime --timestamp --sign "$cove_identity" "$cove_app"
 codesign --verify --deep --strict "$cove_app"
 

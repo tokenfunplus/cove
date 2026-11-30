@@ -2,8 +2,17 @@
 
 ## Unreleased
 
-- Install Japanese Review Book, Reading Inbox and personal declarative Mini Apps. Open independent instances from the Launcher, run their actions from Chat and the Quick Panel, and select records to bring into a draft.
-- Author, validate, preview, test and pack Mini Apps locally with the [Mini App development tools](docs/mini-apps.md). SQLite schema 32 adds instance-owned records, grants, action receipts and model tasks through an additive migration from schema 29.
+## 0.1.0-beta.15 - 2026-11-30
+
+### Added
+
+- Import a personal Mini App from a folder or a ZIP-based `.coveapp`. Each installed copy has its own interface, local SQLite database and permissions. Run its actions from browser Chat and add selected results to the draft.
+- Validate, preview and package browser Apps with the bundled `coveapp` CLI and Tiny Notes starter. Update an existing copy with a backup, export its package and database, or recover the previous version with its data.
+
+### Changed
+
+- Reorder interactive card rankings by keyboard, mouse, pen or touch. Expanded cards keep their controls in place during autosave and show choices and budget changes with reduced-motion support.
+- Upgrade the core database from schema 29 to 32, retaining existing Chat data. To return to beta.14, restore a data backup made before upgrading.
 
 ## 0.1.0-beta.14 - 2026-11-26
 

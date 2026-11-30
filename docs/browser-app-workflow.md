@@ -1,11 +1,18 @@
 # Browser App author workflow
 
 The primary acceptance is a new personal App authored from CoveWeb's public
-prompt, without changes to Cove business logic. Browser Apps require the current
-development build; this document does not claim that the public Mac release or
-production CoveWeb has been updated.
+prompt, without changes to Cove business logic. Cove 0.1.0-beta.15 introduces browser App support.
+For a self-contained example, follow the [author guide](browser-app-authoring.md)
+and import the resulting folder in Cove.
 
 ## Author and install
+
+For the Terminal steps, install Cove in Applications and add its bundled tools
+to the current session. Adjust the path if your copy of Cove is elsewhere.
+
+```sh
+export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
+```
 
 1. Open CoveWeb `/build` and copy the prompt. Its Markdown URL must use that
    deployment's own origin, including on preview deployments.
