@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -129,6 +132,100 @@ func TestOpenRouterChecksTheKeyBeforeItsPublicCatalog(t *testing.T) {
 	}
 }
 
+func TestTrustedRouterChecksTheKeyBeforeItsPublicCatalog(t *testing.T) {
+	profile, _ := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: "https://api.trustedrouter.com/v1", AuthMethod: AuthBearer})
+	calls := 0
+	adapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		calls++
+		if request.Method != http.MethodGet || request.URL.Path != "/v1/key" || request.Header.Get("Authorization") != "Bearer rejected-fixture-key" {
+			t.Fatal("key validation was replaced by public catalog access")
+		}
+		return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})})
+	if _, err := adapter.Validate(context.Background(), ValidateInput{Profile: profile, Secret: credentials.Secret{Value: "rejected-fixture-key"}}); !errors.Is(err, ErrAuthenticationFailed) || calls != 1 {
+		t.Fatal("TrustedRouter accepted an invalid key", err)
+	}
+}
+
+func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *testing.T) {
+	profile, err := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: "https://api.trustedrouter.com/v1", AuthMethod: AuthBearer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	padding := strings.Repeat("x", 1600)
+	entries := make([]map[string]any, 0, 750)
+	entries = append(entries,
+		map[string]any{
+			"id":                   "trustedrouter/zdr",
+			"name":                 "TrustedRouter ZDR",
+			"context_length":       1048576,
+			"pricing":              map[string]string{"prompt": "0.00000003165", "completion": "0.0000001266"},
+			"architecture":         map[string]any{"input_modalities": []string{"text", "image"}, "output_modalities": []string{"text"}},
+			"supported_parameters": []string{"tools", "structured_outputs", "response_format"},
+			"trustedrouter":        map[string]any{"supports_chat": true},
+		},
+		map[string]any{
+			"id":            "voyage/rerank-3-lite",
+			"name":          "rerank-3-lite",
+			"trustedrouter": map[string]any{"supports_chat": false},
+		},
+	)
+	for i := 0; i < 700; i++ {
+		entries = append(entries, map[string]any{
+			"id":            fmt.Sprintf("fixture/chat-model-%d", i),
+			"description":   padding,
+			"trustedrouter": map[string]any{"supports_chat": true},
+		})
+	}
+	largeBody, err := json.Marshal(map[string]any{"data": entries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(largeBody) <= maxValidationJSONBytes {
+		t.Fatalf("expected catalog fixture larger than 1 MiB, got %d bytes", len(largeBody))
+	}
+	adapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		switch request.URL.Path {
+		case "/v1/key":
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":{}}`))}, nil
+		case "/v1/models":
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(largeBody)))}, nil
+		default:
+			t.Fatalf("unexpected request path %s", request.URL.Path)
+			return nil, nil
+		}
+	})})
+	result, err := adapter.Validate(context.Background(), ValidateInput{Profile: profile, Secret: credentials.Secret{Value: "fixture-key"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Models) != 701 {
+		t.Fatalf("listed %d models, want 701 chat models", len(result.Models))
+	}
+	if result.Models[0] != "trustedrouter/zdr" {
+		t.Fatalf("first model = %q, want trustedrouter/zdr", result.Models[0])
+	}
+	if containsModel(result.Models, "voyage/rerank-3-lite") {
+		t.Fatal("non-chat model was not filtered out")
+	}
+	meta := result.ModelMetadata[0]
+	if meta.ContextLength == nil || *meta.ContextLength != 1048576 ||
+		meta.InputPricePerMillion == nil || math.Abs(*meta.InputPricePerMillion-0.03165) > 1e-9 ||
+		meta.OutputPricePerMillion == nil || math.Abs(*meta.OutputPricePerMillion-0.1266) > 1e-9 ||
+		!reflect.DeepEqual(meta.Capabilities, []string{"text_input", "image_input", "tools", "structured_outputs", "json_mode"}) ||
+		meta.Verifiable {
+		t.Fatalf("unexpected TrustedRouter metadata = %#v", meta)
+	}
+
+	oversized := `{"data":[{"id":"a","description":"` + strings.Repeat("x", maxModelCatalogBytes) + `"}]}`
+	oversizedAdapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(oversized))}, nil
+	})})
+	if _, err := oversizedAdapter.ListModelMetadata(context.Background(), profile, credentials.Secret{Value: "fixture-key"}); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("oversized catalog error = %v, want %v", err, ErrProtocol)
+	}
+}
+
 func TestMiniMaxValidationChecksApplicationStatus(t *testing.T) {
 	for _, test := range []struct {
 		name string
@@ -172,6 +269,10 @@ func TestPresetMatchingNormalizesOriginsAndPreservesAPIPaths(t *testing.T) {
 		{"https://api.openai.com/", "openai"},
 		{"https://openrouter.ai:443/api/v1", "openrouter"},
 		{"https://api.minimax.cn:443/v1", "minimax"},
+		{"https://api.trustedrouter.com:443/v1", "trustedrouter"},
+		{"https://API.TRUSTEDROUTER.COM/v1/", "trustedrouter"},
+		{"https://api.trustedrouter.com/", "trustedrouter"},
+		{"https://api.trustedrouter.com/proxy/v1", ""},
 		{"http://127.0.0.1:11434/v1/", "ollama"},
 		{"http://127.0.0.1:1234", "lmstudio"},
 		{"https://api.openai.com:8443/v1", ""},

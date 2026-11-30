@@ -64,7 +64,11 @@ var verifiedModelIDs = map[string]struct{}{
 	"z-ai/glm-5.3-flash": {},
 }
 
-const providerPreflightTimeout = 10 * time.Second
+const (
+	providerPreflightTimeout = 10 * time.Second
+	maxValidationJSONBytes   = 1 << 20
+	maxModelCatalogBytes     = 8 << 20
+)
 
 type HTTPAdapter struct {
 	client      *http.Client
@@ -131,7 +135,7 @@ func (adapter *HTTPAdapter) Validate(ctx context.Context, input ValidateInput) (
 		if err := adapter.validateNearAIKey(ctx, profile, input.Secret); err != nil {
 			return ValidationResult{}, err
 		}
-	} else if p, ok := presetFor(profile); ok && p.ID == "openrouter" {
+	} else if p, ok := presetFor(profile); ok && (p.ID == "openrouter" || p.ID == "trustedrouter") {
 		if err := adapter.validateKeyEndpoint(ctx, profile, input.Secret, http.MethodGet, "/key"); err != nil {
 			return ValidationResult{}, err
 		}
@@ -166,8 +170,9 @@ func (adapter *HTTPAdapter) validateNearAIKey(ctx context.Context, profile Profi
 func (adapter *HTTPAdapter) validateKeyEndpoint(ctx context.Context, profile Profile, secret credentials.Secret, method, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, providerPreflightTimeout)
 	defer cancel()
-	// The NearAI catalog is public, including for rejected keys. Use its
-	// authenticated, non-inference check before reporting a verified connection.
+	// Public model catalogs can return successfully even for rejected keys. Use
+	// the provider's authenticated, non-inference check before reporting a
+	// verified connection.
 	request, err := adapter.newRequest(ctx, method, profile, path, secret)
 	if err != nil {
 		return err
@@ -310,12 +315,15 @@ func (adapter *HTTPAdapter) ListModelMetadata(ctx context.Context, profile Profi
 	var payload struct {
 		Data []catalogModel `json:"data"`
 	}
-	if err := decodeBoundedJSON(response.Body, &payload); err != nil {
+	if err := decodeBoundedJSONWithLimit(response.Body, maxModelCatalogBytes, &payload); err != nil {
 		return nil, fmt.Errorf("decode provider models: %w", ErrProtocol)
 	}
 	models := make([]ModelMetadata, 0, len(payload.Data))
 	for _, model := range payload.Data {
 		if model.IsReady != nil && !*model.IsReady {
+			continue
+		}
+		if model.TrustedRouter != nil && model.TrustedRouter.SupportsChat != nil && !*model.TrustedRouter.SupportsChat {
 			continue
 		}
 		if strings.TrimSpace(model.ID) != "" {
@@ -474,7 +482,11 @@ func classifyStatus(status int) error {
 }
 
 func decodeBoundedJSON(reader io.Reader, target any) error {
-	decoder := json.NewDecoder(io.LimitReader(reader, 1<<20))
+	return decodeBoundedJSONWithLimit(reader, maxValidationJSONBytes, target)
+}
+
+func decodeBoundedJSONWithLimit(reader io.Reader, limit int64, target any) error {
+	decoder := json.NewDecoder(io.LimitReader(reader, limit))
 	return decoder.Decode(target)
 }
 
