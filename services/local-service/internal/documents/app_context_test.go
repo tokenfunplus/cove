@@ -40,9 +40,9 @@ func TestAppReferencePreservesSnapshotButNotLocalRoutingInProviderInput(t *testi
 	if _, err = Parse(context.Background(), Input{Name: "App context.covecontext", Data: raw}); err == nil {
 		t.Fatal("oversized selection admitted")
 	}
-	ref.Result.Items = &[]apprefs.Item{{Label: "too many lines", Content: strings.Repeat("\n", 4100)}}
+	ref.Result.Items = &[]apprefs.Item{{Label: "too many lines", Content: strings.Repeat("a\n", 4100)}}
 	raw, _ = json.Marshal(ref)
-	if _, err = Parse(context.Background(), Input{Name: "App context.covecontext", Data: raw}); err == nil {
-		t.Fatal("oversized line count admitted")
+	if _, err = Parse(context.Background(), Input{Name: "App context.covecontext", Data: raw}); err == nil || !strings.Contains(err.Error(), "at most 4,000 lines") {
+		t.Fatalf("expected line-limit error, got %v", err)
 	}
 }
