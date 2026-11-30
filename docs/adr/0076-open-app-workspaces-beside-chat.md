@@ -53,3 +53,11 @@ Composer destinations are owned by the workspace rather than a mounted input.
 Hiding the side-conversation input cannot invalidate its handoff. App URL intents
 are consumed by the workspace, including from Projects, with existing guarded
 navigation when leaving a Debate.
+
+
+Opening a side panel is separate from attaching App data to a draft. The composer
+shows only actual prepared App context, as a compact preview/removal card with
+the App name and selected record count. It does not mirror an open panel as a
+persistent @ tag. Removing the card removes its source input and snapshot from
+the unsent message, while the panel can remain open. Ordinary file/web sources
+keep their existing presentation and the shared source budget remains enforced.

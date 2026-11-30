@@ -27,7 +27,6 @@ import {
 } from "react";
 import { useAppWorkspace, useAppDraftScope } from "@/components/browserapps/AppWorkspaceContext";
 import { AppMentionMenu } from "@/components/browserapps/AppMentionMenu";
-import { AppComposerChip } from "@/components/browserapps/AppComposerChip";
 import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
 import { mentionAt } from "@/lib/browser-app-workspace";
 import {
@@ -420,14 +419,6 @@ export function ChatComposer({
           />
         )}
         <label htmlFor={composerId}>{copy.sendMessage}</label>
-        {appWorkspace?.panel?.id && !quickPanel && (
-          <AppComposerChip
-            id={appWorkspace.panel.id}
-            open={() =>
-              appWorkspace.open(bindAppDraft(), appWorkspace.panel?.id, true)
-            }
-          />
-        )}
         {mentionVisible && (
           <AppMentionMenu
             key={mention.query}

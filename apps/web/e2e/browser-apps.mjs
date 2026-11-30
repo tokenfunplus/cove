@@ -234,7 +234,7 @@ export async function runBrowserAppsAcceptance({
     "[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Attach 1 selected record').click()",
   );
   await until(
-    "!document.querySelector('[role=dialog]') && document.body.textContent.includes('Browser Notes context')",
+    "!document.querySelector('[role=dialog]') && !!document.querySelector('[aria-label=\"App context attachments\"] button[aria-label=\"Preview Browser Notes context\"]')",
   );
   await app(
     "cove.sql.execute(\"INSERT INTO notes(text) VALUES('Unselected later record')\")",
@@ -401,7 +401,7 @@ export async function runBrowserAppsAcceptance({
   await until("!document.querySelector('[role=dialog]')");
   await click('[aria-label="Close app panel"]');
   await until(
-    "!!document.querySelector('#side-generation-input') && document.querySelector('aside[aria-label=\"Answer tools\"]').textContent.includes('Browser Notes context')",
+    "!!document.querySelector('#side-generation-input') && !!document.querySelector('aside[aria-label=\"Answer tools\"] [aria-label=\"App context attachments\"]')",
   );
   assert.equal(
     await evaluate("document.querySelector('#generation-input').value"),
