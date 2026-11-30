@@ -1,5 +1,6 @@
 import {
   boundedCDP,
+  callBrowserFunction,
   waitForBrowserState,
 } from "../../../scripts/browser-test-transport.mjs";
 import { readFile } from "node:fs/promises";
@@ -81,9 +82,16 @@ export async function runBrowserAppsAcceptance({
       grants: ["chat.attach"],
     });
   }
-  async function app(expression, signal, selector = ".browser-app-frame>iframe") {
-    const container = await evaluate(
-      `document.querySelector(${JSON.stringify(selector)})?.getAttribute('src')`,
+  async function app(
+    expression,
+    signal,
+    selector = ".browser-app-frame>iframe",
+    args = [],
+  ) {
+    const container = await callBrowserFunction(
+      cdp,
+      (selector) => document.querySelector(selector)?.getAttribute("src"),
+      [selector],
     );
     const release = container?.split("/")[2];
     const entry = container?.split("/").slice(3).join("/");
@@ -105,7 +113,11 @@ export async function runBrowserAppsAcceptance({
       await once(socket, "open", {
         signal: signal ?? AbortSignal.timeout(5000),
       });
-      const value = await boundedCDP(socket, 10000)("Runtime.evaluate", {
+      const command = boundedCDP(socket, 10000);
+      if (typeof expression === "function") {
+        return await callBrowserFunction(command, expression, args);
+      }
+      const value = await command("Runtime.evaluate", {
         expression,
         awaitPromise: true,
         returnByValue: true,
@@ -211,13 +223,18 @@ export async function runBrowserAppsAcceptance({
   await until(
     "document.querySelector('[role=listbox][aria-label=\"Installed apps\"] [role=option]')!==null",
   );
-  const mentionPlacement=await evaluate(`(()=>{
+  const mentionPlacement = await evaluate(`(()=>{
     const menu=document.querySelector('[role=listbox][aria-label="Installed apps"]');
     const box=document.querySelector('#generation-input').closest('.generation-composer__box');
     const m=menu.getBoundingClientRect(),b=box.getBoundingClientRect();
     return {portaled:!box.contains(menu),separate:m.bottom<=b.top||m.top>=b.bottom,focused:document.activeElement===document.querySelector('#generation-input')};
   })()`);
-  assert(mentionPlacement.portaled && mentionPlacement.separate && mentionPlacement.focused,'App suggestions must float outside the composer without stealing typing focus');
+  assert(
+    mentionPlacement.portaled &&
+      mentionPlacement.separate &&
+      mentionPlacement.focused,
+    "App suggestions must float outside the composer without stealing typing focus",
+  );
   await snapshot("browser-app-mention-search");
   await click('[role=listbox][aria-label="Installed apps"] [role=option]');
   await waitApp(
@@ -377,9 +394,31 @@ export async function runBrowserAppsAcceptance({
   );
   await until("!!document.querySelector('#side-question')");
   const fillInput = async (selector, text) =>
-    evaluate(
-      `(()=>{const input=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(text)});input.focus();input.setSelectionRange(input.value.length,input.value.length);input.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+    callBrowserFunction(
+      cdp,
+      (selector, text) => {
+        const input = document.querySelector(selector);
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        ).set.call(input, text);
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      [selector, text],
     );
+  for (const text of [
+    '\");globalThis.__appInputInjected=true;//',
+    "</textarea><script>globalThis.__appInputInjected=true</script>\"'\\\n\u2028\u2029",
+  ]) {
+    await fillInput("#side-question", text);
+    assert.equal(
+      await evaluate("document.querySelector('#side-question').value"),
+      text,
+    );
+    assert.equal(await evaluate("globalThis.__appInputInjected"), undefined);
+  }
   await fillInput("#side-question", "Explain this saved note");
   await evaluate(
     "[...document.querySelectorAll('aside[aria-label=\"Answer tools\"] button')].find(button=>button.textContent==='Send question').click()",
@@ -462,24 +501,69 @@ export async function runBrowserAppsAcceptance({
         name: preview.manifest.name,
         grants: ["chat.attach"],
       });
-      await evaluate(
-        `history.pushState({},'', '/?app=${installed.id}');dispatchEvent(new PopStateEvent('popstate'));`,
+      await callBrowserFunction(
+        cdp,
+        (id) => {
+          history.pushState({}, "", "/?app=" + encodeURIComponent(id));
+          dispatchEvent(new PopStateEvent("popstate"));
+        },
+        [installed.id],
       );
-      await until(
-        `document.querySelector('.app-panel-name')?.textContent===${JSON.stringify(installed.name)}`,
+      await waitForBrowserState(
+        () =>
+          callBrowserFunction(
+            cdp,
+            (name) =>
+              document.querySelector(".app-panel-name")?.textContent === name,
+            [installed.name],
+          ),
+        "The installed App panel did not open",
       );
       await waitApp(`cove.ui.getContext().surface==='panel'`);
       await waitApp(`document.querySelector('body').textContent.length>100`);
       await click('[aria-label="App actions"]');
-      await evaluate(
-        `(()=>{const select=document.querySelector('.browser-app-actions select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(action)});select.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+      await callBrowserFunction(
+        cdp,
+        (action) => {
+          const select = document.querySelector(".browser-app-actions select");
+          Object.getOwnPropertyDescriptor(
+            HTMLSelectElement.prototype,
+            "value",
+          ).set.call(select, action);
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        },
+        [action],
       );
       for (const [key, value] of Object.entries(input)) {
-        await until(
-          `!!document.querySelector('.browser-app-actions input[aria-label="${key}"]')`,
+        await waitForBrowserState(
+          () =>
+            callBrowserFunction(
+              cdp,
+              (key) =>
+                !!document.querySelector(
+                  '.browser-app-actions input[aria-label="' +
+                    CSS.escape(key) +
+                    '"]',
+                ),
+              [key],
+            ),
+          "The App action input did not appear",
         );
-        await evaluate(
-          `(()=>{const field=document.querySelector('.browser-app-actions input[aria-label="${key}"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,${JSON.stringify(value)});field.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+        await callBrowserFunction(
+          cdp,
+          (key, value) => {
+            const field = document.querySelector(
+              '.browser-app-actions input[aria-label="' +
+                CSS.escape(key) +
+                '"]',
+            );
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value",
+            ).set.call(field, value);
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          },
+          [key, value],
         );
       }
       await until(
@@ -509,7 +593,9 @@ export async function runBrowserAppsAcceptance({
       await snapshot("public-" + name + "-panel");
       await click('[aria-label="Close app panel"]');
     }
-    await evaluate("[...document.querySelectorAll('.answer-tools-main button')].find(button=>button.textContent==='Use for next turn')?.click()");
+    await evaluate(
+      "[...document.querySelectorAll('.answer-tools-main button')].find(button=>button.textContent==='Use for next turn')?.click()",
+    );
     await fillInput(
       "#generation-input",
       "Discuss my selected study question and reading note",
@@ -530,13 +616,46 @@ export async function runBrowserAppsAcceptance({
     await evaluate(
       "[...document.querySelectorAll('[aria-label=\"Saved App references\"]')].at(-1).scrollIntoView({block:'start'})",
     );
-    for(const [title,content] of [["Japanese Review Book","When do I use this expression?"],["Reading Inbox","Designing a quiet workspace"]]) {
-      const selector=`section[aria-label="${title} saved view"] .browser-app-frame>iframe`;
-      await waitForBrowserState(signal=>app(`document.getElementById('cards')?.textContent.includes(${JSON.stringify(content)}) && cove.ui.getContext().readOnly===true`,signal,selector),"Public inline view did not render its saved selection");
+    for (const [title, content] of [
+      ["Japanese Review Book", "When do I use this expression?"],
+      ["Reading Inbox", "Designing a quiet workspace"],
+    ]) {
+      const selector = await callBrowserFunction(
+        cdp,
+        (title) =>
+          'section[aria-label="' +
+          CSS.escape(title + " saved view") +
+          '"] .browser-app-frame>iframe',
+        [title],
+      );
+      await waitForBrowserState(
+        (signal) =>
+          app(
+            (content) =>
+              document.getElementById("cards")?.textContent.includes(content) &&
+              cove.ui.getContext().readOnly === true,
+            signal,
+            selector,
+            [content],
+          ),
+        "Public inline view did not render its saved selection",
+      );
     }
-    for(const [title,file] of [["Japanese Review Book","japanese-review-book"],["Reading Inbox","reading-inbox"]]) {
-      await evaluate(`document.querySelector('section[aria-label="${title} saved view"]').scrollIntoView({block:'center'})`);
-      await snapshot('public-'+file+'-saved-inline');
+    for (const [title, file] of [
+      ["Japanese Review Book", "japanese-review-book"],
+      ["Reading Inbox", "reading-inbox"],
+    ]) {
+      await callBrowserFunction(
+        cdp,
+        (title) =>
+          document
+            .querySelector(
+              'section[aria-label="' + CSS.escape(title + " saved view") + '"]',
+            )
+            .scrollIntoView({ block: "center" }),
+        [title],
+      );
+      await snapshot("public-" + file + "-saved-inline");
     }
     await snapshot("public-apps-saved-answer-views");
   }
