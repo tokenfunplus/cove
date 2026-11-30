@@ -5,8 +5,12 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.15 introduces the `cove.browser-app/1` format. Use beta.15 or
-a newer build that supports this format to install the apps described here.
+Cove 0.1.0-beta.15 introduces the base `cove.browser-app/1` format. The App
+workspace starter and the optional `assistant`/`views` fields in this guide
+require the newer Cove App workspace preview build, as do `cove.ui` surface
+context and controls. Beta.15 rejects these new manifest fields. For beta.15,
+omit them and use the base SDK and manual App actions; do not promise the new
+Chat panel or saved answer views.
 
 ## Build and deliver
 
@@ -288,6 +292,11 @@ in the App database. Deleting an App copy removes its host task history as well 
 its own database and backups.
 
 ## Signing updates
+
+Signature verification and signer pinning were added after beta.15. Use a host
+build that supports them when relying on signed updates. Beta.15 can import a
+signed package only if its manifest otherwise matches that host, and treats the
+signature as an ordinary resource without verifying it or pinning its key.
 
 Keep a signing key outside your App source directory:
 
