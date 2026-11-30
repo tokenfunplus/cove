@@ -8,6 +8,7 @@ import {
 import { request } from "@/api/client";
 import { startVerifiedAppTask } from "@/lib/inference/mini-app-task";
 import { Button } from "@/components/ui/button";
+import { X } from "lucide-react";
 
 export function actionInputDefaults(
   action: Action | undefined,
@@ -38,12 +39,16 @@ export function BrowserAppFrame({
   actions = false,
   surface = "page",
   requestExpand,
+  actionsOpen,
+  onActionsClose,
 }: {
   app: BrowserApp;
   attach: (text: string) => void | Promise<void>;
   actions?: boolean;
   surface?: "page" | "panel";
   requestExpand?: () => void;
+  actionsOpen?: boolean;
+  onActionsClose?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null),
     latest = useRef({ app, attach, requestExpand });
@@ -144,9 +149,13 @@ export function BrowserAppFrame({
         if (Array.isArray(data.names))
           setRegistered(
             data.names
-              .filter((name: unknown) =>
-                typeof name === "string" &&
-                latest.current.app.manifest.actions?.some(action => action.name === name))
+              .filter(
+                (name: unknown) =>
+                  typeof name === "string" &&
+                  latest.current.app.manifest.actions?.some(
+                    (action) => action.name === name,
+                  ),
+              )
               .slice(0, 24),
           );
         return;
@@ -175,7 +184,8 @@ export function BrowserAppFrame({
       }
       if (++requestCount > 64) {
         send({
-          type: "response", id: data.id,
+          type: "response",
+          id: data.id,
           error: "App request rate exceeded; wait before retrying",
         });
         return;
@@ -348,7 +358,7 @@ export function BrowserAppFrame({
         (surface === "panel" ? " browser-app-frame-panel" : "")
       }
     >
-      {actions && surface === "panel" && (
+      {actions && surface === "panel" && actionsOpen === undefined && (
         <Button
           type="button"
           variant="ghost"
@@ -372,10 +382,26 @@ export function BrowserAppFrame({
         }
         referrerPolicy="no-referrer"
       />
-      {actions && (surface !== "panel" || actionToolsOpen) && (
-        <aside className="browser-app-actions">
-          <h3>Run an app action</h3>
-          <p>Actions run in the visible app. Nothing is sent to a model.</p>
+      {actions && (surface !== "panel" || (actionsOpen ?? actionToolsOpen)) && (
+        <aside
+          id={"app-actions-" + app.id}
+          className="browser-app-actions"
+          aria-label="App actions"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3>{surface === "panel" ? "App actions" : "Run an app action"}</h3>
+            {onActionsClose && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Close app actions"
+                onClick={onActionsClose}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+          <p>Run an action or choose results to add to Chat.</p>
           <label>
             Action
             <select

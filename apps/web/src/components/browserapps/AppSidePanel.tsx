@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink, Maximize2, Minimize2, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  Grid2X2,
+  Maximize2,
+  Minimize2,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { browserApps } from "@/api/browser-apps";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { findApps, readAppPreferences } from "@/lib/browser-app-workspace";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { BrowserAppFrame } from "./BrowserAppFrame";
 import { useAppWorkspace } from "./AppWorkspaceContext";
 import { AppIcon } from "./AppIcon";
@@ -24,6 +35,7 @@ export function AppSidePanel() {
   const { expanded, expand } = workspace;
   const [width, setWidth] = useState(480);
   const [error, setError] = useState("");
+  const [actionsFor, setActionsFor] = useState<string>();
   const narrow = useNarrowLayout("(width <= 900px)");
   const heading = useRef<HTMLHeadingElement>(null);
   const current = apps.data?.apps.find((app) => app.id === panel?.id);
@@ -80,65 +92,96 @@ export function AppSidePanel() {
         />
       )}
       <header className="app-panel-header">
-        <div className="flex min-w-0 items-center gap-2">
-          {panel.id && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Choose another app"
-              onClick={() => workspace.open(panel.attach)}
-            >
-              <ArrowLeft />
-            </Button>
+        <div className="app-panel-identity">
+          {current ? (
+            <AppIcon app={current} />
+          ) : (
+            <span className="app-panel-mark">
+              <Grid2X2 size={15} />
+            </span>
           )}
-          <h2
-            ref={heading}
-            tabIndex={-1}
-            className="truncate font-semibold outline-none"
-          >
+          <h2 ref={heading} tabIndex={-1} className="app-panel-name">
             {current?.name ?? "Your apps"}
           </h2>
+          {panel.id && (
+            <Tooltip content="Switch app">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="app-panel-switch"
+                aria-label="Choose another app"
+                onClick={() => workspace.open(panel.attach)}
+              >
+                <ChevronDown />
+              </Button>
+            </Tooltip>
+          )}
         </div>
-        <div className="flex shrink-0 gap-1">
+        <div className="app-panel-controls">
+          {!!current?.manifest.actions?.length && (
+            <Tooltip content="App actions">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="App actions"
+                aria-expanded={actionsFor === current.id}
+                aria-controls={"app-actions-" + current.id}
+                onClick={() =>
+                  setActionsFor((value) =>
+                    value === current.id ? undefined : current.id,
+                  )
+                }
+              >
+                <SlidersHorizontal />
+              </Button>
+            </Tooltip>
+          )}
           {current && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Open app in new tab"
-              onClick={() =>
-                void browserApps
-                  .openTab(current)
-                  .catch((e) => setError(String(e)))
-              }
-            >
-              <ExternalLink />
-            </Button>
+            <Tooltip content="Open in a new tab">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Open app in new tab"
+                onClick={() =>
+                  void browserApps
+                    .openTab(current)
+                    .catch((e) => setError(String(e)))
+                }
+              >
+                <ExternalLink />
+              </Button>
+            </Tooltip>
           )}
           {!narrow && (
+            <Tooltip content={expanded ? "Restore panel" : "Expand"}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={expanded ? "Restore app panel" : "Expand app panel"}
+                onClick={() => expand(!expanded)}
+              >
+                {expanded ? <Minimize2 /> : <Maximize2 />}
+              </Button>
+            </Tooltip>
+          )}
+          <span className="app-panel-control-divider" aria-hidden="true" />
+          <Tooltip content="Close app">
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={expanded ? "Restore app panel" : "Expand app panel"}
-              onClick={() => expand(!expanded)}
+              aria-label="Close app panel"
+              onClick={() => {
+                workspace.close();
+                requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLTextAreaElement>("textarea")
+                    ?.focus(),
+                );
+              }}
             >
-              {expanded ? <Minimize2 /> : <Maximize2 />}
+              <X />
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Close app panel"
-            onClick={() => {
-              workspace.close();
-              requestAnimationFrame(() =>
-                document
-                  .querySelector<HTMLTextAreaElement>("textarea")
-                  ?.focus(),
-              );
-            }}
-          >
-            <X />
-          </Button>
+          </Tooltip>
         </div>
       </header>
       {error && (
@@ -163,6 +206,8 @@ export function AppSidePanel() {
             surface="panel"
             attach={panel.attach}
             actions
+            actionsOpen={actionsFor === current.id}
+            onActionsClose={() => setActionsFor(undefined)}
             requestExpand={() => expand(true)}
           />
         ) : (
@@ -172,21 +217,23 @@ export function AppSidePanel() {
           </p>
         )
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <label className="grid gap-2 text-sm">
-            Find an app
+        <div className="app-panel-library">
+          <div className="app-panel-library-intro">
+            <h3>A little room for your apps.</h3>
+            <p>Open a workspace beside your conversation.</p>
+          </div>
+          <label className="app-panel-search">
+            <Search size={16} aria-hidden="true" />
+            <span className="sr-only">Find an app</span>
             <input
-              className="rounded-lg border border-border bg-background p-2"
+              placeholder="Search your apps…"
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
           </label>
-          <p className="my-3 text-xs text-muted-foreground">
-            Open an app, then choose what to add to this chat. Opening it does
-            not share its data with a model.
-          </p>
-          <div className="grid gap-2">
+          <p className="app-panel-section-label">YOUR APPS</p>
+          <div className="grid gap-1">
             {findApps(
               apps.data?.apps ?? [],
               search,
@@ -201,10 +248,15 @@ export function AppSidePanel() {
                 <AppIcon app={app} />
                 <span className="min-w-0">
                   <b className="block truncate">{app.name}</b>
-                  <small className="line-clamp-2 text-muted-foreground">
+                  <small className="line-clamp-1 text-muted-foreground">
                     {app.manifest.description}
                   </small>
                 </span>
+                <ChevronRight
+                  size={15}
+                  className="app-panel-row-arrow"
+                  aria-hidden="true"
+                />
               </button>
             ))}
             {!findApps(apps.data?.apps ?? [], search).length && (
@@ -215,6 +267,9 @@ export function AppSidePanel() {
               </p>
             )}
           </div>
+          <p className="app-panel-library-note">
+            Choose what to share. App data enters Chat only when you add it.
+          </p>
         </div>
       )}
     </aside>

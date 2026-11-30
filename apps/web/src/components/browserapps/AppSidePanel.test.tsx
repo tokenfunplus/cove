@@ -33,7 +33,15 @@ test("reopening and expanding the same copy retain its live UI, closing returns 
   }));
   vi.spyOn(browserApps, "list").mockResolvedValue({
     enabled: true,
-    apps: [{ id, name: "Notes", generation: 1, enabled: true }] as BrowserApp[],
+    apps: [
+      {
+        id,
+        name: "Notes",
+        generation: 1,
+        enabled: true,
+        manifest: { name: "Notes", actions: [{ name: "notes.list" }] },
+      },
+    ] as BrowserApp[],
   });
   render(
     <QueryClientProvider
@@ -52,6 +60,11 @@ test("reopening and expanding the same copy retain its live UI, closing returns 
   const edit = await screen.findByRole("textbox", { name: "App edit" });
   fireEvent.change(edit, { target: { value: "Unsent edit" } });
   fireEvent.click(screen.getByText("Open copy"));
+  expect(screen.getByRole("textbox", { name: "App edit" })).toBe(edit);
+  fireEvent.click(screen.getByLabelText("App actions"));
+  expect(
+    screen.getByLabelText("App actions").getAttribute("aria-expanded"),
+  ).toBe("true");
   expect(screen.getByRole("textbox", { name: "App edit" })).toBe(edit);
   fireEvent.click(screen.getByLabelText("Expand app panel"));
   expect((screen.getByLabelText("App edit") as HTMLInputElement).value).toBe(

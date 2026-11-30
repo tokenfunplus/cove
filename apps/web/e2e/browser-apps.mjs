@@ -148,7 +148,7 @@ export async function runBrowserAppsAcceptance({
     "[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Mini Apps').click()",
   );
   await click(".app-side-panel .app-picker-row");
-  await click(".app-side-panel .browser-app-frame > button");
+  await click('.app-panel-controls [aria-label="App actions"]');
   await until(
     "[...document.querySelectorAll('.browser-app-actions button')].some(button=>button.textContent==='Run action'&&!button.disabled)",
   );
