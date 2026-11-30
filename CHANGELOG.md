@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- Open installed Apps beside Chat in a resizable panel or in a separate tab. Search up to five installed copies with `@`, and find, pin and reopen Apps from the compact local library.
+- Review packaged App guidance and select records before adding a removable context source to a Chat draft. Optional saved App views in answers render only the submitted snapshot; inline views cannot read live databases, run actions, call AI or write to Chat.
+- Extend the App SDK, manifest, author guide and starter for panel/page/inline surfaces and explicit host controls. Packages using the new manifest fields require a matching App workspace build; beta.15 does not support those fields.
+
+### Security
+
+- Support optional Ed25519 App package signatures with `coveapp keygen/sign`, and require the same signing key when updating a signed copy. Signatures prove package integrity and key continuity, not an author's official identity.
+- Deny optional device, capture and clipboard permissions in App documents and containers, disable DNS prefetch, and bound host RPC request rates. These measures retain the trusted-code model and do not promise complete network or process isolation.
+- Bind App-to-Chat handoffs to their opening conversation, reject stale destinations, and exclude local App view-routing metadata from both ordinary and Project provider prompts.
+
 ## 0.1.0-beta.15 - 2026-11-30
 
 ### Added
