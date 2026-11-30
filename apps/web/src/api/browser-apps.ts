@@ -58,6 +58,27 @@ export interface ActionResult {
 const base = "/api/browser-apps";
 export const browserApps = {
   list: () => request<{ enabled: boolean; apps: BrowserApp[] }>(base),
+  async openTab(app: BrowserApp) {
+    // Open synchronously for popup blockers; the new tab receives its own
+    // one-time Launcher handoff, never a copy of this tab's session token.
+    const tab = window.open("about:blank", "_blank");
+    if (!tab)
+      throw new Error("Allow popups from Cove to open an app in a new tab.");
+    tab.opener = null;
+    try {
+      const result = await request<{ url: string }>(
+        base + "/instances/" + encodeURIComponent(app.id) + "/open",
+        { method: "POST" },
+      );
+      const url = new URL(result.url, window.location.origin);
+      if (url.origin !== window.location.origin || url.pathname !== "/launch")
+        throw new Error("Invalid app launch address");
+      tab.location.replace(url.href);
+    } catch (error) {
+      tab.close();
+      throw error;
+    }
+  },
   async preview(files: FileList | File[], folder: boolean) {
     const body = new FormData();
     for (const file of files) {

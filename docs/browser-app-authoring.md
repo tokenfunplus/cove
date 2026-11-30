@@ -45,6 +45,48 @@ export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
    needed migrations, and increase `version`. Import the new package and choose
    Update for the existing copy. Test that its previous data remains available.
 
+## Design for Chat and full-page use
+
+Cove can open an installed copy in the right-hand Chat panel or at its stable
+`/apps/INSTANCE_ID` page. Use the host's Open in new tab control for a fresh
+Browser Session. Do not copy session credentials, open raw resource URLs, or
+build your own workspace navigation. In Chat, type `@` to search installed copies
+(up to five suggestions), or choose Mini Apps from Tools. Opening a copy alone
+does not send its database or App instructions to a model.
+
+The App owns a responsive interface, not a separate version for every surface:
+
+- Start with a useful 320–480 px layout; let lists, cards and forms grow into a
+  wider page. Use container/media queries, wrapping toolbars and flexible grids.
+  Avoid fixed viewport widths, page-sized hero areas and nested scrolling boxes.
+- Use Cove theme tokens. Provide labelled controls, visible keyboard focus,
+  loading/empty/error states, and explicit save feedback. Support long user text.
+- `cove.ui.getContext()` returns `{surface, width, height}`. `surface` is `panel`
+  or `page`; dimensions describe the available frame, not the browser window.
+  `cove.ui.onContextChange(listener)` observes changes and returns an unsubscribe
+  function. The first event may arrive after App startup; layout must also work
+  with ordinary CSS. `await cove.ui.requestExpand()` asks the host for more room
+  and returns `{ok}`. It does not navigate or grant more access.
+- Keep all user data in the instance's SQL store. Resizing or expanding a panel
+  keeps the same App frame. Closing the panel can unload it; save durable work
+  explicitly and recover it on reopening.
+- Use `cove.chat.addToDraft(text)` or declared manual actions to share selected,
+  bounded reference content. In a Chat panel the destination is the conversation
+  that opened it; after switching conversations the user must reopen/rebind it.
+  The content becomes editable draft text before sending. Submitted text is
+  captured by the existing Generation lifecycle; later App edits do not rewrite
+  a sent turn or its retry context. Never automatically export all App rows.
+
+For authoring assistants, an optional `agent.md` may explain domain terms and
+when declared actions are useful. This is documentation, not an executable MCP
+server: Cove does not automatically load it into the model or treat it as system
+instructions. Keep machine-readable action descriptions in the manifest. Model
+initiated tools and executable App views inside saved answers are future work.
+
+Before delivery, inspect both a narrow panel-sized preview and a full page, in
+light and dark themes. Install in Cove and test selecting it with `@`, sharing a
+record to the intended chat, reopening, and updating without losing that record.
+
 ## Minimal example
 
 Create these two files at the root of a new folder. The example is a starting
@@ -81,9 +123,10 @@ point, not the required appearance for every App.
   <script src="/cove-sdk.js"></script>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 24px; font: 15px system-ui;
+    body { margin: 0; padding: clamp(12px, 4vw, 24px); font: 15px system-ui;
       background: var(--cove-bg, #faf9f5); color: var(--cove-text, #252820); }
     main { max-width: 640px; margin: auto; }
+    button:focus-visible, textarea:focus-visible { outline: 2px solid var(--cove-accent, #437454); outline-offset: 2px; }
     textarea { width: 100%; min-height: 80px; padding: 12px; font: inherit; }
     button { padding: 10px 16px; margin-top: 10px; cursor: pointer; }
     li { padding: 12px 0; white-space: pre-wrap; }

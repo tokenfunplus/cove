@@ -24,18 +24,28 @@ import { privacyStatusFromConversation } from "@/lib/verification/privacy-status
 
 import { useChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { useDebateTopic } from "@/api/hooks/useDebates";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import {
+  AppWorkspaceProvider,
+  useAppWorkspace,
+} from "@/components/browserapps/AppWorkspaceContext";
+const AppSidePanel = lazy(() =>
+  import("@/components/browserapps/AppSidePanel").then((module) => ({
+    default: module.AppSidePanel,
+  })),
+);
 import { DebateSetupDialog } from "@/components/debate/DebateSetupDialog";
 import { DebateWorkspace } from "@/components/debate/DebateWorkspace";
 import { type AppDraftBridge } from "@/lib/app-draft-bridge";
 import { useLayoutEffect } from "react";
 import { MessagesSquare } from "lucide-react";
 
-export function ChatPage({
+function ChatWorkspacePage({
   registerAppDraftBridge,
 }: {
   registerAppDraftBridge?: (bridge: AppDraftBridge | undefined) => void;
 } = {}) {
+  const appWorkspace = useAppWorkspace()!;
   const [debateSetupOpen, setDebateSetupOpen] = useState(false);
   const workspace = useChatWorkspace();
   useLayoutEffect(() => {
@@ -254,9 +264,10 @@ export function ChatPage({
                         size="xs"
                         variant="ghost"
                         aria-expanded={workspace.answerTools.open}
-                        onClick={() =>
-                          workspace.answerTools.setOpen((value) => !value)
-                        }
+                        onClick={() => {
+                          appWorkspace.close();
+                          workspace.answerTools.setOpen((value) => !value);
+                        }}
                       >
                         <PanelRightOpen aria-hidden="true" />
                         {toolCopy.title}
@@ -279,14 +290,22 @@ export function ChatPage({
                       <AnswerToolsContext.Provider
                         value={{
                           busy: isSending || isNavigating,
-                          ask: workspace.answerTools.openAsk,
-                          edit: workspace.answerTools.openEditor,
+                          ask: (...args) => {
+                            appWorkspace.close();
+                            workspace.answerTools.openAsk(...args);
+                          },
+                          edit: (...args) => {
+                            appWorkspace.close();
+                            workspace.answerTools.openEditor(...args);
+                          },
                         }}
                       >
                         <div
                           className={answerToolsStyles.main}
                           inert={
-                            workspace.answerTools.open && narrowAnswerTools
+                            appWorkspace.panel
+                              ? appWorkspace.expanded || narrowAnswerTools
+                              : workspace.answerTools.open && narrowAnswerTools
                           }
                         >
                           <ConversationPanel
@@ -394,7 +413,14 @@ export function ChatPage({
                           />
                         </div>
                       </AnswerToolsContext.Provider>
-                      {workspace.answerTools.open && (
+                      {appWorkspace.panel && (
+                        <Suspense
+                          fallback={<p role="status">Opening app panel…</p>}
+                        >
+                          <AppSidePanel />
+                        </Suspense>
+                      )}
+                      {!appWorkspace.panel && workspace.answerTools.open && (
                         <AnswerToolsPanel tools={workspace.answerTools} />
                       )}
                     </div>
@@ -450,5 +476,13 @@ export function ChatPage({
         />
       </main>
     </LocalSpeechProvider>
+  );
+}
+
+export function ChatPage(props: Parameters<typeof ChatWorkspacePage>[0] = {}) {
+  return (
+    <AppWorkspaceProvider>
+      <ChatWorkspacePage {...props} />
+    </AppWorkspaceProvider>
   );
 }

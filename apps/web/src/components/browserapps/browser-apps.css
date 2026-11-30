@@ -288,3 +288,227 @@
     display: none;
   }
 }
+
+/* App workspaces share the same runtime in a page or beside Chat. */
+.browser-apps-page {
+  height: 100dvh;
+  overflow-y: auto;
+}
+.browser-apps-library-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 34px 0 26px;
+}
+.browser-apps-library-header h1 {
+  margin: 8px 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.browser-apps-library-header p {
+  color: var(--muted-foreground);
+}
+.browser-apps-library-header a {
+  font-size: 13px;
+  color: var(--primary);
+  white-space: nowrap;
+}
+.browser-app-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+  max-width: 480px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.browser-app-search input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  background: transparent;
+}
+.browser-app-search span {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.browser-app-grid {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 320px));
+  align-items: start;
+}
+.browser-app-card {
+  padding: 20px;
+  cursor: default;
+  border-radius: 16px;
+}
+.browser-app-card:hover {
+  transform: none;
+}
+.browser-app-card .browser-app-icon {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 14px;
+  flex-shrink: 0;
+}
+.browser-app-card p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  height: 44px;
+  min-height: 0;
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+.browser-app-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.browser-import-menu {
+  position: relative;
+  font-size: 13px;
+}
+.browser-import-menu summary {
+  cursor: pointer;
+  list-style: none;
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.browser-import-menu > div {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  display: grid;
+  min-width: 200px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  background: var(--popover);
+  border-radius: 12px;
+  box-shadow: 0 6px 20px #0001;
+}
+.app-side-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 320px;
+  max-width: 65%;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--background);
+}
+.app-side-panel-expanded {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  width: 100%;
+  max-width: none;
+}
+.app-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.app-panel-resize {
+  position: absolute;
+  z-index: 5;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.app-panel-resize:hover,
+.app-panel-resize:focus-visible {
+  background: color-mix(in srgb, var(--primary) 25%, transparent);
+  outline: none;
+}
+.app-side-panel .browser-app-frame {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+  gap: 8px;
+  padding: 10px;
+}
+.browser-app-frame-panel {
+  flex-direction: column;
+}
+.browser-app-frame-panel > iframe {
+  flex: 1;
+  min-height: 120px;
+  border-radius: 10px;
+}
+.browser-app-frame-panel .browser-app-actions {
+  width: 100%;
+  max-height: 45%;
+  flex: 0 1 auto;
+  padding: 14px;
+}
+.app-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.app-picker-row:hover,
+.app-picker-row-active {
+  background: var(--accent);
+  border-color: var(--border);
+}
+.app-picker-row .browser-app-icon {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  border-radius: 9px;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.app-mention-menu {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 10px;
+  padding: 4px;
+  background: var(--popover);
+  box-shadow: 0 6px 24px #0001;
+}
+@media (max-width: 760px) {
+  .browser-apps-library-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 24px;
+  }
+  .browser-app-grid {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+  .browser-app-frame-panel > iframe {
+    min-height: 120px;
+  }
+  .app-side-panel .browser-app-frame {
+    min-height: 0;
+  }
+  .app-side-panel {
+    min-width: 0;
+  }
+}

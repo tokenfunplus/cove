@@ -26,7 +26,11 @@ async function api(path, body) {
 function send(data) {
   frame?.contentWindow.postMessage({ namespace: "cove-spike", ...data }, "*");
 }
+function hostContext() {
+  send({type: "host-context", value: {surface: document.getElementById("width").value === "narrow" ? "panel" : "page", width: frame?.clientWidth ?? 0, height: frame?.clientHeight ?? 0}});
+}
 function theme() {
+  hostContext();
   const choice = document.getElementById("theme").value;
   const dark = choice === "dark" || choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches;
   document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -40,6 +44,7 @@ function theme() {
     "--cove-radius": "14px", "--cove-font": "system-ui, sans-serif",
   }});
 }
+addEventListener("resize", hostContext);
 function cancelReview() { if (review.open) review.close("cancel"); }
 function mount() {
   cancelReview();
@@ -118,6 +123,10 @@ addEventListener("message", async event => {
     pendingActions.delete(data.id); clearTimeout(pending.timer);
     data.error ? pending.reject(new Error(data.error)) : pending.resolve(data.value); return;
   }
+  if (data.type === "request" && data.method === "ui.requestExpand") {
+    document.getElementById("width").value = "wide"; document.getElementById("viewport").dataset.width = "wide"; hostContext();
+    send({type:"response", id:data.id, value:{ok:true}}); return;
+  }
   if (data.type !== "request" || typeof data.id !== "string" || data.id.length > 80 || !allowed.has(data.method)) return;
   const source = event.source, owner = frame, boundGeneration = generation;
   let value, error;
@@ -182,7 +191,7 @@ for (const [id, path] of [["backup", "/api/backup"], ["restore", "/api/restore"]
 }
 document.getElementById("theme").addEventListener("change", theme);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", theme);
-document.getElementById("width").addEventListener("change", event => { document.getElementById("viewport").dataset.width = event.target.value; });
+document.getElementById("width").addEventListener("change", event => { document.getElementById("viewport").dataset.width = event.target.value; requestAnimationFrame(hostContext); });
 document.getElementById("action").addEventListener("change", renderInputs);
 (async () => {
   const proof = new URLSearchParams(location.hash.slice(1)).get("token"); history.replaceState(null, "", "/");

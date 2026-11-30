@@ -1,4 +1,7 @@
-import { boundedCDP, waitForBrowserState } from "../../../scripts/browser-test-transport.mjs";
+import {
+  boundedCDP,
+  waitForBrowserState,
+} from "../../../scripts/browser-test-transport.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 
@@ -67,7 +70,9 @@ export async function runBrowserAppsAcceptance({
     );
     const release = container?.split("/")[2];
     if (signal?.aborted) throw new Error("App readiness deadline expired");
-    const targets = await (await fetch(new URL("/json/list", debugURL), {signal})).json();
+    const targets = await (
+      await fetch(new URL("/json/list", debugURL), { signal })
+    ).json();
     const target = targets.find(
       (t) =>
         release &&
@@ -77,21 +82,35 @@ export async function runBrowserAppsAcceptance({
     assert(target, "The packaged App frame is not ready");
     const socket = new WebSocket(target.webSocketDebuggerUrl);
     const onAbort = () => socket.close();
-    signal?.addEventListener("abort", onAbort, {once:true});
+    signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      await once(socket, "open", { signal: signal ?? AbortSignal.timeout(5000) });
-      const value = await boundedCDP(socket, 10000)("Runtime.evaluate", {expression,awaitPromise:true,returnByValue:true});
-      if (value.exceptionDetails) throw new Error(value.exceptionDetails.exception?.description ?? value.exceptionDetails.text);
+      await once(socket, "open", {
+        signal: signal ?? AbortSignal.timeout(5000),
+      });
+      const value = await boundedCDP(socket, 10000)("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (value.exceptionDetails)
+        throw new Error(
+          value.exceptionDetails.exception?.description ??
+            value.exceptionDetails.text,
+        );
       return value.result.value;
     } finally {
       signal?.removeEventListener("abort", onAbort);
       socket.close();
     }
   }
-  const waitApp = expression => waitForBrowserState(signal => app(expression,signal), "App startup or state timed out");
+  const waitApp = (expression) =>
+    waitForBrowserState(
+      (signal) => app(expression, signal),
+      "App startup or state timed out",
+    );
   const first = await install("1.0.0");
   await loadPage("Page.navigate", { url: origin + "/apps" });
-  await click(".browser-app-card");
+  await click(".browser-app-card .browser-app-open");
   await waitApp("document.getElementById('state').textContent==='Ready'");
   await app("document.getElementById('save').click()");
   await waitApp(
@@ -105,7 +124,8 @@ export async function runBrowserAppsAcceptance({
   const updated = await install("1.1.0", first.id);
   assert.equal(updated.id, first.id);
   await loadPage("Page.reload");
-  await click(".browser-app-card");
+  // The instance route survives a reload without returning to the library.
+  assert.equal(await evaluate("location.pathname"), "/apps/" + first.id);
   await waitApp(
     "document.getElementById('state').textContent==='A saved note'",
   );
@@ -127,7 +147,8 @@ export async function runBrowserAppsAcceptance({
   await evaluate(
     "[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Mini Apps').click()",
   );
-  await click(".browser-picker .browser-app-card");
+  await click(".app-side-panel .app-picker-row");
+  await click(".app-side-panel .browser-app-frame > button");
   await until(
     "[...document.querySelectorAll('.browser-app-actions button')].some(button=>button.textContent==='Run action'&&!button.disabled)",
   );
@@ -139,7 +160,7 @@ export async function runBrowserAppsAcceptance({
   await evaluate(
     "[...document.querySelectorAll('button')].find(button=>button.textContent==='Add selected to draft').click()",
   );
-  await until("!document.querySelector('.browser-picker')");
+  await until("document.querySelector('.app-side-panel')!==null");
   assert.equal(
     (await evaluate("document.querySelector('textarea').value")).split(
       "A saved note",
@@ -147,4 +168,80 @@ export async function runBrowserAppsAcceptance({
     2,
   );
   await snapshot("browser-app-manual-action");
+  const beforeExpand = await app("window.__panelCheck ??= crypto.randomUUID()");
+  await evaluate(
+    "document.querySelector('[aria-label=\"Expand app panel\"]').click()",
+  );
+  assert.equal(await app("window.__panelCheck"), beforeExpand);
+  await evaluate(
+    "document.querySelector('[aria-label=\"Restore app panel\"]').click()",
+  );
+  assert.equal(await app("window.__panelCheck"), beforeExpand);
+  const ctx = await app("cove.ui.getContext()");
+  assert.equal(ctx.surface, "panel");
+  assert(ctx.width > 0 && ctx.height > 0);
+  await snapshot("browser-app-chat-side-panel");
+  await evaluate(
+    "document.querySelector('[aria-label=\"Close app panel\"]').click()",
+  );
+  await until("!document.querySelector('.app-side-panel')");
+  await evaluate(
+    `(()=>{const input=document.querySelector('textarea');const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;setter.call(input,'@Brow');input.focus();input.setSelectionRange(5,5);input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+  );
+  await until(
+    "document.querySelector('[role=listbox][aria-label=\"Installed apps\"] [role=option]')!==null",
+  );
+  await snapshot("browser-app-mention-search");
+  await click('[role=listbox][aria-label="Installed apps"] [role=option]');
+  await waitApp(
+    "document.getElementById('state').textContent==='A saved note'",
+  );
+  assert.equal(await evaluate("document.querySelector('textarea').value"), "");
+  await snapshot("browser-app-mention-opened");
+  await click('[aria-label="Open app in new tab"]');
+  let newTab;
+  await waitForBrowserState(async () => {
+    const targets = await (await fetch(new URL("/json/list", debugURL))).json();
+    newTab = targets.find(
+      (target) =>
+        target.type === "page" &&
+        target.url.startsWith(origin + "/apps/" + first.id),
+    );
+    return !!newTab;
+  }, "App new tab did not open");
+  const tabSocket = new WebSocket(newTab.webSocketDebuggerUrl);
+  await once(tabSocket, "open", { signal: AbortSignal.timeout(5000) });
+  try {
+    const tabCDP = boundedCDP(tabSocket, 10000);
+    await waitForBrowserState(async () => {
+      const state = await tabCDP("Runtime.evaluate", {
+        expression: "!!document.querySelector('.browser-app-frame>iframe')",
+        returnByValue: true,
+      });
+      return state.result.value;
+    }, "The independently authenticated App tab did not load");
+  } finally {
+    tabSocket.close();
+    await cdp("Target.closeTarget", { targetId: newTab.id });
+  }
+  await cdp("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await until(
+    "document.querySelector('.app-side-panel').getBoundingClientRect().width<400 && document.querySelector('.answer-tools-main').inert",
+  );
+  await snapshot("browser-app-side-panel-390");
+  await cdp("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await evaluate(
+    "document.querySelector('[aria-label=\"Close app panel\"]').click()",
+  );
+  await until("!document.querySelector('.answer-tools-main').inert");
 }

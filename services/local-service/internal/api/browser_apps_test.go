@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,6 +71,41 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	sessionResponse := call("GET", "/api/session", "", "")
 	if !strings.Contains(sessionResponse.Body.String(), `"has_mini_apps":true`) {
 		t.Fatal("browser inventory flag was lost", sessionResponse.Body)
+	}
+	openPath := "/api/browser-apps/instances/" + app.ID + "/open"
+	if response := call("POST", openPath, "null", ""); response.Code != 403 {
+		t.Fatal("opaque origin obtained an app handoff")
+	}
+	noProof := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47123"+openPath, nil)
+	noProof.Header.Set("X-Cove-Session-Token", token)
+	noProof.Header.Set("Origin", "http://127.0.0.1:47123")
+	noProofResult := httptest.NewRecorder()
+	handler.ServeHTTP(noProofResult, noProof)
+	if noProofResult.Code != 403 {
+		t.Fatal("app handoff did not require CSRF proof")
+	}
+	opened := call("POST", openPath, "http://127.0.0.1:47123", "")
+	var handoff struct {
+		URL string `json:"url"`
+	}
+	if opened.Code != 200 || json.Unmarshal(opened.Body.Bytes(), &handoff) != nil {
+		t.Fatal("could not create app handoff")
+	}
+	location, err := url.Parse(handoff.URL)
+	if err != nil || location.IsAbs() || location.Path != "/launch" {
+		t.Fatal("app handoff must target the local launcher")
+	}
+	launched := call("GET", handoff.URL, "", "")
+	destination, err := url.Parse(launched.Header().Get("Location"))
+	if err != nil || launched.Code != 303 || destination.Path != "/apps/"+app.ID {
+		t.Fatal("app handoff lost its instance address")
+	}
+	proof, _ := url.ParseQuery(destination.Fragment)
+	if proof.Get("cove-session") == "" || proof.Get("cove-session") == token {
+		t.Fatal("new tab did not receive an independent session")
+	}
+	if reused := call("GET", handoff.URL, "", ""); reused.Code != 401 {
+		t.Fatal("app launch token could be reused")
 	}
 	if head := call("HEAD", "/api/mini-apps/instances", "", ""); head.Code != 405 || head.Header().Get("Allow") != "GET" {
 		t.Fatal("retired HEAD bypassed method guard", head.Code)

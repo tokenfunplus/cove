@@ -20,9 +20,18 @@ import {
   Suspense,
   useEffect,
   useState,
+  useRef,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
 } from "react";
+import { useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
+import { AppMentionMenu } from "@/components/browserapps/AppMentionMenu";
+import { AppComposerChip } from "@/components/browserapps/AppComposerChip";
+import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
+import { mentionAt } from "@/lib/browser-app-workspace";
+import { isConversationId } from "@/lib/launcher-intent";
+import { navigateWorkspace } from "@/lib/workspace-navigation";
 import {
   type ConversationView,
   type MiniAppTurnScope,
@@ -106,6 +115,46 @@ export function ChatComposer({
   composerRef,
   requiresContextChoice,
 }: Props) {
+  const appWorkspace = useAppWorkspace();
+  const bindAppDraft = useAppDraftTarget({
+    id: view.id,
+    draft,
+    busy: isSending || navigationBusy,
+    change: onDraftChange,
+  });
+  const [caret, setCaret] = useState(-1);
+  const [dismissedMention, setDismissedMention] = useState("");
+  const mentionKeyboard = useRef<
+    ((event: KeyboardEvent<HTMLTextAreaElement>) => boolean) | null
+  >(null);
+  const mention =
+    !quickPanel && appWorkspace && !isSending && !navigationBusy && caret >= 0
+      ? mentionAt(draft, caret)
+      : undefined;
+  const mentionVisible =
+    mention && dismissedMention !== `${mention.start}:${mention.query}`;
+  useEffect(() => {
+    if (!appWorkspace || quickPanel || !connectionReady || navigationBusy)
+      return;
+    const openFromAddress = () => {
+      const address = new URL(window.location.href);
+      const id = address.searchParams.get("app");
+      if (!isConversationId(id)) return;
+      appWorkspace.open(bindAppDraft(), id);
+      address.searchParams.delete("app");
+      navigateWorkspace(address.pathname + address.search + address.hash, true);
+    };
+    openFromAddress();
+    window.addEventListener("popstate", openFromAddress);
+    return () => window.removeEventListener("popstate", openFromAddress);
+  }, [
+    appWorkspace?.open,
+    bindAppDraft,
+    quickPanel,
+    connectionReady,
+    navigationBusy,
+    view.id,
+  ]);
   const [appsOpen, setAppsOpen] = useState(false);
   const [discoveryPrompt, setDiscoveryPrompt] = useState(false);
   const [initialApp, setInitialApp] = useState<string>();
@@ -113,6 +162,10 @@ export function ChatComposer({
     ReturnType<typeof chatApps>
   >([]);
   function openApps(instance?: string) {
+    if (!quickPanel && appWorkspace) {
+      appWorkspace.open(bindAppDraft(), instance);
+      return;
+    }
     setInitialApp(instance);
     setAppsOpen(true);
   }
@@ -388,6 +441,39 @@ export function ChatComposer({
           />
         )}
         <label htmlFor={composerId}>{copy.sendMessage}</label>
+        {appWorkspace?.panel?.id && !quickPanel && (
+          <AppComposerChip
+            id={appWorkspace.panel.id}
+            open={() =>
+              appWorkspace.open(bindAppDraft(), appWorkspace.panel?.id)
+            }
+          />
+        )}
+        {mentionVisible && (
+          <AppMentionMenu
+            key={mention.query}
+            query={mention.query}
+            id={composerId + "-apps"}
+            keyboard={mentionKeyboard}
+            dismiss={() =>
+              setDismissedMention(`${mention.start}:${mention.query}`)
+            }
+            choose={(app) => {
+              const value =
+                draft.slice(0, mention.start) + draft.slice(mention.end);
+              onDraftChange(value);
+              appWorkspace!.open(bindAppDraft(), app.id);
+              setCaret(-1);
+              requestAnimationFrame(() => {
+                composerRef.current?.focus();
+                composerRef.current?.setSelectionRange(
+                  mention.start,
+                  mention.start,
+                );
+              });
+            }}
+          />
+        )}
         <Textarea
           className="focus-visible:ring-0 focus-visible:outline-none focus-visible:bg-transparent"
           id={composerId}
@@ -401,9 +487,17 @@ export function ChatComposer({
                 : copy.composerPlaceholder
           }
           rows={compact ? 1 : undefined}
-          onChange={(event) => onDraftChange(event.target.value)}
+          aria-controls={mentionVisible ? composerId + "-apps" : undefined}
+          onChange={(event) => {
+            onDraftChange(event.target.value);
+            setCaret(event.target.selectionStart);
+            setDismissedMention("");
+          }}
+          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+          onBlur={() => setCaret(-1)}
           ref={composerRef}
           onKeyDown={(event) => {
+            if (mentionVisible && mentionKeyboard.current?.(event)) return;
             if (
               !isSending &&
               shouldSubmitComposerKey({

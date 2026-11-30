@@ -3,7 +3,11 @@ import { expect, test, vi } from "vitest";
 import { render, waitFor, cleanup } from "@testing-library/react";
 import { createElement } from "react";
 import * as client from "@/api/client";
-import { BrowserAppFrame, actionInputDefaults, referenceText } from "./BrowserAppFrame";
+import {
+  BrowserAppFrame,
+  actionInputDefaults,
+  referenceText,
+} from "./BrowserAppFrame";
 import type { Action, BrowserApp } from "@/api/browser-apps";
 test("unchecked boolean controls submit false, including required inputs", () => {
   const action: Action = {
@@ -36,37 +40,83 @@ test("reference handoff rejects overflow without truncating Unicode text", () =>
 test("AI without a model reports an actionable error before fetching a provider", async () => {
   const fetchProfile = vi.spyOn(client, "request");
   const app = {
-    id: "test", generation: 1, releaseId: "release", name: "Notes",
-    grants: ["ai.generate"], manifest: { entry:"index.html", capabilities: ["ai.generate"] },
+    id: "test",
+    generation: 1,
+    releaseId: "release",
+    name: "Notes",
+    grants: ["ai.generate"],
+    manifest: { entry: "index.html", capabilities: ["ai.generate"] },
   } as BrowserApp;
-  const { container } = render(createElement(BrowserAppFrame, { app, attach: vi.fn() }));
+  const { container } = render(
+    createElement(BrowserAppFrame, { app, attach: vi.fn() }),
+  );
   const frame = container.querySelector("iframe")!;
   const response = vi.spyOn(frame.contentWindow!, "postMessage");
-  window.dispatchEvent(new MessageEvent("message", {
-    source: frame.contentWindow, origin: window.location.origin,
-    data: { namespace: "cove-spike", type: "request", id: "model-check", method: "ai.generate", params: {prompt: "test"} },
-  }));
-  await waitFor(() => expect(response).toHaveBeenCalledWith(expect.objectContaining({
-    id: "model-check", error: "Choose a model in App settings before using AI",
-  }), window.location.origin));
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      source: frame.contentWindow,
+      origin: window.location.origin,
+      data: {
+        namespace: "cove-spike",
+        type: "request",
+        id: "model-check",
+        method: "ai.generate",
+        params: { prompt: "test" },
+      },
+    }),
+  );
+  await waitFor(() =>
+    expect(response).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "model-check",
+        error: "Choose a model in App settings before using AI",
+      }),
+      window.location.origin,
+    ),
+  );
   expect(fetchProfile).not.toHaveBeenCalled();
-  cleanup(); vi.restoreAllMocks();
+  cleanup();
+  vi.restoreAllMocks();
 });
 
 test("an authorized reference cannot attach after its App frame closes", async () => {
   const { browserApps } = await import("@/api/browser-apps");
   let authorize!: (value: unknown) => void;
-  vi.spyOn(browserApps,"rpc").mockImplementation(()=>new Promise(resolve=>{authorize=resolve}) as never);
-  const attach=vi.fn();
-  const app={id:"test",generation:1,releaseId:"release",name:"Notes",grants:["chat.attach"],manifest:{entry:"ui%20.html",capabilities:["chat.attach"]}} as BrowserApp;
-  const view=render(createElement(BrowserAppFrame,{app,attach}));
-  const frame=view.container.querySelector("iframe")!;
+  vi.spyOn(browserApps, "rpc").mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        authorize = resolve;
+      }) as never,
+  );
+  const attach = vi.fn();
+  const app = {
+    id: "test",
+    generation: 1,
+    releaseId: "release",
+    name: "Notes",
+    grants: ["chat.attach"],
+    manifest: { entry: "ui%20.html", capabilities: ["chat.attach"] },
+  } as BrowserApp;
+  const view = render(createElement(BrowserAppFrame, { app, attach }));
+  const frame = view.container.querySelector("iframe")!;
   expect(frame.getAttribute("src")).toContain("ui%2520.html");
-  window.dispatchEvent(new MessageEvent("message",{source:frame.contentWindow,origin:window.location.origin,data:{namespace:"cove-spike",type:"request",id:"handoff",method:"chat.addToDraft",params:{text:"Reference"}}}));
-  await waitFor(()=>expect(authorize).toBeTypeOf("function"));
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      source: frame.contentWindow,
+      origin: window.location.origin,
+      data: {
+        namespace: "cove-spike",
+        type: "request",
+        id: "handoff",
+        method: "chat.addToDraft",
+        params: { text: "Reference" },
+      },
+    }),
+  );
+  await waitFor(() => expect(authorize).toBeTypeOf("function"));
   view.unmount();
-  authorize({ok:true});
-  await new Promise(resolve=>setTimeout(resolve,0));
+  authorize({ ok: true });
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(attach).not.toHaveBeenCalled();
   vi.restoreAllMocks();
 });
