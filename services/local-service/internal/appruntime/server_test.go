@@ -60,6 +60,9 @@ func TestRuntimeDocumentHeadersAndAuthentication(t *testing.T) {
 	}
 	resource := "/app-assets/" + pkg.ResourceID + "/index.html"
 	response := invoke("GET", resource, "", "", false)
+	if response.Header().Get("X-DNS-Prefetch-Control") != "off" || !strings.Contains(response.Header().Get("Permissions-Policy"), "camera=()") {
+		t.Fatal("missing browser feature restrictions")
+	}
 	csp := response.Header().Get("Content-Security-Policy")
 	if response.Code != 200 || !strings.Contains(csp, "sandbox allow-scripts;") || strings.Contains(csp, "allow-same-origin") || !strings.Contains(csp, "connect-src 'none'") {
 		t.Fatalf("unsafe document headers: %d %s", response.Code, csp)

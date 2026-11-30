@@ -48,6 +48,7 @@ type Host struct {
 }
 
 func (host *Host) headers(w http.ResponseWriter) {
+	SetIsolationHeaders(w)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

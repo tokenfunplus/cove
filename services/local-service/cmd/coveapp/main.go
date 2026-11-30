@@ -3,7 +3,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +27,8 @@ const usage = `Browser Apps:
   coveapp dev DIRECTORY [--no-open] [--launch-file PRIVATE_JSON] [--data-dir EMPTY_PREVIEW_DIRECTORY]
                         [--simulate | --model-endpoint LOOPBACK_URL [--model-id MODEL]]
   coveapp pack DIRECTORY OUTPUT.coveapp
+  coveapp keygen PRIVATE_KEY_FILE
+  coveapp sign DIRECTORY PRIVATE_KEY_FILE OUTPUT.coveapp
 
 Browser Apps use manifest.json and packaged HTML/CSS/JavaScript. A folder can
 also be imported directly in Cove. AI is disabled in dev unless explicitly selected.
@@ -50,6 +54,81 @@ func run(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		_, err := fmt.Fprintln(out, usage)
 		return err
+	}
+	if args[0] == "keygen" {
+		if len(args) != 2 {
+			return errors.New("Usage: coveapp keygen PRIVATE_KEY_FILE")
+		}
+		seed := make([]byte, 32)
+		if _, err := rand.Read(seed); err != nil {
+			return err
+		}
+		file, err := os.OpenFile(args[1], os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		_, err = file.WriteString(base64.StdEncoding.EncodeToString(seed) + "\n")
+		return errors.Join(err, file.Close())
+	}
+	if args[0] == "sign" {
+		if len(args) != 4 {
+			return errors.New("Usage: coveapp sign DIRECTORY PRIVATE_KEY_FILE OUTPUT.coveapp")
+		}
+		src, err := filepath.Abs(args[1])
+		if err != nil {
+			return err
+		}
+		src, err = filepath.EvalSymlinks(src)
+		if err != nil {
+			return err
+		}
+		keyPath, err := filepath.EvalSymlinks(args[2])
+		if err != nil {
+			return err
+		}
+		for _, file := range []string{keyPath, args[3]} {
+			absolute, err := filepath.Abs(file)
+			if err != nil {
+				return err
+			}
+			parent, err := filepath.EvalSymlinks(filepath.Dir(absolute))
+			if err != nil {
+				return err
+			}
+			absolute = filepath.Join(parent, filepath.Base(absolute))
+			rel, err := filepath.Rel(src, absolute)
+			if err != nil {
+				return err
+			}
+			if rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return errors.New("keep signing keys and output packages outside the source directory")
+			}
+		}
+		keyFile, err := os.Open(keyPath)
+		if err != nil {
+			return err
+		}
+		raw, err := io.ReadAll(io.LimitReader(keyFile, 1024))
+		keyFile.Close()
+		if err != nil {
+			return err
+		}
+		seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
+		if err != nil {
+			return errors.New("invalid signing key")
+		}
+		pkg, err := appruntime.LoadDirectory(src)
+		if err != nil {
+			return err
+		}
+		if err = pkg.Sign(seed); err != nil {
+			return err
+		}
+		archive, err := pkg.Archive()
+		if err != nil {
+			return err
+		}
+		return writePackage(args[3], archive)
 	}
 	if args[0] == "dev" {
 		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h" || args[1] == "help") {

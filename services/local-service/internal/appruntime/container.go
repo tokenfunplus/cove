@@ -28,3 +28,10 @@ func EncodeResourcePath(name string) string {
 	}
 	return strings.Join(segments, "/")
 }
+
+// These deny optional powerful browser features. They are not a WebRTC or
+// process-isolation boundary; only trusted application code is supported.
+func SetIsolationHeaders(w http.ResponseWriter) {
+	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), display-capture=(), clipboard-read=(), clipboard-write=()")
+	w.Header().Set("X-DNS-Prefetch-Control", "off")
+}

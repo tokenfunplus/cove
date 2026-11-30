@@ -241,3 +241,19 @@ Host AI outcomes retain up to 30 terminal results per copy for at most seven day
 Running and pending-save results are retained until settled. Save important results
 in the App database. Deleting an App copy removes its host task history as well as
 its own database and backups.
+
+## Signing updates
+
+Keep a signing key outside your App source directory:
+
+```sh
+coveapp keygen /private/path/app-signing-key
+coveapp sign ./my-app /private/path/app-signing-key ./my-app-1.0.0.coveapp
+```
+
+The output package includes a public key and a detached Ed25519 signature. Never
+share or commit the private key. Keep it for subsequent versions: a signed copy
+accepts updates only from the same key. Modified files invalidate the signature.
+Unsigned personal packages still work, but publisher labels do not establish
+identity. A valid first-install signature also does not prove an official author;
+verify the download source yourself. A different signer must use a separate copy.

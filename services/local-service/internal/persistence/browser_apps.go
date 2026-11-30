@@ -22,12 +22,13 @@ var ErrBrowserAppDisabled = errors.New("enable this app copy before opening it")
 var ErrBrowserAppStartup = errors.New("the app must finish its startup migration before this operation")
 
 type BrowserRelease struct {
-	ID        string          `json:"id"`
-	Publisher string          `json:"publisher"`
-	App       string          `json:"app"`
-	Version   string          `json:"version"`
-	Digest    string          `json:"digest"`
-	Manifest  json.RawMessage `json:"manifest"`
+	PublisherKey string          `json:"publisherKey,omitempty"`
+	ID           string          `json:"id"`
+	Publisher    string          `json:"publisher"`
+	App          string          `json:"app"`
+	Version      string          `json:"version"`
+	Digest       string          `json:"digest"`
+	Manifest     json.RawMessage `json:"manifest"`
 }
 type BrowserInstance struct {
 	ID                string   `json:"id"`

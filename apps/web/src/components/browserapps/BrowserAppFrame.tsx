@@ -82,6 +82,8 @@ export function BrowserAppFrame({
     const epoch = ++lifetime.current;
     let active = true;
     const inflight = new Set<string>();
+    let requestWindow = performance.now();
+    let requestCount = 0;
     const controllers = new Set<AbortController>();
     const theme = () => {
       const dark = document.documentElement.classList.contains("dark");
@@ -120,7 +122,11 @@ export function BrowserAppFrame({
       if (data.type === "registered") {
         if (Array.isArray(data.names))
           setRegistered(
-            data.names.filter((name: unknown) => typeof name === "string"),
+            data.names
+              .filter((name: unknown) =>
+                typeof name === "string" &&
+                latest.current.app.manifest.actions?.some(action => action.name === name))
+              .slice(0, 24),
           );
         return;
       }
@@ -142,6 +148,17 @@ export function BrowserAppFrame({
         inflight.has(data.id)
       )
         return;
+      if (performance.now() - requestWindow >= 1000) {
+        requestWindow = performance.now();
+        requestCount = 0;
+      }
+      if (++requestCount > 64) {
+        send({
+          type: "response", id: data.id,
+          error: "App request rate exceeded; wait before retrying",
+        });
+        return;
+      }
       const frozen = latest.current;
       if (inflight.size >= 32) {
         send({
