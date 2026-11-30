@@ -36,13 +36,15 @@ type packagePreview struct {
 	expires time.Time
 }
 type Installed struct {
+	PublisherKey string `json:"publisherKey,omitempty"`
 	persistence.BrowserInstance
 	Manifest Manifest `json:"manifest"`
 }
 type Preview struct {
-	ID       string      `json:"id"`
-	Manifest Manifest    `json:"manifest"`
-	Matches  []Installed `json:"matches"`
+	PublisherKey string      `json:"publisherKey,omitempty"`
+	ID           string      `json:"id"`
+	Manifest     Manifest    `json:"manifest"`
+	Matches      []Installed `json:"matches"`
 }
 
 func New(store *persistence.BrowserApps, tasks *persistence.AppRuntimeTasks, model *chat.Service, providers *providerconfig.Service) *Service {
@@ -55,7 +57,7 @@ func (s *Service) Describe(row persistence.BrowserInstance) (Installed, error) {
 	}
 	var manifest Manifest
 	err = decodeStrict(release.Manifest, &manifest)
-	return Installed{row, manifest}, err
+	return Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest}, err
 }
 func (s *Service) List() ([]Installed, error) {
 	rows := []Installed{}
@@ -82,7 +84,7 @@ func (s *Service) Preview(owner string, pkg *Package) (Preview, error) {
 	}
 	id := opaqueID()
 	s.previews[id] = packagePreview{owner, pkg, now.Add(10 * time.Minute)}
-	out := Preview{ID: id, Manifest: pkg.Manifest, Matches: []Installed{}}
+	out := Preview{PublisherKey: pkg.PublisherKey, ID: id, Manifest: pkg.Manifest, Matches: []Installed{}}
 	rows, err := s.List()
 	if err != nil {
 		return out, err
@@ -146,6 +148,9 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 		if old.Manifest.Publisher != pkg.Manifest.Publisher || old.Manifest.App != pkg.Manifest.App {
 			return Installed{}, errors.New("choose a copy of this app")
 		}
+		if old.PublisherKey != "" && old.PublisherKey != pkg.PublisherKey {
+			return Installed{}, errors.New("this update is not signed by the installed app key; import it as a separate copy")
+		}
 		if pkg.Manifest.Version == old.Manifest.Version {
 			release, err := s.Store.Release(row.ReleaseID)
 			if err != nil {
@@ -164,7 +169,7 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 		}
 	}
 	raw, _ := json.Marshal(pkg.Manifest)
-	release, err := s.Store.SaveRelease(persistence.BrowserRelease{Publisher: pkg.Manifest.Publisher, App: pkg.Manifest.App, Version: pkg.Manifest.Version, Digest: pkg.Digest(), Manifest: raw}, pkg.Files)
+	release, err := s.Store.SaveRelease(persistence.BrowserRelease{PublisherKey: pkg.PublisherKey, Publisher: pkg.Manifest.Publisher, App: pkg.Manifest.App, Version: pkg.Manifest.Version, Digest: pkg.Digest(), Manifest: raw}, pkg.Files)
 	if err != nil {
 		return Installed{}, err
 	}

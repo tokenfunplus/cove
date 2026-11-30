@@ -302,11 +302,13 @@ export function BrowserAppsPage({
             <h2>{preview.manifest.name}</h2>
             <p>{preview.manifest.description}</p>
             <p className="browser-trust">
-              Local app · {preview.manifest.publisher} · v
+              Local app · Publisher label: {preview.manifest.publisher} · v
               {preview.manifest.version}
               <br />
-              Only install code from people you trust. Browser isolation limits
-              access; it does not guarantee that arbitrary code is safe.
+              {preview.publisherKey
+                ? "Package signature verified. This proves control of a signing key, not the publisher’s identity. Updates must use the same key."
+                : "Unverified source. Anyone can use this publisher label, including in an update. Only install packages whose source you trust."}
+              {" "}Browser isolation cannot guarantee zero network access or prevent an app from freezing a tab.
             </p>
             {preview.matches.length > 0 && (
               <label>

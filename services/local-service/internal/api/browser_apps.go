@@ -328,6 +328,7 @@ func (s *Server) browserVerify(w http.ResponseWriter, r *http.Request) {
 	browserReply(w, out, err)
 }
 func resourceHeaders(w http.ResponseWriter) {
+	appruntime.SetIsolationHeaders(w)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

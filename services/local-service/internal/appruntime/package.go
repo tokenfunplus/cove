@@ -40,9 +40,10 @@ type Manifest struct {
 }
 
 type Package struct {
-	Manifest   Manifest
-	Files      map[string][]byte
-	ResourceID string
+	Manifest     Manifest
+	Files        map[string][]byte
+	PublisherKey string
+	ResourceID   string
 }
 
 func opaqueID() string {
@@ -190,6 +191,9 @@ func validatePackage(pkg *Package) (*Package, error) {
 		if err := ValidateAction(action); err != nil {
 			return nil, err
 		}
+	}
+	if err := pkg.verifySignature(); err != nil {
+		return nil, err
 	}
 	return pkg, nil
 }

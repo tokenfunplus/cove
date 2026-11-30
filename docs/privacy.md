@@ -96,3 +96,17 @@ Project Instructions, Project Background and all current fixed Project Sources a
 Project data, extracted sections and original-byte blobs are stored unencrypted in local SQLite. Saved Batches retain independent text snapshots and references to shared original bytes. Removing a live source or editing a Project affects new turns; historical snapshots remain until their owning history is deleted. Clearing chat history retains live Projects and fixed sources. Dissolving a Project preserves its Conversations. Deleting current Project members can leave snapshots in Conversations previously moved or branched elsewhere; confirmations explain those retained copies. External exports, backups and Provider-held content are outside local deletion.
 
 Local read aloud sends assistant text to local speech workers only. They inherit no Provider Keys and use installed local model/voice paths. Installing models contacts their public download source. Audio is temporary, browser-session owned, never stored in conversation history, and removed on Stop, relevant deletion, expiry, or restart. Explicit WAV downloads remain in the chosen destination. See [Local speech](local-speech.md) for limits and lifecycle details.
+
+## Browser Mini Apps
+
+Only import code from authors you trust. App code receives its own instance
+storage and explicitly granted capabilities, not Cove session tokens or Provider
+Keys. Imported packages may include signatures; these prove content integrity
+and continuity with a previously installed signing key, not real-world publisher
+identity. Unsigned publisher labels can be copied by anyone.
+
+Browser sandboxing and CSP constrain ordinary network and resource access, but
+WebRTC remains a residual egress risk. Arbitrary JavaScript can also affect tab
+availability. SQL validation and quotas are guardrails for trusted code, not a
+complete hostile-code sandbox. Do not interpret local storage or disabled cloud
+AI as a guarantee that malicious App code cannot disclose data it receives.

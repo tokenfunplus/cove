@@ -70,3 +70,25 @@ test("an authorized reference cannot attach after its App frame closes", async (
   expect(attach).not.toHaveBeenCalled();
   vi.restoreAllMocks();
 });
+
+test("host rate limits repeated App dispatch and accepts requests in the next window", async () => {
+  const { browserApps } = await import("@/api/browser-apps");
+  const rpc = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const app: BrowserApp = {id:"test", generation:1, revision:1, enabled:true, cloudEnabled:false, releaseId:"release", name:"Notes",grants:[], manifest:{format:"cove.browser-app/1",publisher:"test",app:"notes",name:"Notes",version:"1.0.0",entry:"index.html",capabilities:[]}};
+  const view = render(createElement(BrowserAppFrame,{app,attach:vi.fn()}));
+  const frame=view.container.querySelector("iframe")!;
+  const reply=vi.spyOn(frame.contentWindow!,"postMessage");
+  for(let i=0;i<65;i++) {
+    window.dispatchEvent(new MessageEvent("message",{source:frame.contentWindow,origin:window.location.origin,data:{namespace:"cove-spike",type:"request",id:String(i),method:"sql.query",params:{statement:{sql:"SELECT 1"}}}}));
+    await Promise.resolve();
+  }
+  expect(rpc).toHaveBeenCalledTimes(64);
+  expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:"64",error:expect.stringContaining("rate exceeded")}),window.location.origin);
+  now=1001;
+  window.dispatchEvent(new MessageEvent("message",{source:frame.contentWindow,origin:window.location.origin,data:{namespace:"cove-spike",type:"request",id:"next",method:"sql.query",params:{statement:{sql:"SELECT 1"}}}}));
+  await Promise.resolve();
+  expect(rpc).toHaveBeenCalledTimes(65);
+  cleanup();vi.restoreAllMocks();
+});

@@ -31,6 +31,7 @@ export interface Manifest {
   actions?: Action[];
 }
 export interface BrowserApp {
+  publisherKey?: string;
   id: string;
   name: string;
   releaseId: string;
@@ -45,6 +46,7 @@ export interface BrowserApp {
   manifest: Manifest;
 }
 export interface ImportPreview {
+  publisherKey?: string;
   id: string;
   manifest: Manifest;
   matches: BrowserApp[];
