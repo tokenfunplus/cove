@@ -5,9 +5,8 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-This contract requires a Cove build supporting `cove.browser-app/1`. Older
-JSON/declarative Mini App installers do not support it. The current development
-build supplies this runtime; do not assume an older public Mac release does.
+Cove 0.1.0-beta.15 introduces the `cove.browser-app/1` format. Use beta.15 or
+a newer build that supports this format to install the apps described here.
 
 ## Build and deliver
 
