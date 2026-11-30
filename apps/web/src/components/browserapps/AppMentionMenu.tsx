@@ -68,7 +68,7 @@ export function AppMentionMenu({
         event.preventDefault();
         setActive(
           (value) =>
-            (value +
+            (Math.min(value, Math.max(0, matches.length - 1)) +
               (event.key === "ArrowDown" ? 1 : -1) +
               Math.max(1, matches.length)) %
             Math.max(1, matches.length),

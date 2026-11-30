@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,9 +29,9 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	}
 	defer core.Close()
 	runtime := appruntime.New(store, nil, nil, nil)
-	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach"}, Views: &appruntime.Views{Inline: "inline.html"}}
+	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach"}, Assistant: &appruntime.Assistant{Guide: "agent.md"}, Views: &appruntime.Views{Inline: "inline.html"}}
 	raw, _ := json.Marshal(manifest)
-	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>"), "inline.html": []byte("<title>Saved notes</title>"), "other.html": []byte("<title>Undeclared entry</title>")})
+	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>"), "agent.md": []byte("A local notebook."), "inline.html": []byte("<title>Saved notes</title>"), "other.html": []byte("<title>Undeclared entry</title>")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +146,20 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	guessed := call("GET", "/browser-app-assets/000000000000000000000000000000000000000000000000/index.html", "", "")
 	if guessed.Code != http.StatusNotFound {
 		t.Fatal("unknown release resource exposed")
+	}
+	directory, err := store.ReleaseDirectory(app.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(filepath.Join(directory, "agent.md")); err != nil {
+		t.Fatal(err)
+	}
+	missingGuide := call("POST", contextPath, "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`)
+	if missingGuide.Code != 400 || !strings.Contains(missingGuide.Body.String(), "guide is unavailable") {
+		t.Fatal("context preparation silently omitted a declared guide", missingGuide.Code, missingGuide.Body)
+	}
+	if inventory := call("GET", "/api/browser-apps", "", ""); inventory.Code != 200 {
+		t.Fatal("missing guide blocked inventory", inventory.Code, inventory.Body)
 	}
 	for range 2 {
 		response := call("DELETE", "/api/browser-apps/instances/"+app.ID, "http://127.0.0.1:47123", "")

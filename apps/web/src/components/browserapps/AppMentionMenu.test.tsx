@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { useRef, type KeyboardEvent } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
@@ -20,6 +27,9 @@ test("mention suggestions are bounded and support keyboard selection and dismiss
   vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps });
   const choose = vi.fn(),
     dismiss = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
   function Composer() {
     const keyboard = useRef<
       ((event: KeyboardEvent<HTMLTextAreaElement>) => boolean) | null
@@ -44,13 +54,7 @@ test("mention suggestions are bounded and support keyboard selection and dismiss
     );
   }
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({
-          defaultOptions: { queries: { retry: false, gcTime: 0 } },
-        })
-      }
-    >
+    <QueryClientProvider client={client}>
       <Composer />
     </QueryClientProvider>,
   );
@@ -65,6 +69,21 @@ test("mention suggestions are bounded and support keyboard selection and dismiss
   fireEvent.keyDown(screen.getByLabelText("Question"), { key: "ArrowDown" });
   fireEvent.keyDown(screen.getByLabelText("Question"), { key: "Enter" });
   expect(choose).toHaveBeenCalledWith(apps[1]);
+  fireEvent.mouseEnter(screen.getAllByRole("option")[4]);
+  act(() =>
+    client.setQueryData(["browser-apps"], {
+      enabled: true,
+      apps: apps.slice(0, 2),
+    }),
+  );
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+  expect(screen.getAllByRole("option")[1].getAttribute("aria-selected")).toBe(
+    "true",
+  );
+  fireEvent.keyDown(screen.getByLabelText("Question"), { key: "ArrowDown" });
+  expect(screen.getAllByRole("option")[0].getAttribute("aria-selected")).toBe(
+    "true",
+  );
   fireEvent.keyDown(screen.getByLabelText("Question"), { key: "Escape" });
   expect(dismiss).toHaveBeenCalledOnce();
 });

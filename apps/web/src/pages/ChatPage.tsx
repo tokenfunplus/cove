@@ -314,10 +314,10 @@ function ChatWorkspacePage({
                       <Button
                         size="xs"
                         variant="ghost"
-                        aria-expanded={workspace.answerTools.open}
+                        aria-expanded={!appWorkspace.panel && workspace.answerTools.open}
                         onClick={() => {
                           appWorkspace.close();
-                          workspace.answerTools.setOpen((value) => !value);
+                          workspace.answerTools.setOpen((value) => appWorkspace.panel ? true : !value);
                         }}
                       >
                         <PanelRightOpen aria-hidden="true" />

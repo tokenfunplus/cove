@@ -77,9 +77,12 @@ The App owns a responsive interface, not a separate version for every surface:
 - Use `cove.chat.addToDraft(text)` or declared manual actions to share selected,
   bounded reference content. In a Chat panel the destination is the conversation
   that opened it; after switching conversations the user must reopen/rebind it.
-  The content becomes editable draft text before sending. Submitted text is
-  captured by the existing Generation lifecycle; later App edits do not rewrite
-  a sent turn or its retry context. Never automatically export all App rows.
+  `addToDraft` and **Add selected to draft** in manual App actions create editable
+  draft text. Separately, **Review App context** attaches a `.covecontext` source
+  that users can preview or remove rather than edit as draft text. Submitted
+  content is captured by the existing Generation lifecycle; later App edits do
+  not rewrite a sent turn or its retry context. Never automatically export all
+  App rows.
 
 For authoring assistants, ship an `agent.md` explaining domain terms, fields,
 manual action input schemas and documented SDK usage. Declare `assistant.guide`

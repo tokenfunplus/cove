@@ -140,6 +140,23 @@ export async function runBrowserAppsAcceptance({
     );
   const first = await install("1.0.0");
   await loadPage("Page.navigate", { url: origin + "/apps" });
+  await until("!!document.querySelector('.browser-app-search input')");
+  const searchFocus = await callBrowserFunction(cdp, () => {
+    const search = document.querySelector(".browser-app-search input");
+    search.focus();
+    const outline = getComputedStyle(search.closest(".browser-app-search"));
+    return {
+      focused: document.activeElement === search,
+      width: parseFloat(outline.outlineWidth),
+      style: outline.outlineStyle,
+    };
+  });
+  assert(
+    searchFocus.focused &&
+      searchFocus.width >= 2 &&
+      searchFocus.style !== "none",
+    "Library search needs a visible keyboard focus indicator",
+  );
   await click(".browser-app-card .browser-app-open");
   await waitApp("document.getElementById('state').textContent==='Ready'");
   await app("document.getElementById('save').click()");
@@ -445,7 +462,11 @@ export async function runBrowserAppsAcceptance({
     "[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Attach 1 selected record').click()",
   );
   await until("!document.querySelector('[role=dialog]')");
-  await click('[aria-label="Close app panel"]');
+  await callBrowserFunction(cdp, () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent.trim() === "Answer tools")
+      .click(),
+  );
   await until(
     "!!document.querySelector('#side-generation-input') && !!document.querySelector('aside[aria-label=\"Answer tools\"] [aria-label=\"App context attachments\"]')",
   );

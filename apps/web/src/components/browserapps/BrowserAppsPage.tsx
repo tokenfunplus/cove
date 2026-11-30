@@ -1,5 +1,5 @@
 import { navigateWorkspace } from "@/lib/workspace-navigation";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppIcon } from "./AppIcon";
 import {
   appPath,
@@ -47,6 +47,16 @@ export function BrowserAppsPage({
     () => window.location.pathname,
   );
   const route = readAppRoute(path);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  function onThisPage() {
+    return mounted.current && window.location.pathname === path;
+  }
   const [search, setSearch] = useState("");
   const [preferences, setPreferences] = useState(readAppPreferences);
   const archive = useRef<HTMLInputElement>(null),
@@ -58,6 +68,8 @@ export function BrowserAppsPage({
   });
   const current = apps.data?.apps.find((app) => app.id === route.id);
   function setCurrent(app?: BrowserApp) {
+    // Async completions retain the route of their originating render.
+    if (!onThisPage()) return;
     if (app) {
       rememberApp(app.id);
       setPreferences(readAppPreferences());
@@ -103,6 +115,7 @@ export function BrowserAppsPage({
     setError("");
     try {
       const preview = await browserApps.preview(files, isFolder);
+      if (!onThisPage()) return;
       setPreview(preview);
       setTarget(preview.matches[0]?.id ?? "");
       setName(preview.manifest.name);
@@ -112,9 +125,9 @@ export function BrowserAppsPage({
         ) ?? [],
       );
     } catch (e) {
-      setError(String(e));
+      if (onThisPage()) setError(String(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
       if (archive.current) archive.current.value = "";
       if (folder.current) folder.current.value = "";
     }
@@ -124,26 +137,29 @@ export function BrowserAppsPage({
     setBusy(true);
     try {
       const app = await browserApps.install(preview.id, target, name, grants);
-      setPreview(undefined);
       await reload();
+      if (!onThisPage()) return;
+      setPreview(undefined);
       setCurrent(app);
       setSettings(false);
     } catch (e) {
-      setError(String(e));
+      if (onThisPage()) setError(String(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
   async function saveSettings(app: BrowserApp) {
     setBusy(true);
     try {
-      setCurrent(await browserApps.configure(app));
+      const saved = await browserApps.configure(app);
       await reload();
+      if (!onThisPage()) return;
+      setCurrent(saved);
       setSettings(false);
     } catch (e) {
-      setError(String(e));
+      if (onThisPage()) setError(String(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
   return (
@@ -444,8 +460,9 @@ export function BrowserAppsPage({
               <br />
               {preview.publisherKey
                 ? "Package signature verified. This proves control of a signing key, not the publisher’s identity. Updates must use the same key."
-                : "Unverified source. Anyone can use this publisher label, including in an update. Only install packages whose source you trust."}
-              {" "}Browser isolation cannot guarantee zero network access or prevent an app from freezing a tab.
+                : "Unverified source. Anyone can use this publisher label, including in an update. Only install packages whose source you trust."}{" "}
+              Browser isolation cannot guarantee zero network access or prevent
+              an app from freezing a tab.
             </p>
             {preview.matches.length > 0 && (
               <label>

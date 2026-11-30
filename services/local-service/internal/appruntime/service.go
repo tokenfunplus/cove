@@ -61,15 +61,22 @@ func (s *Service) Describe(row persistence.BrowserInstance) (Installed, error) {
 	if err != nil {
 		return Installed{}, err
 	}
-	guide := ""
-	if manifest.Assistant != nil {
-		raw, readErr := s.Resource(row.ReleaseID, manifest.Assistant.Guide)
-		if readErr != nil {
-			return Installed{}, readErr
-		}
-		guide = string(raw)
+	app := Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest}
+	// Optional presentation data must not block inventory or repair operations.
+	app.AssistantGuide, _ = s.ReadAssistantGuide(app)
+	return app, nil
+}
+
+// ReadAssistantGuide is strict when preparing context to share with a model.
+func (s *Service) ReadAssistantGuide(app Installed) (string, error) {
+	if app.Manifest.Assistant == nil {
+		return "", nil
 	}
-	return Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest, AssistantGuide: guide}, nil
+	raw, err := s.Resource(app.ReleaseID, app.Manifest.Assistant.Guide)
+	if err != nil || len(raw) > 8192 || !utf8.Valid(raw) {
+		return "", errors.New("App author guide is unavailable; reinstall or update this app")
+	}
+	return string(raw), nil
 }
 func (s *Service) List() ([]Installed, error) {
 	rows := []Installed{}

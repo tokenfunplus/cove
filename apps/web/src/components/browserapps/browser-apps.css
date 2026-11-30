@@ -332,6 +332,10 @@
   outline: none;
   background: transparent;
 }
+.browser-app-search:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 .browser-app-search span {
   font-size: 11px;
   color: var(--muted-foreground);
