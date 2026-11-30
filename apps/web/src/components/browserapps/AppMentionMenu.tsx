@@ -1,12 +1,15 @@
 import {
   useLayoutEffect,
   useState,
+  useRef,
   type KeyboardEvent,
   type RefObject,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { findApps, readAppPreferences } from "@/lib/browser-app-workspace";
+import { Popover as PopoverPrimitive } from "radix-ui";
+import { Popover, PopoverContent } from "@/components/ui/popover";
 import { AppIcon } from "./AppIcon";
 import "./browser-apps.css";
 
@@ -16,15 +19,30 @@ export function AppMentionMenu({
   choose,
   dismiss,
   keyboard,
+  anchor,
 }: {
   query: string;
   id: string;
   choose: (app: BrowserApp) => void;
   dismiss: () => void;
+  anchor: RefObject<HTMLTextAreaElement | null>;
   keyboard: RefObject<
     ((event: KeyboardEvent<HTMLTextAreaElement>) => boolean) | null
   >;
 }) {
+  const virtualAnchor = useRef({
+    getBoundingClientRect: () =>
+      (
+        anchor.current?.closest(".generation-composer__box") ?? anchor.current
+      )?.getBoundingClientRect() ?? new DOMRect(),
+    get contextElement() {
+      return (
+        anchor.current?.closest<HTMLElement>(".generation-composer__box") ??
+        anchor.current ??
+        undefined
+      );
+    },
+  });
   const apps = useQuery({
     queryKey: ["browser-apps"],
     queryFn: browserApps.list,
@@ -74,47 +92,64 @@ export function AppMentionMenu({
     };
   }, [keyboard, matches, index, choose, dismiss]);
   return (
-    <div
-      id={id}
-      className="app-mention-menu"
-      role="listbox"
-      aria-label="Installed apps"
+    <Popover
+      open
+      onOpenChange={(open) => {
+        if (!open) dismiss();
+      }}
     >
-      <p className="px-3 py-2 text-xs font-medium text-muted-foreground">
-        Your apps · choose to open beside Chat
-      </p>
-      {matches.map((app, row) => (
-        <button
-          type="button"
-          key={app.id}
-          tabIndex={-1}
-          role="option"
-          aria-selected={index === row}
-          className={
-            "app-picker-row" + (index === row ? " app-picker-row-active" : "")
-          }
-          onMouseDown={(event) => event.preventDefault()}
-          onMouseEnter={() => setActive(row)}
-          onClick={() => choose(app)}
-        >
-          <AppIcon app={app} />
-          <span className="min-w-0">
-            <b className="block truncate">{app.name}</b>
-            <small className="block truncate text-muted-foreground">
-              {app.manifest.publisher} · {app.manifest.name}
-            </small>
-          </span>
-        </button>
-      ))}
-      {!matches.length && (
-        <p role="status" className="px-3 py-4 text-sm">
-          {apps.isPending
-            ? "Loading apps…"
-            : apps.isError
-              ? "Apps could not load. Reopen the search to try again."
-              : "No matching apps. Import an app in My apps."}
+      <PopoverPrimitive.Anchor virtualRef={virtualAnchor} />
+      <PopoverContent
+        id={id}
+        className="app-mention-menu"
+        role="listbox"
+        aria-label="Installed apps"
+        side="top"
+        align="start"
+        sideOffset={10}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onInteractOutside={(event) => {
+          if (event.target === anchor.current) event.preventDefault();
+        }}
+      >
+        <p className="px-3 py-2 text-xs font-medium text-muted-foreground">
+          Your apps
         </p>
-      )}
-    </div>
+        {matches.map((app, row) => (
+          <button
+            type="button"
+            key={app.id}
+            tabIndex={-1}
+            role="option"
+            aria-selected={index === row}
+            className={
+              "app-picker-row" + (index === row ? " app-picker-row-active" : "")
+            }
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseEnter={() => setActive(row)}
+            onClick={() => choose(app)}
+          >
+            <AppIcon app={app} />
+            <span className="min-w-0">
+              <b className="block truncate">{app.name}</b>
+              <small className="block truncate text-muted-foreground">
+                {app.manifest.publisher} · {app.manifest.name}
+              </small>
+            </span>
+          </button>
+        ))}
+        {!matches.length && (
+          <p role="status" className="px-3 py-4 text-sm">
+            {apps.isPending
+              ? "Loading apps…"
+              : apps.isError
+                ? "Apps could not load. Reopen the search to try again."
+                : "No matching apps. Import an app in My apps."}
+          </p>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

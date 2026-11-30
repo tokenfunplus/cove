@@ -211,6 +211,13 @@ export async function runBrowserAppsAcceptance({
   await until(
     "document.querySelector('[role=listbox][aria-label=\"Installed apps\"] [role=option]')!==null",
   );
+  const mentionPlacement=await evaluate(`(()=>{
+    const menu=document.querySelector('[role=listbox][aria-label="Installed apps"]');
+    const box=document.querySelector('#generation-input').closest('.generation-composer__box');
+    const m=menu.getBoundingClientRect(),b=box.getBoundingClientRect();
+    return {portaled:!box.contains(menu),separate:m.bottom<=b.top||m.top>=b.bottom,focused:document.activeElement===document.querySelector('#generation-input')};
+  })()`);
+  assert(mentionPlacement.portaled && mentionPlacement.separate && mentionPlacement.focused,'App suggestions must float outside the composer without stealing typing focus');
   await snapshot("browser-app-mention-search");
   await click('[role=listbox][aria-label="Installed apps"] [role=option]');
   await waitApp(

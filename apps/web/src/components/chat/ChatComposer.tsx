@@ -425,6 +425,7 @@ export function ChatComposer({
             query={mention.query}
             id={composerId + "-apps"}
             keyboard={mentionKeyboard}
+            anchor={composerRef}
             dismiss={() =>
               setDismissedMention(`${mention.start}:${mention.query}`)
             }

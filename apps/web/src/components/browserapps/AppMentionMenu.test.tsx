@@ -24,9 +24,11 @@ test("mention suggestions are bounded and support keyboard selection and dismiss
     const keyboard = useRef<
       ((event: KeyboardEvent<HTMLTextAreaElement>) => boolean) | null
     >(null);
+    const anchor = useRef<HTMLTextAreaElement>(null);
     return (
-      <>
+      <div data-testid="composer">
         <textarea
+          ref={anchor}
           aria-label="Question"
           onKeyDown={(event) => keyboard.current?.(event)}
         />
@@ -36,8 +38,9 @@ test("mention suggestions are bounded and support keyboard selection and dismiss
           choose={choose}
           dismiss={dismiss}
           keyboard={keyboard}
+          anchor={anchor}
         />
-      </>
+      </div>
     );
   }
   render(
@@ -51,7 +54,14 @@ test("mention suggestions are bounded and support keyboard selection and dismiss
       <Composer />
     </QueryClientProvider>,
   );
+  screen.getByLabelText("Question").focus();
   expect(await screen.findAllByRole("option")).toHaveLength(5);
+  expect(
+    screen.getByTestId("composer").contains(screen.getByRole("listbox")),
+  ).toBe(false);
+  expect(document.activeElement).toBe(screen.getByLabelText("Question"));
+  fireEvent.pointerDown(screen.getByLabelText("Question"));
+  expect(dismiss).not.toHaveBeenCalled();
   fireEvent.keyDown(screen.getByLabelText("Question"), { key: "ArrowDown" });
   fireEvent.keyDown(screen.getByLabelText("Question"), { key: "Enter" });
   expect(choose).toHaveBeenCalledWith(apps[1]);
