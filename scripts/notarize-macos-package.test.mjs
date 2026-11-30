@@ -105,21 +105,32 @@ test("local notarization signs workers, the service and the Mini App CLI before 
     }
     await writeFile(path.join(bin, "otool"), '#!/bin/sh\nprintf "cmd LC_BUILD_VERSION\\nminos 13.0\\n"\n', { mode: 0o700 });
     // Stop at the app signature, before any notarization or disk-image work.
-    await writeFile(path.join(bin, "codesign"), '#!/bin/sh\nprintf "%s\\n" "$@" >> "$COVE_FIXTURE_SIGN_LOG"\nfor argument do\n case "$argument" in\n  */Cove.app) exit 1;;\n  */Contents/Resources/inference/*|*/Contents/Resources/speech/*) printf "Signed fixture\\n" >> "$argument";;\n esac\ndone\nexit 0\n', { mode: 0o700 });
+    await writeFile(path.join(bin, "codesign"), '#!/bin/sh\nprintf "%s\\n" "$@" "" >> "$COVE_FIXTURE_SIGN_LOG"\nfor argument do\n case "$argument" in\n  */Cove.app) exit 1;;\n  */Contents/Resources/inference/*|*/Contents/Resources/speech/*) printf "Signed fixture\\n" >> "$argument";;\n esac\ndone\nexit 0\n', { mode: 0o700 });
     const result = spawnSync("sh", [path.join(root, "scripts/notarize-macos-package.sh"), app, path.join(directory, "output")], {
       encoding: "utf8",
       env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, COVE_SIGNING_IDENTITY: "Fixture Developer ID", COVE_NOTARY_PROFILE: "unused-fixture-profile", COVE_FIXTURE_SIGN_LOG: log },
     });
     assert.ifError(result.error);
     assert.equal(result.status, 1, result.stderr);
-    const calls = (await readFile(log, "utf8")).trim().split("\n");
-    const serviceIndex = calls.findIndex(argument => argument.endsWith("/Contents/Resources/cove-local-service"));
-    const cliIndex = calls.findIndex(argument => argument.endsWith("/Contents/MacOS/coveapp"));
-    for (const worker of workers) assert(calls.slice(0, serviceIndex).some(argument => argument.endsWith("/Contents/Resources/" + worker)), worker);
-    assert(serviceIndex >= 0 && cliIndex > serviceIndex);
-    assert.deepEqual(calls.slice(cliIndex - 6, cliIndex), ["--force", "--options", "runtime", "--timestamp", "--sign", "Fixture Developer ID"]);
-    assert(calls.at(-1).endsWith("/Cove.app"));
-    assert(!calls.some(argument => argument.endsWith("/inference/LICENSE") || argument.endsWith("/speech/SPEECH_NOTICES.md")));
+    const logEntries = (await readFile(log, "utf8")).trimEnd().split("\n\n");
+    const calls = logEntries.map(entry => entry.split("\n").map(arg => path.isAbsolute(arg) ? path.normalize(arg) : arg));
+    const stagedApp = calls.at(-1).at(-1);
+    assert.equal(path.basename(stagedApp), "Cove.app");
+    assert.notEqual(stagedApp, app);
+    const options = ["--force", "--options", "runtime", "--timestamp"];
+    const identity = ["--sign", "Fixture Developer ID"];
+    assert.deepEqual(calls.slice(-3), [
+      [...options, "--identifier", "io.github.tokenfunplus.cove.local-service", ...identity, path.join(stagedApp, "Contents/Resources/cove-local-service")],
+      [...options, ...identity, path.join(stagedApp, "Contents/MacOS/coveapp")],
+      [...options, ...identity, stagedApp],
+    ]);
+    const workerOptions = [...options, ...identity];
+    const signedWorkers = calls.slice(0, -3).flatMap(call => {
+      assert.deepEqual(call.slice(0, workerOptions.length), workerOptions);
+      return call.slice(workerOptions.length);
+    });
+    const expectedWorkers = workers.map(worker => path.join(stagedApp, "Contents/Resources", worker));
+    assert.deepEqual(signedWorkers.toSorted(), expectedWorkers.toSorted());
     assert.equal(await readFile(path.join(resources, workers[0]), "utf8"), "Fixture native file\n");
   } finally {
     await rm(directory, { recursive: true, force: true });

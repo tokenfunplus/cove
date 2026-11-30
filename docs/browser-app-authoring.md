@@ -10,6 +10,14 @@ a newer build that supports this format to install the apps described here.
 
 ## Build and deliver
 
+After dragging Cove to Applications, run this in each new Terminal session where
+you want to use the bundled `coveapp` command. Adjust the path if you installed
+Cove elsewhere.
+
+```sh
+export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
+```
+
 1. Ask for the user's idea and only the essential missing details. Propose a
    small useful first version, then build it using ordinary HTML/CSS/JavaScript.
 2. Start with the complete example below. Choose your own publisher/app IDs and

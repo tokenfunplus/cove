@@ -7,6 +7,13 @@ and import the resulting folder in Cove.
 
 ## Author and install
 
+For the Terminal steps, install Cove in Applications and add its bundled tools
+to the current session. Adjust the path if your copy of Cove is elsewhere.
+
+```sh
+export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
+```
+
 1. Open CoveWeb `/build` and copy the prompt. Its Markdown URL must use that
    deployment's own origin, including on preview deployments.
 2. Give the prompt and an idea to a fresh coding assistant. It reads the public
