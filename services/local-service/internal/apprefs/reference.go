@@ -44,6 +44,7 @@ type Reference struct {
 var copyID = regexp.MustCompile(`^[a-f0-9-]{36}$`)
 var releaseID = regexp.MustCompile(`^[a-f0-9]{48}$`)
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
+var fieldName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,63}$`)
 
 func Parse(raw []byte) (Reference, error) {
 	var ref Reference
@@ -69,7 +70,7 @@ func (r Reference) Validate() error {
 		return errors.New("invalid App context capture time")
 	}
 	for _, field := range r.Fields {
-		if strings.TrimSpace(field.Name) == "" || len(field.Name) > 80 || len(field.Description) > 512 {
+		if !fieldName.MatchString(field.Name) || len(field.Description) == 0 || len(field.Description) > 512 {
 			return errors.New("invalid App context field")
 		}
 	}

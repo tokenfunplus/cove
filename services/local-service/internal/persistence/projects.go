@@ -450,7 +450,7 @@ func projectContextFor(ctx context.Context, db projectReader, conversationID str
 	if p.Background != "" || len(p.Sources) > 0 {
 		sources := []documents.Snapshot{}
 		for _, source := range p.Sources {
-			sources = append(sources, source.Snapshot)
+			sources = append(sources, source.Snapshot.ForProvider())
 		}
 		data, e := json.Marshal(struct {
 			Background string               `json:"background"`

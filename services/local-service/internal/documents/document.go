@@ -55,6 +55,12 @@ type Snapshot struct {
 	Web               *WebSource         `json:"web,omitempty"`
 }
 
+// ForProvider keeps source text while omitting local App view routing metadata.
+func (s Snapshot) ForProvider() Snapshot {
+	s.AppContext = nil
+	return s
+}
+
 // Retrieval identifies the local index that selected these original sections.
 type Retrieval struct {
 	ProjectID    string `json:"project_id,omitempty"`
@@ -235,9 +241,7 @@ func Prompt(body string, sources []Prepared) string {
 				text.WriteString("Cove has already retrieved this webpage. Use the supplied snapshot text to answer questions about the page and cite its saved sections. State any information gaps explicitly.\n")
 			}
 		}
-		snapshot := source.Snapshot
-		snapshot.AppContext = nil // Local view routing never enters provider context.
-		encoded, _ := json.Marshal(snapshot)
+		encoded, _ := json.Marshal(source.Snapshot.ForProvider())
 		text.Write(encoded)
 		text.WriteByte('\n')
 	}
