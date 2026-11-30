@@ -143,7 +143,10 @@ func TestTrustedRouterChecksTheKeyBeforeItsPublicCatalog(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader("{}"))}, nil
 	})})
 	if _, err := adapter.Validate(context.Background(), ValidateInput{Profile: profile, Secret: credentials.Secret{Value: "rejected-fixture-key"}}); !errors.Is(err, ErrAuthenticationFailed) || calls != 1 {
-		t.Fatal("TrustedRouter accepted an invalid key", err)
+		t.Fatal("TrustedRouter Validate accepted an invalid key", err)
+	}
+	if _, err := adapter.ListModelMetadata(context.Background(), profile, credentials.Secret{Value: "rejected-fixture-key"}); !errors.Is(err, ErrAuthenticationFailed) || calls != 2 {
+		t.Fatal("TrustedRouter ListModelMetadata bypassed key authentication", err)
 	}
 }
 
@@ -165,6 +168,18 @@ func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *tes
 			"trustedrouter":        map[string]any{"supports_chat": true},
 		},
 		map[string]any{
+			"id":            "z-ai/glm-5.3-flash",
+			"name":          "GLM 5.3 Flash",
+			"trustedrouter": map[string]any{"supports_chat": true},
+		},
+		map[string]any{
+			"id":            "fixture/unspecified-supports-chat",
+			"trustedrouter": map[string]any{},
+		},
+		map[string]any{
+			"id": "fixture/missing-trustedrouter-metadata",
+		},
+		map[string]any{
 			"id":            "voyage/rerank-3-lite",
 			"name":          "rerank-3-lite",
 			"trustedrouter": map[string]any{"supports_chat": false},
@@ -184,9 +199,11 @@ func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *tes
 	if len(largeBody) <= maxValidationJSONBytes {
 		t.Fatalf("expected catalog fixture larger than 1 MiB, got %d bytes", len(largeBody))
 	}
+	keyCalls := 0
 	adapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		switch request.URL.Path {
 		case "/v1/key":
+			keyCalls++
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":{}}`))}, nil
 		case "/v1/models":
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(largeBody)))}, nil
@@ -199,14 +216,25 @@ func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Models) != 701 {
-		t.Fatalf("listed %d models, want 701 chat models", len(result.Models))
+	if keyCalls != 1 {
+		t.Fatalf("Validate called /v1/key %d times, want 1", keyCalls)
+	}
+	if len(result.Models) != 704 {
+		t.Fatalf("listed %d models, want 704 chat models", len(result.Models))
 	}
 	if result.Models[0] != "trustedrouter/zdr" {
 		t.Fatalf("first model = %q, want trustedrouter/zdr", result.Models[0])
 	}
+	for _, retained := range []string{"z-ai/glm-5.3-flash", "fixture/unspecified-supports-chat", "fixture/missing-trustedrouter-metadata"} {
+		if !containsModel(result.Models, retained) {
+			t.Fatalf("expected %q to be retained", retained)
+		}
+	}
 	if containsModel(result.Models, "voyage/rerank-3-lite") {
 		t.Fatal("non-chat model was not filtered out")
+	}
+	if glm := result.ModelMetadata[1]; glm.ID != "z-ai/glm-5.3-flash" || glm.PrivacyMode != PrivacyModeIncognito || glm.Verifiable {
+		t.Fatalf("TrustedRouter model received NearAI TEE classification = %#v", glm)
 	}
 	meta := result.ModelMetadata[0]
 	if meta.ContextLength == nil || *meta.ContextLength != 1048576 ||
@@ -219,6 +247,9 @@ func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *tes
 
 	oversized := `{"data":[{"id":"a","description":"` + strings.Repeat("x", maxModelCatalogBytes) + `"}]}`
 	oversizedAdapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Path == "/v1/key" {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":{}}`))}, nil
+		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(oversized))}, nil
 	})})
 	if _, err := oversizedAdapter.ListModelMetadata(context.Background(), profile, credentials.Secret{Value: "fixture-key"}); !errors.Is(err, ErrProtocol) {

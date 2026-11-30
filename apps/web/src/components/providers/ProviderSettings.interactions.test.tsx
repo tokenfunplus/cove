@@ -120,6 +120,15 @@ test("TrustedRouter setup clarifies ordinary HTTPS/TLS transport and defaults to
   await user.type(screen.getByLabelText("API Key"), "synthetic-tr-key");
   await user.click(screen.getByRole("button", { name: "Test connection" }));
   await screen.findAllByText("Connection verified");
+  expect(probe).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: "TrustedRouter",
+      endpoint: "https://api.trustedrouter.com/v1",
+      kind: "openai_compatible",
+      auth_method: "bearer",
+      secret: "synthetic-tr-key",
+    }),
+  );
   expect((screen.getByRole("combobox", { name: "Model" }) as HTMLInputElement).value).toBe("TrustedRouter ZDR");
 });
 

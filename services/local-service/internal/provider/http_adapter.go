@@ -140,7 +140,7 @@ func (adapter *HTTPAdapter) Validate(ctx context.Context, input ValidateInput) (
 			return ValidationResult{}, err
 		}
 	}
-	metadata, err := adapter.ListModelMetadata(ctx, profile, input.Secret)
+	metadata, err := adapter.listModelMetadata(ctx, profile, input.Secret)
 	if err != nil {
 		return ValidationResult{}, err
 	}
@@ -288,6 +288,15 @@ func (adapter *HTTPAdapter) ListModelMetadata(ctx context.Context, profile Profi
 	if err != nil {
 		return nil, err
 	}
+	if p, ok := presetFor(profile); ok && p.ID == "trustedrouter" {
+		if err := adapter.validateKeyEndpoint(ctx, profile, secret, http.MethodGet, "/key"); err != nil {
+			return nil, err
+		}
+	}
+	return adapter.listModelMetadata(ctx, profile, secret)
+}
+
+func (adapter *HTTPAdapter) listModelMetadata(ctx context.Context, profile Profile, secret credentials.Secret) ([]ModelMetadata, error) {
 	if p, ok := presetFor(profile); ok && len(p.Models) > 0 {
 		if strings.TrimSpace(secret.Value) == "" {
 			return nil, ErrAuthenticationFailed
@@ -328,6 +337,10 @@ func (adapter *HTTPAdapter) ListModelMetadata(ctx context.Context, profile Profi
 		}
 		if strings.TrimSpace(model.ID) != "" {
 			metadata := classifyModelMetadata(model.ID, model.OwnedBy, model.Description, model.Provider, model.ProviderType, model.PrivacyMode, model.Verifiable)
+			if profile.Kind != KindNearAIPreset && metadata.PrivacyMode == PrivacyModePrivateTEE {
+				metadata.PrivacyMode = PrivacyModeIncognito
+				metadata.Verifiable = false
+			}
 			models = append(models, enrichModelMetadata(metadata, model, profile.Kind == KindNearAIPreset))
 		}
 	}
