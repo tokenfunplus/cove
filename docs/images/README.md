@@ -2,6 +2,7 @@
 
 | File | Content and source |
 | --- | --- |
+| `trustedrouter-refresh.png` | Provider settings at `6bf2435` after an authenticated catalog refresh. The browser fixture supplied a synthetic saved profile and model catalog. |
 | `interactive-card-expanded.png` | Interactive card polish source build at `81e032b`, 2026-11-26, 1440 × 900: centered quiz card, filled selection, feedback, and stable save/destination controls. |
 | `interactive-budget-mobile-dark.png` | The same isolated production-browser fixture at 390 × 844 in dark mode: a linked allocation ring, remaining amount, and progress bar. |
 | `provider-presets-menu.png` | Provider setup source build, 2026-11-26, 1440 × 900: the connection menu offers NearAI, five cloud/local templates, and a blank compatible connection. |

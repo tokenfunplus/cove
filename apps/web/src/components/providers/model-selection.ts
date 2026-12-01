@@ -212,11 +212,15 @@ export function providerSelectionStatus(
 export function defaultModelAfterTest(
   availableModels: string[],
   currentModel = "",
+  presetId?: string,
 ): string {
   if (currentModel && availableModels.includes(currentModel)) {
     return currentModel;
   }
-  const preferred = ["Qwen/Qwen3.8-27B", "z-ai/glm-5.3-flash"];
+  const preferred =
+    presetId === "trustedrouter"
+      ? ["trustedrouter/zdr", "trustedrouter/auto"]
+      : ["Qwen/Qwen3.8-27B", "z-ai/glm-5.3-flash"];
   return (
     preferred.find((id) => availableModels.includes(id)) ??
     availableModels[0] ??

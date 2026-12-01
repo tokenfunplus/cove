@@ -1,9 +1,15 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
 )
 
 func TestCatalogMetadataNormalizesAdvertisedFields(t *testing.T) {
@@ -54,3 +60,31 @@ func TestCatalogMissingInvalidAndFreePricesRemainDistinct(t *testing.T) {
 }
 
 func floatPtr(value float64) *float64 { return &value }
+
+func TestCompatibleCatalogIgnoresTrustedRouterExtension(t *testing.T) {
+	profile, err := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: "https://api.trustedrouter.com/proxy/v1", AuthMethod: AuthBearer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const catalog = `{"data":[
+		{"id":"string-extension","trustedrouter":"upstream"},
+		{"id":"flagged-model","pricing":{"prompt":"0.000001","prompt_max":"0.000008"},"trustedrouter":{"supports_chat":false}},
+		{"id":"no-extension"}
+	]}`
+	adapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Path != "/proxy/v1/models" {
+			t.Fatalf("unexpected request to %s", request.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(catalog))}, nil
+	})})
+	metadata, err := adapter.ListModelMetadata(context.Background(), profile, credentials.Secret{Value: "fixture-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := modelIDs(metadata), []string{"string-extension", "flagged-model", "no-extension"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("listed models = %v, want %v", got, want)
+	}
+	if price := metadata[1].InputPricePerMillion; price == nil || *price != 1 {
+		t.Fatalf("expected the compatible provider's advertised prompt price, got %#v", metadata[1])
+	}
+}
