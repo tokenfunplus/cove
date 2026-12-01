@@ -162,10 +162,10 @@ func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *tes
 			"id":                   "trustedrouter/zdr",
 			"name":                 "TrustedRouter ZDR",
 			"context_length":       1048576,
-			"pricing":              map[string]string{"prompt": "0.00000003165", "completion": "0.0000001266"},
+			"pricing":              map[string]string{"prompt": "0.00000003165", "completion": "0.0000001266", "prompt_max": "0.000005275", "completion_max": "0.000026375"},
 			"architecture":         map[string]any{"input_modalities": []string{"text", "image"}, "output_modalities": []string{"text"}},
 			"supported_parameters": []string{"tools", "structured_outputs", "response_format"},
-			"trustedrouter":        map[string]any{"supports_chat": true},
+			"trustedrouter":        map[string]any{"supports_chat": true, "route_kind": "zdr_pool"},
 		},
 		map[string]any{
 			"id":            "z-ai/glm-5.3-flash",
@@ -238,8 +238,8 @@ func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *tes
 	}
 	meta := result.ModelMetadata[0]
 	if meta.ContextLength == nil || *meta.ContextLength != 1048576 ||
-		meta.InputPricePerMillion == nil || math.Abs(*meta.InputPricePerMillion-0.03165) > 1e-9 ||
-		meta.OutputPricePerMillion == nil || math.Abs(*meta.OutputPricePerMillion-0.1266) > 1e-9 ||
+		meta.InputPricePerMillion == nil || math.Abs(*meta.InputPricePerMillion-5.275) > 1e-9 ||
+		meta.OutputPricePerMillion == nil || math.Abs(*meta.OutputPricePerMillion-26.375) > 1e-9 ||
 		!reflect.DeepEqual(meta.Capabilities, []string{"text_input", "image_input", "tools", "structured_outputs", "json_mode"}) ||
 		meta.Verifiable {
 		t.Fatalf("unexpected TrustedRouter metadata = %#v", meta)
@@ -254,6 +254,63 @@ func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *tes
 	})})
 	if _, err := oversizedAdapter.ListModelMetadata(context.Background(), profile, credentials.Secret{Value: "fixture-key"}); !errors.Is(err, ErrProtocol) {
 		t.Fatalf("oversized catalog error = %v, want %v", err, ErrProtocol)
+	}
+}
+
+func TestTrustedRouterCatalogPrices(t *testing.T) {
+	const catalog = `{"data":[
+		{"id":"trustedrouter/auto","pricing":{"prompt":"0.000001","completion":"0.000002"}},
+		{"id":"custom/alias","trustedrouter":{"route_kind":"advisor_orchestration"},"pricing":{"prompt":0.000001,"completion":0.000002}},
+		{"id":"trustedrouter/free","trustedrouter":{"route_kind":"free_pool","prompt_price_max_microdollars_per_million_tokens":0,"completion_price_max_microdollars_per_million_tokens":0},"pricing":{"prompt":"0","completion":"0"}},
+		{"id":"trustedrouter/fast","trustedrouter":{"route_kind":"fast_pool","prompt_price_max_microdollars_per_million_tokens":1250000,"completion_price_max_microdollars_per_million_tokens":7500000},"pricing":{"prompt":"0.000001","completion":"0.000002"}},
+		{"id":"trustedrouter/synth","trustedrouter":{"route_kind":"fusion_panel","prompt_price_max_microdollars_per_million_tokens":-1,"completion_price_max_microdollars_per_million_tokens":-1},"pricing":{"prompt":"-1","completion":"-1"}},
+		{"id":"test/invalid","pricing":{"prompt":"0.000003","completion":"0.000001","prompt_max":"0.000002","completion_max":"invalid"}},
+		{"id":"test/output-only","pricing":{"prompt":"0.000001","completion":"0.000002","completion_max":"0.000005"}},
+		{"id":"test/input-only","trustedrouter":{"route_kind":"model","prompt_price_max_microdollars_per_million_tokens":4000000},"pricing":{"prompt":"0.000001","completion":"0.000002","completion_max":null}},
+		{"id":"test/null","trustedrouter":{"route_kind":"model","completion_price_max_microdollars_per_million_tokens":null},"pricing":{"prompt":"0.000001","completion":"0.000002","prompt_max":null}},
+		{"id":"test/invalid-input","pricing":{"prompt":"0.000001","completion":"0.000002","prompt_max":-1}},
+		{"id":"trustedrouter/partial","trustedrouter":{"route_kind":"tier_pool","prompt_price_max_microdollars_per_million_tokens":null},"pricing":{"prompt":"0.000001","completion":"0.000002","prompt_max":null,"completion_max":"0.000005"}},
+		{"id":"test/fixed","trustedrouter":{"route_kind":"model"},"pricing":{"prompt":"0","completion":"0.000002"}}
+	]}`
+	adapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		body := catalog
+		if request.URL.Path == "/v1/key" {
+			body = `{}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})})
+	profile, err := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: "https://api.trustedrouter.com/v1", AuthMethod: AuthBearer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, err := adapter.ListModelMetadata(t.Context(), profile, credentials.Secret{Value: "fixture-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]*float64{
+		"trustedrouter/auto":    {},
+		"custom/alias":          {},
+		"trustedrouter/free":    {floatPtr(0), floatPtr(0)},
+		"trustedrouter/fast":    {floatPtr(1.25), floatPtr(7.5)},
+		"trustedrouter/synth":   {},
+		"test/invalid":          {},
+		"test/output-only":      {floatPtr(1), floatPtr(5)},
+		"test/input-only":       {floatPtr(4), floatPtr(2)},
+		"test/null":             {floatPtr(1), floatPtr(2)},
+		"test/invalid-input":    {nil, floatPtr(2)},
+		"trustedrouter/partial": {nil, floatPtr(5)},
+		"test/fixed":            {floatPtr(0), floatPtr(2)},
+	}
+	if len(models) != len(want) {
+		t.Fatalf("listed %d models, want %d", len(models), len(want))
+	}
+	for _, model := range models {
+		got := [2]*float64{model.InputPricePerMillion, model.OutputPricePerMillion}
+		if expected, ok := want[model.ID]; !ok || !reflect.DeepEqual(got, expected) {
+			gotJSON, _ := json.Marshal(got)
+			wantJSON, _ := json.Marshal(expected)
+			t.Errorf("%s input/output rates = %s, want %s", model.ID, gotJSON, wantJSON)
+		}
 	}
 }
 

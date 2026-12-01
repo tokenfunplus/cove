@@ -34,14 +34,21 @@ type catalogModel struct {
 		MaxCompletionTokens json.RawMessage `json:"max_completion_tokens"`
 	} `json:"top_provider"`
 	Pricing struct {
-		Prompt     json.RawMessage `json:"prompt"`
-		Completion json.RawMessage `json:"completion"`
-		Input      json.RawMessage `json:"input"`
-		Output     json.RawMessage `json:"output"`
+		Prompt        json.RawMessage `json:"prompt"`
+		Completion    json.RawMessage `json:"completion"`
+		PromptMax     json.RawMessage `json:"prompt_max"`
+		CompletionMax json.RawMessage `json:"completion_max"`
+		Input         json.RawMessage `json:"input"`
+		Output        json.RawMessage `json:"output"`
 	} `json:"pricing"`
-	TrustedRouter *struct {
-		SupportsChat *bool `json:"supports_chat"`
-	} `json:"trustedrouter"`
+	TrustedRouter json.RawMessage `json:"trustedrouter"`
+}
+
+type trustedRouterModel struct {
+	SupportsChat  *bool           `json:"supports_chat"`
+	RouteKind     string          `json:"route_kind"`
+	PromptMax     json.RawMessage `json:"prompt_price_max_microdollars_per_million_tokens"`
+	CompletionMax json.RawMessage `json:"completion_price_max_microdollars_per_million_tokens"`
 }
 
 func catalogNumber(raw json.RawMessage) *float64 {
@@ -90,6 +97,39 @@ func catalogPrice(perToken, perMillion json.RawMessage, nearAI bool) *float64 {
 		return value
 	}
 	return nil
+}
+
+func applyTrustedRouterPricing(metadata *ModelMetadata, model catalogModel, details trustedRouterModel) {
+	// Routing aliases advertise their cheapest route as the headline rate.
+	// The price filter and Debate budget estimates need an upper bound.
+	alias := details.RouteKind != "" && details.RouteKind != "model" ||
+		details.RouteKind == "" && strings.HasPrefix(model.ID, "trustedrouter/")
+	metadata.InputPricePerMillion = trustedRouterUpperPrice(metadata.InputPricePerMillion, model.Pricing.PromptMax, details.PromptMax, alias)
+	metadata.OutputPricePerMillion = trustedRouterUpperPrice(metadata.OutputPricePerMillion, model.Pricing.CompletionMax, details.CompletionMax, alias)
+}
+
+func hasCatalogValue(raw json.RawMessage) bool {
+	return len(raw) != 0 && string(raw) != "null"
+}
+
+func trustedRouterUpperPrice(headline *float64, perToken, microdollarsPerMillion json.RawMessage, requireBound bool) *float64 {
+	if !requireBound && !hasCatalogValue(perToken) && !hasCatalogValue(microdollarsPerMillion) {
+		return headline
+	}
+	upper := catalogPrice(perToken, nil, false)
+	// The extended metadata also supplies the ceiling for flat-price pools,
+	// including the free pool, where the short pricing object omits maxima.
+	if micro := catalogNumber(microdollarsPerMillion); micro != nil && math.Trunc(*micro) == *micro && *micro <= 1e15 {
+		dollars := *micro / 1_000_000
+		if upper == nil || dollars > *upper {
+			upper = &dollars
+		}
+	}
+	// The two wire units can round an equal price one float apart.
+	if upper != nil && headline != nil && math.Nextafter(*upper, math.Inf(1)) < *headline {
+		return nil
+	}
+	return upper
 }
 
 func enrichModelMetadata(metadata ModelMetadata, model catalogModel, nearAI bool) ModelMetadata {
