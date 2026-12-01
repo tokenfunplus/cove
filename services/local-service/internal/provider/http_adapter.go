@@ -297,7 +297,8 @@ func (adapter *HTTPAdapter) ListModelMetadata(ctx context.Context, profile Profi
 }
 
 func (adapter *HTTPAdapter) listModelMetadata(ctx context.Context, profile Profile, secret credentials.Secret) ([]ModelMetadata, error) {
-	if p, ok := presetFor(profile); ok && len(p.Models) > 0 {
+	p, _ := presetFor(profile)
+	if len(p.Models) > 0 {
 		if strings.TrimSpace(secret.Value) == "" {
 			return nil, ErrAuthenticationFailed
 		}
@@ -328,21 +329,30 @@ func (adapter *HTTPAdapter) listModelMetadata(ctx context.Context, profile Profi
 		return nil, fmt.Errorf("decode provider models: %w", ErrProtocol)
 	}
 	models := make([]ModelMetadata, 0, len(payload.Data))
+	isTrustedRouter := p.ID == "trustedrouter"
 	for _, model := range payload.Data {
-		if model.IsReady != nil && !*model.IsReady {
+		if (model.IsReady != nil && !*model.IsReady) || strings.TrimSpace(model.ID) == "" {
 			continue
 		}
-		if model.TrustedRouter != nil && model.TrustedRouter.SupportsChat != nil && !*model.TrustedRouter.SupportsChat {
-			continue
-		}
-		if strings.TrimSpace(model.ID) != "" {
-			metadata := classifyModelMetadata(model.ID, model.OwnedBy, model.Description, model.Provider, model.ProviderType, model.PrivacyMode, model.Verifiable)
-			if profile.Kind != KindNearAIPreset && metadata.PrivacyMode == PrivacyModePrivateTEE {
-				metadata.PrivacyMode = PrivacyModeIncognito
-				metadata.Verifiable = false
+		var details trustedRouterModel
+		if isTrustedRouter && len(model.TrustedRouter) > 0 {
+			if err := json.Unmarshal(model.TrustedRouter, &details); err != nil {
+				return nil, fmt.Errorf("decode TrustedRouter model details: %w", ErrProtocol)
 			}
-			models = append(models, enrichModelMetadata(metadata, model, profile.Kind == KindNearAIPreset))
+			if details.SupportsChat != nil && !*details.SupportsChat {
+				continue
+			}
 		}
+		metadata := classifyModelMetadata(model.ID, model.OwnedBy, model.Description, model.Provider, model.ProviderType, model.PrivacyMode, model.Verifiable)
+		if profile.Kind != KindNearAIPreset && metadata.PrivacyMode == PrivacyModePrivateTEE {
+			metadata.PrivacyMode = PrivacyModeIncognito
+			metadata.Verifiable = false
+		}
+		metadata = enrichModelMetadata(metadata, model, profile.Kind == KindNearAIPreset)
+		if isTrustedRouter {
+			applyTrustedRouterPricing(&metadata, model, details)
+		}
+		models = append(models, metadata)
 	}
 	return models, nil
 }

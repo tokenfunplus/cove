@@ -150,6 +150,95 @@ test("changing presets discards a cloud key and the previous model catalog", asy
   expect(probe.mock.calls[1][0].secret).toBeUndefined();
 });
 
+test.each([false, true])("refreshing a saved TrustedRouter model list recovers an unavailable selection (rotating key: %s)", async (rotatingKey) => {
+  const profile = {
+    ...createWorkspaceFixture().profile,
+    endpoint: "https://api.trustedrouter.com/v1",
+    model_id: "retired/model",
+  };
+  const catalog = { models: ["trustedrouter/zdr", "fixture/chat"] };
+  const probe = vi.fn()
+    .mockRejectedValueOnce(new LocalServiceError({
+      error: { code: "validation", message: "Unavailable model", details: null, request_id: "fixture" },
+    }))
+    .mockResolvedValue(catalog);
+  const save = vi.fn().mockResolvedValue({ ...profile, model_id: "fixture/chat" });
+  render(<ProviderSettings profiles={[profile]} onTest={probe} onSave={save} onDelete={vi.fn()} onDeleteKey={vi.fn()} />);
+  const user = userEvent.setup();
+  if (rotatingKey) {
+    await user.click(screen.getByRole("button", { name: "Rotate key" }));
+    await user.type(screen.getByLabelText("API Key"), "replacement-fixture");
+  }
+  const testButton = screen.getByRole("button", { name: "Test connection" });
+  await user.click(testButton);
+  await screen.findByText("Provider connection failed");
+  expect(probe).toHaveBeenCalledTimes(1);
+  const draft = probe.mock.calls[0][0];
+  expect(draft).toMatchObject({ id: profile.id, endpoint: profile.endpoint, model_id: profile.model_id });
+  expect(draft.secret).toBe(rotatingKey ? "replacement-fixture" : undefined);
+
+  await user.click(screen.getByRole("button", { name: "Refresh model list" }));
+  await screen.findByText(/Model list refreshed/);
+  expect(probe).toHaveBeenNthCalledWith(2, { ...draft, model_id: "" });
+  expect(screen.queryByText("Connection verified")).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  const model = screen.getByRole("combobox", { name: "Model" }) as HTMLInputElement;
+  expect(model.value).toBe("trustedrouter/zdr");
+  await user.click(model);
+  expect(screen.queryByRole("option", { name: /retired\/model/ })).toBeNull();
+  await user.click(await screen.findByRole("option", { name: /fixture\/chat/ }));
+  await user.keyboard("{Escape}");
+
+  await user.click(testButton);
+  await screen.findAllByText("Connection verified");
+  expect(probe).toHaveBeenNthCalledWith(3, { ...draft, model_id: "fixture/chat" });
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Save Provider" }));
+  expect(save).toHaveBeenCalledWith({ ...draft, model_id: "fixture/chat" });
+  expect(probe).toHaveBeenCalledTimes(3);
+});
+
+test("saving a replacement model preflights the model with the saved TrustedRouter key", async () => {
+  const profile = { ...createWorkspaceFixture().profile, endpoint: "https://api.trustedrouter.com/v1" };
+  const catalog = { models: ["trustedrouter/zdr"] };
+  const probe = vi.fn()
+    .mockResolvedValueOnce(catalog)
+    .mockRejectedValueOnce(new LocalServiceError({
+      error: { code: "authentication_failed", message: "Rejected", details: null, request_id: "fixture" },
+    }))
+    .mockResolvedValueOnce(catalog);
+  const save = vi.fn().mockResolvedValue({ ...profile, model_id: catalog.models[0] });
+  render(<ProviderSettings profiles={[profile]} onTest={probe} onSave={save} onDelete={vi.fn()} onDeleteKey={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Refresh model list" }));
+  await screen.findByText(/Model list refreshed/);
+  const saveButton = screen.getByRole("button", { name: "Save Provider" });
+  await user.click(saveButton);
+  await screen.findByText("The Provider rejected the API key");
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.queryByText("Connection verified")).toBeNull();
+  const draft = { ...probe.mock.calls[0][0], model_id: catalog.models[0] };
+  expect(draft.secret).toBeUndefined();
+  expect(probe).toHaveBeenNthCalledWith(2, draft);
+  await user.click(saveButton);
+  await screen.findByText("Provider saved");
+  expect(probe).toHaveBeenNthCalledWith(3, draft);
+  expect(save).toHaveBeenCalledWith(draft);
+});
+
+test("a rejected TrustedRouter catalog refresh keeps the saved selection", async () => {
+  const profile = { ...createWorkspaceFixture().profile, endpoint: "https://api.trustedrouter.com/v1" };
+  const probe = vi.fn().mockRejectedValue(new LocalServiceError({
+    error: { code: "authentication_failed", message: "Rejected", details: null, request_id: "fixture" },
+  }));
+  render(<ProviderSettings profiles={[profile]} onTest={probe} onSave={vi.fn()} onDelete={vi.fn()} onDeleteKey={vi.fn()} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Refresh model list" }));
+  await screen.findByText("The Provider rejected the API key");
+  expect(probe).toHaveBeenCalledTimes(1);
+  expect((screen.getByRole("combobox", { name: "Model" }) as HTMLInputElement).value).toBe(profile.model_id);
+  expect(screen.queryByText("Connection verified")).toBeNull();
+});
+
 test("LM Studio can opt into Bearer authentication when its server requires a token", async () => {
   const { user, probe } = setup();
   await user.click(screen.getByRole("combobox", { name: "Connection type" }));

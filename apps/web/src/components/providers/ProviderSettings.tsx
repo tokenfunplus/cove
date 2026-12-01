@@ -90,6 +90,7 @@ export function ProviderSettings({
   const busy = isTesting || isDeleting || isSaving;
   const keyless = authMethod === "none";
   const preset = providerPresets.find(item => item.id === providerPresetId({ kind, endpoint }));
+  const savedTrustedRouter = selectedProfile && preset?.id === "trustedrouter";
 
   useEffect(() => {
     if (preferredSelection.current.id !== initialProviderId) {
@@ -117,12 +118,12 @@ export function ProviderSettings({
     );
   }, [busy, initialProviderId, profiles, selectedProfile, selectedProviderId]);
 
-  const input = (): ProviderProfileInput => ({
+  const input = (modelId = model): ProviderProfileInput => ({
     id: selectedProfile?.id,
     kind,
     name,
     endpoint,
-    model_id: model,
+    model_id: modelId,
     auth_method: authMethod,
     ...(secret ? { secret } : {}),
   });
@@ -181,7 +182,7 @@ export function ProviderSettings({
     return result;
   }
 
-  async function testConnection() {
+  async function testConnection(scope: "selectedModel" | "catalog" = "selectedModel") {
     if (destinationNeedsKey()) {
       setFeedback({ text: copy.providerDestinationKeyRequired, tone: "error" });
       return;
@@ -189,7 +190,7 @@ export function ProviderSettings({
     setIsTesting(true);
     setFeedback(undefined);
     try {
-      const result = await onTest(input());
+      const result = await onTest(input(scope === "catalog" ? "" : model));
       const availableModels = Array.isArray(result) ? result : result.models;
       setMetadata(
         Object.fromEntries(
@@ -207,8 +208,15 @@ export function ProviderSettings({
       if (nextModel !== model) {
         setModel(nextModel);
       }
-      setConnectionTest("verified");
-      setFeedback({ text: copy.providerTested, tone: "success" });
+      if (scope === "catalog" || (savedTrustedRouter && !model)) {
+        setConnectionTest("idle");
+        setFeedback(availableModels.length
+          ? { text: copy.modelListRefreshed, tone: "success" }
+          : { text: copy.noModels, tone: "error" });
+      } else {
+        setConnectionTest("verified");
+        setFeedback({ text: copy.providerTested, tone: "success" });
+      }
     } catch (error) {
       setConnectionTest(isLocalProviderSetupError(error) ? "idle" : "failed");
       setFeedback(connectionFeedback(error));
@@ -233,7 +241,14 @@ export function ProviderSettings({
     }
     setIsSaving(true);
     try {
-      const saved = await onSave(input());
+      const draft = input();
+      // Saving a keyed profile only validates a newly supplied key. Check a
+      // replacement model with the saved key if it has only been discovered.
+      if (savedTrustedRouter && model !== selectedProfile.model_id && !secret && connectionTest !== "verified") {
+        await onTest(draft);
+        setConnectionTest("verified");
+      }
+      const saved = await onSave(draft);
       setSelectedProviderId(saved.id);
       setKind(saved.kind==="local"?"openai_compatible":saved.kind);
       setName(saved.name);
@@ -470,9 +485,19 @@ export function ProviderSettings({
                 metadata={metadata}
                 showPrivacyMode={kind === "nearai"}
                 value={model}
-                onValueChange={setModel}
+                onValueChange={(value) => {
+                  if (value === model) return;
+                  setModel(value);
+                  setConnectionTest("idle");
+                  setFeedback(undefined);
+                }}
                 placeholder={copy.selectModel}
               />
+              {savedTrustedRouter && (
+                <Button className="justify-self-start" variant="outline" size="sm" type="button" onClick={() => void testConnection("catalog")}>
+                  {copy.refreshModelList}
+                </Button>
+              )}
             </div>
             {!keyless && <div
               className={cn(
