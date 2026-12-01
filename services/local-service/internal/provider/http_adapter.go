@@ -64,7 +64,11 @@ var verifiedModelIDs = map[string]struct{}{
 	"z-ai/glm-5.3-flash": {},
 }
 
-const providerPreflightTimeout = 10 * time.Second
+const (
+	providerPreflightTimeout = 10 * time.Second
+	maxValidationJSONBytes   = 1 << 20
+	maxModelCatalogBytes     = 8 << 20
+)
 
 type HTTPAdapter struct {
 	client      *http.Client
@@ -131,12 +135,12 @@ func (adapter *HTTPAdapter) Validate(ctx context.Context, input ValidateInput) (
 		if err := adapter.validateNearAIKey(ctx, profile, input.Secret); err != nil {
 			return ValidationResult{}, err
 		}
-	} else if p, ok := presetFor(profile); ok && p.ID == "openrouter" {
+	} else if p, ok := presetFor(profile); ok && (p.ID == "openrouter" || p.ID == "trustedrouter") {
 		if err := adapter.validateKeyEndpoint(ctx, profile, input.Secret, http.MethodGet, "/key"); err != nil {
 			return ValidationResult{}, err
 		}
 	}
-	metadata, err := adapter.ListModelMetadata(ctx, profile, input.Secret)
+	metadata, err := adapter.listModelMetadata(ctx, profile, input.Secret)
 	if err != nil {
 		return ValidationResult{}, err
 	}
@@ -166,8 +170,9 @@ func (adapter *HTTPAdapter) validateNearAIKey(ctx context.Context, profile Profi
 func (adapter *HTTPAdapter) validateKeyEndpoint(ctx context.Context, profile Profile, secret credentials.Secret, method, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, providerPreflightTimeout)
 	defer cancel()
-	// The NearAI catalog is public, including for rejected keys. Use its
-	// authenticated, non-inference check before reporting a verified connection.
+	// Public model catalogs can return successfully even for rejected keys. Use
+	// the provider's authenticated, non-inference check before reporting a
+	// verified connection.
 	request, err := adapter.newRequest(ctx, method, profile, path, secret)
 	if err != nil {
 		return err
@@ -283,7 +288,17 @@ func (adapter *HTTPAdapter) ListModelMetadata(ctx context.Context, profile Profi
 	if err != nil {
 		return nil, err
 	}
-	if p, ok := presetFor(profile); ok && len(p.Models) > 0 {
+	if p, ok := presetFor(profile); ok && p.ID == "trustedrouter" {
+		if err := adapter.validateKeyEndpoint(ctx, profile, secret, http.MethodGet, "/key"); err != nil {
+			return nil, err
+		}
+	}
+	return adapter.listModelMetadata(ctx, profile, secret)
+}
+
+func (adapter *HTTPAdapter) listModelMetadata(ctx context.Context, profile Profile, secret credentials.Secret) ([]ModelMetadata, error) {
+	p, _ := presetFor(profile)
+	if len(p.Models) > 0 {
 		if strings.TrimSpace(secret.Value) == "" {
 			return nil, ErrAuthenticationFailed
 		}
@@ -310,18 +325,34 @@ func (adapter *HTTPAdapter) ListModelMetadata(ctx context.Context, profile Profi
 	var payload struct {
 		Data []catalogModel `json:"data"`
 	}
-	if err := decodeBoundedJSON(response.Body, &payload); err != nil {
+	if err := decodeBoundedJSONWithLimit(response.Body, maxModelCatalogBytes, &payload); err != nil {
 		return nil, fmt.Errorf("decode provider models: %w", ErrProtocol)
 	}
 	models := make([]ModelMetadata, 0, len(payload.Data))
+	isTrustedRouter := p.ID == "trustedrouter"
 	for _, model := range payload.Data {
-		if model.IsReady != nil && !*model.IsReady {
+		if (model.IsReady != nil && !*model.IsReady) || strings.TrimSpace(model.ID) == "" {
 			continue
 		}
-		if strings.TrimSpace(model.ID) != "" {
-			metadata := classifyModelMetadata(model.ID, model.OwnedBy, model.Description, model.Provider, model.ProviderType, model.PrivacyMode, model.Verifiable)
-			models = append(models, enrichModelMetadata(metadata, model, profile.Kind == KindNearAIPreset))
+		var details trustedRouterModel
+		if isTrustedRouter && len(model.TrustedRouter) > 0 {
+			if err := json.Unmarshal(model.TrustedRouter, &details); err != nil {
+				return nil, fmt.Errorf("decode TrustedRouter model details: %w", ErrProtocol)
+			}
+			if details.SupportsChat != nil && !*details.SupportsChat {
+				continue
+			}
 		}
+		metadata := classifyModelMetadata(model.ID, model.OwnedBy, model.Description, model.Provider, model.ProviderType, model.PrivacyMode, model.Verifiable)
+		if profile.Kind != KindNearAIPreset && metadata.PrivacyMode == PrivacyModePrivateTEE {
+			metadata.PrivacyMode = PrivacyModeIncognito
+			metadata.Verifiable = false
+		}
+		metadata = enrichModelMetadata(metadata, model, profile.Kind == KindNearAIPreset)
+		if isTrustedRouter {
+			applyTrustedRouterPricing(&metadata, model, details)
+		}
+		models = append(models, metadata)
 	}
 	return models, nil
 }
@@ -474,7 +505,11 @@ func classifyStatus(status int) error {
 }
 
 func decodeBoundedJSON(reader io.Reader, target any) error {
-	decoder := json.NewDecoder(io.LimitReader(reader, 1<<20))
+	return decodeBoundedJSONWithLimit(reader, maxValidationJSONBytes, target)
+}
+
+func decodeBoundedJSONWithLimit(reader io.Reader, limit int64, target any) error {
+	decoder := json.NewDecoder(io.LimitReader(reader, limit))
 	return decoder.Decode(target)
 }
 

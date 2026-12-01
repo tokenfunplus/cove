@@ -1352,6 +1352,13 @@ try {
     ),
     "1e-05s",
   );
+  assert.equal(
+    await evaluate(
+      `getComputedStyle(document.querySelector('.generation-composer__send')).transitionDuration`,
+    ),
+    "0s",
+    "Reduced motion must apply control colors immediately",
+  );
   assert.equal(exceptions.length, 0);
   const narrow = await cdp("Page.captureScreenshot", { format: "png" });
   await writeFile(
@@ -2039,7 +2046,7 @@ try {
     `document.querySelectorAll("#provider-settings [data-slot=select-trigger]").length >= 3`,
   );
   await click('#provider-settings [aria-label="Connection type"]');
-  for (const name of ["OpenRouter", "OpenAI", "MiniMax", "Ollama", "LM Studio"]) {
+  for (const name of ["OpenRouter", "OpenAI", "MiniMax", "TrustedRouter", "Ollama", "LM Studio"]) {
     assert(await evaluate(`[...document.querySelectorAll('[role=option]')].some(option=>option.textContent.trim()===${JSON.stringify(name)})`), `Missing Provider preset: ${name}`);
   }
   await snapshot("provider-presets-menu-1440");
@@ -2048,6 +2055,7 @@ try {
     ["OpenRouter", "https://openrouter.ai/api/v1", false],
     ["OpenAI", "https://api.openai.com/v1", false],
     ["MiniMax", "https://api.minimax.cn/v1", false],
+    ["TrustedRouter", "https://api.trustedrouter.com/v1", false],
     ["Ollama", "http://127.0.0.1:11434/v1", true],
     ["LM Studio", "http://127.0.0.1:1234/v1", true],
   ]) {
@@ -2344,7 +2352,17 @@ try {
   await reloadPage();
   await until(`document.querySelectorAll('.model-answer-card .katex').length===10`);
   await evaluate(axe);
-  assert.deepEqual(await evaluate(`axe.run(document.querySelector('.message-list'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}).then(r=>r.violations.filter(v=>v.impact==='critical'||v.impact==='serious').map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})))`), [], "Math accessibility findings");
+  const mathFindings = await evaluate(`
+    axe.run(document.querySelector('.message-list'), {
+      runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa']},
+    }).then(({violations}) => violations
+      .filter(({impact}) => impact === 'critical' || impact === 'serious')
+      .map(({id, nodes}) => ({
+        id,
+        nodes: nodes.map(node => ({target: node.target, summary: node.failureSummary})),
+      })))
+  `);
+  assert.deepEqual(mathFindings, [], "Math accessibility findings");
   await api("/api/settings", "PATCH", {
     ...await api("/api/settings"),
     active_model_set: [{provider_id: toolsProfile.id, model_id: "model-one"}],

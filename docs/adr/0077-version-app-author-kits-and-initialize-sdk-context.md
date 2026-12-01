@@ -31,6 +31,9 @@ preview snapshots. CoveWeb consumes these artifacts, retains immutable versioned
 copies and checks its stable alias against its published host download. Stable
 and preview packages, prompts and starter files are separate. Updating the
 website's stable contract follows publication and verification of the host.
+Stable source references resolve only in the tag namespace, including annotated
+tags. Exports require an empty output directory so omitted files cannot leak
+from an earlier snapshot into a release archive.
 
 Known Finder metadata is excluded consistently from directory import, archive
 import and packing, including signature resource sets. Unsafe paths, duplicate
