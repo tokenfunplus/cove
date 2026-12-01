@@ -27,7 +27,7 @@ function send(data) {
   frame?.contentWindow.postMessage({ namespace: "cove-spike", ...data }, "*");
 }
 function hostContext() {
-  send({type: "host-context", value: {surface: document.getElementById("width").value === "narrow" ? "panel" : "page", width: frame?.clientWidth ?? 0, height: frame?.clientHeight ?? 0}});
+  send({type: "host-context", value: {methods: [...allowed, "ui.getContext", "ui.onContextChange", "ui.requestExpand", "actions.register"], surface: document.getElementById("width").value === "narrow" ? "panel" : "page", width: frame?.clientWidth ?? 0, height: frame?.clientHeight ?? 0}});
 }
 function theme() {
   hostContext();
@@ -114,6 +114,8 @@ async function observeTask(id) {
 addEventListener("message", async event => {
   const data = event.data;
   if (!frame || event.source !== frame.contentWindow || !data || data.namespace !== "cove-spike") return;
+  if (data.type === "sdk-ready") { theme(); return; }
+  if (data.type === "sdk-error") { status.textContent = "App error: " + (data.kind === "resource_error" ? "a resource could not load." : data.kind === "promise_rejection" ? "an asynchronous operation failed." : "a script failed.") + " Inspect the App in developer tools; user content was not copied."; return; }
   if (data.type === "registered") {
     registered = new Set(Array.isArray(data.names) ? data.names.filter(name => typeof name === "string") : []);
     document.getElementById("runAction").disabled = actionBusy || !registered.has(document.getElementById("action").value); return;

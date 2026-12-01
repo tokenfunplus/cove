@@ -92,7 +92,7 @@ export const browserApps = {
     for (const file of files) {
       if (folder) {
         const path = file.webkitRelativePath.split("/").slice(1).join("/");
-        if (path.split("/").some((part) => part.startsWith("."))) continue;
+        if (path.split("/").some((part) => part === ".DS_Store" || part === "__MACOSX" || part.startsWith("._"))) continue;
         body.append("file:" + path, file, file.name);
       } else body.append("archive", file);
     }

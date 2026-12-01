@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -40,21 +41,23 @@ type Views struct {
 }
 
 type Manifest struct {
-	Assistant    *Assistant `json:"assistant,omitempty"`
-	Views        *Views     `json:"views,omitempty"`
-	Format       string     `json:"format"`
-	Publisher    string     `json:"publisher"`
-	App          string     `json:"app"`
-	Name         string     `json:"name"`
-	Description  string     `json:"description,omitempty"`
-	Icon         string     `json:"icon,omitempty"`
-	Actions      []Action   `json:"actions,omitempty"`
-	Version      string     `json:"version"`
-	Entry        string     `json:"entry"`
-	Capabilities []string   `json:"capabilities"`
+	MinHostVersion string     `json:"min_host_version,omitempty"`
+	Assistant      *Assistant `json:"assistant,omitempty"`
+	Views          *Views     `json:"views,omitempty"`
+	Format         string     `json:"format"`
+	Publisher      string     `json:"publisher"`
+	App            string     `json:"app"`
+	Name           string     `json:"name"`
+	Description    string     `json:"description,omitempty"`
+	Icon           string     `json:"icon,omitempty"`
+	Actions        []Action   `json:"actions,omitempty"`
+	Version        string     `json:"version"`
+	Entry          string     `json:"entry"`
+	Capabilities   []string   `json:"capabilities"`
 }
 
 type Package struct {
+	Warnings     []string
 	Manifest     Manifest
 	Files        map[string][]byte
 	PublisherKey string
@@ -67,6 +70,20 @@ func opaqueID() string {
 		panic("secure random unavailable")
 	}
 	return hex.EncodeToString(b[:])
+}
+
+// Finder metadata is not part of the application resource set or its signature.
+func finderMetadata(name string) bool {
+	for _, part := range strings.Split(name, "/") {
+		if part == ".DS_Store" || part == "__MACOSX" || strings.HasPrefix(part, "._") {
+			return true
+		}
+	}
+	return false
+}
+
+func safeArchivePath(name string) bool {
+	return name != "" && fs.ValidPath(name) && !strings.ContainsAny(name, "\\\x00:?#")
 }
 
 func safeResource(name string) bool {
@@ -115,7 +132,16 @@ func LoadDirectory(root string, excludedFiles ...os.FileInfo) (*Package, error) 
 			return err
 		}
 		name := filepath.ToSlash(relative)
-		if !safeResource(name) || entry.Type()&os.ModeSymlink != 0 {
+		if !safeArchivePath(name) || entry.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("unsafe app resource %q", name)
+		}
+		if finderMetadata(name) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !safeResource(name) {
 			return fmt.Errorf("unsafe app resource %q", name)
 		}
 		if entry.IsDir() {
@@ -173,6 +199,19 @@ func LoadDirectory(root string, excludedFiles ...os.FileInfo) (*Package, error) 
 }
 
 func validatePackage(pkg *Package) (*Package, error) {
+	var header struct {
+		Format  string `json:"format"`
+		Minimum string `json:"min_host_version"`
+	}
+	if err := json.Unmarshal(pkg.Files["manifest.json"], &header); err != nil {
+		return nil, fmt.Errorf("manifest.json: %w", err)
+	}
+	if header.Format != Format {
+		return nil, fmt.Errorf("unsupported App format %q; update Cove or download a compatible App", header.Format)
+	}
+	if err := checkHostVersion(header.Minimum); err != nil {
+		return nil, err
+	}
 	for name, raw := range pkg.Files {
 		if path.Ext(name) == ".html" && regexp.MustCompile(`(?i)<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["']?(?:https?:|//)`).Match(raw) {
 			return nil, fmt.Errorf("%s loads remote code or styles; bundle dependencies locally instead of using a CDN", name)
@@ -262,5 +301,37 @@ func validatePackage(pkg *Package) (*Package, error) {
 	if err := pkg.verifySignature(); err != nil {
 		return nil, err
 	}
+	pkg.Warnings = authorWarnings(pkg)
 	return pkg, nil
+}
+
+func authorWarnings(pkg *Package) []string {
+	var warnings []string
+	for name, raw := range pkg.Files {
+		if path.Ext(name) != ".html" && path.Ext(name) != ".js" && path.Ext(name) != ".mjs" {
+			continue
+		}
+		if path.Base(name) == "cove-sdk.js" {
+			warnings = append(warnings, name+": do not bundle the SDK; reference /cove-sdk.js from Cove")
+		}
+		if regexp.MustCompile(`\bpostMessage\s*\(`).Match(raw) {
+			warnings = append(warnings, name+": direct postMessage found; use the documented Cove SDK")
+		}
+		for _, item := range []struct{ code, capability string }{{"cove.ai.generate", "ai.generate"}, {"cove.chat.addToDraft", "chat.attach"}} {
+			if !bytes.Contains(raw, []byte(item.code)) {
+				continue
+			}
+			declared := false
+			for _, capability := range pkg.Manifest.Capabilities {
+				if capability == item.capability {
+					declared = true
+				}
+			}
+			if !declared {
+				warnings = append(warnings, name+": "+item.code+" requires manifest capability "+item.capability)
+			}
+		}
+	}
+	sort.Strings(warnings)
+	return warnings
 }

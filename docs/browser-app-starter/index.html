@@ -46,6 +46,7 @@
     await render(); return {text: 'Note saved.'};
   }
   (async () => {
+    await cove.ready;
     await cove.sql.migrate([[{sql:'CREATE TABLE notes(id INTEGER PRIMARY KEY,text TEXT NOT NULL)'}]]);
     cove.actions.register('notes.list', async () => {
       const items = [];

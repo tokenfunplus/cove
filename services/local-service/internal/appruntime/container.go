@@ -10,8 +10,7 @@ func ServeSDK(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	raw, _ := assets.ReadFile("assets/cove-sdk.js")
-	_, _ = w.Write(raw)
+	_, _ = w.Write(sdkSource())
 }
 func ServeContainerScript(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -34,4 +33,9 @@ func EncodeResourcePath(name string) string {
 func SetIsolationHeaders(w http.ResponseWriter) {
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), display-capture=(), clipboard-read=(), clipboard-write=()")
 	w.Header().Set("X-DNS-Prefetch-Control", "off")
+}
+
+func sdkSource() []byte {
+	raw, _ := assets.ReadFile("assets/cove-sdk.js")
+	return []byte(strings.ReplaceAll(string(raw), "__COVE_HOST_VERSION__", HostVersion()))
 }

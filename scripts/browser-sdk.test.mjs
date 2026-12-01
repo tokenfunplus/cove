@@ -1,0 +1,44 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import vm from "node:vm";
+
+async function fixture() {
+ const source=await readFile(new URL("../services/local-service/internal/appruntime/assets/cove-sdk.js",import.meta.url),"utf8");
+ const listeners=new Map(), listenerOptions=new Map(), sent=[]; let tick;
+ const parent={postMessage:message=>sent.push(message)};
+ const document={documentElement:{dataset:{},style:{setProperty(){}}}};
+ const window={};
+ vm.runInNewContext(source,{window,parent,document,crypto:{randomUUID:()=>"request"},setTimeout,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
+ return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>listeners.get("message")({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
+}
+test("SDK requests context before load, retries and resolves only after context and theme",async()=>{
+ const f=await fixture();assert.equal(f.sent[0].type,"sdk-ready");f.tick();assert.equal(f.sent.length,2);
+ let ready=false;f.cove.ready.then(()=>ready=true);
+ await f.emit({type:"host-context",value:{surface:"inline",methods:["ui.openPanel"]}});
+ assert.equal(ready,false);assert.equal(f.cove.supports("sql.query"),false);assert.equal(f.cove.supports("ui.openPanel"),true);
+ await f.emit({type:"theme",value:"dark"});await f.cove.ready;assert.equal(ready,true);assert.equal(f.document.documentElement.dataset.coveTheme,"dark");
+});
+test("SDK ignores foreign messages and reports no user content from uncaught errors",async()=>{
+ const f=await fixture();await f.emit({type:"host-context",value:{methods:["sql.query"]}},{});
+ assert.equal(f.cove.supports("sql.query"),false);
+ f.listeners.get("error")({message:"PRIVATE_USER_CONTENT"});
+ f.listeners.get("unhandledrejection")({reason:{secret:"PRIVATE_KEY"}});
+ assert.deepEqual(f.sent.slice(-2).map(x=>x.kind),["script_error","promise_rejection"]);
+ assert(!JSON.stringify(f.sent).includes("PRIVATE"));
+});
+test("SDK startup without a host times out without replaying writes",async()=>{
+ const f=await fixture();for(let i=0;i<41;i++)f.tick();
+ await assert.rejects(f.cove.ready,/Reopen it/);
+ assert(!f.sent.some(x=>x.type==="request"));
+});
+
+test("SDK captures resource errors without forwarding resource URLs",async()=>{
+ const f=await fixture();
+ assert.equal(f.listenerOptions.get("error"),true);
+ f.listeners.get("error")({target:{tagName:"SCRIPT",src:"PRIVATE_RESOURCE_URL"}});
+ assert.equal(f.sent.at(-1).kind,"resource_error");
+ f.listeners.get("error")({target:f.window,message:"PRIVATE_EXCEPTION"});
+ assert.equal(f.sent.at(-1).kind,"script_error");
+ assert(!JSON.stringify(f.sent).includes("PRIVATE"));
+});

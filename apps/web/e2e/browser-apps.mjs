@@ -22,11 +22,11 @@ export async function runBrowserAppsAcceptance({
   debugURL,
   requests,
 }) {
-  async function install(version, target = "") {
+  async function install(version, target = "", missingScript = false) {
     const manifest = {
       format: "cove.browser-app/1",
       publisher: "acceptance",
-      app: "notes",
+      app: missingScript ? "missing-resource" : "notes",
       name: "Browser Notes",
       version,
       entry: "index.html",
@@ -46,13 +46,14 @@ export async function runBrowserAppsAcceptance({
       ],
     };
     const html = `<!doctype html><title>Browser Notes</title><style>body{font:16px system-ui;padding:24px}button{padding:12px}</style><h1>My own interface</h1><button id="save">Save a note</button><p id="state">Opening</p><script src="/cove-sdk.js"></script><script type="module">
+    await cove.ready;
     const steps=[[{sql:"CREATE TABLE notes(text TEXT)"}]];
     ${version === "1.1.0" ? "steps.push([{sql:\"ALTER TABLE notes ADD COLUMN label TEXT DEFAULT ''\"}]);" : ""}
     await cove.sql.migrate(steps);
     async function refresh(){const rows=await cove.sql.query("SELECT text FROM notes");document.getElementById("state").textContent=rows.map(row=>row.text).join(", ")||"Ready";return rows;}
     cove.actions.register("notes.list",async()=>({items:(await refresh()).map(row=>({label:row.text,content:row.text}))}));
     document.getElementById("save").onclick=async()=>{await cove.sql.execute("INSERT INTO notes VALUES(${version === "1.1.0" ? "?,?" : "?"})",${version === "1.1.0" ? '["A saved note",""]' : '["A saved note"]'});await refresh()};
-    await refresh();</script>`;
+    await refresh();</script>${missingScript ? '<script src="missing-bootstrap.js"></script>' : ''}`;
     const form = new FormData();
     for (const [name, bytes] of [
       ["manifest.json", JSON.stringify(manifest)],
@@ -159,6 +160,11 @@ export async function runBrowserAppsAcceptance({
   );
   await click(".browser-app-card .browser-app-open");
   await waitApp("document.getElementById('state').textContent==='Ready'");
+  assert.equal(await app("cove.supports('sql.query')"), true);
+  await evaluate("document.documentElement.dataset.theme='dark'");
+  await waitApp("document.documentElement.dataset.coveTheme==='dark'");
+  await evaluate("document.documentElement.dataset.theme='light'");
+  await waitApp("document.documentElement.dataset.coveTheme==='light'");
   await app("document.getElementById('save').click()");
   await waitApp(
     "document.getElementById('state').textContent==='A saved note'",
@@ -710,4 +716,10 @@ export async function runBrowserAppsAcceptance({
     }
     await snapshot("public-apps-saved-answer-views");
   }
+  const broken = await install("1.0.0", "", true);
+  await loadPage("Page.navigate", { url: origin + "/apps/" + broken.id });
+  await until("[...document.querySelectorAll('[role=alert]')].some(node=>node.textContent.includes('An App resource could not load.'))");
+  assert.equal(await app("cove.ready.then(()=>true)"), true);
+  await snapshot("browser-app-resource-error");
+
 }

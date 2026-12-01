@@ -56,7 +56,7 @@ timer persistence across preview restarts, notes, sessions and narrow layout.
 Public-kit testing exposed an old-format pack check and an incomplete preview
 SDK; both host/tool issues were fixed and the Agent revalidated and repacked.
 Native form navigation is disabled by the sandbox, so the guide now explains
-explicit button handlers or preventing form submission. This was an iterative
+explicit `type="button"` click handlers rather than submit handlers. This was an iterative
 build/test/repair experiment, not a claim of flawless first-attempt generation.
 
 The coordinator then checked the normal Local Service in an isolated temporary
@@ -110,8 +110,9 @@ refactor plan remain deferred.
 The normal Local Service retires the declarative endpoints. Legacy fixture
 source/tests and old unpublished schema tables remain for a separate removal
 pass; ordinary Chat databases are not reset. Official browser Apps, public
-production deployment and signed distribution are separate release work. Old
-public package downloads are withdrawn in the CoveWeb source during transition.
+production deployment and signed distribution are separate release work. Legacy declarative
+package downloads remain withdrawn. CoveWeb separates compatible stable browser
+packages from workspace preview packages.
 
 The repeatable coordinator harness is `scripts/test-browser-app-author-flow.mjs`.
 Place the independently authored folders/packages under
@@ -169,3 +170,30 @@ uses bounded DevTools commands, one readiness deadline, numeric loopback port
 validation and data arguments for dynamic browser controls. App handoffs refuse
 navigation away from unsaved interactive answers; session failures provide a
 Launcher recovery link before querying the runtime inventory.
+
+
+## Versioned-kit acceptance, 2026-12-01
+
+Stable CoveWeb guides and starter files come from the exact beta.15 release tag;
+workspace guides live in a separate preview kit with file digests and a source
+revision. The default official downloads are 2.0.0; 2.1.0 is explicitly preview.
+The website checks stable manifest fields against its stable kit schema, and
+checks both kit aliases against their immutable snapshots before building.
+
+A fresh independent Agent used only the public stable prompt, guide, schema,
+starter and tagged beta.15 CLI to build Plant Desk 1.0 and 1.1. Actual preview
+revealed that a sandboxed submit handler did not run even with preventDefault;
+the public prompt and current guide now require explicit click handlers.
+
+Chromium acceptance against both the beta.15 tagged service and the current
+service checked downloading exact stable bytes, installation, saving and reopening
+a Japanese Review Book question, and installing Plant Desk. A plant and watering
+history survived its 1.1 update; the new care note survived closing/reopening.
+The current host also supplied dark theme correctly. Both hosts passed the
+390px layout check. No real model invocation was needed or claimed for this App.
+Screenshots and the independent App outputs remain outside tracked source.
+
+The standard browser App scenario covers SDK readiness, method availability,
+theme propagation, installed-copy migrations and manual Chat interactions.
+The ordinary production browser scenario separately covers Chat regressions.
+Safari, native capability acceptance and cloud inference remain separate gates.

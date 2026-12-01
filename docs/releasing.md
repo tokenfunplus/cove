@@ -98,3 +98,20 @@ This command checks the source app's identity, version, build number, architectu
 After committing and pushing the matching version tag, wait for the release workflow to finish its checks and create a draft release. When CI signing is not configured, its draft artifacts are ad-hoc signed. Replace those draft artifacts with the locally signed, notarized DMG, its matching checksum, and `update.json` before publishing. Verify the uploaded bytes match the local checksum, preserve the prerelease flag, and publish only after the local package passes notarization, stapling, Gatekeeper, and installation acceptance. Do not upload private keys merely to publish a local package.
 
 Releases attach a DMG, checksum, and `update.json` containing `version` and `download_url`. The manual **Check for Updates** action reads the latest stable manifest and opens a download page; it does not install updates. Forks should update `CoveUpdateManifestURL`, their bundle identifier, and repository links.
+
+
+## Mini App author kit
+
+Export the exact tagged author kit alongside the host artifacts:
+
+```sh
+node scripts/export-app-author-kit.mjs .artifacts/app-author-kit --ref vVERSION
+```
+
+CoveWeb imports that directory with `pnpm docs:sync KIT_DIRECTORY`. Its stable
+kit must match the website's actual Cove download version. Verify host download,
+App imports and upgrades before changing the stable App catalog or author kit.
+Keep compatible downloads available for older released hosts. Development kits
+omit `--ref`, are explicitly preview snapshots and must only be imported with
+`--preview`; they never replace the stable guide. Run repository checks after
+`make version` to keep the embedded App host version synchronized.

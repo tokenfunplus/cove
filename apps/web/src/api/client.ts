@@ -2,12 +2,11 @@ import { type ErrorEnvelope, type SessionResponse } from "@cove/api-contract";
 import { isConversationId } from "@/lib/launcher-intent";
 
 const sessionStorageKey = "cove.browser-session";
-const sessionFragment = "#cove-session=";
 
 function loadBrowserSession(): string | undefined {
   if (typeof window === "undefined") return undefined;
-  if (window.location.hash.startsWith(sessionFragment)) {
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
+  const fragment = new URLSearchParams(window.location.hash.slice(1));
+  if (fragment.has("cove-session")) {
     const token = fragment.get("cove-session");
     const intent = fragment.get("intent");
     const conversationId = fragment.get("conversation_id");

@@ -159,3 +159,52 @@ test("inline snapshot frames deny data and model RPCs before contacting the serv
   expect(rpc).not.toHaveBeenCalled();expect(attach).not.toHaveBeenCalled();
   cleanup();vi.restoreAllMocks();
 });
+
+test("early SDK readiness supplies data-theme and surface-specific capabilities", async () => {
+  document.documentElement.dataset.theme = "dark";
+  const app = {id:"copy",generation:1,releaseId:"release",name:"Notes",grants:[],manifest:{entry:"index.html",capabilities:[]}} as unknown as BrowserApp;
+  const view=render(createElement(BrowserAppFrame,{app,attach:vi.fn(),surface:"inline",openPanel:vi.fn()}));
+  const frame=view.container.querySelector("iframe")!;
+  const send=vi.spyOn(frame.contentWindow!,"postMessage");
+  window.dispatchEvent(new MessageEvent("message",{source:frame.contentWindow,origin:window.location.origin,data:{namespace:"cove-spike",type:"sdk-ready"}}));
+  await waitFor(()=>expect(send).toHaveBeenCalledWith(expect.objectContaining({type:"theme",value:"dark"}),window.location.origin));
+  const context=send.mock.calls.find(([data])=>data.type==="host-context")![0];
+  expect(context.value.methods).toContain("ui.openPanel");
+  expect(context.value.methods).not.toContain("sql.query");
+  expect(context.value.readOnly).toBe(true);
+  document.documentElement.dataset.theme="light";
+  await waitFor(()=>expect(send).toHaveBeenCalledWith(expect.objectContaining({type:"theme",value:"light"}),window.location.origin));
+  cleanup();delete document.documentElement.dataset.theme;vi.restoreAllMocks();
+});
+
+test("App startup timeout offers a reload and untrusted errors expose only categories", async () => {
+  vi.useFakeTimers();
+  const app={id:"copy",generation:1,releaseId:"release",name:"Notes",grants:[],manifest:{entry:"index.html",capabilities:[]}} as unknown as BrowserApp;
+  const view=render(createElement(BrowserAppFrame,{app,attach:vi.fn()}));
+  const {act,fireEvent}=await import("@testing-library/react");
+  await act(async()=>vi.advanceTimersByTime(10001));
+  expect(view.getByRole("alert").textContent).toContain("did not connect");
+  fireEvent.click(view.getByText("Reload App"));
+  const frame=view.container.querySelector("iframe")!;
+  await act(async()=>window.dispatchEvent(new MessageEvent("message",{source:frame.contentWindow,origin:window.location.origin,data:{namespace:"cove-spike",type:"sdk-ready"}})));
+  expect(view.queryByText(/did not connect/)).toBeNull();
+  await act(async()=>window.dispatchEvent(new MessageEvent("message",{source:frame.contentWindow,origin:window.location.origin,data:{namespace:"cove-spike",type:"sdk-error",kind:"script_error",message:"PRIVATE_USER_DATA"}})));
+  expect(view.getByRole("alert").textContent).toContain("script failed");
+  expect(view.container.textContent).not.toContain("PRIVATE_USER_DATA");
+  cleanup();vi.useRealTimers();vi.restoreAllMocks();
+});
+
+
+test("resource failures appear after SDK readiness without exposing the App URL", async () => {
+  const app={id:"copy",generation:1,releaseId:"release",name:"Notes",grants:[],manifest:{entry:"index.html",capabilities:[]}} as unknown as BrowserApp;
+  const view=render(createElement(BrowserAppFrame,{app,attach:vi.fn()}));
+  const frame=view.container.querySelector("iframe")!;
+  const {act}=await import("@testing-library/react");
+  await act(async()=>{
+    for(const data of [{type:"sdk-ready"},{type:"sdk-error",kind:"resource_error",url:"PRIVATE_RESOURCE_URL"}])
+      window.dispatchEvent(new MessageEvent("message",{source:frame.contentWindow,origin:window.location.origin,data:{namespace:"cove-spike",...data}}));
+  });
+  expect(view.getByRole("alert").textContent).toContain("resource could not load");
+  expect(view.container.textContent).not.toContain("PRIVATE_RESOURCE_URL");
+  cleanup();vi.restoreAllMocks();
+});
