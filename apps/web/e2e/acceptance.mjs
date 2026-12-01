@@ -1352,6 +1352,13 @@ try {
     ),
     "1e-05s",
   );
+  assert.equal(
+    await evaluate(
+      `getComputedStyle(document.querySelector('.generation-composer__send')).transitionDuration`,
+    ),
+    "0s",
+    "Reduced motion must apply control colors immediately",
+  );
   assert.equal(exceptions.length, 0);
   const narrow = await cdp("Page.captureScreenshot", { format: "png" });
   await writeFile(
@@ -2345,7 +2352,17 @@ try {
   await reloadPage();
   await until(`document.querySelectorAll('.model-answer-card .katex').length===10`);
   await evaluate(axe);
-  assert.deepEqual(await evaluate(`axe.run(document.querySelector('.message-list'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}).then(r=>r.violations.filter(v=>v.impact==='critical'||v.impact==='serious').map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})))`), [], "Math accessibility findings");
+  const mathFindings = await evaluate(`
+    axe.run(document.querySelector('.message-list'), {
+      runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa']},
+    }).then(({violations}) => violations
+      .filter(({impact}) => impact === 'critical' || impact === 'serious')
+      .map(({id, nodes}) => ({
+        id,
+        nodes: nodes.map(node => ({target: node.target, summary: node.failureSummary})),
+      })))
+  `);
+  assert.deepEqual(mathFindings, [], "Math accessibility findings");
   await api("/api/settings", "PATCH", {
     ...await api("/api/settings"),
     active_model_set: [{provider_id: toolsProfile.id, model_id: "model-one"}],
