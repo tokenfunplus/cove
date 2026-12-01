@@ -199,7 +199,11 @@ export function ProviderSettings({
         ),
       );
       setModels(availableModels);
-      const nextModel = defaultModelAfterTest(availableModels, model);
+      const nextModel = defaultModelAfterTest(
+        availableModels,
+        model,
+        preset?.id ?? kind,
+      );
       if (nextModel !== model) {
         setModel(nextModel);
       }
@@ -456,6 +460,7 @@ export function ProviderSettings({
               />
               {keyless && <p className="text-sm text-muted-foreground">Start the local server and load a model, then test the connection. Choose Bearer if the server requires an API token.</p>}
               {presetId === "minimax" && <p className="text-sm text-muted-foreground">Models are listed from MiniMax documentation. Testing checks access with a short chat request. Use a platform API key for this endpoint.</p>}
+              {presetId === "trustedrouter" && <p className="text-sm text-muted-foreground">Uses ordinary HTTPS/TLS inference in Cove; Cove does not verify TrustedRouter Confidential Space attestation or inference receipts.</p>}
               <ModelPicker
                 ariaLabel={copy.model}
                 label={copy.model}

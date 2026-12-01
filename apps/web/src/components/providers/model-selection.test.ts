@@ -157,6 +157,33 @@ test("provider test picks a verified NearAI model when none is selected", () => 
   expect(defaultModelAfterTest([])).toBe("");
 });
 
+test("TrustedRouter test defaults to a routing preset instead of a NearAI model", () => {
+  expect(
+    defaultModelAfterTest(
+      ["z-ai/glm-5.3-flash", "trustedrouter/auto", "trustedrouter/zdr"],
+      "",
+      "trustedrouter",
+    ),
+  ).toBe("trustedrouter/zdr");
+  expect(
+    defaultModelAfterTest(
+      ["z-ai/glm-5.3-flash", "trustedrouter/auto"],
+      "",
+      "trustedrouter",
+    ),
+  ).toBe("trustedrouter/auto");
+  expect(
+    defaultModelAfterTest(
+      ["trustedrouter/auto", "anthropic/claude-sonnet-4.6"],
+      "anthropic/claude-sonnet-4.6",
+      "trustedrouter",
+    ),
+  ).toBe("anthropic/claude-sonnet-4.6");
+  expect(
+    defaultModelAfterTest(["openai/gpt-4.1-mini"], "", "trustedrouter"),
+  ).toBe("openai/gpt-4.1-mini");
+});
+
 test("an ordinary snapshot's catalog classification does not enable private verification", () => {
   expect(
     inferenceModeForSnapshot({

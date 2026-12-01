@@ -39,6 +39,9 @@ type catalogModel struct {
 		Input      json.RawMessage `json:"input"`
 		Output     json.RawMessage `json:"output"`
 	} `json:"pricing"`
+	TrustedRouter *struct {
+		SupportsChat *bool `json:"supports_chat"`
+	} `json:"trustedrouter"`
 }
 
 func catalogNumber(raw json.RawMessage) *float64 {
