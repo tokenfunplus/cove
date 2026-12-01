@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,7 +23,13 @@ export async function exportAuthorKit({ root = project, output, ref } = {}) {
   const git = (...args) => execFileSync("git", ["-C", root, ...args], {
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
   }).trim();
-  const revision = git("rev-parse", "--verify", (ref ?? "HEAD") + "^{commit}");
+  let revision;
+  try {
+    revision = git("rev-parse", "--verify", ref ? `refs/tags/${ref}^{commit}` : "HEAD^{commit}");
+  } catch (error) {
+    if (ref) throw new Error("Stable kits must come from their exact release tag", { cause: error });
+    throw error;
+  }
   const source = async name => ref
     ? execFileSync("git", ["-C", root, "show", revision + ":" + name], {
         stdio: ["ignore", "pipe", "pipe"],
@@ -32,6 +38,10 @@ export async function exportAuthorKit({ root = project, output, ref } = {}) {
   const version = JSON.parse((await source("package.json")).toString()).version;
   if (ref && ref !== "v" + version)
     throw new Error("Stable kits must come from their exact release tag");
+
+  await mkdir(output, { recursive: true });
+  if ((await readdir(output)).length !== 0)
+    throw new Error("Author kit output directory must be empty; choose a new output directory");
 
   const files = {};
   for (const [name, path] of Object.entries({ ...sources, ...optional })) {
