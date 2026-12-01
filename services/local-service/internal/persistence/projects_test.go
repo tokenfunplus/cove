@@ -2,11 +2,13 @@ package persistence
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/apprefs"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 )
 
@@ -31,6 +33,62 @@ func projectTestBatch(t *testing.T, s *SQLiteStore, c Conversation, key string) 
 	}
 	return b
 }
+
+func TestProjectAppContextKeepsLocalViewMetadataOutOfProviderInput(t *testing.T) {
+	ctx := context.Background()
+	s := projectTestStore(t)
+	ref := apprefs.Reference{
+		Format: "cove.app-context/1", Instance: "12345678-1234-1234-1234-123456789abc",
+		Release: strings.Repeat("a", 48), Name: "Notes", Publisher: "personal", App: "notes", Version: "1.0.0",
+		Guide: "A local notebook", Result: apprefs.Result{Items: &[]apprefs.Item{{Label: "Chosen note", Content: "Selected record only"}}},
+		CapturedAt: "2026-11-30T00:00:00Z",
+	}
+	raw, err := json.Marshal(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := documents.Parse(ctx, documents.Input{Name: "Notes.covecontext", Data: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := s.SaveProject(ctx, "", ProjectInput{Name: "App research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err = s.AddProjectSource(ctx, project.ID, project.Revision, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := s.CreateProjectConversation(ctx, "Discuss notes", project.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, _, err := s.PreviewProjectContext(ctx, conversation.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := projectTestBatch(t, s, conversation, "app-context")
+	for _, snapshot := range []*ProjectContext{preview, batch.ProjectContext} {
+		if len(snapshot.Sources) != 1 || snapshot.Sources[0].Snapshot.AppContext == nil || snapshot.Sources[0].Snapshot.AppContext.Release != ref.Release {
+			t.Fatal("local saved App view metadata was lost")
+		}
+		for _, local := range []string{ref.Instance, ref.Release, `"app_context"`} {
+			if strings.Contains(snapshot.ReferencePrefix, local) {
+				t.Fatalf("project provider input contains local App metadata: %s", local)
+			}
+		}
+		for _, selected := range []string{"A local notebook", "Selected record only"} {
+			if !strings.Contains(snapshot.ReferencePrefix, selected) {
+				t.Fatalf("project provider input lost selected reference: %s", selected)
+			}
+		}
+	}
+	original, err := s.ReadBatchProjectOriginal(ctx, batch.ID, source.ID)
+	if err != nil || string(original.Data) != string(raw) {
+		t.Fatalf("original App context changed: %v", err)
+	}
+}
+
 func TestProjectSourcesDeduplicateAndSurviveMovesBranchesAndDissolution(t *testing.T) {
 	ctx := context.Background()
 	s := projectTestStore(t)

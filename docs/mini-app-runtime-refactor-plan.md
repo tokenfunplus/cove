@@ -1,8 +1,36 @@
 # Mini App runtime refactor plan
 
-Status: Browser author/install workflow implemented and locally validated; release cleanup remains
+Status: Browser author/install workflow shipped in beta.15; forward-compatible iteration and release cleanup remain
 
 Date: 2026-11-29
+
+Updated: 2026-11-30
+
+## Published baseline and compatibility
+
+Cove 0.1.0-beta.15 has shipped the browser App runtime, core database schema 32,
+the `cove.browser-app/1` package format, SDK, App migration checksums in
+`_cove_migrations`, and the on-disk `registry.json`. These are now compatibility
+contracts. Preserve existing App data, installed copies and append-only
+migration steps. Do not rewrite the published 29-to-32 migrations, reset a
+database or lower its schema version. Removing legacy tables requires a tested
+forward migration from 32 to 33 or a later schema.
+
+The phases below record the original refactor; current runtime decisions are
+[ADR 0074](adr/0074-run-app-owned-mini-app-interfaces.md),
+[ADR 0075](adr/0075-pin-browser-app-update-signers.md), and
+[ADR 0076](adr/0076-open-app-workspaces-beside-chat.md). Add compatible SDK and
+manifest capabilities where possible; explicitly version and document any
+breaking change. Existing packages must continue to work in newer hosts.
+Packages using new manifest fields may require a newer host, so CoveWeb must
+identify the required build rather than promise beta.15 compatibility.
+
+Package signing and host hardening from PR #73 are post-beta.15 changes. The
+beta.15 installer does not verify package signatures; adding `signature.json`
+does not make new manifest fields compatible with it. Current official
+CoveWeb packages remain unsigned. Before advertising signed official updates,
+use a retained official signing key and publish its fingerprint; publisher
+labels or an arbitrary valid first signature do not establish official identity.
 
 ## 1. What v1 delivers
 
@@ -159,7 +187,7 @@ Review Book or Reading Inbox business rules.
   JavaScript, Workers for host-invoked commands, separate read/write invocation
   scopes, durable command receipts, background execution and model-driven tools.
 - External MCP and scheduled jobs.
-- Public-market security guarantees, signing infrastructure changes, deterministic
+- Public-market security guarantees, public signing trust roots, deterministic
   archives, network permissions/proxies and remote executable code.
 - Host KV, user attachments and guaranteed audio. Card images are package assets.
 - An embedded Cove marketplace, signed-catalog installation/update checks and
@@ -246,7 +274,9 @@ extraction at the limit rather than trusting ZIP size metadata. Validate and
 store HTML, scripts, styles and images together as one complete release;
 install from staging so an upgrade cannot mix old and new resources. App
 resources are not user data: replace program files on update while retaining
-instance SQLite. Defer reproducible packing and signing.
+instance SQLite. Defer reproducible packing. Optional package signing and signer
+pinning are implemented by ADR 0075; official key custody and fingerprint
+publication remain distribution work.
 
 ## 4. Phases and acceptance
 
@@ -254,7 +284,7 @@ instance SQLite. Defer reproducible packing and signing.
 | --- | --- | --- |
 | P0 Spike | Replacement ADR; minimal Tarot package; free UI/resources, SDK, atomic SQLite migration, one AI request and backup/restore. Timebox to 1–2 weeks. | Chrome completes question → three distinct random cards → individual flips → interpretation under cards → save → reopen, with no Tarot-specific host code; the five baseline checks pass. |
 | P1 Platform and author workflow | Supported Cove folder/file import/update; SDK/SQL/AI/actions; CoveWeb prompt, concise public guide and examples; `coveapp dev/pack`; visible Chat action panel. | An author using only the public kit builds a fresh App, previews/repairs it, imports it into the supported Cove build and upgrades it without losing data. Chrome/Safari and the two App integration workflows pass. |
-| P2 Cutover | Delete DSL/renderer and old per-write previews; replace the unreleased migration; CoveWeb guide/listing/catalog cleanup. | One runtime remains; documentation and downloads match it; existing CI passes; old official packages and unusable handoffs are withdrawn. |
+| P2 Cutover | Retire remaining legacy DSL/renderer and old per-write previews; preserve published migrations and use a forward migration for any legacy-table removal; CoveWeb guide/listing/catalog cleanup. | Documentation and downloads match the supported runtime; existing data and installed Apps survive; existing CI passes; unsupported packages and unusable handoffs are withdrawn. |
 
 The primary author workflow and the following integration requirements must
 both pass. The public prompt must resolve documentation against its own deployed
@@ -283,13 +313,11 @@ rendered screens and interactions. Review Book is retained as the first
 official App and a long-lived-data check; Kanban is a later
 interaction-diversity check.
 
-Before implementation, record a replacement decision for [ADR
-0073](adr/0073-host-declarative-mini-apps-on-the-mac.md). Do not ship the old
-runtime/schema migration in an intervening release if the plan assumes no
-legacy compatibility. Recheck release history before rewriting migrations.
-Preserve non-App data in team databases already at schema 32 through a tested
-forward transition; never reset the whole database or manually lower its
-version.
+[ADR 0074](adr/0074-run-app-owned-mini-app-interfaces.md) replaces the runtime
+decision in [ADR 0073](adr/0073-host-declarative-mini-apps-on-the-mac.md).
+Beta.15 has established the published baseline above. Preserve both App and
+non-App data through tested forward transitions from schema 32; the original
+pre-release option to replace migrations no longer applies.
 
 At the start of the work, mark the old CoveWeb build guide as being replaced.
 Withdraw the old signed catalog together with its listings, Open in Cove links

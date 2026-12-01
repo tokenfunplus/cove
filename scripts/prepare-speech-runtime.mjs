@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { access, chmod, copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { downloadVerifiedRuntime } from "./download-verified-runtime.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 if (process.platform !== "darwin" || process.arch !== "arm64") {
@@ -26,14 +27,7 @@ async function verifiedFile(filename, url, digest, seed) {
       }
     } catch (error) { if (error.code !== "ENOENT") throw error; }
   }
-  const partial = target + ".partial";
-  run("curl", ["--fail", "--silent", "--show-error", "--location", "--proto", "=https", "--proto-redir", "=https", "--max-time", "300", "--output", partial, url]);
-  const bytes = await readFile(partial);
-  if (createHash("sha256").update(bytes).digest("hex") !== digest) {
-    await rm(partial); throw new Error("Speech runtime SHA-256 mismatch");
-  }
-  await copyFile(partial, target); await rm(partial);
-  return target;
+  return downloadVerifiedRuntime(target, url, digest);
 }
 const sherpa = await verifiedFile("sherpa-onnx-v1.12.40-osx-arm64-shared-lib.tar.bz2", "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-osx-arm64-shared-lib.tar.bz2", "9e2cc320490fc30b4dd9e07045d578bb537989a070bbc5f2c47b4a3b8b03d277");
 run("tar", ["-xjf", sherpa, "-C", destination]);
@@ -107,6 +101,7 @@ for (const [name, url, digest] of [
 await copyFile(espeakArchive, path.join(sourceDirectory, "espeak-ng-1.52.0.tar.gz"));
 await copyFile(path.join(root, "scripts/native/speech-worker.cpp"), path.join(sourceDirectory, "speech-worker.cpp"));
 await copyFile(fileURLToPath(import.meta.url), path.join(sourceDirectory, "prepare-speech-runtime.mjs"));
+await copyFile(fileURLToPath(new URL("./download-verified-runtime.mjs", import.meta.url)), path.join(sourceDirectory, "download-verified-runtime.mjs"));
 await copyFile(path.join(espeakSource, "COPYING"), path.join(destination, "GPL-3.0.txt"));
 await copyFile(path.join(path.dirname(executable), "LICENSE"), path.join(destination, "POCKET_LICENSE.txt"));
 const apacheLicense = spawnSync("tar", ["-xOf", path.join(sourceDirectory, "sherpa-source-1.12.40.tar.gz"), "sherpa-onnx-1.12.40/LICENSE"], { encoding: "utf8" });

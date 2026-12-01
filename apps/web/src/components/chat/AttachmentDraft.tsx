@@ -1,6 +1,6 @@
 import { FileInput } from "@/components/ui/file-input";
 import { useRef, useState, type ReactNode } from "react";
-import { Link, Paperclip, X } from "lucide-react";
+import { AppWindow, Link, Paperclip, X } from "lucide-react";
 import type { AttachmentDraft as AttachmentDraftState } from "@/hooks/chat/use-attachment-draft";
 import type { AttachmentSnapshot } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,8 @@ export function AttachmentDraft({
   const [selected, setSelected] = useState<AttachmentSnapshot>();
   const [webOpen, setWebOpen] = useState(false);
   const [webUrl, setWebUrl] = useState("");
-  const webpageDisabled = localOnly || state.localOnly || disabled || state.attachments.length >= 4;
+  const webpageDisabled =
+    localOnly || state.localOnly || disabled || state.attachments.length >= 4;
 
   function openWebpage() {
     setWebUrl(draft.match(/https?:\/\/[^\s<>"\u3000-\u303f]+/i)?.[0] ?? "");
@@ -47,21 +48,30 @@ export function AttachmentDraft({
     setWebOpen(false);
   }
   const actions = (
-      <div className="flex shrink-0 items-center gap-0.5">
-        <FileInput
-          ref={input}
-          className="sr-only"
-          aria-label={copy.attachFiles}
-
-          tabIndex={-1}
-          multiple
-          disabled={disabled || state.attachments.length >= 4}
-          onChange={(event) => {
-            void state.addAttachments(Array.from(event.target.files ?? []));
-            event.target.value = "";
-          }}
-        />
-        <Tooltip suppressRestoredFocus content={<><span className="block font-medium">{copy.attachFiles}</span><span className="mt-0.5 block text-[11px] text-muted-foreground">{copy.attachmentLimits}</span></>}>
+    <div className="flex shrink-0 items-center gap-0.5">
+      <FileInput
+        ref={input}
+        className="sr-only"
+        aria-label={copy.attachFiles}
+        tabIndex={-1}
+        multiple
+        disabled={disabled || state.attachments.length >= 4}
+        onChange={(event) => {
+          void state.addAttachments(Array.from(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />
+      <Tooltip
+        suppressRestoredFocus
+        content={
+          <>
+            <span className="block font-medium">{copy.attachFiles}</span>
+            <span className="mt-0.5 block text-[11px] text-muted-foreground">
+              {copy.attachmentLimits}
+            </span>
+          </>
+        }
+      >
         <Button
           type="button"
           variant="ghost"
@@ -73,32 +83,122 @@ export function AttachmentDraft({
           <Paperclip aria-hidden="true" className="size-4" />
           <span className="sr-only">{copy.attachFiles}</span>
         </Button>
-        </Tooltip>
-        {!quickPanel && <Tooltip suppressRestoredFocus content={<><span className="block font-medium">{copy.readWebpage}</span><span className="mt-0.5 block text-[11px] text-muted-foreground">Attach a saved copy of a public webpage.</span></>}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-lg text-muted-foreground"
-          disabled={webpageDisabled}
-          onClick={openWebpage}
+      </Tooltip>
+      {!quickPanel && (
+        <Tooltip
+          suppressRestoredFocus
+          content={
+            <>
+              <span className="block font-medium">{copy.readWebpage}</span>
+              <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                Attach a saved copy of a public webpage.
+              </span>
+            </>
+          }
         >
-          <Link aria-hidden="true" className="size-4" />
-          <span className="sr-only">{copy.readWebpage}</span>
-        </Button>
-        </Tooltip>}
-      </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="rounded-lg text-muted-foreground"
+            disabled={webpageDisabled}
+            onClick={openWebpage}
+          >
+            <Link aria-hidden="true" className="size-4" />
+            <span className="sr-only">{copy.readWebpage}</span>
+          </Button>
+        </Tooltip>
+      )}
+    </div>
+  );
+  const appContexts = state.attachments.filter(
+    (item) => item.snapshot?.app_context,
+  );
+  const ordinarySources = state.attachments.filter(
+    (item) => !item.snapshot?.app_context,
   );
   const details = (
     <>
       {state.selectionError && (
-        <p role="alert" className={cn("mb-2 text-xs text-destructive", compact && "order-first basis-full px-1 pt-1")}>
+        <p
+          role="alert"
+          className={cn(
+            "mb-2 text-xs text-destructive",
+            compact && "order-first basis-full px-1 pt-1",
+          )}
+        >
           {state.selectionError}
         </p>
       )}
-      {state.attachments.map((item) => (
+      {appContexts.length > 0 && (
         <div
-          className={cn("mb-2 flex items-start gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm", compact && "order-first basis-full")}
+          className={cn(
+            "mb-2 flex min-w-0 flex-wrap gap-2",
+            compact && "order-first basis-full",
+          )}
+          aria-label="App context attachments"
+        >
+          {appContexts.map((item) => {
+            const reference = item.snapshot!.app_context!;
+            const count = reference.result.items?.length ?? 0;
+            const summary =
+              count > 0
+                ? `${count} selected ${count === 1 ? "record" : "records"}`
+                : reference.result.text?.trim()
+                  ? "Selected text"
+                  : "App info";
+            return (
+              <div
+                key={item.key}
+                className="flex max-w-full items-center gap-1 rounded-xl border border-border/70 bg-card py-1 pl-1 pr-1.5 text-sm"
+              >
+                <Tooltip
+                  suppressRestoredFocus
+                  content="Preview the App context that will be shared when you send."
+                >
+                  <button
+                    type="button"
+                    aria-label={`Preview ${reference.name} context`}
+                    onClick={() => setSelected(item.snapshot)}
+                    className="flex min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary">
+                      <AppWindow className="size-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block max-w-[14rem] truncate text-[13px] font-medium leading-5">
+                        {reference.name}
+                      </span>
+                      <span className="block text-[11px] leading-4 text-muted-foreground">
+                        {summary}
+                      </span>
+                    </span>
+                  </button>
+                </Tooltip>
+                <Tooltip content="Remove App context">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={disabled}
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
+                    aria-label={`${copy.removeAttachment}: ${reference.name}`}
+                    onClick={() => state.removeAttachment(item.key)}
+                  >
+                    <X aria-hidden="true" className="size-3.5" />
+                  </Button>
+                </Tooltip>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {ordinarySources.map((item) => (
+        <div
+          className={cn(
+            "mb-2 flex items-start gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm",
+            compact && "order-first basis-full",
+          )}
           key={item.key}
         >
           <div className="min-w-0 flex-1">
@@ -140,9 +240,12 @@ export function AttachmentDraft({
           </Button>
         </div>
       ))}
-      {state.attachments.length > 0 && (
+      {(ordinarySources.length > 0 || state.totalCharacters > 120000) && (
         <p
-          className={cn(`mb-2 text-xs ${state.totalCharacters > 120000 ? "text-destructive" : "text-muted-foreground"}`, compact && "order-first basis-full px-1 text-[10px]")}
+          className={cn(
+            `mb-2 text-xs ${state.totalCharacters > 120000 ? "text-destructive" : "text-muted-foreground"}`,
+            compact && "order-first basis-full px-1 text-[10px]",
+          )}
           role={state.totalCharacters > 120000 ? "alert" : undefined}
         >
           {state.totalCharacters.toLocaleString()} / 120,000 {copy.characters}.{" "}
@@ -154,10 +257,16 @@ export function AttachmentDraft({
   return (
     <>
       {quickPanel && (state.selectionError || state.attachments.length > 0) ? (
-        <div className="order-first max-h-[25dvh] basis-full overflow-auto overscroll-contain" role="group" aria-label="Draft attachments">
+        <div
+          className="order-first max-h-[25dvh] basis-full overflow-auto overscroll-contain"
+          role="group"
+          aria-label="Draft attachments"
+        >
           {details}
         </div>
-      ) : details}
+      ) : (
+        details
+      )}
       {children(actions, { open: openWebpage, disabled: webpageDisabled })}
       {selected && (
         <DocumentPreview
@@ -173,7 +282,12 @@ export function AttachmentDraft({
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
         >
           <DialogOverlay />
-          <DialogContent className={cn("flex w-full max-w-lg flex-col gap-4 rounded-2xl p-4 sm:p-6", quickPanel && "max-h-[calc(100dvh-24px)] overflow-y-auto")}>
+          <DialogContent
+            className={cn(
+              "flex w-full max-w-lg flex-col gap-4 rounded-2xl p-4 sm:p-6",
+              quickPanel && "max-h-[calc(100dvh-24px)] overflow-y-auto",
+            )}
+          >
             <h2 className="font-semibold">{copy.readWebpage}</h2>
             <p className="text-sm text-muted-foreground">
               {copy.webpageNotice}
@@ -195,10 +309,18 @@ export function AttachmentDraft({
               />
             </label>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setWebOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setWebOpen(false)}
+              >
                 {copy.close}
               </Button>
-              <Button type="button" disabled={disabled || !webUrl.trim()} onClick={readWebpage}>
+              <Button
+                type="button"
+                disabled={disabled || !webUrl.trim()}
+                onClick={readWebpage}
+              >
                 {copy.readWebpage}
               </Button>
             </div>

@@ -23,6 +23,7 @@ export function useWorkspaceState(showingArchived: boolean, quickPanel = false) 
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   const initialized = useRef(false);
+  const [initialSelectionReady, setInitialSelectionReady] = useState(false);
   const session = useLocalSession();
   const list = useConversations(showingArchived, undefined, !quickPanel);
   const providers = useProviders();
@@ -52,6 +53,7 @@ export function useWorkspaceState(showingArchived: boolean, quickPanel = false) 
     setActiveModelSet(
       activeModelSetFromWorkspaceSettings(preferences.data, providers.data),
     );
+    setInitialSelectionReady(true);
   }, [connection, list.data, providers.data, preferences.data, quickPanel]);
 
   useEffect(() => {
@@ -68,6 +70,7 @@ export function useWorkspaceState(showingArchived: boolean, quickPanel = false) 
   }
 
   return {
+    initialSelectionReady: quickPanel || initialSelectionReady,
     connection,
     setConnection,
     conversations: list.data ?? [],

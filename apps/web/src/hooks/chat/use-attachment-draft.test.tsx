@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { AttachmentSnapshot } from "@cove/api-contract";
+import type { AppReference, AttachmentSnapshot } from "@cove/api-contract";
 import * as api from "@/api";
 import { useAttachmentDraft } from "./use-attachment-draft";
 
@@ -9,6 +9,17 @@ const preview = vi.hoisted(() => vi.fn());
 vi.mock("@/api/hooks/useGenerations", () => ({ usePreviewAttachment: () => ({ mutateAsync: preview }) }));
 vi.mock("@/api", async importOriginal => ({ ...await importOriginal<typeof import("@/api")>(), prepareWebSource: vi.fn(), releaseWebSource: vi.fn() }));
 const snapshot: AttachmentSnapshot = { id: "a".repeat(64), name: "Evidence", media_type: "text/plain", extraction_version: "v1", characters: 8, size: 8, sections: [{ id: "L1", text: "Evidence" }] };
+const appReference: AppReference = {
+  format: "cove.app-context/1",
+  instance: "12345678-1234-1234-1234-123456789abc",
+  release: "a".repeat(48),
+  name: "Notes",
+  publisher: "personal",
+  app: "notes",
+  version: "1.0.0",
+  capturedAt: "2026-11-30T00:00:00Z",
+  result: { text: "Selected" },
+};
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });
 
@@ -104,3 +115,31 @@ test("submission rechecks expiry when background timers have not run, while file
   act(()=>{expect(retained([{source_token:"retrieved-duplicate",snapshot}])).toBe(false);});
   expect(result.current.attachments).toHaveLength(1);expect(result.current.attachments[0].input).toBeTruthy();expect(api.releaseWebSource).toHaveBeenCalledWith("retrieved-duplicate");
  });
+
+
+test("App context is pending until prepared and cannot follow a changed conversation", async () => {
+  let finish!: (value: AttachmentSnapshot) => void;
+  preview.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const {result,rerender}=renderHook(({id})=>useAttachmentDraft(id),{initialProps:{id:"first"}});
+  let pending!:Promise<void>;
+  act(()=>{pending=result.current.addAppContext(appReference);});
+  expect(result.current.attachments).toHaveLength(1);
+  expect(result.current.invalid).toBe(true);
+  const rejected=expect(pending).rejects.toThrow("destination changed");
+  rerender({id:"second"});
+  await act(async()=>{finish(snapshot);await rejected;});
+  expect(result.current.attachments).toEqual([]);
+  expect(result.current.invalid).toBe(false);
+});
+
+test("removing a pending App source cannot revive it after preparation", async () => {
+  let finish!: (value: AttachmentSnapshot) => void;
+  preview.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const {result}=renderHook(()=>useAttachmentDraft("chat"));
+  let pending!:Promise<void>;
+  act(()=>{pending=result.current.addAppContext(appReference);});
+  const rejected=expect(pending).rejects.toThrow("removed");
+  act(()=>result.current.removeAttachment(result.current.attachments[0].key));
+  await act(async()=>{finish(snapshot);await rejected;});
+  expect(result.current.attachments).toEqual([]);
+});

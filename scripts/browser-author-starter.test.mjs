@@ -18,8 +18,8 @@ test("starter validates whitespace, bounds Chat results and preserves edits duri
  const elements=new Map();
  const element=()=>({value:"",disabled:false,textContent:"",append(){},replaceChildren(){}});
  const document={getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},createElement:element};
- const actions=new Map();let finishWrite,writeCount=0;
- const cove={sql:{migrate:async()=>1,query:async()=>Array.from({length:16},(_,i)=>({id:i,text:"\x01".repeat(2000)})),execute:async()=>{writeCount++;await new Promise(resolve=>{finishWrite=resolve})}},actions:{register:(name,handler)=>actions.set(name,handler)},chat:{addToDraft:async()=>{}}};
+ const actions=new Map();let finishWrite,writeCount=0,noteText="\x01".repeat(2000);
+ const cove={sql:{migrate:async()=>1,query:async()=>Array.from({length:16},(_,i)=>({id:i,text:noteText})),execute:async()=>{writeCount++;await new Promise(resolve=>{finishWrite=resolve})}},actions:{register:(name,handler)=>actions.set(name,handler)},chat:{addToDraft:async()=>{}}};
  vm.runInNewContext(script,{document,cove,TextEncoder,Error});
  for(let i=0;i<10&&!actions.size;i++)await new Promise(resolve=>setTimeout(resolve,0));
  await assert.rejects(actions.get("notes.add")({text:"   "}),/Enter a note/);
@@ -27,6 +27,11 @@ test("starter validates whitespace, bounds Chat results and preserves edits duri
  const selected=await actions.get("notes.list")();
  assert(Buffer.byteLength(JSON.stringify(selected))<=60*1024);
  assert(selected.items.length>0&&selected.items.length<16);
+ noteText="a".repeat(2000);
+ const candidates=await actions.get("notes.list")();
+ assert.equal(candidates.items.length,16,"All individually selectable notes remain available");
+ assert(Buffer.byteLength(JSON.stringify(candidates))>16*1024);
+ assert(Buffer.byteLength(JSON.stringify({items:[candidates.items[15]]}))<16*1024);
  document.getElementById("text").value="Note A";
  const saving=document.getElementById("save").onclick();
  await new Promise(resolve=>setTimeout(resolve,0));

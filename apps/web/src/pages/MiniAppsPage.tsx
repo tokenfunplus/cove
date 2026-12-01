@@ -59,7 +59,7 @@ function subscribe(fn: () => void) {
 }
 function recoveryDestination(address: string) {
   const { id, view, target } = route(address.split("?")[0]!);
-  if (id && view) return appBookmark(id, view);
+  if (id) return appBookmark(id, view ?? "main");
   if (target) return "cove://install/" + target.publisher + "/" + target.app +
     (target.version ? "?version=" + encodeURIComponent(target.version) : "");
   return "cove://apps";

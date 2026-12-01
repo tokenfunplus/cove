@@ -477,6 +477,7 @@ export function useChatWorkspace({
   return {
     bindStandaloneAppDraft,
     appDraftReady:
+      workspaceState.initialSelectionReady &&
       workspaceState.connection === "ready" &&
       !workspaceState.isLoadingConversation &&
       (!selectedId || conversationView?.id === selectedId),

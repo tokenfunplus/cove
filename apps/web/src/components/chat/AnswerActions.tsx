@@ -1,6 +1,8 @@
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import {
   createContext,
+  lazy,
+  Suspense,
   useContext,
   useEffect,
   useRef,
@@ -12,6 +14,9 @@ import { Button } from "@/components/ui/button";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
 import { MessageSquarePlus, SquarePen } from "lucide-react";
 import { ReadAloudButton, useLocalSpeech } from "./LocalSpeech";
+
+import { useSourceNavigation } from "./SourceDocuments";
+const BrowserAppReplyViews=lazy(()=>import("@/components/browserapps/BrowserAppReplyViews").then(module=>({default:module.BrowserAppReplyViews})));
 
 export interface AnswerSource {
   messageId: string;
@@ -36,6 +41,8 @@ export function AnswerActions({
   source: AnswerSource;
   children: ReactNode;
 }) {
+  const sources=useSourceNavigation();
+  const appReferences=(sources.forMessage?.(source.messageId)??[]).flatMap(source=>source.document.app_context?[source.document.app_context]:[]);
   const tools = useContext(AnswerToolsContext);
   const speech = useLocalSpeech();
   const root = useRef<HTMLDivElement>(null);
@@ -95,6 +102,7 @@ export function AnswerActions({
         onKeyUp={captureSelection}
       >
         {children}
+        {!!appReferences.length && <Suspense fallback={<p role="status">Loading App references…</p>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
       </div>
       {(tools || speech) && (
         <div className={styles.actions}>

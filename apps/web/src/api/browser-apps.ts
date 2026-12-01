@@ -1,3 +1,4 @@
+import type { AppReference } from "@cove/api-contract";
 import { browserAppRequest } from "./browser-app-rpc";
 import { request, fetchLocalService } from "./client";
 export interface Property {
@@ -29,8 +30,15 @@ export interface Manifest {
   entry: string;
   capabilities: string[];
   actions?: Action[];
+  assistant?: {
+    guide: string;
+    contextAction?: string;
+    fields?: { name: string; description: string }[];
+  };
+  views?: { inline?: string; panel?: string; page?: string };
 }
 export interface BrowserApp {
+  assistantGuide?: string;
   publisherKey?: string;
   id: string;
   name: string;
@@ -58,6 +66,27 @@ export interface ActionResult {
 const base = "/api/browser-apps";
 export const browserApps = {
   list: () => request<{ enabled: boolean; apps: BrowserApp[] }>(base),
+  async openTab(app: BrowserApp) {
+    // Open synchronously for popup blockers; the new tab receives its own
+    // one-time Launcher handoff, never a copy of this tab's session token.
+    const tab = window.open("about:blank", "_blank");
+    if (!tab)
+      throw new Error("Allow popups from Cove to open an app in a new tab.");
+    tab.opener = null;
+    try {
+      const result = await request<{ url: string }>(
+        base + "/instances/" + encodeURIComponent(app.id) + "/open",
+        { method: "POST" },
+      );
+      const url = new URL(result.url, window.location.origin);
+      if (url.origin !== window.location.origin || url.pathname !== "/launch")
+        throw new Error("Invalid app launch address");
+      tab.location.replace(url.href);
+    } catch (error) {
+      tab.close();
+      throw error;
+    }
+  },
   async preview(files: FileList | File[], folder: boolean) {
     const body = new FormData();
     for (const file of files) {
@@ -115,6 +144,11 @@ export const browserApps = {
         body: JSON.stringify({ generation: app.generation, ...values }),
       },
     ),
+  context: (app: BrowserApp, result: ActionResult) =>
+    request<AppReference>(base + "/instances/" + app.id + "/context", {
+      method: "POST",
+      body: JSON.stringify({ generation: app.generation, result }),
+    }),
   task: <T>(app: BrowserApp, id: string) =>
     request<T>(
       base + "/instances/" + app.id + "/tasks/" + encodeURIComponent(id),

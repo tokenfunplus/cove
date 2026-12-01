@@ -122,6 +122,131 @@
         }
       },
       "additionalProperties": false
+    },
+    "app_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "instance",
+        "release",
+        "name",
+        "publisher",
+        "app",
+        "version",
+        "result",
+        "capturedAt"
+      ],
+      "properties": {
+        "format": {
+          "const": "cove.app-context/1"
+        },
+        "instance": {
+          "type": "string",
+          "pattern": "^[a-f0-9-]{36}$"
+        },
+        "release": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{48}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 480
+        },
+        "publisher": {
+          "type": "string"
+        },
+        "app": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "guide": {
+          "type": "string",
+          "maxLength": 8192
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          }
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "text"
+              ]
+            },
+            {
+              "required": [
+                "items"
+              ]
+            }
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "label",
+                  "content"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 480
+                  },
+                  "detail": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "additionalProperties": false

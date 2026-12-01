@@ -1,5 +1,15 @@
 import { navigateWorkspace } from "@/lib/workspace-navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AppIcon } from "./AppIcon";
+import {
+  appPath,
+  readAppRoute,
+  subscribeAddress,
+  readAppPreferences,
+  saveAppPreferences,
+  rememberApp,
+} from "@/lib/browser-app-workspace";
+import { ExternalLink, Pin, Search } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   browserApps,
@@ -18,24 +28,6 @@ import {
 } from "@/components/ui/dialog";
 import "./browser-apps.css";
 
-function AppIcon({
-  app,
-}: {
-  app: { manifest: BrowserApp["manifest"]; releaseId?: string };
-}) {
-  return (
-    <span className="browser-app-icon">
-      {app.manifest.icon && app.releaseId ? (
-        <img
-          alt=""
-          src={"/browser-app-assets/" + app.releaseId + "/" + app.manifest.icon.split("/").map(encodeURIComponent).join("/")}
-        />
-      ) : (
-        app.manifest.name.slice(0, 1)
-      )}
-    </span>
-  );
-}
 export function BrowserAppsPage({
   attach,
 }: {
@@ -43,14 +35,30 @@ export function BrowserAppsPage({
 }) {
   const session = useLocalSession();
   const client = useQueryClient();
-  const [current, setCurrent] = useState<BrowserApp>(),
-    [settings, setSettings] = useState(false),
+  const [settings, setSettings] = useState(false),
     [preview, setPreview] = useState<ImportPreview>(),
     [target, setTarget] = useState(""),
     [name, setName] = useState(""),
     [grants, setGrants] = useState<string[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const path = useSyncExternalStore(
+    subscribeAddress,
+    () => window.location.pathname,
+  );
+  const route = readAppRoute(path);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  function onThisPage() {
+    return mounted.current && window.location.pathname === path;
+  }
+  const [search, setSearch] = useState("");
+  const [preferences, setPreferences] = useState(readAppPreferences);
   const archive = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null);
   const apps = useQuery({
@@ -58,6 +66,46 @@ export function BrowserAppsPage({
     queryFn: browserApps.list,
     enabled: session.status === "success",
   });
+  const current = apps.data?.apps.find((app) => app.id === route.id);
+  function setCurrent(app?: BrowserApp) {
+    // Async completions retain the route of their originating render.
+    if (!onThisPage()) return;
+    if (app) {
+      rememberApp(app.id);
+      setPreferences(readAppPreferences());
+    }
+    navigateWorkspace(app ? appPath(app.id) : "/apps");
+  }
+  function pin(id: string) {
+    const value = readAppPreferences();
+    const next = {
+      ...value,
+      pinned: value.pinned.includes(id)
+        ? value.pinned.filter((item) => item !== id)
+        : [...value.pinned, id],
+    };
+    saveAppPreferences(next);
+    setPreferences(next);
+  }
+  const listed = [...(apps.data?.apps ?? [])]
+    .filter((app) =>
+      [app.name, app.manifest.name, app.manifest.description ?? ""].some(
+        (value) =>
+          value.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
+      ),
+    )
+    .sort(
+      (a, b) =>
+        Number(preferences.pinned.includes(b.id)) -
+          Number(preferences.pinned.includes(a.id)) ||
+        (preferences.recent.indexOf(a.id) < 0
+          ? 100
+          : preferences.recent.indexOf(a.id)) -
+          (preferences.recent.indexOf(b.id) < 0
+            ? 100
+            : preferences.recent.indexOf(b.id)) ||
+        a.name.localeCompare(b.name),
+    );
   const reload = async () => {
     await client.invalidateQueries({ queryKey: ["browser-apps"] });
   };
@@ -67,6 +115,7 @@ export function BrowserAppsPage({
     setError("");
     try {
       const preview = await browserApps.preview(files, isFolder);
+      if (!onThisPage()) return;
       setPreview(preview);
       setTarget(preview.matches[0]?.id ?? "");
       setName(preview.manifest.name);
@@ -76,9 +125,9 @@ export function BrowserAppsPage({
         ) ?? [],
       );
     } catch (e) {
-      setError(String(e));
+      if (onThisPage()) setError(String(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
       if (archive.current) archive.current.value = "";
       if (folder.current) folder.current.value = "";
     }
@@ -88,26 +137,29 @@ export function BrowserAppsPage({
     setBusy(true);
     try {
       const app = await browserApps.install(preview.id, target, name, grants);
+      await reload();
+      if (!onThisPage()) return;
       setPreview(undefined);
       setCurrent(app);
       setSettings(false);
-      await reload();
     } catch (e) {
-      setError(String(e));
+      if (onThisPage()) setError(String(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
   async function saveSettings(app: BrowserApp) {
     setBusy(true);
     try {
-      setCurrent(await browserApps.configure(app));
+      const saved = await browserApps.configure(app);
       await reload();
+      if (!onThisPage()) return;
+      setCurrent(saved);
       setSettings(false);
     } catch (e) {
-      setError(String(e));
+      if (onThisPage()) setError(String(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
   return (
@@ -124,20 +176,25 @@ export function BrowserAppsPage({
         </a>
         <span>YOUR LOCAL WORKSPACE</span>
         <div>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => archive.current?.click()}
-          >
-            Import app
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => folder.current?.click()}
-          >
-            Import folder
-          </Button>
+          <details className="browser-import-menu">
+            <summary>Import app</summary>
+            <div>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => archive.current?.click()}
+              >
+                Choose .coveapp file
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => folder.current?.click()}
+              >
+                Choose app folder
+              </Button>
+            </div>
+          </details>
         </div>
       </header>
       <input
@@ -155,7 +212,17 @@ export function BrowserAppsPage({
         onChange={(e) => void importFiles(e.target.files, true)}
       />
       {error && <p role="alert">{error}</p>}
-      {current ? (
+      {route.invalid || (route.id && !current) ? (
+        <section className="browser-app-empty" role="status">
+          <h1>{apps.isPending ? "Opening app…" : "App copy not found"}</h1>
+          <p>
+            {apps.isError
+              ? "Apps could not load. Try again or reopen Cove from the Launcher."
+              : "Choose an installed copy from My apps."}
+          </p>
+          <Button onClick={() => navigateWorkspace("/apps")}>My apps</Button>
+        </section>
+      ) : current ? (
         <>
           <div className="browser-app-title">
             <div className="flex items-center gap-3">
@@ -171,9 +238,28 @@ export function BrowserAppsPage({
               <h1>{current.name}</h1>
               <small>v{current.manifest.version} · Saved on this Mac</small>
             </div>
-            <Button variant="outline" onClick={() => setSettings(!settings)}>
-              App settings
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                onClick={() => navigateWorkspace("/?app=" + current.id)}
+              >
+                Use in Chat
+              </Button>
+              <Button
+                variant="ghost"
+                aria-label="Open app in new tab"
+                onClick={() =>
+                  void browserApps
+                    .openTab(current)
+                    .catch((e) => setError(String(e)))
+                }
+              >
+                <ExternalLink />
+              </Button>
+              <Button variant="outline" onClick={() => setSettings(!settings)}>
+                App settings
+              </Button>
+            </div>
           </div>
           {settings ? (
             <AppSettings
@@ -236,13 +322,12 @@ export function BrowserAppsPage({
         </>
       ) : (
         <>
-          <section className="browser-apps-intro">
-            <p className="browser-eyebrow">SMALL APPS. YOUR OWN SPACE.</p>
-            <h1>Tools that work your way.</h1>
-            <p>
-              Install an app you made with AI. Open it here, keep its data on
-              your Mac, and make it yours.
-            </p>
+          <section className="browser-apps-library-header">
+            <div>
+              <p className="browser-eyebrow">YOUR LOCAL WORKSPACE</p>
+              <h1>My apps</h1>
+              <p>Open a workspace, or use it beside your conversation.</p>
+            </div>
             <a
               href="https://www.hicove.io/build"
               target="_blank"
@@ -251,27 +336,95 @@ export function BrowserAppsPage({
               Build your first app ↗
             </a>
           </section>
-          <section className="browser-app-grid">
-            {apps.data?.apps.map((app) => (
-              <button
-                key={app.id}
-                className="browser-app-card"
-                onClick={() => {
-                  setCurrent(app);
-                  setSettings(false);
-                }}
-              >
-                <AppIcon app={app} />
-                <h2>{app.name}</h2>
+          {!!apps.data?.apps.length && (
+            <label className="browser-app-search">
+              <Search size={17} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Find an installed app"
+                placeholder="Find an app…"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              <span>{apps.data.apps.length} installed</span>
+            </label>
+          )}
+          <section className="browser-app-grid" aria-label="Installed apps">
+            {listed.map((app) => (
+              <article key={app.id} className="browser-app-card">
+                <div className="flex items-start justify-between gap-3">
+                  <AppIcon app={app} />
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={"Pin " + app.name}
+                    aria-pressed={preferences.pinned.includes(app.id)}
+                    onClick={() => pin(app.id)}
+                  >
+                    <Pin />
+                  </Button>
+                </div>
+                <a
+                  className="browser-app-open"
+                  href={appPath(app.id)}
+                  onClick={(event) => {
+                    if (
+                      event.button ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    )
+                      return;
+                    event.preventDefault();
+                    setCurrent(app);
+                    setSettings(false);
+                  }}
+                >
+                  <h2>{app.name}</h2>
+                </a>
                 <p>
                   {app.manifest.description ?? "Your personal app workspace."}
                 </p>
                 <footer>
                   <span>{app.enabled ? "On this Mac" : "Disabled"}</span>
-                  <span>v{app.manifest.version}</span>
+                  <span>{app.manifest.publisher}</span>
                 </footer>
-              </button>
+                <div className="mt-4 flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setCurrent(app);
+                      setSettings(false);
+                    }}
+                  >
+                    Open
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!app.enabled}
+                    onClick={() => navigateWorkspace("/?app=" + app.id)}
+                  >
+                    Use in Chat
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={"Open " + app.name + " in new tab"}
+                    onClick={() =>
+                      void browserApps
+                        .openTab(app)
+                        .catch((e) => setError(String(e)))
+                    }
+                  >
+                    <ExternalLink />
+                  </Button>
+                </div>
+              </article>
             ))}
+            {search && !listed.length && <p role="status">No matching apps.</p>}
             {!apps.data?.apps.length && (
               <div className="browser-app-empty">
                 <h2>Your first app starts with an idea.</h2>
@@ -307,8 +460,9 @@ export function BrowserAppsPage({
               <br />
               {preview.publisherKey
                 ? "Package signature verified. This proves control of a signing key, not the publisher’s identity. Updates must use the same key."
-                : "Unverified source. Anyone can use this publisher label, including in an update. Only install packages whose source you trust."}
-              {" "}Browser isolation cannot guarantee zero network access or prevent an app from freezing a tab.
+                : "Unverified source. Anyone can use this publisher label, including in an update. Only install packages whose source you trust."}{" "}
+              Browser isolation cannot guarantee zero network access or prevent
+              an app from freezing a tab.
             </p>
             {preview.matches.length > 0 && (
               <label>

@@ -38,7 +38,8 @@ type packagePreview struct {
 type Installed struct {
 	PublisherKey string `json:"publisherKey,omitempty"`
 	persistence.BrowserInstance
-	Manifest Manifest `json:"manifest"`
+	Manifest       Manifest `json:"manifest"`
+	AssistantGuide string   `json:"assistantGuide,omitempty"`
 }
 type Preview struct {
 	PublisherKey string      `json:"publisherKey,omitempty"`
@@ -57,7 +58,25 @@ func (s *Service) Describe(row persistence.BrowserInstance) (Installed, error) {
 	}
 	var manifest Manifest
 	err = decodeStrict(release.Manifest, &manifest)
-	return Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest}, err
+	if err != nil {
+		return Installed{}, err
+	}
+	app := Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest}
+	// Optional presentation data must not block inventory or repair operations.
+	app.AssistantGuide, _ = s.ReadAssistantGuide(app)
+	return app, nil
+}
+
+// ReadAssistantGuide is strict when preparing context to share with a model.
+func (s *Service) ReadAssistantGuide(app Installed) (string, error) {
+	if app.Manifest.Assistant == nil {
+		return "", nil
+	}
+	raw, err := s.Resource(app.ReleaseID, app.Manifest.Assistant.Guide)
+	if err != nil || len(raw) > 8192 || !utf8.Valid(raw) {
+		return "", errors.New("App author guide is unavailable; reinstall or update this app")
+	}
+	return string(raw), nil
 }
 func (s *Service) List() ([]Installed, error) {
 	rows := []Installed{}

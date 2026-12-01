@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,9 +29,9 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	}
 	defer core.Close()
 	runtime := appruntime.New(store, nil, nil, nil)
-	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach"}}
+	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach"}, Assistant: &appruntime.Assistant{Guide: "agent.md"}, Views: &appruntime.Views{Inline: "inline.html"}}
 	raw, _ := json.Marshal(manifest)
-	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>")})
+	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>"), "agent.md": []byte("A local notebook."), "inline.html": []byte("<title>Saved notes</title>"), "other.html": []byte("<title>Undeclared entry</title>")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,15 +63,74 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if denied.Code != 400 || !strings.Contains(denied.Body.String(), "allow chat.attach") {
 		t.Fatal("missing grant was not rejected by RPC", denied.Code, denied.Body)
 	}
+	if contextDenied := call("POST", "/api/browser-apps/instances/"+app.ID+"/context", "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`); contextDenied.Code != 400 {
+		t.Fatal("context without chat.attach grant admitted")
+	}
 	if _, err := runtime.Configure(app.ID, app.Revision, "Notes", true, []string{"chat.attach"}, false, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if allowed := call("POST", "/api/browser-apps/instances/"+app.ID+"/rpc", "http://127.0.0.1:47123", `{"generation":1,"method":"chat.attach"}`); allowed.Code != 200 {
 		t.Fatal("granted RPC failed", allowed.Code, allowed.Body)
 	}
+	contextPath := "/api/browser-apps/instances/" + app.ID + "/context"
+	contextResponse := call("POST", contextPath, "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`)
+	if contextResponse.Code != 200 || !strings.Contains(contextResponse.Body.String(), `"format":"cove.app-context/1"`) || !strings.Contains(contextResponse.Body.String(), app.ReleaseID) {
+		t.Fatal("App context preparation failed", contextResponse.Code, contextResponse.Body)
+	}
+	staleContext := call("POST", contextPath, "http://127.0.0.1:47123", `{"generation":0,"result":{"text":"Selected record"}}`)
+	if staleContext.Code != 409 {
+		t.Fatal("stale App context admitted", staleContext.Code)
+	}
+	if nullContext := call("POST", contextPath, "null", `{"generation":1,"result":{"text":"Selected record"}}`); nullContext.Code != 403 {
+		t.Fatal("opaque App called context API directly")
+	}
+	for _, entry := range []string{"index.html", "inline.html"} {
+		response := call("GET", "/browser-app-container/"+app.ReleaseID+"/"+entry, "", "")
+		if response.Code != 200 || !strings.Contains(response.Body.String(), "/"+entry) || !strings.Contains(response.Header().Get("Content-Security-Policy"), "frame-src") {
+			t.Fatal("declared app entry unavailable", entry, response.Code)
+		}
+	}
+	if response := call("GET", "/browser-app-container/"+app.ReleaseID+"/other.html", "", ""); response.Code != 404 {
+		t.Fatal("undeclared app entry admitted", response.Code)
+	}
 	sessionResponse := call("GET", "/api/session", "", "")
 	if !strings.Contains(sessionResponse.Body.String(), `"has_mini_apps":true`) {
 		t.Fatal("browser inventory flag was lost", sessionResponse.Body)
+	}
+	openPath := "/api/browser-apps/instances/" + app.ID + "/open"
+	if response := call("POST", openPath, "null", ""); response.Code != 403 {
+		t.Fatal("opaque origin obtained an app handoff")
+	}
+	noProof := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47123"+openPath, nil)
+	noProof.Header.Set("X-Cove-Session-Token", token)
+	noProof.Header.Set("Origin", "http://127.0.0.1:47123")
+	noProofResult := httptest.NewRecorder()
+	handler.ServeHTTP(noProofResult, noProof)
+	if noProofResult.Code != 403 {
+		t.Fatal("app handoff did not require CSRF proof")
+	}
+	opened := call("POST", openPath, "http://127.0.0.1:47123", "")
+	var handoff struct {
+		URL string `json:"url"`
+	}
+	if opened.Code != 200 || json.Unmarshal(opened.Body.Bytes(), &handoff) != nil {
+		t.Fatal("could not create app handoff")
+	}
+	location, err := url.Parse(handoff.URL)
+	if err != nil || location.IsAbs() || location.Path != "/launch" {
+		t.Fatal("app handoff must target the local launcher")
+	}
+	launched := call("GET", handoff.URL, "", "")
+	destination, err := url.Parse(launched.Header().Get("Location"))
+	if err != nil || launched.Code != 303 || destination.Path != "/apps/"+app.ID {
+		t.Fatal("app handoff lost its instance address")
+	}
+	proof, _ := url.ParseQuery(destination.Fragment)
+	if proof.Get("cove-session") == "" || proof.Get("cove-session") == token {
+		t.Fatal("new tab did not receive an independent session")
+	}
+	if reused := call("GET", handoff.URL, "", ""); reused.Code != 401 {
+		t.Fatal("app launch token could be reused")
 	}
 	if head := call("HEAD", "/api/mini-apps/instances", "", ""); head.Code != 405 || head.Header().Get("Allow") != "GET" {
 		t.Fatal("retired HEAD bypassed method guard", head.Code)
@@ -85,6 +146,20 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	guessed := call("GET", "/browser-app-assets/000000000000000000000000000000000000000000000000/index.html", "", "")
 	if guessed.Code != http.StatusNotFound {
 		t.Fatal("unknown release resource exposed")
+	}
+	directory, err := store.ReleaseDirectory(app.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(filepath.Join(directory, "agent.md")); err != nil {
+		t.Fatal(err)
+	}
+	missingGuide := call("POST", contextPath, "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`)
+	if missingGuide.Code != 400 || !strings.Contains(missingGuide.Body.String(), "guide is unavailable") {
+		t.Fatal("context preparation silently omitted a declared guide", missingGuide.Code, missingGuide.Body)
+	}
+	if inventory := call("GET", "/api/browser-apps", "", ""); inventory.Code != 200 {
+		t.Fatal("missing guide blocked inventory", inventory.Code, inventory.Body)
 	}
 	for range 2 {
 		response := call("DELETE", "/api/browser-apps/instances/"+app.ID, "http://127.0.0.1:47123", "")

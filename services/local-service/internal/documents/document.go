@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ledongthuc/pdf"
+	"github.com/tokenfunplus/cove/services/local-service/internal/apprefs"
 )
 
 const (
@@ -42,15 +43,22 @@ type Section struct {
 }
 
 type Snapshot struct {
-	Retrieval         *Retrieval `json:"retrieval,omitempty"`
-	ID                string     `json:"id"`
-	Name              string     `json:"name"`
-	MediaType         string     `json:"media_type"`
-	Size              int        `json:"size"`
-	Characters        int        `json:"characters"`
-	ExtractionVersion string     `json:"extraction_version"`
-	Sections          []Section  `json:"sections"`
-	Web               *WebSource `json:"web,omitempty"`
+	AppContext        *apprefs.Reference `json:"app_context,omitempty"`
+	Retrieval         *Retrieval         `json:"retrieval,omitempty"`
+	ID                string             `json:"id"`
+	Name              string             `json:"name"`
+	MediaType         string             `json:"media_type"`
+	Size              int                `json:"size"`
+	Characters        int                `json:"characters"`
+	ExtractionVersion string             `json:"extraction_version"`
+	Sections          []Section          `json:"sections"`
+	Web               *WebSource         `json:"web,omitempty"`
+}
+
+// ForProvider keeps source text while omitting local App view routing metadata.
+func (s Snapshot) ForProvider() Snapshot {
+	s.AppContext = nil
+	return s
 }
 
 // Retrieval identifies the local index that selected these original sections.
@@ -105,7 +113,22 @@ func Parse(ctx context.Context, input Input) (result Prepared, err error) {
 	}
 	digest := sha256.Sum256(input.Data)
 	snapshot := Snapshot{ID: fmt.Sprintf("%x", digest), Name: name, Size: len(input.Data), MediaType: "text/plain", ExtractionVersion: "cove-text-v1"}
-	if strings.EqualFold(path.Ext(name), ".pdf") {
+	if strings.EqualFold(path.Ext(name), ".covecontext") {
+		ref, err := apprefs.Parse(input.Data)
+		if err != nil {
+			return result, invalid(err.Error())
+		}
+		snapshot.AppContext = &ref
+		snapshot.ExtractionVersion = "cove-app-context-v1"
+		text := ref.PublicText()
+		if strings.Count(text, "\n") >= 4000 {
+			return result, invalid("App context may contain at most 4,000 lines; choose fewer records")
+		}
+		snapshot.Characters = utf8.RuneCountInString(text)
+		for index, line := range strings.Split(text, "\n") {
+			snapshot.Sections = append(snapshot.Sections, Section{ID: fmt.Sprintf("L%d", index+1), Text: line})
+		}
+	} else if strings.EqualFold(path.Ext(name), ".pdf") {
 		snapshot.MediaType = pdfMediaType
 		snapshot.ExtractionVersion = PDFExtractionVersion
 		reader, parseErr := pdf.NewReader(bytes.NewReader(input.Data), int64(len(input.Data)))
@@ -218,7 +241,7 @@ func Prompt(body string, sources []Prepared) string {
 				text.WriteString("Cove has already retrieved this webpage. Use the supplied snapshot text to answer questions about the page and cite its saved sections. State any information gaps explicitly.\n")
 			}
 		}
-		encoded, _ := json.Marshal(source.Snapshot)
+		encoded, _ := json.Marshal(source.Snapshot.ForProvider())
 		text.Write(encoded)
 		text.WriteByte('\n')
 	}

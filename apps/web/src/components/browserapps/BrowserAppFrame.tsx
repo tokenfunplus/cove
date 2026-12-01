@@ -8,6 +8,10 @@ import {
 import { request } from "@/api/client";
 import { startVerifiedAppTask } from "@/lib/inference/mini-app-task";
 import { Button } from "@/components/ui/button";
+import type { AppReference } from "@cove/api-contract";
+import { AppContextReview } from "./AppContextReview";
+import type { AppReferenceTarget } from "./AppWorkspaceContext";
+import { X } from "lucide-react";
 
 export function actionInputDefaults(
   action: Action | undefined,
@@ -36,14 +40,32 @@ export function BrowserAppFrame({
   app,
   attach,
   actions = false,
+  surface = "page",
+  requestExpand,
+  actionsOpen,
+  onActionsClose,
+  contextOpen = false,
+  onContextClose,
+  snapshot,
+  openPanel,
 }: {
   app: BrowserApp;
-  attach: (text: string) => void | Promise<void>;
+  attach: AppReferenceTarget;
+  contextOpen?: boolean;
+  onContextClose?: () => void;
+  snapshot?: AppReference;
+  openPanel?: () => void;
   actions?: boolean;
+  surface?: "page" | "panel" | "inline";
+  requestExpand?: () => void;
+  actionsOpen?: boolean;
+  onActionsClose?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null),
-    latest = useRef({ app, attach });
-  latest.current = { app, attach };
+    latest = useRef({ app, attach, requestExpand, snapshot, openPanel });
+  latest.current = { app, attach, requestExpand, snapshot, openPanel };
+  const hostSurface = useRef(surface);
+  hostSurface.current = surface;
   const lifetime = useRef(0);
   const [registered, setRegistered] = useState<string[]>([]),
     [actionName, setAction] = useState(app.manifest.actions?.[0]?.name ?? ""),
@@ -54,6 +76,7 @@ export function BrowserAppFrame({
     [selected, setSelected] = useState<number[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [actionToolsOpen, setActionToolsOpen] = useState(false);
   const pending = useRef(
     new Map<
       string,
@@ -67,7 +90,8 @@ export function BrowserAppFrame({
   async function attachReference(text: string) {
     const epoch = lifetime.current;
     await browserApps.rpc(app, "chat.attach");
-    if (epoch !== lifetime.current || !frame.current) throw new Error("App closed before reference handoff");
+    if (epoch !== lifetime.current || !frame.current)
+      throw new Error("App closed before reference handoff");
     await attach(referenceText(app, text));
   }
   const send = useCallback(
@@ -88,6 +112,16 @@ export function BrowserAppFrame({
     const theme = () => {
       const dark = document.documentElement.classList.contains("dark");
       send({
+        type: "host-context",
+        value: {
+          surface: hostSurface.current,
+          readOnly: hostSurface.current === "inline",
+          snapshot: latest.current.snapshot?.result,
+          width: frame.current?.clientWidth ?? 0,
+          height: frame.current?.clientHeight ?? 0,
+        },
+      });
+      send({
         type: "theme",
         value: dark ? "dark" : "light",
         tokens: {
@@ -103,6 +137,11 @@ export function BrowserAppFrame({
       });
     };
     const observer = new MutationObserver(theme);
+    const resize =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(theme);
+    if (frame.current) resize?.observe(frame.current);
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class"],
@@ -123,9 +162,13 @@ export function BrowserAppFrame({
         if (Array.isArray(data.names))
           setRegistered(
             data.names
-              .filter((name: unknown) =>
-                typeof name === "string" &&
-                latest.current.app.manifest.actions?.some(action => action.name === name))
+              .filter(
+                (name: unknown) =>
+                  typeof name === "string" &&
+                  latest.current.app.manifest.actions?.some(
+                    (action) => action.name === name,
+                  ),
+              )
               .slice(0, 24),
           );
         return;
@@ -154,7 +197,8 @@ export function BrowserAppFrame({
       }
       if (++requestCount > 64) {
         send({
-          type: "response", id: data.id,
+          type: "response",
+          id: data.id,
           error: "App request rate exceeded; wait before retrying",
         });
         return;
@@ -172,16 +216,29 @@ export function BrowserAppFrame({
       try {
         let value: unknown;
         const params = data.params ?? {};
-        if (data.method === "chat.addToDraft") {
+        if (data.method === "ui.openPanel") {
+          frozen.openPanel?.();
+          value = { ok: !!frozen.openPanel };
+        } else if (data.method === "ui.requestExpand") {
+          frozen.requestExpand?.();
+          value = { ok: !!frozen.requestExpand };
+        } else if (hostSurface.current === "inline") {
+          throw new Error(
+            "This saved App view is read-only. Open the App panel to use live data or AI.",
+          );
+        } else if (data.method === "chat.addToDraft") {
           if (!frozen.app.grants.includes("chat.attach"))
             throw new Error("Allow chat.attach in this app's settings");
           await browserApps.rpc(frozen.app, "chat.attach");
-          if (!active || epoch !== lifetime.current) throw new Error("App closed before reference handoff");
+          if (!active || epoch !== lifetime.current)
+            throw new Error("App closed before reference handoff");
           await frozen.attach(referenceText(frozen.app, params.text));
           value = { ok: true };
         } else if (data.method === "ai.generate") {
           if (!frozen.app.manifest.capabilities.includes("ai.generate"))
-            throw new Error("This app must declare ai.generate in its manifest");
+            throw new Error(
+              "This app must declare ai.generate in its manifest",
+            );
           if (!frozen.app.grants.includes("ai.generate"))
             throw new Error("Allow ai.generate in App settings");
           if (!frozen.app.providerId || !frozen.app.modelId)
@@ -272,6 +329,7 @@ export function BrowserAppFrame({
       active = false;
       if (lifetime.current === epoch) lifetime.current++;
       observer.disconnect();
+      resize?.disconnect();
       window.removeEventListener("message", receive);
       for (const controller of controllers) controller.abort();
       for (const item of pending.current.values()) {
@@ -284,6 +342,31 @@ export function BrowserAppFrame({
     };
   }, [app.id, app.generation, send]);
   const action = app.manifest.actions?.find((item) => item.name === actionName);
+  async function invokeAction(
+    name: string,
+    values: Record<string, unknown>,
+  ): Promise<ActionResult> {
+    if (surface === "inline")
+      throw new Error("Saved App views cannot run actions");
+    const epoch = lifetime.current;
+    await browserApps.action(app, name, { input: values });
+    if (epoch !== lifetime.current || !frame.current)
+      throw new Error("App closed before action dispatch");
+    const id = crypto.randomUUID();
+    const value = await new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.current.delete(id);
+        reject(
+          new Error("Action interrupted; inspect the App before retrying"),
+        );
+      }, 30000);
+      pending.current.set(id, { resolve, reject, timer });
+      send({ type: "invoke", id, name, input: values });
+    });
+    if (epoch !== lifetime.current)
+      throw new Error("App changed before action completion");
+    return browserApps.action(app, name, { result: value });
+  }
   async function runAction() {
     if (!action) return;
     setBusy(true);
@@ -291,43 +374,83 @@ export function BrowserAppFrame({
     setResult(undefined);
     setSelected([]);
     try {
-      await browserApps.action(app, action.name, { input });
-      const id = crypto.randomUUID();
-      const value = await new Promise<unknown>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.current.delete(id);
-          reject(
-            new Error("Action interrupted; inspect the app before retrying"),
-          );
-        }, 30000);
-        pending.current.set(id, { resolve, reject, timer });
-        send({ type: "invoke", id, name: action.name, input });
-      });
-      const result = await browserApps.action(app, action.name, {
-        result: value,
-      });
-      setResult(result);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Action failed");
+      setResult(await invokeAction(action.name, input));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Action failed");
     } finally {
       setBusy(false);
     }
   }
+  const entry =
+    (surface === "inline"
+      ? app.manifest.views?.inline
+      : surface === "panel"
+        ? app.manifest.views?.panel
+        : app.manifest.views?.page) ?? app.manifest.entry;
   return (
-    <div className="browser-app-frame">
+    <div
+      className={
+        "browser-app-frame" +
+        (surface === "panel"
+          ? " browser-app-frame-panel"
+          : surface === "inline"
+            ? " browser-app-frame-inline"
+            : "")
+      }
+    >
+      {contextOpen && surface !== "inline" && onContextClose && (
+        <AppContextReview
+          app={app}
+          registered={registered}
+          invoke={invokeAction}
+          attach={attach}
+          close={onContextClose}
+        />
+      )}
+      {actions && surface === "panel" && actionsOpen === undefined && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          aria-expanded={actionToolsOpen}
+          onClick={() => setActionToolsOpen((value) => !value)}
+        >
+          App actions
+        </Button>
+      )}
       <iframe
         key={app.releaseId + ":" + app.generation}
         ref={frame}
         title={app.name + " app"}
         src={
-          "/browser-app-container/" + app.releaseId + "/" + app.manifest.entry.split("/").map(encodeURIComponent).join("/")
+          "/browser-app-container/" +
+          app.releaseId +
+          "/" +
+          entry.split("/").map(encodeURIComponent).join("/")
         }
         referrerPolicy="no-referrer"
       />
-      {actions && (
-        <aside className="browser-app-actions">
-          <h3>Run an app action</h3>
-          <p>Actions run in the visible app. Nothing is sent to a model.</p>
+      {actions && (surface !== "panel" || (actionsOpen ?? actionToolsOpen)) && (
+        <aside
+          id={"app-actions-" + app.id}
+          className="browser-app-actions"
+          aria-label="App actions"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3>{surface === "panel" ? "App actions" : "Run an app action"}</h3>
+            {onActionsClose && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Close app actions"
+                onClick={onActionsClose}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+          <p>Run an action or choose results to add to Chat.</p>
           <label>
             Action
             <select

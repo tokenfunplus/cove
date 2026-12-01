@@ -24,8 +24,11 @@ var versionID = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 func appDestination(r *http.Request) string {
 	q := r.URL.Query()
-	if id, err := uuid.Parse(q.Get("instance")); err == nil && viewID.MatchString(q.Get("view")) {
-		path := "/apps/" + id.String() + "/" + q.Get("view")
+	if id, err := uuid.Parse(q.Get("instance")); err == nil && (q.Get("view") == "" || viewID.MatchString(q.Get("view"))) {
+		path := "/apps/" + id.String()
+		if q.Get("view") != "" {
+			path += "/" + q.Get("view")
+		}
 		if selection, err := uuid.Parse(q.Get("selection")); err == nil {
 			path += "?selection=" + selection.String()
 		}

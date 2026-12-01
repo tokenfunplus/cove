@@ -158,3 +158,10 @@ Discovery belongs to CoveWeb, while Cove imports folders/packages and opens loca
 copies. Previous declarative routes are retired in the normal service; legacy
 source fixtures remain during cleanup. See [ADR 0074](adr/0074-run-app-owned-mini-app-interfaces.md)
 and the [browser author guide](browser-app-authoring.md).
+
+Installed copies also open beside Chat through a shared, resizable App workspace.
+Composer mentions discover copies; only explicitly attached reference text enters
+the ordinary Generation input. Panel handoffs bind the opening conversation and
+reject busy or changed destinations. Standalone copies have stable instance URLs;
+new tabs use independent one-time session handoffs. See
+[ADR 0076](adr/0076-open-app-workspaces-beside-chat.md).

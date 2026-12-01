@@ -1,6 +1,8 @@
 (() => {
   "use strict";
   const pending = new Map(), actions = new Map();
+  let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
+  const contextListeners = new Set();
   const send = data => parent.postMessage({ namespace: "cove-spike", ...data }, "*");
   function rpc(method, params = {}) {
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
@@ -13,6 +15,12 @@
   addEventListener("message", async event => {
     const data = event.data;
     if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
+    if (data.type === "host-context") {
+      hostContext = Object.freeze({...hostContext, ...data.value});
+      document.documentElement.dataset.coveSurface = hostContext.surface;
+      for (const listener of contextListeners) { try { listener(hostContext); } catch { /* One listener cannot block protocol responses. */ } }
+      return;
+    }
     if (data.type === "theme") {
       document.documentElement.dataset.coveTheme = data.value;
       for (const [name, value] of Object.entries(data.tokens ?? {})) if (name.startsWith("--cove-") && typeof value === "string") document.documentElement.style.setProperty(name, value);
@@ -29,6 +37,16 @@
   });
   const cove = {
     version: "1",
+    ui: Object.freeze({
+      getContext: () => hostContext,
+      onContextChange: listener => {
+        if (typeof listener !== "function") throw new Error("Provide a host context listener");
+        contextListeners.add(listener); listener(hostContext);
+        return () => contextListeners.delete(listener);
+      },
+      requestExpand: () => rpc("ui.requestExpand"),
+      openPanel: () => rpc("ui.openPanel"),
+    }),
     sql: Object.freeze({
       query: (sql, params = []) => rpc("sql.query", { statement: { sql, params } }).then(result => result.rows ?? []),
       execute: (sql, params = []) => rpc("sql.execute", { statement: { sql, params } }),
