@@ -42,7 +42,7 @@ The Quick Panel hosts a compact Chat Surface in AppKit. It uses the same session
 
 Ask Cove in macOS Services sends selected plain text to the Launcher. The Launcher validates it and hands it off in memory to the trusted local Quick Panel page. The Chat Surface owns draft review and submission. See [selected text imports](adr/0061-import-macos-content-into-quick-panel-drafts.md).
 
-The Launcher can also capture a user-selected screen area and recognize its text with Vision. The same Quick Panel import carries a PNG attachment and its editable text together. Chat validates the image, saves its original bytes with the turn, and supplies image input through compatible Provider transports. See [screen captures](adr/0077-import-screen-regions-into-quick-panel.md).
+The Launcher can also capture a user-selected screen area and recognize its text with Vision. The same Quick Panel import carries a PNG attachment and its editable text together. Chat validates the image, saves its original bytes with the turn, and supplies image input through compatible Provider transports. See [screen captures](adr/0078-import-screen-regions-into-quick-panel.md).
 
 `api/client.ts` owns local HTTP/session adaptation and error decoding. Domain endpoint modules retain the shared contract types. `api/hooks` exposes TanStack Query queries and mutations, with scoped keys in `api/queryKeys.ts`. Mutations explicitly disable automatic retries. Conversation refreshes and generation batch reads use the same cache keys as mounted queries. The SSE adapter remains a stream rather than a cached query.
 
