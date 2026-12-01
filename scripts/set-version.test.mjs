@@ -17,6 +17,7 @@ async function fixture(run) {
         : '<plist><dict><key>CFBundleIdentifier</key><string>fixture.cove</string><key>CoveReleaseVersion</key><string>0.1.0</string><key>CFBundleShortVersionString</key><string>0.1.0</string><key>CFBundleVersion</key><string>4</string></dict></plist>';
       await writeFile(path.join(root, file), contents);
     }
+    await mkdir(path.join(root, "services/local-service/internal/appruntime"), {recursive:true});
     await run(root);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -32,6 +33,7 @@ test("a beta version synchronizes all packages and macOS metadata", () => fixtur
     assert.equal(metadata.version, "0.2.0-beta.1");
     assert.equal(metadata.private, true);
   }
+  assert.equal((await readFile(path.join(root,"services/local-service/internal/appruntime/host-version.txt"),"utf8")).trim(),"0.2.0-beta.1");
   const plist = await readFile(path.join(root, files[3]), "utf8");
   assert.match(plist, /<key>CoveReleaseVersion<\/key><string>0\.2\.0-beta\.1<\/string>/);
   assert.match(plist, /<key>CFBundleShortVersionString<\/key><string>0\.2\.0<\/string>/);

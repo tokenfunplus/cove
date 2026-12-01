@@ -47,6 +47,7 @@ export async function setReleaseVersion(root, version, requestedBuild) {
   await Promise.all([
     ...packages.map(file => writeFile(file.filename, file.contents)),
     writeFile(plistPath, nextPlist),
+    writeFile(path.join(root, "services/local-service/internal/appruntime/host-version.txt"), version + "\n"),
   ]);
   return { version, marketingVersion, build, tag: "v" + version };
 }

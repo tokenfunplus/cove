@@ -134,6 +134,9 @@ func (host *Host) static(w http.ResponseWriter, r *http.Request, file string, co
 		http.NotFound(w, r)
 		return
 	}
+	if file == "cove-sdk.js" {
+		raw = sdkSource()
+	}
 	if cors {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 	}

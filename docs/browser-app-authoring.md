@@ -12,6 +12,33 @@ context and controls. Beta.15 rejects these new manifest fields. For beta.15,
 omit them and use the base SDK and manual App actions; do not promise the new
 Chat panel or saved answer views.
 
+## Host and author kit compatibility
+
+Use the kit shipped for your installed Cove release. Stable CoveWeb downloads
+and guides target the published host; preview guides and packages require the
+matching development build. A development build can retain release metadata
+while providing newer features, so do not infer support from version alone.
+
+The SDK is served by Cove at `/cove-sdk.js`; never bundle a copy or send raw
+postMessage calls. `cove.version` reports host release metadata and
+`cove.sdkVersion` identifies the SDK API. Await `cove.ready` before displaying
+host-dependent content, then use `cove.supports("ui.openPanel")` for optional
+features. It reflects the current surface, not model configuration or permission.
+An inline snapshot cannot gain SQL or AI access with feature detection.
+`ready` rejects if initialization times out; show an error and a reopen hint.
+
+An optional `min_host_version` manifest field accepts a Cove release version
+including alpha/beta/rc. New hosts check it before unknown-field validation and
+show an upgrade instruction. Already-released hosts cannot recognize this field;
+use their matching kit and older compatible package instead. Future minimum
+versions require the actual matching host, not a locally edited version string.
+
+Known Finder metadata (`.DS_Store`, `__MACOSX/`, `._*`) is ignored consistently
+by import and packaging. Other hidden paths, traversal, duplicate paths and
+symlinks remain invalid. Migrations and your App resources must not use those
+metadata names. Uncaught errors are reported to the host as a category only;
+never embed credentials or private data into diagnostic messages.
+
 ## Build and deliver
 
 After dragging Cove to Applications, run this in each new Terminal session where
@@ -171,6 +198,7 @@ point, not the required appearance for every App.
     await render(); return {text: 'Note saved.'};
   }
   (async () => {
+    await cove.ready;
     await cove.sql.migrate([[{sql:'CREATE TABLE notes(id INTEGER PRIMARY KEY,text TEXT NOT NULL)'}]]);
     cove.actions.register('notes.list', async () => {
       const items = [];
@@ -282,7 +310,9 @@ with the keyboard. Cove owns window permissions and credential controls.
 Public authoring should work without reading Cove internals. If a capability is
 missing, explain that limit rather than modifying Cove or inventing an API.
 
-Use explicit button handlers or prevent the default form submission. The sandbox disables native form navigation.
+Use `type="button"` and explicit click handlers for saving. Do not rely on
+`submit` or `onsubmit`, even with preventDefault: the sandbox blocks form
+submission before that handler can run. Semantic forms may still group fields.
 Standalone Add to Chat appends to this window's existing empty, ungrouped New chat,
 including its unsent text and attachments. If another conversation has an unsent
 draft, the handoff is rejected; open the App from that composer's Tools menu to

@@ -164,6 +164,15 @@ jobs:
         run: |
           version="$(plutil -extract CoveReleaseVersion raw -o - apps/macos/Resources/Info.plist)"
           node scripts/write-update-manifest.mjs "$version" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$DMG_NAME" .artifacts/update.json
+      - name: Export matching App author kit
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            node scripts/export-app-author-kit.mjs .artifacts/app-author-kit --ref "$GITHUB_REF_NAME"
+          else
+            node scripts/export-app-author-kit.mjs .artifacts/app-author-kit
+          fi
+          tar -czf .artifacts/app-author-kit.tar.gz -C .artifacts/app-author-kit .
       - name: Clean signing material
         if: always() && env.COVE_REQUIRE_NOTARIZATION == '1'
         shell: bash
@@ -177,6 +186,7 @@ jobs:
             .artifacts/${{ steps.metadata.outputs.dmg_name }}
             .artifacts/${{ steps.metadata.outputs.checksum_name }}
             .artifacts/update.json
+            .artifacts/app-author-kit.tar.gz
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
@@ -221,6 +231,7 @@ jobs:
             "release-assets/$DMG_NAME" \
             "release-assets/$CHECKSUM_NAME" \
             "release-assets/update.json" \
+            "release-assets/app-author-kit.tar.gz" \
             --draft \
             --generate-notes \
             --verify-tag
