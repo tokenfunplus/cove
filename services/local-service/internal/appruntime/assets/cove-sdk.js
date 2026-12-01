@@ -16,7 +16,8 @@
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method === "ai.generate" ? 180000 : 10000);
+      const interactive = ["ui.confirm", "files.open", "files.save", "speech.speak"].includes(method);
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method === "ai.generate" ? 180000 : interactive ? 120000 : 10000);
       pending.set(id, { resolve, reject, timer }); send({ type: "request", id, method, params });
     });
   }
@@ -47,7 +48,7 @@
   });
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.1.0",
+    sdkVersion: "1.2.0",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -59,7 +60,11 @@
       },
       requestExpand: () => rpc("ui.requestExpand"),
       openPanel: () => rpc("ui.openPanel"),
+      confirm: options => rpc("ui.confirm", options),
+      toast: message => rpc("ui.toast", {message}),
     }),
+    files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
+    speech: Object.freeze({speak: options => rpc("speech.speak", options), stop: () => rpc("speech.stop")}),
     sql: Object.freeze({
       query: (sql, params = []) => rpc("sql.query", { statement: { sql, params } }).then(result => result.rows ?? []),
       execute: (sql, params = []) => rpc("sql.execute", { statement: { sql, params } }),

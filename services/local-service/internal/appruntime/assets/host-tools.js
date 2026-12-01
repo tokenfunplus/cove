@@ -1,0 +1,121 @@
+"use strict";
+// Developer-preview presentation. Production uses the React host dialog.
+window.createCovePreviewTools = ({api, getConfig}) => {
+  const methods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"];
+  let pending, disposed = false, speaking = false, speechTimer, toastTimer, lastToast = -Infinity;
+  const dialog = document.createElement("dialog"); dialog.setAttribute("aria-label", "App host request");
+  const status = document.createElement("p"); status.setAttribute("role", "status");
+  const stop = document.createElement("button"); stop.textContent = "Stop App reading"; stop.hidden = true;
+  document.body.append(dialog, status, stop);
+  const bytes = value => new TextEncoder().encode(value).length;
+  const filename = value => {
+    if (typeof value !== "string" || bytes(value) > 180 || !/^[^\\/\u0000-\u001f\u007f:]+\.(txt|md|csv|tsv|json)$/i.test(value) || value.startsWith(".")) throw new Error("Choose a plain .txt, .md, .csv, .tsv or .json filename.");
+    return value;
+  };
+  const text = (value, limit) => {
+    if (typeof value !== "string" || !value.trim() || value.includes("\0") || bytes(value) > limit) throw new Error("Text is empty, invalid or too large.");
+    return value;
+  };
+  function stopSpeech() {
+    clearTimeout(speechTimer);
+    if (speaking) { speaking = false; speechSynthesis.cancel(); }
+    stop.hidden = true;
+  }
+  stop.onclick = stopSpeech;
+  function settle(value, error) {
+    const item = pending; if (!item) return;
+    pending = undefined; clearTimeout(item.timer); dialog.close(); dialog.replaceChildren();
+    if (error) item.reject(error); else item.resolve(value);
+  }
+  dialog.addEventListener("cancel", event => { event.preventDefault(); settle(pending?.cancel); });
+  async function authorize(method) {
+    if (disposed) throw new Error("App preview closed.");
+    await api("/api/rpc", {method, generation: getConfig().generation});
+    if (disposed) throw new Error("App preview changed.");
+  }
+  async function handle(method, params = {}) {
+    if (!params || typeof params !== "object" || Array.isArray(params)) throw new Error("Invalid host parameters.");
+    const keys = {"ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [], "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate"], "speech.stop": []}[method];
+    if (!keys || Object.keys(params).some(key => !keys.includes(key))) throw new Error("Unexpected host parameter.");
+    if (method === "ui.confirm") { text(params.title, 160); text(params.message, 4096); }
+    if (method === "ui.toast") text(params.message, 512);
+    if (method === "files.save") {
+      filename(params.name);
+      if (typeof params.text !== "string" || params.text.includes("\0") || bytes(params.text) > 1048576) throw new Error("Export UTF-8 text up to 1 MiB.");
+    }
+    if (method === "speech.speak") {
+      text(params.text, 16384); text(params.language, 35);
+      if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(params.language) || params.rate !== undefined && (typeof params.rate !== "number" || !Number.isFinite(params.rate) || params.rate < 0.5 || params.rate > 2)) throw new Error("Use a language tag and a rate between 0.5 and 2.");
+    }
+    await authorize(method);
+    if (method === "ui.toast") {
+      if (performance.now() - lastToast < 2000) throw new Error("Wait before showing another notice.");
+      lastToast = performance.now(); clearTimeout(toastTimer); status.textContent = getConfig().manifest.name + ": " + params.message;
+      toastTimer = setTimeout(() => { status.textContent = ""; }, 5000); return {ok: true};
+    }
+    if (method === "speech.stop") { stopSpeech(); return {stopped: true}; }
+    if (pending) throw new Error("Finish or cancel the current App request first.");
+    const cancel = method === "ui.confirm" ? {confirmed: false} : method === "files.open" ? null : method === "files.save" ? {downloaded: false} : {started: false};
+    return new Promise((resolve, reject) => {
+      const item = {resolve, reject, cancel, timer: setTimeout(() => settle(undefined, new Error("Host request expired; try again.")), 90000)};
+      pending = item;
+      const heading = document.createElement("h2"); heading.textContent = "Cove preview · " + getConfig().manifest.name;
+      const message = document.createElement("p"); message.textContent = method === "ui.confirm" ? params.title + " — " + params.message : method === "files.open" ? "Choose UTF-8 text up to 1 MiB. Only its name and text are shared with this App." : method === "files.save" ? "Download " + params.name + ". Your browser chooses the save location." : "Read with a local device voice (" + params.language + "). Remote voices are not used.";
+      const error = document.createElement("p"); error.setAttribute("role", "alert");
+      const cancelButton = document.createElement("button"); cancelButton.textContent = "Cancel"; cancelButton.onclick = () => settle(cancel);
+      dialog.append(heading, message, error, cancelButton);
+      async function act(effect) {
+        if (pending !== item || item.busy) return;
+        item.busy = true;
+        try { await authorize(method); if (pending !== item) return; const value = await effect(); if (pending !== item) return; if (method === "files.open") await authorize(method); if (pending === item) settle(value); }
+        catch (failure) { if (pending === item) { item.busy = false; error.textContent = failure.message; } }
+      }
+      if (method === "files.open") {
+        const input = document.createElement("input"); input.type = "file"; input.accept = ".txt,.md,.csv,.tsv,.json"; input.setAttribute("aria-label", "Text file for App");
+        input.addEventListener("cancel", () => settle(null));
+        input.onchange = () => {
+          const file = input.files[0]; input.value = ""; if (!file) return;
+          void act(async () => {
+            filename(file.name); if (file.size > 1048576) throw new Error("Choose a text file up to 1 MiB.");
+            let value;
+            try { value = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()); }
+            catch { throw new Error("This file is not valid UTF-8 text."); }
+            if (value.includes("\0")) throw new Error("Binary files are not supported.");
+            return {name: file.name, text: value};
+          });
+        };
+        dialog.append(input);
+      } else {
+        const button = document.createElement("button"); button.textContent = method === "ui.confirm" ? "Confirm" : method === "files.save" ? "Download file" : "Start reading";
+        button.onclick = () => void act(() => {
+          if (method === "ui.confirm") return {confirmed: true};
+          if (method === "files.save") {
+            const url = URL.createObjectURL(new Blob([params.text], {type: "text/plain;charset=utf-8"}));
+            const link = document.createElement("a"); link.href = url; link.download = params.name;
+            document.body.append(link); try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+            return {downloaded: true};
+          }
+          if (speaking) throw new Error("Stop the current App reading first.");
+          const voices = window.speechSynthesis?.getVoices().filter(voice => voice.localService) ?? [];
+          const language = params.language.toLowerCase();
+          const voice = voices.find(voice => voice.lang.toLowerCase() === language) ?? voices.find(voice => voice.lang.toLowerCase().split("-")[0] === language.split("-")[0]);
+          if (!voice) throw new Error("No local voice for this language. Add a device voice in macOS System Settings, then reopen Cove.");
+          const utterance = new SpeechSynthesisUtterance(params.text);
+          utterance.voice = voice; utterance.lang = voice.lang; utterance.rate = params.rate ?? 1;
+          speaking = true; stop.hidden = false;
+          const finish = () => { if (disposed) return; clearTimeout(speechTimer); speaking = false; stop.hidden = true; };
+          utterance.onend = finish; utterance.onerror = () => { if (!disposed) status.textContent = "Device speech could not finish."; finish(); };
+          speechTimer = setTimeout(stopSpeech, 180000);
+          try { speechSynthesis.speak(utterance); } catch { stopSpeech(); throw new Error("Device speech could not start."); }
+          return {started: true};
+        });
+        dialog.append(button);
+      }
+      dialog.showModal(); cancelButton.focus();
+    });
+  }
+  return {methods, handle, dispose() {
+    disposed = true; settle(undefined, new Error("App preview closed; host request cancelled."));
+    stopSpeech(); clearTimeout(toastTimer); dialog.remove(); status.remove(); stop.remove();
+  }};
+};

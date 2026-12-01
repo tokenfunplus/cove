@@ -3,8 +3,9 @@ import {
   callBrowserFunction,
   waitForBrowserState,
 } from "../../../scripts/browser-test-transport.mjs";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 
@@ -30,7 +31,7 @@ export async function runBrowserAppsAcceptance({
       name: "Browser Notes",
       version,
       entry: "index.html",
-      capabilities: ["chat.attach"],
+      capabilities: ["chat.attach", "files.open", "files.save", "speech.speak"],
       assistant: {
         guide: "agent.md",
         contextAction: "notes.list",
@@ -80,7 +81,7 @@ export async function runBrowserAppsAcceptance({
       preview: preview.id,
       target,
       name: "Browser Notes",
-      grants: ["chat.attach"],
+      grants: ["chat.attach", "files.open", "files.save", "speech.speak"],
     });
   }
   async function app(
@@ -161,6 +162,46 @@ export async function runBrowserAppsAcceptance({
   await click(".browser-app-card .browser-app-open");
   await waitApp("document.getElementById('state').textContent==='Ready'");
   assert.equal(await app("cove.supports('sql.query')"), true);
+  assert.equal(await app("cove.supports('files.open')"), true);
+  await app("window.hostReply=undefined; cove.ui.confirm({title:'Remove this note?',message:'Host confirmation test.'}).then(value=>window.hostReply=value); true");
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Cove · Request from Browser Notes')");
+  await snapshot("browser-app-host-confirmation");
+  await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Cancel').click()");
+  await waitApp("window.hostReply?.confirmed===false");
+  await app("cove.ui.toast('Host tools are ready').then(()=>true)");
+  await until("document.body.textContent.includes('Host tools are ready')");
+  await app("window.hostReply=undefined; cove.speech.speak({text:'Local voice check',language:'zz-ZZ'}).then(value=>window.hostReply=value); true");
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Read aloud on this device')");
+  await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Start reading').click()");
+  await until("document.querySelector('[role=dialog] [role=alert]')?.textContent.includes('No local voice')");
+  await snapshot("browser-app-local-voice-feedback");
+  await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Cancel').click()");
+  await waitApp("window.hostReply?.started===false");
+  assert.deepEqual(await app("cove.speech.stop()"), {stopped:true});
+  const fileDirectory = await mkdtemp(join(tmpdir(), "cove-app-host-files-"));
+  try {
+    const fileText = "Selected material: \u3053\u3093\u306b\u3061\u306f";
+    const filePath = join(fileDirectory, "material.txt");
+    await writeFile(filePath, fileText);
+    await app("window.hostReply=undefined; cove.files.open().then(value=>window.hostReply=value); true");
+    await until("!!document.querySelector('input[aria-label=\"Text file for App\"]')");
+    const {root} = await cdp("DOM.getDocument", {});
+    const {nodeId} = await cdp("DOM.querySelector", {nodeId:root.nodeId,selector:'input[aria-label="Text file for App"]'});
+    await cdp("DOM.setFileInputFiles", {nodeId,files:[filePath]});
+    await waitApp("window.hostReply?.name==='material.txt'");
+    assert.equal(await app("window.hostReply.text"), fileText);
+    assert.deepEqual(Object.keys(await app("window.hostReply")).sort(), ["name", "text"]);
+    await cdp("Browser.setDownloadBehavior", {behavior:"allow",downloadPath:fileDirectory});
+    await app("window.hostReply=undefined; cove.files.save({name:'exported.txt',text:'Retained export text'}).then(value=>window.hostReply=value); true");
+    await until("document.querySelector('[role=dialog]')?.textContent.includes('Export a text file')");
+    await snapshot("browser-app-host-export");
+    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Download file').click()");
+    await waitApp("window.hostReply?.downloaded===true");
+    await waitForBrowserState(async()=>readFile(join(fileDirectory,"exported.txt"),"utf8").then(text=>text==='Retained export text').catch(()=>false),"App text download did not finish");
+  } finally {
+    await cdp("Browser.setDownloadBehavior", {behavior:"default"});
+    await rm(fileDirectory, {recursive:true,force:true});
+  }
   await evaluate("document.documentElement.dataset.theme='dark'");
   await waitApp("document.documentElement.dataset.coveTheme==='dark'");
   await evaluate("document.documentElement.dataset.theme='light'");

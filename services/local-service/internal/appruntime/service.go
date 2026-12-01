@@ -279,6 +279,10 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 	if _, err := s.Check(id, in.Generation, ""); err != nil {
 		return nil, err
 	}
+	if capability, ok := hostToolCapability(in.Method); ok {
+		_, err := s.Check(id, in.Generation, capability)
+		return map[string]bool{"ok": err == nil}, err
+	}
 	if in.Method == "chat.attach" {
 		_, err := s.Check(id, in.Generation, "chat.attach")
 		return map[string]bool{"ok": err == nil}, err

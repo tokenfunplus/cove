@@ -42,3 +42,21 @@ test("SDK captures resource errors without forwarding resource URLs",async()=>{
  assert.equal(f.sent.at(-1).kind,"script_error");
  assert(!JSON.stringify(f.sent).includes("PRIVATE"));
 });
+
+test("SDK host tools preserve the RPC envelope and return user choices",async()=>{
+ const f=await fixture();
+ for(const [method,call,params,value] of [
+  ["ui.confirm",()=>f.cove.ui.confirm({title:"Remove?",message:"Remove this note?"}),{title:"Remove?",message:"Remove this note?"},{confirmed:false}],
+  ["ui.toast",()=>f.cove.ui.toast("Saved"),{message:"Saved"},{ok:true}],
+  ["files.open",()=>f.cove.files.open(),{},null],
+  ["files.save",()=>f.cove.files.save({name:"notes.txt",text:"text"}),{name:"notes.txt",text:"text"},{downloaded:true}],
+  ["speech.speak",()=>f.cove.speech.speak({text:"test",language:"en-US"}),{text:"test",language:"en-US"},{started:true}],
+  ["speech.stop",()=>f.cove.speech.stop(),{},{stopped:true}],
+ ]) {
+  const result=call();
+  assert.equal(f.sent.at(-1).method,method);
+  assert.equal(JSON.stringify(f.sent.at(-1).params),JSON.stringify(params));
+  await f.emit({type:"response",id:"request",value});
+  assert.equal(await result,value);
+ }
+});

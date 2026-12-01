@@ -118,6 +118,8 @@ func (host *Host) Handler() http.Handler {
 			host.static(w, r, "host.html", false)
 		case "/host.js":
 			host.static(w, r, "host.js", false)
+		case "/host-tools.js":
+			host.static(w, r, "host-tools.js", false)
 		case "/host.css":
 			host.static(w, r, "host.css", false)
 		case "/cove-sdk.js":
@@ -309,6 +311,22 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 	}
 	var value any
 	var err error
+	if capability, ok := hostToolCapability(in.Method); ok {
+		if in.Generation != host.Database.Generation() {
+			replyError(w, persistence.ErrAppGeneration)
+			return
+		}
+		allowed := capability == ""
+		for _, declared := range host.packageSnapshot().Manifest.Capabilities {
+			allowed = allowed || declared == capability
+		}
+		if !allowed {
+			replyError(w, errors.New("declare this host capability in manifest.json before using it"))
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		return
+	}
 	switch in.Method {
 	case "sql.query", "sql.execute":
 		value, err = host.Database.SQL(r.Context(), in.Generation, in.Statement, in.Method == "sql.query")

@@ -12,6 +12,8 @@ import type { AppReference } from "@cove/api-contract";
 import { AppContextReview } from "./AppContextReview";
 import type { AppReferenceTarget } from "./AppWorkspaceContext";
 import { X } from "lucide-react";
+import { useBrowserAppHostTools } from "./BrowserAppHostTools";
+import { hostToolMethods, type HostToolMethod } from "@/lib/browser-app-host-tools";
 
 export function actionInputDefaults(
   action: Action | undefined,
@@ -65,6 +67,9 @@ export function BrowserAppFrame({
     latest = useRef({ app, attach, requestExpand, snapshot, openPanel });
   latest.current = { app, attach, requestExpand, snapshot, openPanel };
   const [reload, setReload] = useState(0);
+  const hostTools = useBrowserAppHostTools(app, reload, surface);
+  const handleHostTool = useRef(hostTools.handle);
+  handleHostTool.current = hostTools.handle;
   const [startup, setStartup] = useState<"loading" | "ready" | "failed">("loading");
   const [runtimeIssue, setRuntimeIssue] = useState("");
   const hostSurface = useRef(surface);
@@ -120,6 +125,7 @@ export function BrowserAppFrame({
       const dark = document.documentElement.dataset.theme === "dark";
       const methods = ["ui.getContext", "ui.onContextChange"];
       if (hostSurface.current !== "inline") methods.push("sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.cancel", "chat.addToDraft", "actions.register");
+      if (hostSurface.current !== "inline") methods.push(...hostToolMethods.filter(method => !method.startsWith("speech.") || "speechSynthesis" in window));
       if (latest.current.requestExpand && hostSurface.current !== "inline") methods.push("ui.requestExpand");
       if (latest.current.openPanel) methods.push("ui.openPanel");
       send({
@@ -249,6 +255,8 @@ export function BrowserAppFrame({
           throw new Error(
             "This saved App view is read-only. Open the App panel to use live data or AI.",
           );
+        } else if (hostToolMethods.includes(data.method)) {
+          value = await handleHostTool.current(data.method as HostToolMethod, params);
         } else if (data.method === "chat.addToDraft") {
           if (!frozen.app.grants.includes("chat.attach"))
             throw new Error("Allow chat.attach in this app's settings");
@@ -422,6 +430,7 @@ export function BrowserAppFrame({
             : "")
       }
     >
+      {hostTools.view}
       {startup === "failed" && (
         <div role="alert" className="p-3 text-sm">
           This App did not connect to Cove. Reopen it, or check that it loads /cove-sdk.js from this host.

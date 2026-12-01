@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState } from "react";
+import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
+import { parseHostTool, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
+
+type Pending = {
+  request: HostToolRequest;
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+let dialogOwner: symbol | undefined;
+
+export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface: string) {
+  const owner = useRef(Symbol("App host tools"));
+  const current = useRef(app); current.current = app;
+  const pending = useRef<Pending | undefined>(undefined);
+  const alive = useRef(false);
+  const epoch = useRef(0);
+  const executing = useRef(false);
+  const lastToast = useRef(-Infinity);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [dialog, setDialog] = useState<HostToolRequest>();
+  const [notice, setNotice] = useState("");
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState("");
+
+  function settle(value: unknown, failure?: Error) {
+    const item = pending.current;
+    if (!item) return;
+    pending.current = undefined;
+    clearTimeout(item.timer);
+    if (dialogOwner === owner.current) dialogOwner = undefined;
+    executing.current = false;
+    setDialog(undefined); setError("");
+    if (failure) item.reject(failure); else item.resolve(value);
+  }
+  useEffect(() => {
+    alive.current = true; epoch.current++;
+    setDialog(undefined); setNotice(""); setReading(false); setError("");
+    const stop = () => {
+      alive.current = false; epoch.current++;
+      const item = pending.current;
+      pending.current = undefined;
+      if (item) { clearTimeout(item.timer); item.reject(new Error("App closed; the host request was cancelled.")); }
+      if (dialogOwner === owner.current) dialogOwner = undefined;
+      stopAppSpeech(owner.current);
+      clearTimeout(noticeTimer.current);
+    };
+    window.addEventListener("pagehide", stop);
+    return () => {
+      stop(); window.removeEventListener("pagehide", stop);
+    };
+  }, [app.id, app.generation, app.revision, reload, surface]);
+
+  async function authorize(method: HostToolMethod) {
+    const version = epoch.current;
+    const frozen = current.current;
+    const capability = method === "speech.stop" ? "speech.speak" : method;
+    if (!method.startsWith("ui.") && !frozen.grants.includes(capability))
+      throw new Error(`Allow ${capability} in App settings first.`);
+    await browserApps.rpc(frozen, method);
+    if (!alive.current || version !== epoch.current || frozen.generation !== current.current.generation)
+      throw new Error("App changed before the host request completed.");
+  }
+  async function handle(method: HostToolMethod, params: unknown) {
+    if (surface === "inline") throw new Error("Saved App views cannot use host tools.");
+    const request = parseHostTool(method, params);
+    const version = epoch.current;
+    if (!alive.current) throw new Error("App closed.");
+    await authorize(method);
+    if (request.method === "ui.toast") {
+      if (performance.now() - lastToast.current < 2000) throw new Error("Wait before showing another App notice.");
+      lastToast.current = performance.now(); clearTimeout(noticeTimer.current);
+      setNotice(request.message);
+      noticeTimer.current = setTimeout(() => { if (alive.current && version === epoch.current) setNotice(""); }, 5000);
+      return {ok: true};
+    }
+    if (request.method === "speech.stop") {
+      stopAppSpeech(owner.current); setReading(false); return {stopped: true};
+    }
+    if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
+    dialogOwner = owner.current;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Nothing was started; try again.")), 90000);
+      pending.current = {request, resolve, reject, timer};
+      setError(""); setDialog(request);
+    });
+  }
+  async function act(action: (request: HostToolRequest) => Promise<unknown> | unknown) {
+    const item = pending.current;
+    if (!item || executing.current) return;
+    executing.current = true;
+    try {
+      await authorize(item.request.method);
+      if (pending.current !== item) return;
+      const value = await action(item.request);
+      if (pending.current !== item) return;
+      if (item.request.method === "files.open") await authorize(item.request.method);
+      if (pending.current === item) settle(value);
+    } catch (failure) {
+      if (pending.current === item) {
+        executing.current = false;
+        setError(failure instanceof Error ? failure.message : "Host operation failed.");
+      }
+    }
+  }
+  function cancel() {
+    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : dialog?.method === "files.open" ? null : dialog?.method === "files.save" ? {downloaded: false} : {started: false});
+  }
+  const title = dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
+  const view = <>
+    {notice && <div role="status" className="rounded-lg border border-border bg-muted p-3 text-sm"><strong>{app.name}</strong><p className="whitespace-pre-wrap">{notice}</p></div>}
+    {reading && <div role="status" className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"><span>{app.name} · Reading with a local device voice</span><Button variant="outline" size="sm" onClick={() => { stopAppSpeech(owner.current); setReading(false); }}>Stop reading</Button></div>}
+    <Dialog open={!!dialog} onClose={cancel} layer="confirmation" className="fixed inset-0">
+      <DialogOverlay />
+      <div className="fixed inset-0 flex items-center justify-center p-4">
+        <DialogContent className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6">
+          <p className="mb-2 text-sm text-muted-foreground">Cove · Request from {app.name}</p>
+          <DialogTitle>{title}</DialogTitle>
+          {dialog?.method === "ui.confirm" && <p className="my-4 whitespace-pre-wrap">{dialog.message}</p>}
+          {dialog?.method === "files.open" && <label className="my-4 grid gap-2 text-sm">Choose UTF-8 text (.txt, .md, .csv, .tsv, .json), up to 1 MiB. Only this file's name and text are shared with this App.
+            <input aria-label="Text file for App" type="file" accept={textFileAccept} ref={node => {
+              if (!node) return;
+              const cancelSelection = () => settle(null);
+              node.addEventListener("cancel", cancelSelection);
+              return () => node.removeEventListener("cancel", cancelSelection);
+            }} onChange={event => {
+              const file = event.currentTarget.files?.[0]; event.currentTarget.value = "";
+              if (file) void act(() => readTextFile(file));
+            }} />
+          </label>}
+          {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
+          {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
+          {error && <p role="alert" className="my-3 text-sm text-destructive">{error}</p>}
+          <div className="mt-5 flex justify-end gap-2">
+            <Button autoFocus variant="ghost" onClick={cancel}>Cancel</Button>
+            {dialog?.method === "ui.confirm" && <Button onClick={() => void act(() => ({confirmed: true}))}>Confirm</Button>}
+            {dialog?.method === "files.save" && <Button onClick={() => void act(request => {
+              if (request.method !== "files.save") throw new Error("Export request changed.");
+              const url = URL.createObjectURL(new Blob([request.text], {type: "text/plain;charset=utf-8"}));
+              const link = document.createElement("a"); link.href = url; link.download = request.name;
+              document.body.append(link);
+              try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+              return {downloaded: true};
+            })}>Download file</Button>}
+            {dialog?.method === "speech.speak" && <Button onClick={() => void act(request => {
+              if (request.method !== "speech.speak") throw new Error("Speech request changed.");
+              const version = epoch.current;
+              setNotice("");
+              speakAppText(owner.current, request, failure => {
+                if (!alive.current || version !== epoch.current) return;
+                setReading(false); if (failure) setNotice(failure);
+              });
+              setReading(true); return {started: true};
+            })}>Start reading</Button>}
+          </div>
+        </DialogContent>
+      </div>
+    </Dialog>
+  </>;
+  return {handle, view};
+}

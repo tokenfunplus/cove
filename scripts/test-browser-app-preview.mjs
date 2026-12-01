@@ -16,7 +16,7 @@ const binary = path.resolve(process.argv[2] ?? ".artifacts/coveapp-review");
 const manifest = {
   format: "cove.browser-app/1", publisher: "preview-tests", app: "notes",
   name: "Preview Notes", version: "1.0.0", entry: "index.html",
-  capabilities: ["chat.attach", "ai.generate"],
+  capabilities: ["chat.attach", "ai.generate", "files.open", "files.save", "speech.speak"],
   actions: [{ name: "notes.list", description: "Select saved notes", inputSchema: { type: "object", properties: {}, additionalProperties: false } }],
 };
 await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify(manifest));
@@ -112,6 +112,25 @@ try {
   await cdp("Page.enable");
   await start(false);
   pass("No-open launch descriptor starts preview without logging credentials");
+  await app("window.hostResult=undefined;cove.ui.confirm({title:'Host confirmation',message:'Confirm from preview'}).then(value=>window.hostResult=value);true");
+  await until(()=>evaluate("[...document.querySelectorAll('dialog[open]')].some(dialog=>dialog.textContent.includes('Cove preview · Preview Notes'))"),"host confirmation");
+  await evaluate("[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Confirm').click()");
+  await until(()=>app("window.hostResult?.confirmed===true"),"confirmation result");
+  await app("window.hostResult=undefined;cove.files.open().then(value=>window.hostResult=value);true");
+  await until(()=>evaluate("!!document.querySelector('dialog[open] input[type=file]')"),"preview text picker");
+  const materialPath=path.join(temporary,'material.txt');
+  await writeFile(materialPath,'Selected local material');
+  const {root:fileRoot}=await cdp('DOM.getDocument');
+  const {nodeId:fileInput}=await cdp('DOM.querySelector',{nodeId:fileRoot.nodeId,selector:'dialog[open] input[type=file]'});
+  await cdp('DOM.setFileInputFiles',{nodeId:fileInput,files:[materialPath]});
+  await until(()=>app("window.hostResult?.text==='Selected local material'"),"preview selected text");
+  await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:temporary});
+  await app("window.hostResult=undefined;cove.files.save({name:'notes.txt',text:'Exported preview text'}).then(value=>window.hostResult=value);true");
+  await until(()=>evaluate("[...document.querySelectorAll('dialog[open] button')].some(button=>button.textContent==='Download file')"),"preview export review");
+  await evaluate("[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Download file').click()");
+  await until(()=>readFile(path.join(temporary,'notes.txt'),'utf8').then(text=>text==='Exported preview text').catch(()=>false),'preview text download');
+  await cdp('Browser.setDownloadBehavior',{behavior:'default'});
+  pass("Host confirmation, explicit file selection and approved text download");
   await app("document.getElementById('ai').click()");
   await until(()=>app("document.getElementById('status').textContent.includes('AI is disabled')"), "disabled AI feedback");
   assert.equal(await evaluate("document.getElementById('review').open"),false);

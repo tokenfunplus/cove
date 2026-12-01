@@ -18,6 +18,18 @@ interface CoveSDK {
     onContextChange(listener: (context: CoveContext) => void): () => void;
     requestExpand(): Promise<{ok: boolean}>;
     openPanel(): Promise<{ok: boolean}>;
+    confirm(options: {title: string; message: string}): Promise<{confirmed: boolean}>;
+    toast(message: string): Promise<{ok: boolean}>;
+  };
+  files: {
+    open(): Promise<{name: string; text: string} | null>;
+    /** Acknowledges initiating a browser download, not durable disk saving. */
+    save(options: {name: string; text: string}): Promise<{downloaded: boolean}>;
+  };
+  speech: {
+    /** Uses a local device voice after host review; resolves when started. */
+    speak(options: {text: string; language: string; rate?: number}): Promise<{started: boolean}>;
+    stop(): Promise<{stopped: boolean}>;
   };
   sql: {
     query(sql: string, params?: CoveStatement["params"]): Promise<Record<string, unknown>[]>;

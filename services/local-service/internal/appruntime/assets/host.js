@@ -1,5 +1,5 @@
 "use strict";
-let session, config, frame, generation;
+let session, config, frame, generation, hostTools;
 let reviewing = false, actionBusy = false;
 let registered = new Set();
 const pendingActions = new Map();
@@ -7,6 +7,8 @@ const status = document.getElementById("status");
 const taskState = document.getElementById("taskState");
 const review = document.getElementById("review");
 const allowed = new Set(["sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.cancel", "chat.addToDraft"]);
+const hostMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"];
+for (const method of hostMethods) allowed.add(method);
 const bytes = text => new TextEncoder().encode(text).length;
 
 async function api(path, body) {
@@ -27,7 +29,7 @@ function send(data) {
   frame?.contentWindow.postMessage({ namespace: "cove-spike", ...data }, "*");
 }
 function hostContext() {
-  send({type: "host-context", value: {methods: [...allowed, "ui.getContext", "ui.onContextChange", "ui.requestExpand", "actions.register"], surface: document.getElementById("width").value === "narrow" ? "panel" : "page", width: frame?.clientWidth ?? 0, height: frame?.clientHeight ?? 0}});
+  send({type: "host-context", value: {methods: [...allowed, "ui.getContext", "ui.onContextChange", "ui.requestExpand", "actions.register"].filter(method => !method.startsWith("speech.") || "speechSynthesis" in window), surface: document.getElementById("width").value === "narrow" ? "panel" : "page", width: frame?.clientWidth ?? 0, height: frame?.clientHeight ?? 0}});
 }
 function theme() {
   hostContext();
@@ -45,8 +47,11 @@ function theme() {
   }});
 }
 addEventListener("resize", hostContext);
+addEventListener("pagehide", () => hostTools?.dispose());
 function cancelReview() { if (review.open) review.close("cancel"); }
 function mount() {
+  hostTools?.dispose();
+  hostTools = window.createCovePreviewTools({api, getConfig: () => config});
   cancelReview();
   for (const pending of pendingActions.values()) {
     clearTimeout(pending.timer); pending.reject(new Error("App reloaded; inspect saved data before retrying"));
@@ -133,7 +138,8 @@ addEventListener("message", async event => {
   const source = event.source, owner = frame, boundGeneration = generation;
   let value, error;
   try {
-    if (data.method === "chat.addToDraft") { attachReference(data.params?.text); value = { ok: true }; }
+    if (hostMethods.includes(data.method)) value = await hostTools.handle(data.method, data.params);
+    else if (data.method === "chat.addToDraft") { attachReference(data.params?.text); value = { ok: true }; }
     else if (data.method === "ai.generate") {
       await approve(data.params?.prompt);
       if (frame !== owner) throw new Error("App closed before model admission.");
