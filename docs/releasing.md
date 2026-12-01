@@ -77,9 +77,9 @@ For another release, update both filenames and the exact tag in the expected ide
 
 ### Product website
 
-The product page at https://tokenfunplus.github.io/cove/ is maintained separately in [tokenfunplus/tokenfunplus.github.io](https://github.com/tokenfunplus/tokenfunplus.github.io), under `docs/cove/`. GitHub Pages publishes that repository's `main` branch from `/docs`; Cove's own repository is not its Pages source.
+[HiCove.io](https://www.hicove.io/) is the official website for Cove for Mac. Maintain the product page and website changelog in [tokenfunplus/coveweb](https://github.com/tokenfunplus/coveweb). The organization's GitHub Pages site directs visitors to HiCove.io.
 
-After a release is published, align the website's release badge, download/checksum URLs, version, and feature descriptions with that release. Run the website's `make check`, review desktop and mobile layouts, and verify the live download links after its Pages deployment. Keep screenshots synthetic and record the source revision in the website README. Preserve the other product pages.
+After publishing a GitHub release, update the version and asset links in the website's `lib/cove.ts`, the changelog, and any affected feature descriptions. Run `pnpm check` and `pnpm build` in the website repository. Review desktop and mobile layouts and verify that the deployed download and checksum links point to the published GitHub release. Keep screenshots synthetic and record their source revision in the website README.
 
 ### Publishing a locally signed test package
 

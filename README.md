@@ -2,14 +2,14 @@
 
 # Cove
 
-A local-first Mac chat app with on-device history and verifiable AI inference.
+[HiCove.io](https://www.hicove.io/) is the official home of **Cove for Mac**, an open-source AI app for offline chat and side-by-side model comparison.
 
 [![CI](https://github.com/tokenfunplus/cove/actions/workflows/ci.yml/badge.svg)](https://github.com/tokenfunplus/cove/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tokenfunplus/cove/badge)](https://scorecard.dev/viewer/?uri=github.com/tokenfunplus/cove)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/7jdddhG8ZG)
 
-Cove keeps conversation history on your Mac and connects to the model providers you choose. A SwiftUI menu-bar Launcher starts a local Go service and opens the Chat Surface in your browser or the native Quick Panel. You can use the Mac app without signing in.
+Cove keeps conversation history on your Mac. You choose the model provider and can verify inference when the provider supports it. A SwiftUI menu-bar Launcher starts a local Go service and opens the Chat Surface in your browser or the native Quick Panel. You can use the Mac app without signing in.
 
 [Quick start](#quick-start) · [Screenshots](#screenshots) · [Configuration](docs/configuration.md) · [FAQ](#faq) · [Development](docs/development.md) · [Dependency patches](docs/dependency-patches.md)
 
@@ -55,7 +55,7 @@ Building the native Launcher requires Swift 5.10+; its XCTest suite requires ful
 
 ![Cove comparing two model replies in the actual Chat Surface, with Atlas selected for the next turn.](docs/images/model-comparison.webp)
 
-The actual Cove interface with synthetic conversation content and simulated Atlas/Lumen replies. [View Focus and timeline bookmarks](docs/images/focus-mode.webp), explore [more workspace previews](https://tokenfunplus.github.io/cove/#preview), or read the [capture notes](docs/images/README.md).
+The actual Cove interface with synthetic conversation content and simulated Atlas/Lumen replies. [View Focus and timeline bookmarks](docs/images/focus-mode.webp), explore [more workspace previews](https://www.hicove.io/#preview), or read the [capture notes](docs/images/README.md).
 
 Additional captures: [Local math rendering](docs/images/chat-math.png) · [Reviewed workbench revisions](docs/images/answer-workbench.png) · [Model filters](docs/images/model-filters.png) · [Response details](docs/images/response-details.png). [Web search settings](docs/images/web-search-settings.png), [the composer toolbar](docs/images/web-search-composer.png), and [mobile dark mode](docs/images/web-search-mobile-dark.png) show the Beta 8 research flow. These use the same isolated synthetic browser fixtures.
 
