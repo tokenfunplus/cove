@@ -13,12 +13,19 @@ import (
 )
 
 func (service *Service) PreviewAttachment(ctx context.Context, input documents.Input) (documents.Snapshot, error) {
-	parsed, err := service.parseAttachment(ctx, input)
+	parsed, err := service.parseChatAttachment(ctx, input)
 	return parsed.Snapshot, err
 }
 
 // SetDocumentParser configures the parser before the service starts handling requests.
 func (service *Service) SetDocumentParser(parser documents.Parser) { service.documentParser = parser }
+
+func (service *Service) parseChatAttachment(ctx context.Context, input documents.Input) (documents.Prepared, error) {
+	if documents.IsPNGName(input.Name) {
+		return documents.ParsePNG(ctx, input)
+	}
+	return service.parseAttachment(ctx, input)
+}
 
 func (service *Service) parseAttachment(ctx context.Context, input documents.Input) (documents.Prepared, error) {
 	if service.documentParser != nil {
@@ -95,7 +102,7 @@ func (service *Service) prepareAttachments(ctx context.Context, input SendInput)
 	if len(input.Attachments)+len(input.WebSourceTokens) > documents.MaxFiles {
 		return nil, "", fmt.Errorf("%w: Attach at most four files or webpages per message.", documents.ErrInvalidDocument)
 	}
-	prepared, err := documents.PrepareWith(ctx, input.Attachments, service.parseAttachment)
+	prepared, err := documents.PrepareWith(ctx, input.Attachments, service.parseChatAttachment)
 	if err != nil {
 		return nil, "", err
 	}

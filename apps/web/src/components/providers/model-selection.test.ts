@@ -4,12 +4,34 @@ import {
   defaultModelAfterTest,
   inferenceModeForSnapshot,
   isDuplicateModelTarget,
+  type ModelCatalogs,
   providerSelectionStatus,
   secureInferenceTargetSelected,
   secureTargetForCatalog,
+  targetsAllowImages,
 } from "@/components/providers/model-selection";
-import type { ProviderProfile, WorkspaceSettings } from "@cove/api-contract";
+import type { ModelCapability, ProviderProfile, WorkspaceSettings } from "@cove/api-contract";
 import { expect, test } from "vitest";
+
+test("image admission uses each target's declared input modalities when available", () => {
+  const target = { providerId: "provider", modelId: "model" };
+  const profile = { id: target.providerId, kind: "openai_compatible" } as const;
+  function catalog(capabilities: ModelCapability[]): ModelCatalogs {
+    return {
+      provider: { status: "ready", models: ["model"], metadata: {
+        model: { id: "model", privacy_mode: "incognito", verifiable: false, capabilities },
+      } },
+    };
+  }
+  expect(targetsAllowImages([target], [profile], {})).toBe(true);
+  expect(targetsAllowImages([target], [profile], catalog(["image_output", "tools"]))).toBe(true);
+  expect(targetsAllowImages([target], [profile], catalog(["text_input", "image_input"]))).toBe(true);
+  expect(targetsAllowImages([target], [profile], catalog(["text_input", "image_output"]))).toBe(false);
+  for (const kind of ["nearai", "local"] as const) {
+    expect(targetsAllowImages([target], [{ ...profile, kind }], catalog(["image_input"]))).toBe(false);
+  }
+  expect(targetsAllowImages([], [profile], {})).toBe(false);
+});
 
 test("a sole configured Provider Profile supplies the workspace default model selection", () => {
   const settings: WorkspaceSettings = {

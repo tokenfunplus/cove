@@ -230,6 +230,7 @@ try {
   const results = await Promise.allSettled([stopTestProcess(service), stopTestProcess(chrome)]);
   const failure = results.find(result => result.status === "rejected");
   if (failure) throw failure.reason;
-  await rm(temporary,{recursive:true,force:true});
+  // Chrome helpers on Linux can finish writing the profile after the parent exits.
+  await rm(temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   if (results.some(result => result.value)) throw new Error("Preview cleanup required forced process termination");
 }

@@ -22,7 +22,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 32
+const schemaVersion = 33
 
 const defaultConversationTitle = "New conversation"
 
@@ -63,6 +63,7 @@ type ChatStore interface {
 	SkipGenerationBatchContext(ctx context.Context, batchID string) error
 	LoadBatchContext(ctx context.Context, conversationID string) ([]ContextItem, error)
 	LoadGenerationBatchContext(ctx context.Context, batchID string) ([]ContextItem, error)
+	LoadGenerationBatchImages(ctx context.Context, batchID string, allowImages bool) (map[string][]string, error)
 	LoadBatchAttachments(ctx context.Context, batchID string) ([]documents.Prepared, error)
 	LoadAttachmentData(ctx context.Context, batchID, documentID string) (documents.Input, error)
 	GetWebSearchRun(context.Context, string) (WebSearchRun, error)
@@ -295,6 +296,8 @@ const (
 )
 
 type GenerationBatch struct {
+	// InputImages is populated only for provider delivery. Keys identify user messages.
+	InputImages     map[string][]string  `json:"-"`
 	Interactive     bool                 `json:"interactive"`
 	LocalOnly       bool                 `json:"local_only,omitempty"`
 	ProjectContext  *ProjectContext      `json:"project_context,omitempty"`
@@ -346,6 +349,7 @@ type GenerationTargetInput struct {
 }
 
 type BeginGenerationBatchInput struct {
+	AllowImages          bool
 	MiniApp              *MiniAppScope
 	Interactive          bool
 	Card                 *interactive.Submission
@@ -832,6 +836,12 @@ PRAGMA user_version=22;`); err != nil {
 	if version == 29 {
 		if _, err := tx.Exec(miniAppsMigration); err != nil {
 			return fmt.Errorf("apply SQLite migration 32: %w", err)
+		}
+		version = 32
+	}
+	if version == 32 {
+		if _, err := tx.Exec(imageTurnSearchMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 33: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

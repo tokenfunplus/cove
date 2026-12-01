@@ -66,6 +66,9 @@ _Avoid_: Live conversation history, Provider transcript
 A text, code, or text-based PDF file, or an explicitly retrieved public webpage attached to a submitted user message. Cove retains its original bytes locally and sends its extracted text, or explicitly selected original sections from local retrieval, through the selected Provider transport.
 _Avoid_: Provider upload, Knowledge base
 
+**Screen Capture**:
+A PNG image attached to Chat is sent as image input to supported models. For a screen capture, the Quick Panel imports its on-device OCR as editable user text alongside the image. See [screen captures](docs/adr/0078-import-screen-regions-into-quick-panel.md).
+
 **Project**:
 A local grouping of Conversations with shared Project Instructions, editable Project Background, and fixed Project Sources. Project membership controls future context selection, not access permissions in this single-user application. See [ADR-0045](docs/adr/0045-add-projects-and-independent-context-snapshots.md).
 _Avoid_: Cloud workspace, tenant, Knowledge base

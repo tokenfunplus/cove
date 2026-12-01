@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +14,50 @@ import (
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
 )
+
+func TestHTTPAdapterSendsPNGContentPartsWithoutChangingOtherMessages(t *testing.T) {
+	messages := []ProviderMessage{
+		{Role: "system", Content: "System"},
+		{Role: "user", Content: "Question", PNGImages: []string{"YWJj"}},
+		{Role: "tool", Content: "Result", ToolCallID: "id"},
+	}
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var payload struct {
+			Messages []json.RawMessage `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || len(payload.Messages) != 3 {
+			t.Fatal("missing messages in provider payload", err)
+		}
+		var user struct {
+			Role    string
+			Content []struct {
+				Type     string
+				Text     string
+				ImageURL struct{ URL string } `json:"image_url"`
+			}
+		}
+		if err := json.Unmarshal(payload.Messages[1], &user); err != nil || user.Role != "user" || len(user.Content) != 2 || user.Content[0].Type != "text" || user.Content[0].Text != "Question" || user.Content[1].Type != "image_url" || user.Content[1].ImageURL.URL != "data:image/png;base64,YWJj" {
+			t.Fatal("image was not a separate content part", err)
+		}
+		var tool ProviderMessage
+		if err := json.Unmarshal(payload.Messages[2], &tool); err != nil || tool.ToolCallID != "id" || tool.Content != "Result" {
+			t.Fatal("text and tool message compatibility changed", err)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("data: [DONE]\n\n"))}, nil
+	})}
+	stream, err := NewHTTPAdapter(client).Stream(t.Context(), CompletionInput{
+		Profile:  Profile{Kind: KindOpenAICompatible, Model: "vision", Endpoint: "http://127.0.0.1:9999", AuthMethod: AuthNone},
+		Messages: messages,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	public, err := json.Marshal(messages)
+	if err != nil || strings.Contains(string(public), "YWJj") {
+		t.Fatal("encoded PNG leaked through generic message JSON")
+	}
+}
 
 func TestHTTPAdapterListsModelsAndValidatesChatWithConfiguredAuthentication(t *testing.T) {
 	seen := make([]string, 0, 2)

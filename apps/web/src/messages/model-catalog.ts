@@ -17,6 +17,6 @@ export const modelCatalogCopy = {
   structured_outputs: "Structured outputs",
   reasoning: "Reasoning",
   capabilityNotice:
-    "Provider-advertised capability. Cove currently sends text and extracted document text.",
+    "Provider-advertised capability. Cove supports text and PNG input on compatible connections.",
   catalogNotice: "Catalog details from Provider · Prices in USD per 1M tokens",
 } as const;

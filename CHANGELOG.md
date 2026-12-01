@@ -4,9 +4,14 @@
 
 ### Added
 
+- Capture a screen area from the Mac menu bar and review its screenshot and editable, locally recognized text in the Quick Panel. Send the image to a vision-capable model or remove it to send only the text.
 - Open installed Apps beside Chat in a resizable panel or in a separate tab. Search up to five installed copies with `@`, and find, pin and reopen Apps from the compact local library.
 - Review packaged App guidance and select records before adding a removable context source to a Chat draft. Optional saved App views in answers render only the submitted snapshot; inline views cannot read live databases, run actions, call AI or write to Chat.
 - Extend the App SDK, manifest, author guide and starter for panel/page/inline surfaces and explicit host controls. Packages using the new manifest fields require a matching App workspace build; beta.15 does not support those fields.
+
+### Changed
+
+- Upgrade the local database from schema 32 to 33 for image-only turns. To return to beta.15, restore a backup made before upgrading.
 
 ### Security
 

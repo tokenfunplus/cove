@@ -143,6 +143,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                 view={tools.sideConversation}
                 copy={tools.copy}
                 attachmentDraft={tools.attachments}
+                imageTargetWarning={tools.commands.imageTargetWarning}
                 draft={state.draft}
                 onDraftChange={state.setDraft}
                 onSend={() => void tools.sendQuestion()}

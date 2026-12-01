@@ -92,19 +92,20 @@ export function SourceDocuments({
 export function DocumentPreview({
   document,
   batchId,
+  imageData,
   section,
   onClose,
-}: SavedSource & { section?: string; onClose: () => void }) {
+}: SavedSource & { imageData?: string; section?: string; onClose: () => void }) {
   const highlighted = useRef<HTMLDivElement>(null);
   const [downloadState, setDownloadState] = useState<"idle" | "pending" | "failed">("idle");
+  const isImage = document.media_type === "image/png";
+  const originalPath = batchId && `/api/generation-batches/${encodeURIComponent(batchId)}/attachments/${encodeURIComponent(document.id)}`;
 
   async function downloadOriginal() {
-    if (!batchId) return;
+    if (!originalPath) return;
     setDownloadState("pending");
     try {
-      const response = await fetchLocalService(
-        `/api/generation-batches/${encodeURIComponent(batchId)}/attachments/${encodeURIComponent(document.id)}`,
-      );
+      const response = await fetchLocalService(originalPath);
       if (!response.ok) throw new Error("Source download failed");
       const url = URL.createObjectURL(await response.blob());
       const link = window.document.createElement("a");
@@ -134,17 +135,17 @@ export function DocumentPreview({
           <div className="min-w-0">
             <h2 className="break-words font-semibold">{document.name}</h2>
             <p className="text-sm text-muted-foreground">
-              {copy.sourceSnapshot} · {document.characters.toLocaleString()}{" "}
-              {copy.characters}
+              {copy.sourceSnapshot} · {isImage ? "PNG" : `${document.characters.toLocaleString()} ${copy.characters}`}
+              {document.image && ` · ${document.image.width} × ${document.image.height} px`}
             </p>
           </div>
           <Button type="button" variant="outline" onClick={onClose}>
             {copy.close}
           </Button>
         </div>
-        <p className="text-sm text-muted-foreground">
-          {copy.sourceCitationNotice}
-        </p>
+        {!isImage && (
+          <p className="text-sm text-muted-foreground">{copy.sourceCitationNotice}</p>
+        )}
         {document.retrieval && <p className="text-sm text-muted-foreground">Selected original sections from local semantic search · {document.retrieval.model_id} · {document.retrieval.index_version}</p>}
         {document.web && (
           <div className="space-y-1 text-sm">
@@ -159,7 +160,7 @@ export function DocumentPreview({
             </p>
           </div>
         )}
-        <div
+        {isImage ? <ImagePreview name={document.name} data={imageData} path={originalPath} /> : <div
           className="min-h-0 overflow-auto rounded-lg border border-border"
           tabIndex={0}
           aria-label={copy.sourceText}
@@ -178,7 +179,7 @@ export function DocumentPreview({
               </pre>
             </div>
           ))}
-        </div>
+        </div>}
         <Disclosure className="text-xs text-muted-foreground">
           <DisclosureTrigger>{copy.sourceFileDetails}</DisclosureTrigger><DisclosureContent>
           <p className="mt-2 break-all">{document.web ? "Snapshot ID" : "SHA-256"}: {document.id}</p>
@@ -204,6 +205,37 @@ export function DocumentPreview({
       </DialogContent>
     </Dialog>
   );
+}
+
+function ImagePreview({ name, data, path }: { name: string; data?: string; path?: string }) {
+  const [source, setSource] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (data || !path) return;
+    const abort = new AbortController();
+    const reader = new FileReader();
+    setFailed(false);
+    setSource(undefined);
+    async function load(original: string) {
+      try {
+        const response = await fetchLocalService(original, { signal: abort.signal });
+        if (!response.ok) throw new Error("Image unavailable");
+        const blob = await response.blob();
+        if (abort.signal.aborted) return;
+        reader.onload = () => setSource(String(reader.result));
+        reader.onerror = () => setFailed(true);
+        reader.readAsDataURL(blob.slice(0, blob.size, "image/png"));
+      } catch {
+        if (!abort.signal.aborted) setFailed(true);
+      }
+    }
+    void load(path);
+    return () => { abort.abort(); reader.abort(); };
+  }, [data, path]);
+  const src = data ? `data:image/png;base64,${data}` : source;
+  if (failed || (!data && !path)) return <p role="alert">The image could not be loaded.</p>;
+  if (!src) return <p role="status">Loading image…</p>;
+  return <img src={src} alt={name} className="mx-auto min-h-0 max-w-full rounded border border-border object-contain" />;
 }
 
 export function BatchSources({

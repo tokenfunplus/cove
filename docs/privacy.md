@@ -9,7 +9,8 @@
 | Submitted original files and extracted source text | The same local SQLite database; original bytes are excluded from conversation exports |
 | Provider Keys | macOS Keychain by default |
 | Prompt, System Prompt, selected context, generation parameters | Configured model provider |
-| Attached source text | Selected Providers, as part of the prompt and later selected context; original file bytes stay local |
+| Attached document text | Selected Providers receive extracted text as part of the prompt and later selected context. Original document bytes stay local. |
+| Submitted PNG images | Selected vision-capable Providers receive the image pixels with the request and when its turn is included in later context. |
 | Explicit webpage reading | The supplied website and its public redirects receive a credential-free HTTP request from your Mac |
 | Prepared webpage text and metadata | Bounded Local Service memory until release or service exit; preview tokens become unavailable after fifteen minutes |
 | Unsent Ask Cove selections | Launcher and Quick Panel memory |
@@ -43,6 +44,8 @@ After a successful Keychain authorization, the Local Service reuses that Provide
 Attachment and draft-context previews are parsed locally without contacting a Provider or persisting the draft. Accepted file turns save the original bytes and immutable extracted text; removing their conversation or clearing history removes these records. Markdown and JSON exports include extracted text and source metadata, so handle them like the conversation itself. Draft attachments are lost on navigation or reload. Source citations open saved text; they do not independently verify the document or the answer.
 
 Ask Cove receives the plain-text selection that the source app supplies to macOS Services when the user invokes it. The Quick Panel displays the execution destination before Send. Only on this Mac applies the same restrictions to imported and typed drafts.
+
+**Capture Area to Quick Panel…** uses macOS screen capture only when invoked. The system picker writes the selected region to a private temporary file. Cove removes the file and runs text recognition locally. Until Send, the image and its editable text stay in the local draft and preview flow. Removing the screenshot from the draft keeps its text available for editing.
 
 `COVE_INSECURE_FILE_SECRET_STORE=1` stores keys as plaintext in an owner-only test file. It is disabled by default and rejected when `COVE_RELEASE=1`. The service warns when this mode is used.
 

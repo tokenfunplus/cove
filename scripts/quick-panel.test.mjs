@@ -106,6 +106,12 @@ MainActor.assumeIsolated {
     coveActive = false
     _ = controller.windowShouldClose(panel)
     precondition(restorations == 1, "Hiding must not steal focus back from a newly active app")
+    precondition(!controller.hideForScreenCapture(), "Cancelling a capture must leave an already hidden panel hidden")
+    controller.show()
+    let restoreAfterCapture = controller.hideForScreenCapture()
+    precondition(restoreAfterCapture && !panel.isVisible, "A visible panel must hide before region selection")
+    if restoreAfterCapture { controller.show() }
+    precondition(panel.isVisible && panel.contentView === content, "Cancelling must restore the mounted draft")
 }
 `);
     const executable = path.join(directory, "check-panel");
@@ -116,7 +122,7 @@ MainActor.assumeIsolated {
   }
 });
 
-test("Quick Panel replays only pending selections after its WebKit page reloads", { skip: skipNative }, async () => {
+test("Quick Panel replays the pending screenshot and recognized text until acknowledged", { skip: skipNative }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "cove-panel-reload-"));
   const deliveries = [];
   let page = 0;
@@ -130,10 +136,12 @@ test("Quick Panel replays only pending selections after its WebKit page reloads"
         const bridge = webkit.messageHandlers.coveQuickPanel;
         window.addEventListener('cove-quick-panel-import', async (event) => {
           event.preventDefault();
-          const { id, text } = event.detail;
-          if (text === 'Applied selection') bridge.postMessage({ action: 'import-consumed', id });
-          await fetch('/delivery', { method: 'POST', body: JSON.stringify({ page, text }) });
-          if (page === 1 && text === 'Pending selection') location.reload();
+          const { id, text, imagePNG, textIssue } = event.detail;
+          if (text === 'Applied selection' || (imagePNG && page === 2)) {
+            bridge.postMessage({ action: 'import-consumed', id });
+          }
+          await fetch('/delivery', { method: 'POST', body: JSON.stringify({ page, id, text, imagePNG, textIssue }) });
+          if (imagePNG && page <= 2) location.reload();
         });
         window.addEventListener('load', () => bridge.postMessage({ action: 'ready' }));
       </script>`);
@@ -153,6 +161,27 @@ test("Quick Panel replays only pending selections after its WebKit page reloads"
     const main = path.join(directory, "main.swift");
     const executable = path.join(directory, "reload-panel");
     await writeFile(main, `import AppKit
+import CoreText
+import ImageIO
+import UniformTypeIdentifiers
+
+func sampleRegion() throws -> CapturedScreenRegion {
+    let width = 600, height = 110
+    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.setFillColor(gray: 1, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let sample = NSAttributedString(string: "Cove sample text", attributes: [
+        NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 42, nil),
+        NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)])
+    context.textPosition = CGPoint(x: 12, y: 35)
+    CTLineDraw(CTLineCreateWithAttributedString(sample), context)
+    let bytes = NSMutableData()
+    let destination = CGImageDestinationCreateWithData(bytes, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+    precondition(CGImageDestinationFinalize(destination))
+    return try CapturedScreenRegion(pngData: bytes as Data)
+}
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
@@ -161,13 +190,16 @@ MainActor.assumeIsolated {
     let controller = QuickPanelController(launchURL: { URL(string: CommandLine.arguments[1]) },
         openChat: { _ in false }, openProviderSettings: { false }, reauthorize: { _ in nil })
     try! controller.stageImport(DesktopImport(text: "Applied selection"))
-    try! controller.stageImport(DesktopImport(text: "Pending selection"))
+    let region = try! sampleRegion()
+    precondition(region.textIssue == nil, "The synthetic text must be readable by Apple Vision")
+    try! controller.stageImport(DesktopImport(text: region.text, imagePNG: region.pngData, textIssue: region.textIssue))
     controller.show()
     RunLoop.main.run(until: Date().addingTimeInterval(7))
     withExtendedLifetime(controller) {}
 }
 `);
-    const build = spawnSync("swiftc", ["-target", "arm64-apple-macosx13.0", ...await launcherLinkArguments(directory), ...controllerSources, main, "-o", executable], {
+    const build = spawnSync("swiftc", ["-target", "arm64-apple-macosx13.0", ...await launcherLinkArguments(directory),
+      ...controllerSources, path.join(appSources, "ScreenRegionCapture.swift"), main, "-o", executable], {
       encoding: "utf8", timeout: 60_000,
     });
     assert.ifError(build.error);
@@ -184,9 +216,18 @@ MainActor.assumeIsolated {
     child.stderr.on("data", chunk => { stderr += chunk; });
     const [status] = await once(child, "close");
     assert.equal(status, 0, stderr);
-    assert.equal(page, 2);
-    assert.deepEqual(deliveries.filter(item => item.page === 1).map(item => item.text).sort(), ["Applied selection", "Pending selection"]);
-    assert.deepEqual(deliveries.filter(item => item.page === 2).map(item => item.text), ["Pending selection"]);
+    assert.equal(page, 3);
+    const firstPage = deliveries.filter(item => item.page === 1);
+    assert.deepEqual(firstPage.map(item => item.text).sort(), ["Applied selection", "Cove sample text"]);
+    const selection = firstPage.find(item => item.text === "Applied selection");
+    const captured = firstPage.find(item => item.text === "Cove sample text");
+    assert.equal(selection.imagePNG, undefined);
+    assert.equal(captured.textIssue, undefined);
+    assert.deepEqual(deliveries.filter(item => item.page > 1), [{ ...captured, page: 2 }]);
+    const png = Buffer.from(captured.imagePNG, "base64");
+    assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.equal(png.readUInt32BE(16), 600);
+    assert.equal(png.readUInt32BE(20), 110);
   } finally {
     if (server.listening) await new Promise(resolve => server.close(resolve));
     await rm(directory, { recursive: true, force: true });

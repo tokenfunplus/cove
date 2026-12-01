@@ -58,6 +58,13 @@ struct CoveLauncherApp: App {
                 .disabled(isStarting)
 
                 Button {
+                    desktop.captureToQuickPanel()
+                } label: {
+                    Label(localized("Capture Area to Quick Panel…"), systemImage: "viewfinder")
+                }
+                .disabled(!isReady || desktop.capturingScreen)
+
+                Button {
                     launcher.openChatOrRecover()
                 } label: {
                     Label(localized("Open Chat"), systemImage: "bubble.left.and.bubble.right")

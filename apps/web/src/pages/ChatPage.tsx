@@ -389,6 +389,7 @@ function ChatWorkspacePage({
                               }}
                               focusMode={focusMode}
                               attachmentDraft={workspace.attachmentDraft}
+                              imageTargetWarning={workspace.imageTargetWarning}
                               view={
                                 isLoadingConversation
                                   ? undefined

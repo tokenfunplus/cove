@@ -75,3 +75,60 @@ func (store *SQLiteStore) LoadBatchAttachments(ctx context.Context, batchID stri
 	}
 	return result, nil
 }
+
+// LoadGenerationBatchImages reads only the originals in this batch's frozen context.
+// No context preview, history read, export or event includes the encoded bytes.
+func (store *SQLiteStore) LoadGenerationBatchImages(ctx context.Context, batchID string, allowImages bool) (map[string][]string, error) {
+	return loadGenerationBatchImages(ctx, store.db, batchID, allowImages)
+}
+
+func loadGenerationBatchImages(ctx context.Context, db batchReader, batchID string, allowImages bool) (map[string][]string, error) {
+	rows, err := db.QueryContext(ctx, `
+WITH turns(id) AS (
+  SELECT g.generation_batch_id FROM batch_context_items i
+  JOIN generations g ON g.id=i.selected_generation_id WHERE i.generation_batch_id=?
+  UNION ALL SELECT ?
+)
+SELECT b.id, b.user_message_id, a.key FROM turns
+JOIN generation_batches b ON b.id=turns.id
+JOIN json_each(b.attachments) a
+WHERE json_type(a.value,'$.image')='object'
+ORDER BY b.id,a.key LIMIT ?`, batchID, batchID, documents.MaxFiles+1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type imageRef struct {
+		batchID, userID string
+		position        int
+	}
+	var refs []imageRef
+	for rows.Next() {
+		if !allowImages {
+			return nil, fmt.Errorf("%w: This conversation includes an image. Choose an OpenAI-compatible vision model for every target, or start a new text-only chat.", documents.ErrInvalidDocument)
+		}
+		if len(refs) == documents.MaxFiles {
+			return nil, fmt.Errorf("%w: A request can include at most four images across the current turn and selected history. Start a new chat to send more images.", documents.ErrInvalidDocument)
+		}
+		var ref imageRef
+		if err := rows.Scan(&ref.batchID, &ref.userID, &ref.position); err != nil {
+			return nil, err
+		}
+		refs = append(refs, ref)
+	}
+	if err := rows.Err(); err != nil || len(refs) == 0 {
+		return nil, err
+	}
+	images := make(map[string][]string)
+	for _, ref := range refs {
+		var encoded string
+		if err := db.QueryRowContext(ctx, `SELECT json_extract(attachment_data, ?) FROM generation_batches WHERE id=?`, fmt.Sprintf("$[%d]", ref.position), ref.batchID).Scan(&encoded); err != nil {
+			return nil, err
+		}
+		if encoded == "" {
+			return nil, fmt.Errorf("saved image attachment has no original")
+		}
+		images[ref.userID] = append(images[ref.userID], encoded)
+	}
+	return images, nil
+}

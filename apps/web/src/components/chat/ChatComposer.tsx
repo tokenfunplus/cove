@@ -72,6 +72,7 @@ type Props = {
   quickPanelModelControl?: ReactNode;
   connectionReady?: boolean;
   attachmentDraft?: AttachmentDraftState;
+  imageTargetWarning?: string;
   view: ConversationView;
   copy: ApplicationCopy;
   activeModelSet: ActiveModelSet;
@@ -97,6 +98,7 @@ export function ChatComposer({
   quickPanelModelControl,
   connectionReady = true,
   attachmentDraft,
+  imageTargetWarning,
   view,
   copy,
   activeModelSet,
@@ -218,7 +220,7 @@ export function ChatComposer({
     );
   const executionNotice = allLocal
     ? "The selected models process your question and context on this Mac. Experimental local model: check facts, code, and citations."
-    : "Your question, selected history, project context, and attached source text go to the listed Providers.";
+    : "Your question, selected history, project context, attached images, and source text go to the listed Providers.";
   const toolsDisabled = isSending || navigationBusy || !connectionReady;
   const webSearchDisabled = Boolean(
     webSearch?.busy ||
@@ -238,13 +240,14 @@ export function ChatComposer({
   const canSend =
     connectionReady &&
     !localMismatch &&
+    !imageTargetWarning &&
     (!selectedApp || appTargetAllowed) &&
     !navigationBusy &&
     !attachmentDraft?.invalid &&
     !isSending &&
     !catalogLoading &&
     !requiresContextChoice &&
-    Boolean(draft.trim());
+    Boolean(draft.trim() || attachmentDraft?.hasImage);
   const canDiscover =
     !selectedApp &&
     !quickPanel &&
@@ -783,6 +786,11 @@ export function ChatComposer({
             )}
           </div>
         )
+      )}
+      {imageTargetWarning && (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {imageTargetWarning}
+        </p>
       )}
       <p
         className={cn(chatStyles.generationComposer_foot, compact && "hidden")}

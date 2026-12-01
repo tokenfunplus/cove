@@ -15,6 +15,7 @@ vi.mock("@/api", async (importOriginal) => ({
   getConversation: vi.fn(),
   getConversations: vi.fn(),
   createGenerationBatch: vi.fn(),
+  previewAttachment: vi.fn(),
   subscribeGenerationBatch: vi.fn(),
   getGenerationBatch: vi.fn(),
   cancelGenerationBatch: vi.fn(),
@@ -138,6 +139,37 @@ test("quoted follow-ups use a separate conversation and send only the chosen pas
   expect(result.current.sideConversation?.messages[0].body).toBe(
     "clear wording",
   );
+});
+
+test("side questions send a PNG without typed text and include the quote only on the first turn", async () => {
+  const { result } = mount();
+  act(() => result.current.openAsk(source, "quoted passage"));
+  await act(() => result.current.sendQuestion());
+  expect(api.createConversation).not.toHaveBeenCalled();
+
+  const name = "Diagram.png";
+  const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNo+A8AAgIBgG5WixMAAAAASUVORK5CYII=";
+  const pixels = Uint8Array.from(atob(data), byte => byte.charCodeAt(0));
+  const image = new File([pixels], name, { type: "image/png" });
+  vi.mocked(api.previewAttachment).mockResolvedValue({
+    id: "a".repeat(64), name, media_type: "image/png", image: { width: 1, height: 1 },
+    size: image.size, extraction_version: "cove-png-v1", characters: 0, sections: [],
+  });
+  await act(() => result.current.attachments.addAttachments([image]));
+  await act(() => result.current.sendQuestion());
+  await waitFor(() => expect(result.current.sideConversation?.messages).toHaveLength(1));
+  expect(api.createGenerationBatch).toHaveBeenNthCalledWith(1, view.id, expect.objectContaining({
+    body: expect.stringContaining('"passage":"quoted passage"'), attachments: [{ name, data }],
+  }));
+  expect(vi.mocked(api.createGenerationBatch).mock.calls[0][1].body).not.toContain("Question:");
+  await act(() => result.current.attachments.addAttachments([image]));
+  await act(() => result.current.sendQuestion());
+  expect(api.createGenerationBatch).toHaveBeenNthCalledWith(2, view.id, expect.objectContaining({
+    body: "", attachments: [{ name, data }],
+  }));
+  await act(() => result.current.sendQuestion());
+  expect(api.createGenerationBatch).toHaveBeenCalledTimes(2);
+  expect(api.createConversation).toHaveBeenCalledTimes(1);
 });
 
 test("selection revisions are reviewed before applying and can be undone without changing the source", async () => {
