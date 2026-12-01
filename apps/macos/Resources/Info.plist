@@ -29,6 +29,8 @@
       <key>CFBundleURLSchemes</key><array><string>cove</string></array>
     </dict>
   </array>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Cove captures the area you select so you can review the screenshot and its text in the Quick Panel.</string>
   <key>NSServices</key>
   <array>
     <dict>

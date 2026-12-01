@@ -444,7 +444,9 @@ export interface AttachmentSnapshot {
   /** File content hash, or the identity of an immutable webpage capture. */
   id: string;
   name: string;
-  media_type: "text/plain" | "application/pdf" | "text/html";
+  media_type: "text/plain" | "application/pdf" | "text/html" | "image/png";
+  /** Raster dimensions for PNG attachments. Original pixels are sent as an image input. */
+  image?: { width: number; height: number };
   size: number;
   characters: number;
   extraction_version: string;
@@ -559,7 +561,7 @@ export interface GenerationBatch {
   conversation_id: string;
   client_request_id: string;
   user_message_id?: string;
-  /** Exact current user input supplied to Providers when attachments are present. */
+  /** Text portion of the current user input. PNG attachments supply additional image parts. */
   input_content?: string;
   attachments?: AttachmentSnapshot[];
   state: GenerationBatchState;

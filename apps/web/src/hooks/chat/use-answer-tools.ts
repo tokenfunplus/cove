@@ -289,8 +289,8 @@ export function useAnswerTools({
     if (pendingRunRef.current === run) pendingRunRef.current = undefined;
   }
   async function sendQuestion() {
-    if (!state.draft.trim()) return;
     const question = state.draft.trim();
+    if (!question && !attachments.hasImage) return;
     const body =
       state.generationBatch || sideConversation.data?.messages.length
         ? question
@@ -300,7 +300,7 @@ export function useAnswerTools({
               passage: quote,
               source_model: source?.snapshot?.model_id,
             }),
-            `Question: ${question}`,
+            ...(question ? [`Question: ${question}`] : []),
           ].join("\n\n");
     await runRequest(body, toolCopy.sideConversation, false);
   }

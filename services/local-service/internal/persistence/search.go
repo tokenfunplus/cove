@@ -30,23 +30,36 @@ type FilteredConversationSearcher interface {
 	SearchFilteredConversations(context.Context, string, bool, ConversationSearchFilter) ([]ConversationSearchResult, error)
 }
 
-const conversationSearchMigration = `
-CREATE INDEX generations_assistant_message_idx ON generations(assistant_message_id) WHERE assistant_message_id IS NOT NULL;
-CREATE VIEW message_search_content AS SELECT rowid, cove_search_text(CAST(body AS BLOB)) AS body FROM messages;
-CREATE VIRTUAL TABLE message_search USING fts5(body, content='message_search_content', content_rowid='rowid', tokenize='trigram case_sensitive 1');
+// The SQLite scalar-function bridge cannot read a zero-length BLOB. NULL
+// normalizes to the same empty search text for image-only user turns.
+const messageSearchViewAndTriggers = `
+CREATE VIEW message_search_content AS SELECT rowid, cove_search_text(CAST(NULLIF(body, '') AS BLOB)) AS body FROM messages;
 CREATE TRIGGER messages_search_insert AFTER INSERT ON messages BEGIN
-  INSERT INTO message_search(rowid, body) VALUES (new.rowid, cove_search_text(CAST(new.body AS BLOB)));
+  INSERT INTO message_search(rowid, body) VALUES (new.rowid, cove_search_text(CAST(NULLIF(new.body, '') AS BLOB)));
 END;
 CREATE TRIGGER messages_search_delete AFTER DELETE ON messages BEGIN
-  INSERT INTO message_search(message_search, rowid, body) VALUES ('delete', old.rowid, cove_search_text(CAST(old.body AS BLOB)));
+  INSERT INTO message_search(message_search, rowid, body) VALUES ('delete', old.rowid, cove_search_text(CAST(NULLIF(old.body, '') AS BLOB)));
 END;
 CREATE TRIGGER messages_search_update AFTER UPDATE ON messages BEGIN
-  INSERT INTO message_search(message_search, rowid, body) VALUES ('delete', old.rowid, cove_search_text(CAST(old.body AS BLOB)));
-  INSERT INTO message_search(rowid, body) VALUES (new.rowid, cove_search_text(CAST(new.body AS BLOB)));
+  INSERT INTO message_search(message_search, rowid, body) VALUES ('delete', old.rowid, cove_search_text(CAST(NULLIF(old.body, '') AS BLOB)));
+  INSERT INTO message_search(rowid, body) VALUES (new.rowid, cove_search_text(CAST(NULLIF(new.body, '') AS BLOB)));
 END;
+`
+
+const conversationSearchMigration = `
+CREATE INDEX generations_assistant_message_idx ON generations(assistant_message_id) WHERE assistant_message_id IS NOT NULL;
+CREATE VIRTUAL TABLE message_search USING fts5(body, content='message_search_content', content_rowid='rowid', tokenize='trigram case_sensitive 1');
+` + messageSearchViewAndTriggers + `
 INSERT INTO message_search(message_search) VALUES ('rebuild');
 PRAGMA user_version = 16;
 `
+
+const imageTurnSearchMigration = `
+DROP TRIGGER messages_search_insert;
+DROP TRIGGER messages_search_delete;
+DROP TRIGGER messages_search_update;
+DROP VIEW message_search_content;
+` + messageSearchViewAndTriggers + `PRAGMA user_version = 33;`
 
 func init() {
 	// Normalize both index input and literal verification with the same Unicode rules.
@@ -105,7 +118,7 @@ func conversationSearchQuery(query string, archived bool, filters ...Conversatio
 		filter = filters[0]
 	}
 	filterSQL, filterArgs := conversationSearchFilterSQL(filter)
-	predicate := "cove_contains(CAST(body AS BLOB), CAST(? AS BLOB)) = 1"
+	predicate := "cove_contains(CAST(NULLIF(body, '') AS BLOB), CAST(? AS BLOB)) = 1"
 	args := []any{archived}
 	args = append(args, filterArgs...)
 	// Trigrams cannot represent one/two-rune queries or NUL-delimited text.

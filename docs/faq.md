@@ -59,7 +59,7 @@ The workbench edits a window-local copy. It does not change the original saved a
 
 ## Which files can I attach?
 
-Attach up to four UTF-8 text, Markdown, code, or text-based PDF files per turn, each at most 4 MiB. Scanned-only PDFs need OCR first; encrypted, binary, empty, or oversized inputs are rejected. Extraction and total context limits also apply.
+Attach up to four UTF-8 text, Markdown, code, text-based PDF, or PNG files per turn, each at most 4 MiB. PNGs require a model with image input. Scanned-only PDFs need OCR before file chat can read them. To ask about a visible passage, you can also [capture a screen area](user-guide.md#capture-a-screen-area).
 
 See the [file chat limits](user-guide.md#ask-about-files). Previews stay local until submission. Source citations navigate saved text; they do not independently verify that an answer is correct.
 

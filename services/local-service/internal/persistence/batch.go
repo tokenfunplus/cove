@@ -18,8 +18,20 @@ var ErrContextDispositionFrozen = errors.New("a later Generation Batch has alrea
 func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginGenerationBatchInput) (GenerationBatch, error) {
 	input.ClientRequestID = strings.TrimSpace(input.ClientRequestID)
 	input.Body = strings.TrimSpace(input.Body)
-	if input.ConversationID == "" || input.ClientRequestID == "" || input.Body == "" {
-		return GenerationBatch{}, errors.New("generation batch conversation, client request ID, and body are required")
+	titleInput := input.Body
+	if titleInput == "" {
+		for _, attachment := range input.Attachments {
+			if attachment.Image != nil {
+				titleInput = attachment.Name
+				break
+			}
+		}
+		if titleInput == "" {
+			return GenerationBatch{}, fmt.Errorf("%w: Enter a message or attach a PNG image.", documents.ErrInvalidDocument)
+		}
+	}
+	if input.ConversationID == "" || input.ClientRequestID == "" {
+		return GenerationBatch{}, errors.New("generation batch conversation and client request ID are required")
 	}
 	if len(input.Targets) == 0 || len(input.Targets) > 4 {
 		return GenerationBatch{}, errors.New("a generation batch requires between one and four targets")
@@ -109,7 +121,7 @@ func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginG
 		return GenerationBatch{}, fmt.Errorf("create generation batch user message ID: %w", err)
 	}
 	now := time.Now().UTC()
-	if err := deriveConversationTitle(ctx, tx, input.ConversationID, input.Body); err != nil {
+	if err := deriveConversationTitle(ctx, tx, input.ConversationID, titleInput); err != nil {
 		return GenerationBatch{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO messages (id, conversation_id, role, body, provider_snapshot, created_at) VALUES (?, ?, 'user', ?, NULL, ?)`, userMessageID, input.ConversationID, input.Body, now.UnixNano()); err != nil {
@@ -193,6 +205,11 @@ func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginG
 		return GenerationBatch{}, err
 	}
 	batch.ContextItems, err = loadGenerationBatchContext(ctx, tx, batchID)
+	if err != nil {
+		return GenerationBatch{}, err
+	}
+	// Check the exact frozen context before committing the turn or an edited branch.
+	batch.InputImages, err = loadGenerationBatchImages(ctx, tx, batchID, input.AllowImages)
 	if err != nil {
 		return GenerationBatch{}, err
 	}
