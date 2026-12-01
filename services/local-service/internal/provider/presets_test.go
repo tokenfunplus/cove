@@ -265,7 +265,11 @@ func TestTrustedRouterCatalogPrices(t *testing.T) {
 		{"id":"trustedrouter/fast","trustedrouter":{"route_kind":"fast_pool","prompt_price_max_microdollars_per_million_tokens":1250000,"completion_price_max_microdollars_per_million_tokens":7500000},"pricing":{"prompt":"0.000001","completion":"0.000002"}},
 		{"id":"trustedrouter/synth","trustedrouter":{"route_kind":"fusion_panel","prompt_price_max_microdollars_per_million_tokens":-1,"completion_price_max_microdollars_per_million_tokens":-1},"pricing":{"prompt":"-1","completion":"-1"}},
 		{"id":"test/invalid","pricing":{"prompt":"0.000003","completion":"0.000001","prompt_max":"0.000002","completion_max":"invalid"}},
-		{"id":"test/partial","pricing":{"prompt":"0.000001","completion":"0.000002","completion_max":"0.000005"}},
+		{"id":"test/output-only","pricing":{"prompt":"0.000001","completion":"0.000002","completion_max":"0.000005"}},
+		{"id":"test/input-only","trustedrouter":{"route_kind":"model","prompt_price_max_microdollars_per_million_tokens":4000000},"pricing":{"prompt":"0.000001","completion":"0.000002","completion_max":null}},
+		{"id":"test/null","trustedrouter":{"route_kind":"model","completion_price_max_microdollars_per_million_tokens":null},"pricing":{"prompt":"0.000001","completion":"0.000002","prompt_max":null}},
+		{"id":"test/invalid-input","pricing":{"prompt":"0.000001","completion":"0.000002","prompt_max":-1}},
+		{"id":"trustedrouter/partial","trustedrouter":{"route_kind":"tier_pool","prompt_price_max_microdollars_per_million_tokens":null},"pricing":{"prompt":"0.000001","completion":"0.000002","prompt_max":null,"completion_max":"0.000005"}},
 		{"id":"test/fixed","trustedrouter":{"route_kind":"model"},"pricing":{"prompt":"0","completion":"0.000002"}}
 	]}`
 	adapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
@@ -284,14 +288,18 @@ func TestTrustedRouterCatalogPrices(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][2]*float64{
-		"trustedrouter/auto":  {},
-		"custom/alias":        {},
-		"trustedrouter/free":  {floatPtr(0), floatPtr(0)},
-		"trustedrouter/fast":  {floatPtr(1.25), floatPtr(7.5)},
-		"trustedrouter/synth": {},
-		"test/invalid":        {},
-		"test/partial":        {nil, floatPtr(5)},
-		"test/fixed":          {floatPtr(0), floatPtr(2)},
+		"trustedrouter/auto":    {},
+		"custom/alias":          {},
+		"trustedrouter/free":    {floatPtr(0), floatPtr(0)},
+		"trustedrouter/fast":    {floatPtr(1.25), floatPtr(7.5)},
+		"trustedrouter/synth":   {},
+		"test/invalid":          {},
+		"test/output-only":      {floatPtr(1), floatPtr(5)},
+		"test/input-only":       {floatPtr(4), floatPtr(2)},
+		"test/null":             {floatPtr(1), floatPtr(2)},
+		"test/invalid-input":    {nil, floatPtr(2)},
+		"trustedrouter/partial": {nil, floatPtr(5)},
+		"test/fixed":            {floatPtr(0), floatPtr(2)},
 	}
 	if len(models) != len(want) {
 		t.Fatalf("listed %d models, want %d", len(models), len(want))

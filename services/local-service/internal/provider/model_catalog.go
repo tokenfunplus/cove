@@ -104,16 +104,18 @@ func applyTrustedRouterPricing(metadata *ModelMetadata, model catalogModel, deta
 	// The price filter and Debate budget estimates need an upper bound.
 	alias := details.RouteKind != "" && details.RouteKind != "model" ||
 		details.RouteKind == "" && strings.HasPrefix(model.ID, "trustedrouter/")
-	hasBounds := model.Pricing.PromptMax != nil || model.Pricing.CompletionMax != nil ||
-		details.PromptMax != nil || details.CompletionMax != nil
-	if !alias && !hasBounds {
-		return
-	}
-	metadata.InputPricePerMillion = trustedRouterUpperPrice(metadata.InputPricePerMillion, model.Pricing.PromptMax, details.PromptMax)
-	metadata.OutputPricePerMillion = trustedRouterUpperPrice(metadata.OutputPricePerMillion, model.Pricing.CompletionMax, details.CompletionMax)
+	metadata.InputPricePerMillion = trustedRouterUpperPrice(metadata.InputPricePerMillion, model.Pricing.PromptMax, details.PromptMax, alias)
+	metadata.OutputPricePerMillion = trustedRouterUpperPrice(metadata.OutputPricePerMillion, model.Pricing.CompletionMax, details.CompletionMax, alias)
 }
 
-func trustedRouterUpperPrice(headline *float64, perToken, microdollarsPerMillion json.RawMessage) *float64 {
+func hasCatalogValue(raw json.RawMessage) bool {
+	return len(raw) != 0 && string(raw) != "null"
+}
+
+func trustedRouterUpperPrice(headline *float64, perToken, microdollarsPerMillion json.RawMessage, requireBound bool) *float64 {
+	if !requireBound && !hasCatalogValue(perToken) && !hasCatalogValue(microdollarsPerMillion) {
+		return headline
+	}
 	upper := catalogPrice(perToken, nil, false)
 	// The extended metadata also supplies the ceiling for flat-price pools,
 	// including the free pool, where the short pricing object omits maxima.
