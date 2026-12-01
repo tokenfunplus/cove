@@ -131,6 +131,52 @@ try {
   await until(()=>readFile(path.join(temporary,'notes.txt'),'utf8').then(text=>text==='Exported preview text').catch(()=>false),'preview text download');
   await cdp('Browser.setDownloadBehavior',{behavior:'default'});
   pass("Host confirmation, explicit file selection and approved text download");
+  await app("window.hostError='';cove.ui.confirm({title:'Cancelled request',message:'Cancel on page suspension'}).catch(error=>window.hostError=error.message);true");
+  await until(()=>evaluate("!!document.querySelector('dialog[open]')"),"pending preview request");
+  await evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));true");
+  await until(()=>app("window.hostError.includes('cancelled')"),"preview suspension cancellation");
+  assert.equal(await evaluate("!!document.querySelector('dialog[open]')"),false);
+  await app("window.hostResult=undefined;cove.ui.confirm({title:'Restored request',message:'Only a new request should run'}).then(value=>window.hostResult=value);true");
+  await until(()=>evaluate("!!document.querySelector('dialog[open]')"),"restored preview request");
+  await evaluate("[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Confirm').click()");
+  await until(()=>app("window.hostResult?.confirmed===true"),"restored preview confirmation");
+  pass("Cached-page lifecycle events cancel old preview requests and admit new requests");
+
+  // Simulate delayed browser speech callbacks; this tests ownership and stop
+  // controls, not voice availability, audible playback or language quality.
+  await evaluate(`window.previewOriginalSpeech=Object.getOwnPropertyDescriptor(window,'speechSynthesis');
+    window.previewPlaybacks=[];window.previewSpeechCancellations=0;
+    Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
+      getVoices:()=>[],speak:utterance=>window.previewPlaybacks.push({utterance,end:utterance.onend,error:utterance.onerror}),
+      cancel:()=>window.previewSpeechCancellations++}});true`);
+  // Native SpeechSynthesisUtterance.voice accepts only actual voice objects.
+  // Use a test utterance alongside the simulated device voice.
+  await evaluate(`window.previewOriginalUtterance=window.SpeechSynthesisUtterance;
+    window.SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
+    speechSynthesis.getVoices=()=>[{localService:true,lang:'en-US'}];true`);
+  try {
+    for (let index=0;index<2;index++) {
+      await app("window.hostResult=undefined;cove.speech.speak({text:'Simulated playback state test',language:'en-US'}).then(value=>window.hostResult=value);true");
+      await until(()=>evaluate("[...document.querySelectorAll('dialog[open] button')].some(button=>button.textContent==='Start reading')"),"preview speech review");
+      await evaluate("[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Start reading').click()");
+      await until(()=>app("window.hostResult?.started===true"),"simulated preview playback");
+      if(index===0) await app("cove.speech.stop()");
+    }
+    await evaluate("window.previewPlaybacks[0].error();window.previewPlaybacks[0].end();true");
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent==='Stop App reading').hidden"),false);
+    assert.equal(await evaluate("window.previewSpeechCancellations"),1);
+    await evaluate("document.getElementById('status').textContent='SIMULATED speech lifecycle: late callbacks did not hide the current Stop control.'");
+    await mkdir(".artifacts/browser-preview-review",{recursive:true});
+    const speechScreen=await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+    await writeFile(".artifacts/browser-preview-review/simulated-speech-lifecycle.png",Buffer.from(speechScreen.data,"base64"));
+    await evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent==='Stop App reading').click()");
+    assert.equal(await evaluate("window.previewSpeechCancellations"),2);
+  } finally {
+    await evaluate(`if(window.previewOriginalSpeech)Object.defineProperty(window,'speechSynthesis',window.previewOriginalSpeech);else delete window.speechSynthesis;
+      window.SpeechSynthesisUtterance=window.previewOriginalUtterance;
+      delete window.previewOriginalSpeech;delete window.previewOriginalUtterance;delete window.previewPlaybacks;delete window.previewSpeechCancellations;true`);
+  }
+  pass("Simulated delayed speech callbacks preserve the new playback stop control");
   await app("document.getElementById('ai').click()");
   await until(()=>app("document.getElementById('status').textContent.includes('AI is disabled')"), "disabled AI feedback");
   assert.equal(await evaluate("document.getElementById('review').open"),false);

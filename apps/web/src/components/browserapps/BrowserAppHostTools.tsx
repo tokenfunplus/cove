@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
-import { parseHostTool, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
+import { parseHostTool, prepareLocalVoice, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
 
 type Pending = {
   request: HostToolRequest;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  busy?: boolean;
 };
 let dialogOwner: symbol | undefined;
 
@@ -18,7 +19,6 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   const pending = useRef<Pending | undefined>(undefined);
   const alive = useRef(false);
   const epoch = useRef(0);
-  const executing = useRef(false);
   const lastToast = useRef(-Infinity);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [dialog, setDialog] = useState<HostToolRequest>();
@@ -32,13 +32,15 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     pending.current = undefined;
     clearTimeout(item.timer);
     if (dialogOwner === owner.current) dialogOwner = undefined;
-    executing.current = false;
     setDialog(undefined); setError("");
     if (failure) item.reject(failure); else item.resolve(value);
   }
   useEffect(() => {
-    alive.current = true; epoch.current++;
-    setDialog(undefined); setNotice(""); setReading(false); setError("");
+    const start = () => {
+      alive.current = true; epoch.current++;
+      setDialog(undefined); setNotice(""); setReading(false); setError("");
+    };
+    start();
     const stop = () => {
       alive.current = false; epoch.current++;
       const item = pending.current;
@@ -48,9 +50,18 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       stopAppSpeech(owner.current);
       clearTimeout(noticeTimer.current);
     };
-    window.addEventListener("pagehide", stop);
+    const hide = () => {
+      stop();
+      setDialog(undefined); setNotice(""); setReading(false); setError("");
+    };
+    const show = (event: PageTransitionEvent) => {
+      if (event.persisted && !alive.current) start();
+    };
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
     return () => {
-      stop(); window.removeEventListener("pagehide", stop);
+      stop(); window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", show);
     };
   }, [app.id, app.generation, app.revision, reload, surface]);
 
@@ -90,9 +101,11 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   }
   async function act(action: (request: HostToolRequest) => Promise<unknown> | unknown) {
     const item = pending.current;
-    if (!item || executing.current) return;
-    executing.current = true;
+    if (!item || item.busy) return;
+    item.busy = true;
     try {
+      if (item.request.method === "speech.speak") await prepareLocalVoice(item.request.language);
+      if (pending.current !== item) return;
       await authorize(item.request.method);
       if (pending.current !== item) return;
       const value = await action(item.request);
@@ -101,7 +114,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       if (pending.current === item) settle(value);
     } catch (failure) {
       if (pending.current === item) {
-        executing.current = false;
+        item.busy = false;
         setError(failure instanceof Error ? failure.message : "Host operation failed.");
       }
     }

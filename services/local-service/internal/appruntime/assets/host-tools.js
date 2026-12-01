@@ -2,7 +2,7 @@
 // Developer-preview presentation. Production uses the React host dialog.
 window.createCovePreviewTools = ({api, getConfig}) => {
   const methods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"];
-  let pending, disposed = false, speaking = false, speechTimer, toastTimer, lastToast = -Infinity;
+  let pending, disposed = false, playback, toastTimer, lastToast = -Infinity;
   const dialog = document.createElement("dialog"); dialog.setAttribute("aria-label", "App host request");
   const status = document.createElement("p"); status.setAttribute("role", "status");
   const stop = document.createElement("button"); stop.textContent = "Stop App reading"; stop.hidden = true;
@@ -16,10 +16,16 @@ window.createCovePreviewTools = ({api, getConfig}) => {
     if (typeof value !== "string" || !value.trim() || value.includes("\0") || bytes(value) > limit) throw new Error("Text is empty, invalid or too large.");
     return value;
   };
-  function stopSpeech() {
-    clearTimeout(speechTimer);
-    if (speaking) { speaking = false; speechSynthesis.cancel(); }
+  function clearSpeech(current) {
+    if (playback !== current) return false;
+    playback = undefined;
+    clearTimeout(current.timer);
+    current.utterance.onend = null; current.utterance.onerror = null;
     stop.hidden = true;
+    return true;
+  }
+  function stopSpeech() {
+    if (playback && clearSpeech(playback)) speechSynthesis.cancel();
   }
   stop.onclick = stopSpeech;
   function settle(value, error) {
@@ -32,6 +38,24 @@ window.createCovePreviewTools = ({api, getConfig}) => {
     if (disposed) throw new Error("App preview closed.");
     await api("/api/rpc", {method, generation: getConfig().generation});
     if (disposed) throw new Error("App preview changed.");
+  }
+  function localVoice(language) {
+    const voices = window.speechSynthesis?.getVoices().filter(voice => voice.localService) ?? [];
+    const requested = language.toLowerCase();
+    return voices.find(voice => voice.lang.toLowerCase() === requested) ?? voices.find(voice => voice.lang.toLowerCase().split("-")[0] === requested.split("-")[0]);
+  }
+  async function prepareVoice(language) {
+    if (!("speechSynthesis" in window) || localVoice(language)) return;
+    const synthesis = window.speechSynthesis;
+    await new Promise(resolve => {
+      const finish = () => {
+        clearInterval(poll); clearTimeout(timeout);
+        synthesis.removeEventListener("voiceschanged", check); resolve();
+      };
+      const check = () => { if (localVoice(language)) finish(); };
+      const poll = setInterval(check, 100), timeout = setTimeout(finish, 3000);
+      synthesis.addEventListener("voiceschanged", check); check();
+    });
   }
   async function handle(method, params = {}) {
     if (!params || typeof params !== "object" || Array.isArray(params)) throw new Error("Invalid host parameters.");
@@ -67,7 +91,14 @@ window.createCovePreviewTools = ({api, getConfig}) => {
       async function act(effect) {
         if (pending !== item || item.busy) return;
         item.busy = true;
-        try { await authorize(method); if (pending !== item) return; const value = await effect(); if (pending !== item) return; if (method === "files.open") await authorize(method); if (pending === item) settle(value); }
+        try {
+          if (method === "speech.speak") await prepareVoice(params.language);
+          if (pending !== item) return;
+          await authorize(method); if (pending !== item) return;
+          const value = await effect(); if (pending !== item) return;
+          if (method === "files.open") await authorize(method);
+          if (pending === item) settle(value);
+        }
         catch (failure) { if (pending === item) { item.busy = false; error.textContent = failure.message; } }
       }
       if (method === "files.open") {
@@ -95,17 +126,19 @@ window.createCovePreviewTools = ({api, getConfig}) => {
             document.body.append(link); try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
             return {downloaded: true};
           }
-          if (speaking) throw new Error("Stop the current App reading first.");
-          const voices = window.speechSynthesis?.getVoices().filter(voice => voice.localService) ?? [];
-          const language = params.language.toLowerCase();
-          const voice = voices.find(voice => voice.lang.toLowerCase() === language) ?? voices.find(voice => voice.lang.toLowerCase().split("-")[0] === language.split("-")[0]);
+          if (playback) throw new Error("Stop the current App reading first.");
+          const voice = localVoice(params.language);
           if (!voice) throw new Error("No local voice for this language. Add a device voice in macOS System Settings, then reopen Cove.");
           const utterance = new SpeechSynthesisUtterance(params.text);
           utterance.voice = voice; utterance.lang = voice.lang; utterance.rate = params.rate ?? 1;
-          speaking = true; stop.hidden = false;
-          const finish = () => { if (disposed) return; clearTimeout(speechTimer); speaking = false; stop.hidden = true; };
-          utterance.onend = finish; utterance.onerror = () => { if (!disposed) status.textContent = "Device speech could not finish."; finish(); };
-          speechTimer = setTimeout(stopSpeech, 180000);
+          const current = {utterance, timer: undefined};
+          playback = current; stop.hidden = false;
+          const finish = error => {
+            if (disposed || !clearSpeech(current)) return;
+            if (error) status.textContent = "Device speech could not finish.";
+          };
+          utterance.onend = () => finish(false); utterance.onerror = () => finish(true);
+          current.timer = setTimeout(() => { if (playback === current) stopSpeech(); }, 180000);
           try { speechSynthesis.speak(utterance); } catch { stopSpeech(); throw new Error("Device speech could not start."); }
           return {started: true};
         });

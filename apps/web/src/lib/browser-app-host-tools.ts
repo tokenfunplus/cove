@@ -63,6 +63,24 @@ export function localVoice(language: string): SpeechSynthesisVoice | undefined {
   return voices.find(voice => voice.lang.toLowerCase() === requested) ??
     voices.find(voice => voice.lang.toLowerCase().split("-")[0] === requested.split("-")[0]);
 }
+// Some browsers populate device voices asynchronously on their first lookup.
+// Start discovery from the user's host button, before its final grant check.
+export async function prepareLocalVoice(language: string): Promise<void> {
+  if (!("speechSynthesis" in window) || localVoice(language)) return;
+  const synthesis = window.speechSynthesis;
+  await new Promise<void>(resolve => {
+    const finish = () => {
+      clearInterval(poll); clearTimeout(timeout);
+      synthesis.removeEventListener("voiceschanged", check);
+      resolve();
+    };
+    const check = () => { if (localVoice(language)) finish(); };
+    const poll = setInterval(check, 100);
+    const timeout = setTimeout(finish, 3000);
+    synthesis.addEventListener("voiceschanged", check);
+    check();
+  });
+}
 // A frame may stop its own speech, never another App's speech.
 let speechOwner: {owner: symbol; stop: () => void} | undefined;
 export function stopAppSpeech(owner: symbol): void {

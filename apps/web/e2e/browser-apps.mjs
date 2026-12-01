@@ -198,10 +198,65 @@ export async function runBrowserAppsAcceptance({
     await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Download file').click()");
     await waitApp("window.hostReply?.downloaded===true");
     await waitForBrowserState(async()=>readFile(join(fileDirectory,"exported.txt"),"utf8").then(text=>text==='Retained export text').catch(()=>false),"App text download did not finish");
+
+    // Hold a real file read across a settings revision; the next dialog must
+    // remain usable, and the cancelled read must never disclose its bytes.
+    await evaluate(`window.hostToolsOriginalFileRead=File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer=function(){const bytes=window.hostToolsOriginalFileRead.call(this);return new Promise(resolve=>{window.finishHostToolsFileRead=async()=>resolve(await bytes)})}`);
+    const original = await api("/api/browser-apps/instances/" + first.id);
+    async function renameCopy(name) {
+      const current = await api("/api/browser-apps/instances/" + first.id);
+      await api("/api/browser-apps/instances/" + first.id, "POST", {
+        revision: current.revision, name, enabled: current.enabled,
+        grants: current.grants, cloud: current.cloudEnabled,
+        provider: current.providerId ?? "", model: current.modelId ?? "",
+      });
+      await evaluate(`Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+        window.dispatchEvent(new Event('visibilitychange'));
+        Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
+        window.dispatchEvent(new Event('visibilitychange'));delete document.visibilityState`);
+      await waitForBrowserState(
+        () => callBrowserFunction(cdp, name => [...document.querySelectorAll('h1,h2')].some(heading => heading.textContent === name), [name]),
+        "App settings revision did not reach the visible frame",
+      );
+    }
+    try {
+      await app("window.staleFileReturned=false;window.staleFileError='';cove.files.open().then(()=>window.staleFileReturned=true,error=>window.staleFileError=error.message);true");
+      await until("!!document.querySelector('input[aria-label=\"Text file for App\"]')");
+      const {root} = await cdp("DOM.getDocument", {});
+      const {nodeId} = await cdp("DOM.querySelector", {nodeId:root.nodeId,selector:'input[aria-label="Text file for App"]'});
+      await cdp("DOM.setFileInputFiles", {nodeId,files:[filePath]});
+      await until("typeof window.finishHostToolsFileRead==='function'");
+      await renameCopy("Browser Notes revised");
+      await waitApp("window.staleFileError.includes('cancelled')");
+      await app("window.hostReply=undefined;cove.ui.confirm({title:'After settings change',message:'The replacement request remains usable.'}).then(value=>window.hostReply=value);true");
+      await until("document.querySelector('[role=dialog]')?.textContent.includes('After settings change')");
+      await snapshot("browser-app-host-after-settings-change");
+      await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Confirm').click()");
+      await waitApp("window.hostReply?.confirmed===true");
+      await evaluate("window.finishHostToolsFileRead()");
+      assert.equal(await app("window.staleFileReturned"), false);
+    } finally {
+      await evaluate("File.prototype.arrayBuffer=window.hostToolsOriginalFileRead;delete window.hostToolsOriginalFileRead;delete window.finishHostToolsFileRead");
+      await renameCopy(original.name);
+    }
   } finally {
     await cdp("Browser.setDownloadBehavior", {behavior:"default"});
     await rm(fileDirectory, {recursive:true,force:true});
   }
+  // Exercise suspension/restoration in the real browser without relying on
+  // browser-specific eligibility for the back/forward cache.
+  await app("window.cancelledHostRequest='';cove.files.save({name:'cancelled.txt',text:'Must not download'}).catch(error=>window.cancelledHostRequest=error.message);true");
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Export a text file')");
+  await evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));true");
+  await waitApp("window.cancelledHostRequest.includes('cancelled')");
+  assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
+  await app("window.hostReply=undefined;cove.ui.confirm({title:'Restored App connection',message:'A new request is available; the old download was cancelled.'}).then(value=>window.hostReply=value);true");
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Restored App connection')");
+  await snapshot("browser-app-host-restored-connection");
+  await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Confirm').click()");
+  await waitApp("window.hostReply?.confirmed===true");
+  console.log("PASS: Host requests survive revision changes and cached-page lifecycle events; cancelled file operations are not replayed.");
   await evaluate("document.documentElement.dataset.theme='dark'");
   await waitApp("document.documentElement.dataset.coveTheme==='dark'");
   await evaluate("document.documentElement.dataset.theme='light'");

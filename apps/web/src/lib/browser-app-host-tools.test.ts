@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
-import { localVoice, parseHostTool, readTextFile, speakAppText, stopAppSpeech, textFileName } from "./browser-app-host-tools";
+import { localVoice, parseHostTool, prepareLocalVoice, readTextFile, speakAppText, stopAppSpeech, textFileName } from "./browser-app-host-tools";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 test("host tools reject authority fields, active downloads and oversized or binary text", async () => {
@@ -35,4 +35,31 @@ test("speech selects local voices only, isolates owners and clears delayed work 
   synth.getVoices.mockReturnValue([remote]);
   expect(()=>speakAppText(first,request,ended)).toThrow("No local voice");
   vi.useRealTimers();
+});
+
+test("voice preparation waits for asynchronous device voices and releases its listeners and timers", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = new EventTarget();
+    let voices: SpeechSynthesisVoice[] = [];
+    const synth = {getVoices: () => voices, addEventListener: events.addEventListener.bind(events), removeEventListener: vi.fn(events.removeEventListener.bind(events))};
+    vi.stubGlobal("speechSynthesis", synth);
+    let ready = false;
+    const preparation = prepareLocalVoice("ja-JP").then(() => { ready = true; });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(ready).toBe(false);
+    voices = [{lang: "ja-JP", localService: true}] as SpeechSynthesisVoice[];
+    events.dispatchEvent(new Event("voiceschanged"));
+    await preparation;
+    expect(ready).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(synth.removeEventListener).toHaveBeenCalledWith("voiceschanged", expect.any(Function));
+
+    voices = [{lang: "ja-JP", localService: false}] as SpeechSynthesisVoice[];
+    const unavailable = prepareLocalVoice("ja-JP");
+    await vi.advanceTimersByTimeAsync(3000);
+    await unavailable;
+    expect(localVoice("ja-JP")).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
 });

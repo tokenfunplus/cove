@@ -48,6 +48,12 @@ function theme() {
 }
 addEventListener("resize", hostContext);
 addEventListener("pagehide", () => hostTools?.dispose());
+addEventListener("pageshow", event => {
+  if (event.persisted && config) {
+    hostTools?.dispose();
+    hostTools = window.createCovePreviewTools({api, getConfig: () => config});
+  }
+});
 function cancelReview() { if (review.open) review.close("cancel"); }
 function mount() {
   hostTools?.dispose();

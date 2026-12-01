@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { BrowserAppFrame } from "./BrowserAppFrame";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { useBrowserAppHostTools } from "./BrowserAppHostTools";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const app = {id:"tools", generation:1, releaseId:"release", name:"Study Notes", grants:["files.open","files.save","speech.speak"],manifest:{entry:"index.html",capabilities:["files.open","files.save","speech.speak"]}} as BrowserApp;
@@ -77,4 +78,85 @@ test("speech starts only from the host button and is stopped when the App closes
   await waitFor(()=>expect(reply).toHaveBeenCalledWith(expect.objectContaining({value:{started:true}}),window.location.origin));
   expect(synth.speak).toHaveBeenCalledTimes(1);
   view.unmount(); expect(synth.cancel).toHaveBeenCalledTimes(1);
+});
+
+let handle: ReturnType<typeof useBrowserAppHostTools>["handle"];
+function HostTools({app: current}: {app: BrowserApp}) {
+  const tools = useBrowserAppHostTools(current, 0, "page");
+  handle = tools.handle;
+  return tools.view;
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return {promise, resolve};
+}
+
+test("revision changes release old request locks without letting late work unlock new requests", async () => {
+  const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const view = render(<HostTools app={app} />);
+  let first!: Promise<unknown>;
+  await act(async () => {
+    first = handle("ui.confirm", {title: "First", message: "Old revision"}).catch(error => error.message);
+  });
+  const oldAuthorization = deferred<unknown>();
+  authorize.mockImplementationOnce(() => oldAuthorization.promise);
+  fireEvent.click(view.getByRole("button", {name: /^Confirm$/}));
+  expect(authorize).toHaveBeenCalledTimes(2);
+  view.rerender(<HostTools app={{...app, revision: 2}} />);
+  expect(await first).toContain("cancelled");
+
+  let second!: Promise<unknown>;
+  await act(async () => {
+    second = handle("ui.confirm", {title: "Second", message: "Current revision"});
+  });
+  const newAuthorization = deferred<unknown>();
+  authorize.mockImplementationOnce(() => newAuthorization.promise);
+  fireEvent.click(view.getByRole("button", {name: /^Confirm$/}));
+  expect(authorize).toHaveBeenCalledTimes(4);
+  await act(async () => oldAuthorization.resolve({ok: true}));
+  fireEvent.click(view.getByRole("button", {name: /^Confirm$/}));
+  expect(authorize).toHaveBeenCalledTimes(4);
+  await act(async () => newAuthorization.resolve({ok: true}));
+  expect(await second).toEqual({confirmed: true});
+});
+
+test("cached page restoration admits new requests without replaying cancelled dialogs", async () => {
+  const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const view = render(<HostTools app={app} />);
+  let pending!: Promise<unknown>;
+  await act(async () => {
+    pending = handle("files.save", {name: "notes.txt", text: "Private notes"}).catch(error => error.message);
+  });
+  act(() => window.dispatchEvent(new PageTransitionEvent("pagehide", {persisted: true})));
+  expect(await pending).toContain("cancelled");
+  expect(view.queryByRole("dialog")).toBeNull();
+  await expect(handle("ui.toast", {message: "Hidden"})).rejects.toThrow("App closed");
+  act(() => window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true})));
+  expect(authorize).toHaveBeenCalledTimes(1);
+  expect(view.queryByRole("dialog")).toBeNull();
+  let resumed!: Promise<unknown>;
+  await act(async () => {
+    resumed = handle("ui.confirm", {title: "Restored", message: "New request"});
+  });
+  fireEvent.click(view.getByRole("button", {name: /^Confirm$/}));
+  await act(async () => { expect(await resumed).toEqual({confirmed: true}); });
+});
+
+test("a voice list arriving after the App changes cannot reopen a stale speech review", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const voices = new EventTarget();
+  const getVoices = vi.fn(() => [] as SpeechSynthesisVoice[]);
+  vi.stubGlobal("speechSynthesis", {getVoices, addEventListener: voices.addEventListener.bind(voices), removeEventListener: voices.removeEventListener.bind(voices)});
+  const view = render(<HostTools app={app} />);
+  let result!: Promise<unknown>;
+  await act(async () => {
+    result = handle("speech.speak", {text: "Test speech", language: "ja-JP"}).catch(error => error.message);
+  });
+  fireEvent.click(view.getByRole("button", {name: "Start reading"}));
+  view.rerender(<HostTools app={{...app, revision: 2}} />);
+  getVoices.mockReturnValue([{lang: "ja-JP", localService: true}] as SpeechSynthesisVoice[]);
+  await act(async () => voices.dispatchEvent(new Event("voiceschanged")));
+  expect(await result).toContain("cancelled");
+  expect(view.queryByRole("dialog")).toBeNull();
 });

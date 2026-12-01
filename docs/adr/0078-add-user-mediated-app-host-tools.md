@@ -25,10 +25,17 @@ the App. Export acknowledges browser download initiation, not durable disk savin
 Speech uses the trusted host's Web Speech API and only voices the browser marks
 as local. There is no automatic remote voice fallback, provider call or model
 download. Missing language support is actionable. This is distinct from Cove's
-existing managed speech-model pipeline, which remains unchanged. Speech has an
+existing managed speech-model pipeline, which remains unchanged. The user's host
+button initiates device voice discovery, with a wait of up to three seconds for
+asynchronous initialization before the final grant check and playback. Speech has an
 explicit host stop control, is exclusive between App frames in one surface and
 stops on frame disposal or navigation. It is not background playback. The speak
 response means playback was started, not that the complete text was spoken.
+
+Navigation cancels pending host requests and stops speech. Restoring a cached
+page admits new requests without replaying cancelled operations. Execution state
+belongs to each request, and speech callbacks belong to each playback, so late
+work cannot change the state of a replacement request or playback.
 
 SDK 1.2 adds these optional methods. Public author guidance uses supports()
 and keeps released-host documentation separate from the development preview.
