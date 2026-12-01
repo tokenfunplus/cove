@@ -25,7 +25,7 @@ test("starter validates whitespace, bounds Chat results and preserves edits duri
  await assert.rejects(actions.get("notes.add")({text:"   "}),/Enter a note/);
  assert.equal(writeCount,0);
  const selected=await actions.get("notes.list")();
- assert(Buffer.byteLength(JSON.stringify(selected))<=60*1024);
+ assert(Buffer.byteLength(JSON.stringify(selected))<=15*1024);
  assert(selected.items.length>0&&selected.items.length<16);
  document.getElementById("text").value="Note A";
  const saving=document.getElementById("save").onclick();

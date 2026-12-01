@@ -176,7 +176,7 @@ point, not the required appearance for every App.
       const items = [];
       for (const note of await listNotes()) {
         const item = {label:note.text.slice(0,70),content:note.text};
-        if (new TextEncoder().encode(JSON.stringify({items:[...items,item]})).length > 60*1024) break;
+        if (new TextEncoder().encode(JSON.stringify({items:[...items,item]})).length > 15*1024) break;
         items.push(item);
       }
       return {items};
