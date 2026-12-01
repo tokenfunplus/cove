@@ -108,6 +108,11 @@ func run(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		keyInfo, err := keyFile.Stat()
+		if err != nil {
+			keyFile.Close()
+			return err
+		}
 		raw, err := io.ReadAll(io.LimitReader(keyFile, 1024))
 		keyFile.Close()
 		if err != nil {
@@ -117,7 +122,7 @@ func run(args []string, out io.Writer) error {
 		if err != nil {
 			return errors.New("invalid signing key")
 		}
-		pkg, err := appruntime.LoadDirectory(src)
+		pkg, err := appruntime.LoadDirectory(src, keyInfo)
 		if err != nil {
 			return err
 		}

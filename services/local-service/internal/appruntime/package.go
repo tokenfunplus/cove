@@ -88,7 +88,8 @@ func decodeStrict(raw []byte, target any) error {
 
 // LoadDirectory takes an immutable in-memory snapshot. It does not serve files
 // from a mutable author directory or follow symlinks into the user's machine.
-func LoadDirectory(root string) (*Package, error) {
+// Excluded files are rejected by identity, including hard links and path aliases.
+func LoadDirectory(root string, excludedFiles ...os.FileInfo) (*Package, error) {
 	absolute, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -138,6 +139,17 @@ func LoadDirectory(root string) (*Package, error) {
 		fileHandle, err := os.Open(file)
 		if err != nil {
 			return err
+		}
+		openedInfo, err := fileHandle.Stat()
+		if err != nil {
+			fileHandle.Close()
+			return err
+		}
+		for _, excluded := range excludedFiles {
+			if os.SameFile(openedInfo, excluded) {
+				fileHandle.Close()
+				return fmt.Errorf("app resource %q refers to an excluded file. You must keep signing keys outside the source directory", name)
+			}
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(fileHandle, int64(maxPackageBytes-total)+1))
 		closeErr := fileHandle.Close()
