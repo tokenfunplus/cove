@@ -72,6 +72,7 @@ type Props = {
   quickPanelModelControl?: ReactNode;
   connectionReady?: boolean;
   attachmentDraft?: AttachmentDraftState;
+  imageTargetWarning?: string;
   view: ConversationView;
   copy: ApplicationCopy;
   activeModelSet: ActiveModelSet;
@@ -97,6 +98,7 @@ export function ChatComposer({
   quickPanelModelControl,
   connectionReady = true,
   attachmentDraft,
+  imageTargetWarning,
   view,
   copy,
   activeModelSet,
@@ -216,9 +218,6 @@ export function ChatComposer({
       (target) =>
         profiles.find((p) => p.id === target.providerId)?.kind === "local",
     );
-  const unsupportedImageTarget = attachmentDraft?.hasImage && activeModelSet.some(target =>
-    profiles.some(profile => profile.id === target.providerId && profile.kind !== "openai_compatible"),
-  );
   const executionNotice = allLocal
     ? "The selected models process your question and context on this Mac. Experimental local model: check facts, code, and citations."
     : "Your question, selected history, project context, attached images, and source text go to the listed Providers.";
@@ -241,7 +240,7 @@ export function ChatComposer({
   const canSend =
     connectionReady &&
     !localMismatch &&
-    !unsupportedImageTarget &&
+    !imageTargetWarning &&
     (!selectedApp || appTargetAllowed) &&
     !navigationBusy &&
     !attachmentDraft?.invalid &&
@@ -788,9 +787,9 @@ export function ChatComposer({
           </div>
         )
       )}
-      {unsupportedImageTarget && (
+      {imageTargetWarning && (
         <p role="alert" className="mt-1 text-xs text-destructive">
-          Choose an OpenAI-compatible model that accepts images, or remove the image to send only the text.
+          {imageTargetWarning}
         </p>
       )}
       <p

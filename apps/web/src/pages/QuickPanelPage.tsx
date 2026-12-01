@@ -293,6 +293,7 @@ export function QuickPanelPage() {
         view={conversationView ?? emptyConversation}
         copy={copy}
         attachmentDraft={workspace.attachmentDraft}
+        imageTargetWarning={workspace.imageTargetWarning}
         execution={{
           localOnly: workspace.localOnly,
           setLocalOnly: workspace.setLocalOnly,

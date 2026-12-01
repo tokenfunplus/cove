@@ -296,6 +296,7 @@ export function useChatWorkspace({
     }
     if (
       (!body.trim() && !attachmentDraft.hasImage) ||
+      generationCommands.imageTargetWarning ||
       selectionStatus !== "ready" ||
       !attachmentDraft.validateAttachments()
     )

@@ -2412,6 +2412,29 @@ test("Quick Panel rejects malformed screenshot imports without applying their te
   expect(transport.previewAttachment).not.toHaveBeenCalled();
 });
 
+test("Quick Panel blocks a PNG for a mixed vision and text-only comparison until the image is removed", async () => {
+  configureWorkspace(2);
+  vi.mocked(transport.getProviderCatalog).mockResolvedValue({
+    models: fixture.models,
+    model_metadata: [
+      { id: "model-one", privacy_mode: "incognito", verifiable: false, capabilities: ["image_input"] },
+      { id: "model-two", privacy_mode: "incognito", verifiable: false, capabilities: ["text_input", "image_output"] },
+    ],
+  });
+  const { deliver, composer, send, user } = openCapturePanel();
+  deliver("Recognized words");
+  await screen.findByRole("button", { name: "Preview image" });
+  expect(await screen.findByText(/Choose an OpenAI-compatible model that accepts images/)).toBeTruthy();
+  expect(send.disabled).toBe(true);
+  await user.click(composer);
+  await user.keyboard("{Enter}");
+  expect(transport.createConversation).not.toHaveBeenCalled();
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Remove attachment: Screenshot.png" }));
+  expect(composer.value).toBe("Recognized words");
+  await waitFor(() => expect(send.disabled).toBe(false));
+});
+
 test("Quick Panel stages macOS selections during generation and can start a separate draft", async () => {
   const postMessage = vi.fn();
   vi.stubGlobal("webkit", { messageHandlers: { coveQuickPanel: { postMessage } } });

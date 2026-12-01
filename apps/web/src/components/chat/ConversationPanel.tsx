@@ -73,6 +73,7 @@ export function ConversationPanel({
   connectionReady = true,
   composerId,
   attachmentDraft,
+  imageTargetWarning,
   view,
   copy = englishConversationCopy,
   isLoading = false,
@@ -110,6 +111,7 @@ export function ConversationPanel({
   quickPanelModelControl?: ReactNode;
   connectionReady?: boolean;
   attachmentDraft?: AttachmentDraft;
+  imageTargetWarning?: string;
   view: ConversationView | undefined;
   copy?: ApplicationCopy;
   composerId?: string;
@@ -1169,6 +1171,7 @@ export function ConversationPanel({
                 quickPanelModelControl={quickPanelModelControl}
                 connectionReady={connectionReady}
                 attachmentDraft={attachmentDraft}
+                imageTargetWarning={imageTargetWarning}
                 view={view}
                 copy={copy}
                 activeModelSet={activeModelSet}

@@ -17,6 +17,7 @@ import {
 import {
   inferenceModeForSnapshot,
   modelMetadataForTarget,
+  targetsAllowImages,
   type ModelCatalogs,
   type ProviderSelectionStatus,
 } from "@/components/providers/model-selection";
@@ -121,6 +122,11 @@ export function useGenerationCommands({
     loadConversations: getConversations,
   } = useConversationCache();
   const { loadBatch: getGenerationBatch } = useGenerationCache();
+  function imageTargetWarning(targets: ActiveModelSet) {
+    if (attachmentDraft.hasImage && !targetsAllowImages(targets, providerProfiles, catalogs)) {
+      return "Choose an OpenAI-compatible model that accepts images, or remove the image to send only the text.";
+    }
+  }
 
   async function handleSend(override?: {
     miniApp?: import("@cove/api-contract").MiniAppTurnScope;
@@ -165,6 +171,13 @@ export function useGenerationCommands({
       override?.onFailure?.(
         isSending ? copy.generationPending : copy.selectModel,
       );
+      return;
+    }
+    // Card actions and prompt edits do not submit attachments from the current draft.
+    const imageWarning = !override?.interaction && !override?.editOfBatchId && imageTargetWarning(selectedTargets);
+    if (imageWarning) {
+      setFeedback(imageWarning);
+      override?.onFailure?.(imageWarning);
       return;
     }
     if (
@@ -656,6 +669,7 @@ export function useGenerationCommands({
   }
 
   return {
+    imageTargetWarning: imageTargetWarning(activeModelSet),
     handleSend,
     handleCancel,
     handleCancelTarget,
