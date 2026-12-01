@@ -405,29 +405,6 @@ export async function runBrowserAppsAcceptance({
     "!!document.querySelector('.app-side-panel') && !!document.querySelector('#generation-input') && !location.search.includes('app=')",
   );
   await snapshot("browser-app-projects-entry-fixed");
-  // A fresh workspace must finish restoring history before binding the App.
-  await loadPage("Page.navigate", { url: origin + "/apps/" + first.id });
-  await loadPage("Page.reload");
-  await waitApp("document.getElementById('state').textContent.includes('A saved note')");
-  await evaluate(
-    "[...document.querySelectorAll('button')].find(button=>button.textContent==='Use in Chat').click()",
-  );
-  await until(
-    "!!document.querySelector('.app-side-panel') && document.querySelector('.answer-tools-main')?.textContent.includes('Discuss my selected App note') && !location.search.includes('app=')",
-  );
-  await waitApp("document.getElementById('state').textContent.includes('A saved note')");
-  assert.equal(
-    await app("cove.chat.addToDraft('Cold App handoff').then(()=>true,error=>error.message)"),
-    true,
-    "Cold Use in Chat must bind the restored conversation, not a temporary new draft",
-  );
-  await until("document.querySelector('#generation-input')?.value.includes('Cold App handoff')");
-  await snapshot("browser-app-cold-chat-draft-fixed");
-  await callBrowserFunction(cdp, () => {
-    const input = document.querySelector("#generation-input");
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
   await click('[aria-label="Close app panel"]');
   await evaluate(
     "[...document.querySelectorAll('.answer-tools-main button')].find(button=>button.textContent==='Ask about this').click()",
@@ -499,6 +476,36 @@ export async function runBrowserAppsAcceptance({
   );
   await snapshot("browser-app-side-conversation-context-fixed");
   await click('[aria-label="Close answer tools"]');
+  const beforeColdHandoff = await api("/api/conversations");
+  // A fresh workspace must finish restoring history before binding the App.
+  await loadPage("Page.navigate", { url: origin + "/apps/" + first.id });
+  await loadPage("Page.reload");
+  await waitApp("document.getElementById('state').textContent.includes('A saved note')");
+  await evaluate(
+    "[...document.querySelectorAll('button')].find(button=>button.textContent==='Use in Chat').click()",
+  );
+  await until(
+    "!!document.querySelector('.app-side-panel') && [...document.querySelectorAll('.answer-tools-main button')].some(button=>button.textContent==='Ask about this') && !location.search.includes('app=')",
+  );
+  await waitApp("document.getElementById('state').textContent.includes('A saved note')");
+  assert.equal(
+    await app("cove.chat.addToDraft('Cold App handoff').then(()=>true,error=>error.message)"),
+    true,
+    "Cold Use in Chat must bind the restored conversation, not a temporary new draft",
+  );
+  await until("document.querySelector('#generation-input')?.value.includes('Cold App handoff')");
+  assert.deepEqual(
+    (await api("/api/conversations")).map(row => row.id).sort(),
+    beforeColdHandoff.map(row => row.id).sort(),
+    "Cold handoff must retain the answered conversation without creating another",
+  );
+  await snapshot("browser-app-cold-chat-draft-fixed");
+  await callBrowserFunction(cdp, () => {
+    const input = document.querySelector("#generation-input");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click('[aria-label="Close app panel"]');
   // Optional public packages: the same verified downloads served by CoveWeb.
   if (process.env.COVE_BROWSER_PUBLIC_APPS) {
     for (const [publisher, name, action, input] of [

@@ -176,7 +176,7 @@ point, not the required appearance for every App.
       const items = [];
       for (const note of await listNotes()) {
         const item = {label:note.text.slice(0,70),content:note.text};
-        if (new TextEncoder().encode(JSON.stringify({items:[...items,item]})).length > 15*1024) break;
+        if (new TextEncoder().encode(JSON.stringify({items:[...items,item]})).length > 60*1024) break;
         items.push(item);
       }
       return {items};
@@ -337,7 +337,9 @@ when the user clicks **Load records for review** in the visible App panel.
 Do not mutate data in a context action. This is an author contract; Cove does
 not claim to enforce SQL read-only mode for arbitrary action JavaScript.
 Return at most 100 selectable `{label, detail?, content}` items, or text. Users
-choose what to include. The final selection is limited to 16 KiB of JSON; with
+choose what to include. Candidate results may use the action's 64 KiB budget;
+the starter leaves headroom with 60 KiB. This is separate from the final
+selection, which is limited to 16 KiB of JSON; with
 metadata the reference is limited to 32 KiB. Trim the *candidate set* with
 pagination; never silently truncate a selected record. Ordinary attachment limits
 still apply (four sources per turn and at most 4,000 extracted lines per source).
