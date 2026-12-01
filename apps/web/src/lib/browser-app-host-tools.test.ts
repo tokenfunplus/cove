@@ -16,25 +16,64 @@ test("host tools reject authority fields, active downloads and oversized or bina
   await expect(readTextFile(file([0]))).rejects.toThrow("Binary");
 });
 
-test("speech selects local voices only, isolates owners and clears delayed work on stop", () => {
+test("UTF-8 import preserves a leading byte order mark", async () => {
+  const bytes = Uint8Array.from([0xef, 0xbb, 0xbf, 0x61, 0x2c, 0x62]);
+  const file = {name: "table.csv", size: bytes.length, arrayBuffer: async () => bytes.buffer} as File;
+  expect(await readTextFile(file)).toEqual({name: "table.csv", text: "\uFEFFa,b"});
+});
+
+test("speech selects local voices and isolates stopped playback callbacks from its replacement", async () => {
   vi.useFakeTimers();
-  const remote = {lang:"ja-JP",localService:false};
-  const local = {lang:"ja-JP",localService:true};
-  const synth = {getVoices:vi.fn(()=>[remote,local]),speak:vi.fn(),cancel:vi.fn()};
-  vi.stubGlobal("speechSynthesis", synth);
-  vi.stubGlobal("SpeechSynthesisUtterance", class {constructor(public text: string) {}});
-  expect(localVoice("ja-JP")).toBe(local);
-  const first=Symbol(),second=Symbol(), ended=vi.fn();
-  const request={method:"speech.speak",text:"\u3053\u3093\u306b\u3061\u306f",language:"ja-JP",rate:1} as const;
-  speakAppText(first,request,ended);
-  expect(synth.speak.mock.calls[0][0]).toMatchObject({voice:local});
-  expect(()=>speakAppText(second,request,vi.fn())).toThrow("Another App");
-  stopAppSpeech(second); expect(synth.cancel).not.toHaveBeenCalled();
-  stopAppSpeech(first); expect(synth.cancel).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(180001); expect(ended).not.toHaveBeenCalled();
-  synth.getVoices.mockReturnValue([remote]);
-  expect(()=>speakAppText(first,request,ended)).toThrow("No local voice");
-  vi.useRealTimers();
+  const owner = Symbol();
+  try {
+    const remote = {lang: "ja-JP", localService: false};
+    const local = {lang: "ja-JP", localService: true};
+    const synth = {
+      getVoices: vi.fn(() => [remote, local]),
+      speak: vi.fn<(utterance: SpeechSynthesisUtterance) => void>(),
+      cancel: vi.fn(),
+    };
+    vi.stubGlobal("speechSynthesis", synth);
+    vi.stubGlobal("SpeechSynthesisUtterance", class {});
+    expect(localVoice("ja-JP")).toBe(local);
+    const other = Symbol();
+    const ended = vi.fn();
+    const request = {method: "speech.speak", text: "\u3053\u3093\u306b\u3061\u306f", language: "ja-JP", rate: 1} as const;
+    const start = speakAppText(owner, request, ended);
+    const utterance = synth.speak.mock.calls[0][0];
+    expect(utterance).toMatchObject({voice: local});
+    const staleStart = utterance.onstart;
+    const staleError = utterance.onerror;
+    expect(() => speakAppText(other, request, vi.fn())).toThrow("Another App");
+    stopAppSpeech(other);
+    expect(synth.cancel).not.toHaveBeenCalled();
+    const stopped = expect(start).rejects.toThrow("stopped before it started");
+    stopAppSpeech(owner);
+    await stopped;
+    expect(synth.cancel).toHaveBeenCalledTimes(1);
+
+    const replacement = speakAppText(owner, request, ended);
+    const replacementUtterance = synth.speak.mock.calls[1][0];
+    staleStart?.call(utterance, new Event("start") as SpeechSynthesisEvent);
+    staleError?.call(utterance, new Event("error") as SpeechSynthesisErrorEvent);
+    replacementUtterance.onstart?.(new Event("start") as SpeechSynthesisEvent);
+    await replacement;
+    stopAppSpeech(owner);
+    expect(synth.cancel).toHaveBeenCalledTimes(2);
+    expect(ended).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const timeout = expect(speakAppText(owner, request, ended)).rejects.toThrow("did not start in time");
+    await vi.advanceTimersByTimeAsync(10000);
+    await timeout;
+    expect(synth.cancel).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+    synth.getVoices.mockReturnValue([remote]);
+    expect(() => speakAppText(owner, request, ended)).toThrow("No local voice");
+  } finally {
+    stopAppSpeech(owner);
+    vi.useRealTimers();
+  }
 });
 
 test("voice preparation waits for asynchronous device voices and releases its listeners and timers", async () => {
@@ -60,6 +99,12 @@ test("voice preparation waits for asynchronous device voices and releases its li
     await vi.advanceTimersByTimeAsync(3000);
     await unavailable;
     expect(localVoice("ja-JP")).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const controller = new AbortController();
+    const cancelled = prepareLocalVoice("ja-JP", controller.signal);
+    controller.abort();
+    await cancelled;
     expect(vi.getTimerCount()).toBe(0);
   } finally { vi.useRealTimers(); }
 });

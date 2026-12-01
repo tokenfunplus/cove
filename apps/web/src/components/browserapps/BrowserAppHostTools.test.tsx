@@ -67,7 +67,7 @@ test("file selection does not disclose bytes if access is revoked during the rea
 
 test("speech starts only from the host button and is stopped when the App closes", async () => {
   vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
-  const synth={getVoices:()=>[{lang:"ja-JP",localService:true}],speak:vi.fn(),cancel:vi.fn()};
+  const synth={getVoices:()=>[{lang:"ja-JP",localService:true}],speak:vi.fn<(utterance: SpeechSynthesisUtterance) => void>(),cancel:vi.fn()};
   vi.stubGlobal("speechSynthesis",synth);
   vi.stubGlobal("SpeechSynthesisUtterance",class {constructor(public text:string){}});
   const view=render(<BrowserAppFrame app={app} attach={vi.fn()} />);
@@ -75,8 +75,13 @@ test("speech starts only from the host button and is stopped when the App closes
   await view.findByText("Read aloud on this device");
   expect(synth.speak).not.toHaveBeenCalled();
   fireEvent.click(view.getByRole("button",{name:"Start reading"}));
+  await waitFor(() => expect(synth.speak).toHaveBeenCalledTimes(1));
+  expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response"}), expect.anything());
+  expect(view.queryByRole("button", {name: "Stop reading"})).toBeNull();
+  const [[utterance]] = synth.speak.mock.calls;
+  await act(async () => utterance.onstart?.(new Event("start") as SpeechSynthesisEvent));
   await waitFor(()=>expect(reply).toHaveBeenCalledWith(expect.objectContaining({value:{started:true}}),window.location.origin));
-  expect(synth.speak).toHaveBeenCalledTimes(1);
+  expect(view.getByRole("button", {name: "Stop reading"})).toBeTruthy();
   view.unmount(); expect(synth.cancel).toHaveBeenCalledTimes(1);
 });
 
@@ -159,4 +164,38 @@ test("a voice list arriving after the App changes cannot reopen a stale speech r
   await act(async () => voices.dispatchEvent(new Event("voiceschanged")));
   expect(await result).toContain("cancelled");
   expect(view.queryByRole("dialog")).toBeNull();
+});
+
+test.each(["cancel", "stop", "error"] as const)("speech cleanup handles %s before native start", async action => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const synth = {
+    getVoices: () => [{lang: "ja-JP", localService: true}],
+    speak: vi.fn<(utterance: SpeechSynthesisUtterance) => void>(),
+    cancel: vi.fn(),
+  };
+  vi.stubGlobal("speechSynthesis", synth);
+  vi.stubGlobal("SpeechSynthesisUtterance", class {});
+  const view = render(<HostTools app={app} />);
+  let result!: Promise<unknown>;
+  await act(async () => {
+    result = handle("speech.speak", {text: "Test speech", language: "ja-JP"}).catch(error => error.message);
+  });
+  fireEvent.click(view.getByRole("button", {name: "Start reading"}));
+  await waitFor(() => expect(synth.speak).toHaveBeenCalledTimes(1));
+  const [[utterance]] = synth.speak.mock.calls;
+  if (action === "cancel") {
+    fireEvent.click(view.getByRole("button", {name: "Cancel"}));
+    expect(await result).toEqual({started: false});
+  } else if (action === "stop") {
+    await act(async () => { await handle("speech.stop", {}); });
+    expect(await result).toContain("stopped before it started");
+  } else {
+    await act(async () => utterance.onerror?.(new Event("error") as SpeechSynthesisErrorEvent));
+    expect(await result).toContain("could not start");
+    expect(view.getByRole("status").textContent).toContain("could not start");
+  }
+  expect(synth.cancel).toHaveBeenCalledTimes(action === "error" ? 0 : 1);
+  expect(utterance.onstart).toBeNull();
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.queryByRole("button", {name: "Stop reading"})).toBeNull();
 });

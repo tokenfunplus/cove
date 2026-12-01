@@ -72,12 +72,122 @@ async function fixture() {
   };
 }
 
-async function startSpeech(f, tools) {
+function requestSpeech(f, tools) {
   const result = tools.handle("speech.speak", {text: "Test speech", language: "en-US"});
-  await flush();
-  f.dialog().children.find(node => node.textContent === "Start reading").onclick();
+  return {
+    result,
+    async approve() {
+      await flush();
+      f.dialog().children.find(node => node.textContent === "Start reading").onclick();
+      await flush();
+    },
+  };
+}
+
+async function startSpeech(f, tools) {
+  const {result, approve} = requestSpeech(f, tools);
+  await approve();
+  f.utterances.at(-1).onstart();
   assert.equal((await result).started, true);
 }
+
+test("preview acknowledges speech only after the device starts", async () => {
+  const f = await fixture(), tools = f.create();
+  try {
+    const first = requestSpeech(f, tools);
+    const rejected = assert.rejects(first.result, /could not start/);
+    await first.approve();
+    assert.equal(f.dialog().open, true);
+    assert.equal(f.stop().hidden, true);
+    f.utterances[0].onerror();
+    await rejected;
+    assert.equal(f.dialog().open, false);
+    assert.equal(f.timers.size, 0);
+
+    await startSpeech(f, tools);
+    assert.equal(f.stop().hidden, false);
+    f.utterances[1].onend();
+    assert.equal(f.stop().hidden, true);
+  } finally { tools.dispose(); }
+});
+
+test("preview stops an utterance that times out before native start", async () => {
+  const f = await fixture(), tools = f.create();
+  try {
+    const first = requestSpeech(f, tools);
+    const rejected = assert.rejects(first.result, /did not start/);
+    await first.approve();
+    const obsoleteStart = f.utterances[0].onstart;
+    [...f.timers.values()].find(timer => timer.ms === 10000).fn();
+    await rejected;
+    assert.equal(f.cancellations(), 1);
+
+    const second = requestSpeech(f, tools);
+    await second.approve();
+    obsoleteStart();
+    assert.equal(f.dialog().open, true);
+    assert.equal(f.stop().hidden, true);
+    f.utterances[1].onstart();
+    assert.equal((await second.result).started, true);
+  } finally { tools.dispose(); }
+});
+
+test("preview rejects a queued utterance when the App stops it", async () => {
+  const f = await fixture(), tools = f.create();
+  try {
+    const {result, approve} = requestSpeech(f, tools);
+    const rejected = assert.rejects(result, /stopped before playback started/);
+    await approve();
+    assert.equal((await tools.handle("speech.stop")).stopped, true);
+    await rejected;
+    assert.equal(f.cancellations(), 1);
+    assert.equal(f.timers.size, 0);
+  } finally { tools.dispose(); }
+});
+
+test("preview stops approved speech while waiting for device voices", async () => {
+  const f = await fixture(), tools = f.create();
+  try {
+    f.setVoices([]);
+    const {result, approve} = requestSpeech(f, tools);
+    const rejected = assert.rejects(result, /stopped before playback started/);
+    await approve();
+    assert.equal((await tools.handle("speech.stop")).stopped, true);
+    await rejected;
+    f.setVoices([{localService: true, lang: "en-US"}]);
+    await flush();
+    assert.equal(f.utterances.length, 0);
+    assert.equal(f.timers.size, 0);
+  } finally { tools.dispose(); }
+});
+
+test("preview cancels queued speech on disposal", async () => {
+  const f = await fixture(), tools = f.create();
+  const {result, approve} = requestSpeech(f, tools);
+  const rejected = assert.rejects(result, /cancelled/);
+  await approve();
+  const obsoleteStart = f.utterances[0].onstart;
+  tools.dispose();
+  await rejected;
+  obsoleteStart();
+  assert.equal(f.cancellations(), 1);
+  assert.equal(f.timers.size, 0);
+});
+
+test("preview cancels voice discovery when the App closes", async () => {
+  const f = await fixture(), tools = f.create();
+  f.setVoices([]);
+  const {result, approve} = requestSpeech(f, tools);
+  const rejected = assert.rejects(result, /cancelled/);
+  await approve();
+  assert.ok([...f.timers.values()].some(timer => timer.ms === 3000));
+  tools.dispose();
+  await rejected;
+  f.setVoices([{localService: true, lang: "en-US"}]);
+  await flush();
+  assert.equal(f.utterances.length, 0);
+  assert.equal(f.timers.size, 0);
+});
 
 test("preview ignores cancelled playback callbacks and preserves the new stop control and timer", async () => {
   const f = await fixture(), tools = f.create();
@@ -114,12 +224,12 @@ test("preview initializes device voices from the host button before starting spe
   const f = await fixture(), tools = f.create();
   f.setVoices([]);
   try {
-    const result = tools.handle("speech.speak", {text: "Test", language: "en-US"});
-    await flush();
-    assert.equal(f.dialog().open, true);
-    f.dialog().children.find(node => node.textContent === "Start reading").onclick();
+    const {result, approve} = requestSpeech(f, tools);
+    await approve();
     assert.equal(f.utterances.length, 0);
     f.setVoices([{localService: true, lang: "en-US"}]);
+    await flush();
+    f.utterances[0].onstart();
     assert.equal((await result).started, true);
     assert.equal([...f.timers.values()].some(timer => timer.ms === 100 || timer.ms === 3000), false);
   } finally { tools.dispose(); }

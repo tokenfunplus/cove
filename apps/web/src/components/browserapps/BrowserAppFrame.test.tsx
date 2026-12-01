@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from "vitest";
-import { render, waitFor, cleanup } from "@testing-library/react";
+import { act, fireEvent, render, waitFor, cleanup } from "@testing-library/react";
 import { createElement } from "react";
 import * as client from "@/api/client";
 import {
@@ -175,6 +175,61 @@ test("early SDK readiness supplies data-theme and surface-specific capabilities"
   document.documentElement.dataset.theme="light";
   await waitFor(()=>expect(send).toHaveBeenCalledWith(expect.objectContaining({type:"theme",value:"light"}),window.location.origin));
   cleanup();delete document.documentElement.dataset.theme;vi.restoreAllMocks();
+});
+
+test("App document navigation cancels old host tools and preserves requests from the new document", async () => {
+  const { browserApps } = await import("@/api/browser-apps");
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ ok: true });
+  const app: BrowserApp = {
+    id: "copy", generation: 1, revision: 1, enabled: true, cloudEnabled: false,
+    releaseId: "release", name: "Notes", grants: [],
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes",
+      name: "Notes", version: "1.0.0", entry: "index.html", capabilities: [],
+    },
+  };
+  const view = render(createElement(BrowserAppFrame, { app, attach: vi.fn() }));
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const reply = vi.spyOn(source, "postMessage");
+  const send = (data: Record<string, unknown>) => act(() => {
+    window.dispatchEvent(new MessageEvent("message", {
+      source, origin: window.location.origin, data: { namespace: "cove-spike", ...data },
+    }));
+  });
+  const confirm = (documentId: string, title: string) => send({
+    type: "request", id: title, documentId, method: "ui.confirm",
+    params: { title, message: "Review the App request." },
+  });
+  try {
+    send({ type: "sdk-ready", documentId: "old" });
+    send({ type: "loaded" });
+    confirm("old", "Old request");
+    await view.findByText("Old request");
+
+    send({ type: "sdk-pagehide", documentId: "old" });
+    expect(view.queryByRole("dialog")).toBeNull();
+    send({ type: "sdk-ready", documentId: "new" });
+    confirm("new", "New request");
+    await view.findByText("New request");
+    send({ type: "loaded" });
+    fireEvent.click(view.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(reply).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "New request", value: { confirmed: true } }),
+      window.location.origin,
+    ));
+    expect(reply).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "response", id: "Old request" }),
+      window.location.origin,
+    );
+
+    confirm("new", "Request before a page without SDK");
+    await view.findByText("Request before a page without SDK");
+    send({ type: "loaded" });
+    expect(view.queryByRole("dialog")).toBeNull();
+  } finally {
+    cleanup();
+    vi.restoreAllMocks();
+  }
 });
 
 test("App startup timeout offers a reload and untrusted errors expose only categories", async () => {

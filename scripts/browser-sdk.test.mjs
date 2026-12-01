@@ -55,8 +55,23 @@ test("SDK host tools preserve the RPC envelope and return user choices",async()=
  ]) {
   const result=call();
   assert.equal(f.sent.at(-1).method,method);
+  assert.equal(f.sent.at(-1).documentId,f.sent[0].documentId);
   assert.equal(JSON.stringify(f.sent.at(-1).params),JSON.stringify(params));
   await f.emit({type:"response",id:"request",value});
   assert.equal(await result,value);
  }
+});
+
+test("SDK cancels pending host tools on pagehide and reannounces the document after cache restoration", async () => {
+ const f = await fixture();
+ const documentId = f.sent[0].documentId;
+ const pending = f.cove.files.save({name: "notes.txt", text: "Unsaved text"});
+ f.listeners.get("pagehide")();
+ await assert.rejects(pending, /cancelled/);
+ assert.equal(f.sent.at(-1).type, "sdk-pagehide");
+ assert.equal(f.sent.at(-1).documentId, documentId);
+ f.listeners.get("pageshow")({persisted: true});
+ assert.equal(f.sent.at(-1).type, "sdk-ready");
+ assert.equal(f.sent.at(-1).documentId, documentId);
+ assert.equal(f.sent.filter(message => message.type === "request").length, 1);
 });

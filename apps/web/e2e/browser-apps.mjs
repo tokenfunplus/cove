@@ -180,24 +180,28 @@ export async function runBrowserAppsAcceptance({
   assert.deepEqual(await app("cove.speech.stop()"), {stopped:true});
   const fileDirectory = await mkdtemp(join(tmpdir(), "cove-app-host-files-"));
   try {
-    const fileText = "Selected material: \u3053\u3093\u306b\u3061\u306f";
-    const filePath = join(fileDirectory, "material.txt");
-    await writeFile(filePath, fileText);
+    const fileText = "\uFEFFid,note\r\n1,\u3053\u3093\u306b\u3061\u306f\r\n";
+    const fileBytes = Buffer.from(fileText, "utf8");
+    const filePath = join(fileDirectory, "material.csv");
+    await writeFile(filePath, fileBytes);
     await app("window.hostReply=undefined; cove.files.open().then(value=>window.hostReply=value); true");
     await until("!!document.querySelector('input[aria-label=\"Text file for App\"]')");
     const {root} = await cdp("DOM.getDocument", {});
     const {nodeId} = await cdp("DOM.querySelector", {nodeId:root.nodeId,selector:'input[aria-label="Text file for App"]'});
     await cdp("DOM.setFileInputFiles", {nodeId,files:[filePath]});
-    await waitApp("window.hostReply?.name==='material.txt'");
+    await waitApp("window.hostReply?.name==='material.csv'");
     assert.equal(await app("window.hostReply.text"), fileText);
     assert.deepEqual(Object.keys(await app("window.hostReply")).sort(), ["name", "text"]);
     await cdp("Browser.setDownloadBehavior", {behavior:"allow",downloadPath:fileDirectory});
-    await app("window.hostReply=undefined; cove.files.save({name:'exported.txt',text:'Retained export text'}).then(value=>window.hostReply=value); true");
+    await app("cove.files.save({name:'exported.csv',text:window.hostReply.text}).then(value=>window.hostReply=value); true");
     await until("document.querySelector('[role=dialog]')?.textContent.includes('Export a text file')");
     await snapshot("browser-app-host-export");
     await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Download file').click()");
     await waitApp("window.hostReply?.downloaded===true");
-    await waitForBrowserState(async()=>readFile(join(fileDirectory,"exported.txt"),"utf8").then(text=>text==='Retained export text').catch(()=>false),"App text download did not finish");
+    await waitForBrowserState(
+      () => readFile(join(fileDirectory, "exported.csv")).then(bytes => bytes.equals(fileBytes)).catch(() => false),
+      "App download did not match the imported CSV bytes",
+    );
 
     // Hold a real file read across a settings revision; the next dialog must
     // remain usable, and the cancelled read must never disclose its bytes.
@@ -257,6 +261,16 @@ export async function runBrowserAppsAcceptance({
   await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Confirm').click()");
   await waitApp("window.hostReply?.confirmed===true");
   console.log("PASS: Host requests survive revision changes and cached-page lifecycle events; cancelled file operations are not replayed.");
+  await app("window.beforeHostToolReload=true; void cove.files.save({name:'old.txt',text:'Old document'}).catch(()=>{}); true");
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Export a text file')");
+  await app("setTimeout(()=>location.reload(),0); true");
+  await waitApp("!window.beforeHostToolReload && document.getElementById('state')?.textContent==='Ready' && cove.supports('ui.confirm')");
+  await until("!document.querySelector('[role=dialog]')");
+  await app("window.hostReply=undefined; cove.ui.confirm({title:'New App document',message:'New requests work after reloading the App.'}).then(value=>window.hostReply=value); true");
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('New App document')");
+  await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Confirm').click()");
+  await waitApp("window.hostReply?.confirmed===true");
+  console.log("PASS: Reloading the App document cancels its pending export and admits new host requests.");
   await evaluate("document.documentElement.dataset.theme='dark'");
   await waitApp("document.documentElement.dataset.coveTheme==='dark'");
   await evaluate("document.documentElement.dataset.theme='light'");

@@ -32,6 +32,7 @@ document.getElementById('attach').onclick=()=>cove.chat.addToDraft('App referenc
 document.getElementById('ai').onclick=()=>cove.ai.generate('Test prompt').then(text=>document.getElementById('status').textContent=text).catch(error=>document.getElementById('status').textContent=error.message);
 </script></body></html>`;
 await writeFile(path.join(appDirectory, "index.html"), html);
+await writeFile(path.join(appDirectory, "second.html"), '<!doctype html><title>Second App page</title><script src="/cove-sdk.js"></script>');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(run, label) {
   const deadline = Date.now() + 20000;
@@ -118,17 +119,24 @@ try {
   await until(()=>app("window.hostResult?.confirmed===true"),"confirmation result");
   await app("window.hostResult=undefined;cove.files.open().then(value=>window.hostResult=value);true");
   await until(()=>evaluate("!!document.querySelector('dialog[open] input[type=file]')"),"preview text picker");
-  const materialPath=path.join(temporary,'material.txt');
-  await writeFile(materialPath,'Selected local material');
+  const materialPath = path.join(temporary, "material.csv");
+  const fileText = "\uFEFFid,note\r\n1,\u3053\u3093\u306b\u3061\u306f\r\n";
+  const fileBytes = Buffer.from(fileText, "utf8");
+  await writeFile(materialPath, fileBytes);
   const {root:fileRoot}=await cdp('DOM.getDocument');
   const {nodeId:fileInput}=await cdp('DOM.querySelector',{nodeId:fileRoot.nodeId,selector:'dialog[open] input[type=file]'});
   await cdp('DOM.setFileInputFiles',{nodeId:fileInput,files:[materialPath]});
-  await until(()=>app("window.hostResult?.text==='Selected local material'"),"preview selected text");
+  await until(() => app("window.hostResult?.name==='material.csv'"), "preview selected file");
+  assert.equal(await app("window.hostResult.text"), fileText);
   await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:temporary});
-  await app("window.hostResult=undefined;cove.files.save({name:'notes.txt',text:'Exported preview text'}).then(value=>window.hostResult=value);true");
+  await app("cove.files.save({name:'exported.csv',text:window.hostResult.text}).then(value=>window.hostResult=value);true");
   await until(()=>evaluate("[...document.querySelectorAll('dialog[open] button')].some(button=>button.textContent==='Download file')"),"preview export review");
   await evaluate("[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Download file').click()");
-  await until(()=>readFile(path.join(temporary,'notes.txt'),'utf8').then(text=>text==='Exported preview text').catch(()=>false),'preview text download');
+  await until(() => app("window.hostResult?.downloaded===true"), "preview download approval");
+  await until(
+    () => readFile(path.join(temporary, "exported.csv")).then(bytes => bytes.equals(fileBytes)).catch(() => false),
+    "preview download matches imported CSV bytes",
+  );
   await cdp('Browser.setDownloadBehavior',{behavior:'default'});
   pass("Host confirmation, explicit file selection and approved text download");
   await app("window.hostError='';cove.ui.confirm({title:'Cancelled request',message:'Cancel on page suspension'}).catch(error=>window.hostError=error.message);true");
@@ -147,7 +155,7 @@ try {
   await evaluate(`window.previewOriginalSpeech=Object.getOwnPropertyDescriptor(window,'speechSynthesis');
     window.previewPlaybacks=[];window.previewSpeechCancellations=0;
     Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
-      getVoices:()=>[],speak:utterance=>window.previewPlaybacks.push({utterance,end:utterance.onend,error:utterance.onerror}),
+      getVoices:()=>[],speak:utterance=>window.previewPlaybacks.push({start:utterance.onstart,end:utterance.onend,error:utterance.onerror}),
       cancel:()=>window.previewSpeechCancellations++}});true`);
   // Native SpeechSynthesisUtterance.voice accepts only actual voice objects.
   // Use a test utterance alongside the simulated device voice.
@@ -155,13 +163,18 @@ try {
     window.SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
     speechSynthesis.getVoices=()=>[{localService:true,lang:'en-US'}];true`);
   try {
-    for (let index=0;index<2;index++) {
+    async function startSpeech(index) {
       await app("window.hostResult=undefined;cove.speech.speak({text:'Simulated playback state test',language:'en-US'}).then(value=>window.hostResult=value);true");
       await until(()=>evaluate("[...document.querySelectorAll('dialog[open] button')].some(button=>button.textContent==='Start reading')"),"preview speech review");
       await evaluate("[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Start reading').click()");
+      await until(()=>evaluate(`window.previewPlaybacks.length===${index + 1}`),"queued preview speech");
+      assert.equal(await app("window.hostResult===undefined"),true);
+      await evaluate(`window.previewPlaybacks[${index}].start();true`);
       await until(()=>app("window.hostResult?.started===true"),"simulated preview playback");
-      if(index===0) await app("cove.speech.stop()");
     }
+    await startSpeech(0);
+    await app("cove.speech.stop()");
+    await startSpeech(1);
     await evaluate("window.previewPlaybacks[0].error();window.previewPlaybacks[0].end();true");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent==='Stop App reading').hidden"),false);
     assert.equal(await evaluate("window.previewSpeechCancellations"),1);
@@ -171,12 +184,28 @@ try {
     await writeFile(".artifacts/browser-preview-review/simulated-speech-lifecycle.png",Buffer.from(speechScreen.data,"base64"));
     await evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent==='Stop App reading').click()");
     assert.equal(await evaluate("window.previewSpeechCancellations"),2);
+    pass("Simulated delayed speech callbacks preserve the new playback stop control");
+
+    await startSpeech(2);
+    await app("cove.ui.confirm({title:'Old document',message:'Cancel on navigation'}).catch(()=>{});true");
+    await until(() => evaluate("document.querySelector('dialog[open]')?.textContent.includes('Old document')"), "old document confirmation");
+    const appGeneration = await evaluate("generation");
+    await app("setTimeout(()=>location.assign('second.html'),0);true");
+    await until(() => app("location.pathname.endsWith('/second.html')&&document.readyState==='complete'"), "second App document");
+    await until(() => evaluate("!document.querySelector('dialog[open]')&&window.previewSpeechCancellations===3"), "iframe navigation cleanup");
+    assert.equal(await evaluate("generation"), appGeneration);
+    await app("cove.ready.then(()=>cove.ui.confirm({title:'New document',message:'Confirm from the new page'})).then(value=>window.hostResult=value);true");
+    await until(() => evaluate("document.querySelector('dialog[open]')?.textContent.includes('New document')"), "new document confirmation");
+    await evaluate("[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Confirm').click()");
+    await until(() => app("window.hostResult?.confirmed===true"), "new document confirmation result");
+    await app("setTimeout(()=>location.assign('index.html'),0);true");
+    await until(() => app("document.getElementById('status')?.textContent==='Ready'"), "return to original App page");
+    pass("App iframe navigation cancels pending review and playback and admits new requests");
   } finally {
     await evaluate(`if(window.previewOriginalSpeech)Object.defineProperty(window,'speechSynthesis',window.previewOriginalSpeech);else delete window.speechSynthesis;
       window.SpeechSynthesisUtterance=window.previewOriginalUtterance;
       delete window.previewOriginalSpeech;delete window.previewOriginalUtterance;delete window.previewPlaybacks;delete window.previewSpeechCancellations;true`);
   }
-  pass("Simulated delayed speech callbacks preserve the new playback stop control");
   await app("document.getElementById('ai').click()");
   await until(()=>app("document.getElementById('status').textContent.includes('AI is disabled')"), "disabled AI feedback");
   assert.equal(await evaluate("document.getElementById('review').open"),false);

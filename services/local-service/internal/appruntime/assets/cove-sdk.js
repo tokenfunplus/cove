@@ -1,6 +1,9 @@
 (() => {
   "use strict";
   const pending = new Map(), actions = new Map();
+  const documentId = crypto.randomUUID();
+  const interactive = new Set(["ui.confirm", "files.open", "files.save", "speech.speak"]);
+  const hostTools = new Set([...interactive, "ui.toast", "speech.stop"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
   let contextReceived = false, themeReceived = false, attempts = 0;
@@ -12,13 +15,25 @@
     if (contextReceived && themeReceived) { clearInterval(greeting); resolveReady(); }
   };
   const send = data => parent.postMessage({ namespace: "cove-spike", ...data }, "*");
+  const announce = () => send({type: "sdk-ready", documentId});
+  addEventListener("pagehide", () => {
+    send({type: "sdk-pagehide", documentId});
+    for (const [id, request] of pending) {
+      if (!request.hostTool) continue;
+      pending.delete(id);
+      clearTimeout(request.timer);
+      request.reject(new Error("App document closed; the host request was cancelled."));
+    }
+  });
+  addEventListener("pageshow", event => { if (event.persisted) announce(); });
   function rpc(method, params = {}) {
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
-      const interactive = ["ui.confirm", "files.open", "files.save", "speech.speak"].includes(method);
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method === "ai.generate" ? 180000 : interactive ? 120000 : 10000);
-      pending.set(id, { resolve, reject, timer }); send({ type: "request", id, method, params });
+      const hostTool = hostTools.has(method);
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method === "ai.generate" ? 180000 : interactive.has(method) ? 120000 : 10000);
+      pending.set(id, { resolve, reject, timer, hostTool });
+      send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
   }
   addEventListener("message", async event => {
@@ -87,7 +102,7 @@
       rejectReady(new Error("Cove did not initialize this App. Reopen it in a compatible Cove build."));
       return;
     }
-    send({type:"sdk-ready"});
+    announce();
   };
   const greeting = setInterval(greet, 250);
   greet();

@@ -19,8 +19,9 @@ opens the browser file picker or starts a download/speech; an App's message alon
 is not treated as browser user activation. One host-tool dialog is admitted per
 Chat Surface. Requests expire, cancel on frame replacement and are checked again
 before delivering a selected file or starting a side effect. Text files are
-UTF-8, limited to 1 MiB, with txt/md/csv/tsv/json extensions. File paths never enter
-the App. Export acknowledges browser download initiation, not durable disk saving.
+UTF-8, limited to 1 MiB, with txt/md/csv/tsv/json extensions. Import preserves a
+leading UTF-8 byte-order mark. File paths never enter the App. Export acknowledges
+browser download initiation, not durable disk saving.
 
 Speech uses the trusted host's Web Speech API and only voices the browser marks
 as local. There is no automatic remote voice fallback, provider call or model
@@ -30,14 +31,16 @@ button initiates device voice discovery, with a wait of up to three seconds for
 asynchronous initialization before the final grant check and playback. Speech has an
 explicit host stop control, is exclusive between App frames in one surface and
 stops on frame disposal or navigation. It is not background playback. The speak
-response means playback was started, not that the complete text was spoken.
+response resolves after the browser's playback start event. A native error before
+that event rejects the request.
 
-Navigation cancels pending host requests and stops speech. Restoring a cached
-page admits new requests without replaying cancelled operations. Execution state
-belongs to each request, and speech callbacks belong to each playback, so late
-work cannot change the state of a replacement request or playback.
+Navigating to a new App document or leaving the host cancels pending requests
+and stops speech. Restoring a cached page admits new requests without replaying
+cancelled operations. Execution state belongs to each request, and speech
+callbacks belong to each playback. Late work cannot change a replacement request
+or playback.
 
-SDK 1.2 adds these optional methods. Public author guidance uses supports()
+SDK 1.2 adds these optional methods. Public author guidance guards supports()
 and keeps released-host documentation separate from the development preview.
 The developer preview exposes the same request/approval semantics; its App
 manifest acts as its grant list and the interface identifies preview mode.

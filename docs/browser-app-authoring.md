@@ -22,7 +22,7 @@ while providing newer features, so do not infer support from version alone.
 The SDK is served by Cove at `/cove-sdk.js`; never bundle a copy or send raw
 postMessage calls. `cove.version` reports host release metadata and
 `cove.sdkVersion` identifies the SDK API. Await `cove.ready` before displaying
-host-dependent content, then use `cove.supports("ui.openPanel")` for optional
+host-dependent content, then use `cove.supports?.("ui.openPanel")` for optional
 features. It reflects the current surface, not model configuration or permission.
 An inline snapshot cannot gain SQL or AI access with feature detection.
 `ready` rejects if initialization times out; show an error and a reopen hint.
@@ -193,13 +193,13 @@ point, not the required appearance for every App.
       const remove = document.createElement('button'); remove.textContent = 'Remove';
       remove.onclick = async () => {
         try {
-          if (!cove.supports('ui.confirm')) throw new Error('Update Cove to use host confirmations.');
+          if (!cove.supports?.('ui.confirm')) throw new Error('Update Cove to use host confirmations.');
           const {confirmed} = await cove.ui.confirm({title:'Remove note?',message:'This note will be removed from your notebook.'});
           if (confirmed) { await cove.sql.execute('DELETE FROM notes WHERE id = ?', [note.id]); await render(); }
         } catch(error) { showError(error); }
       };
       item.append(text, document.createElement('br'), attach, remove);
-      if (cove.supports('speech.speak')) {
+      if (cove.supports?.('speech.speak')) {
         const read = document.createElement('button'); read.textContent = 'Read aloud';
         read.onclick = () => cove.speech.speak({text:note.text,language:'en-US'}).catch(showError);
         item.append(read);
@@ -229,7 +229,7 @@ point, not the required appearance for every App.
     cove.actions.register('notes.add', addNote);
     await render(); document.getElementById('save').disabled = false;
     for (const [id, method] of [['import','files.open'], ['export','files.save'], ['stop-reading','speech.stop']])
-      document.getElementById(id).hidden = !cove.supports(method);
+      document.getElementById(id).hidden = !cove.supports?.(method);
     status.textContent = 'Ready.';
   })().catch(showError);
   document.getElementById('save').onclick = async () => {
@@ -295,9 +295,10 @@ not the App's persistence contract in this opaque-origin sandbox.
 ### Optional foreground host tools (SDK 1.2)
 
 These methods are development-preview additions. Released beta.15 does not have
-them. Check `cove.supports(method)` after `await cove.ready` and offer an in-App
-fallback or an update notice. Capability availability is not permission. Declare
-only what the App uses; new grants remain off until the user enables them.
+them. Check `cove.supports?.(method)` after `await cove.ready` and offer an in-App
+fallback or an update notice. The optional call also handles hosts that lack
+`supports`. Capability availability is not permission. Declare only what the App
+uses; new grants remain off until the user enables them.
 
 | Method | Manifest capability | Result |
 | --- | --- | --- |
@@ -317,8 +318,9 @@ File operations open a trusted Cove dialog. The user selects a file or clicks
 Download there; the App cannot choose a path or silently read a directory.
 Only `.txt`, `.md`, `.csv`, `.tsv` and `.json` UTF-8 files up to **1 MiB** are
 supported. Binary/NUL-containing and invalid UTF-8 input is rejected. `open()`
-returns the basename and text; no absolute path. Export requires a plain filename
-with one of those extensions and uses a text download. `downloaded:true` means
+returns the basename and text, preserving any leading UTF-8 byte-order mark.
+Export requires a plain filename with one of those extensions and uses a text
+download. `downloaded:true` means
 the browser download was initiated, not that bytes are durably saved. Imported
 text is not automatically stored or sent to AI/Chat: review it in the App first.
 
@@ -328,22 +330,23 @@ or `zh-CN`, text up to 16 KiB and an optional rate from 0.5 to 2 (default 1).
 There is no remote voice fallback. A missing device voice produces an actionable
 error; do not claim every Mac has Japanese speech installed. This API uses device
 voices, not Cove's separately managed speech-model settings. `started:true` means
-the request was started, not that playback finished. Cove supplies a Stop control;
-closing/reloading the App stops its speech. Another App's speech cannot be stopped
+the browser signaled that playback began. If the browser fails to start playback,
+the call rejects. Cove supplies a Stop control. Closing, reloading or navigating
+the App document stops its speech. Another App's speech cannot be stopped
 through this API. There are no background speech jobs or audio exports.
 
 One host-tool dialog can await review per Chat Surface. Requests expire after
-90 seconds and cancel if the App closes, reloads or changes generation. Saved
-inline views cannot use host tools. Handle cancellation separately from errors;
-never retry file writes or speech automatically.
+90 seconds and cancel if the App closes, navigates, reloads or changes generation.
+Saved inline views cannot use host tools. Handle cancellation separately from
+errors; never retry file writes or speech automatically.
 
 ```js
 await cove.ready;
-if (cove.supports("files.open")) {
+if (cove.supports?.("files.open")) {
   const file = await cove.files.open();
   if (file) editor.value = file.text; // Review before storing or sending.
 }
-if (cove.supports("ui.confirm")) {
+if (cove.supports?.("ui.confirm")) {
   const {confirmed} = await cove.ui.confirm({
     title: "Remove this note?", message: "The note will be removed from this notebook."
   });

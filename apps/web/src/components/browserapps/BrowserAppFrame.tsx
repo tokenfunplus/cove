@@ -68,8 +68,8 @@ export function BrowserAppFrame({
   latest.current = { app, attach, requestExpand, snapshot, openPanel };
   const [reload, setReload] = useState(0);
   const hostTools = useBrowserAppHostTools(app, reload, surface);
-  const handleHostTool = useRef(hostTools.handle);
-  handleHostTool.current = hostTools.handle;
+  const currentHostTools = useRef(hostTools);
+  currentHostTools.current = hostTools;
   const [startup, setStartup] = useState<"loading" | "ready" | "failed">("loading");
   const [runtimeIssue, setRuntimeIssue] = useState("");
   const hostSurface = useRef(surface);
@@ -113,6 +113,15 @@ export function BrowserAppFrame({
   useEffect(() => {
     const epoch = ++lifetime.current;
     let active = true;
+    let hostDocument: string | undefined;
+    let loadedDocument: string | undefined;
+    let hasLoadedDocument = false;
+    let hostDocumentEpoch = 0;
+    function replaceHostDocument(next?: string) {
+      hostDocumentEpoch++;
+      hostDocument = next;
+      currentHostTools.current.resetDocument();
+    }
     const inflight = new Set<string>();
     let requestWindow = performance.now();
     let requestCount = 0;
@@ -173,9 +182,19 @@ export function BrowserAppFrame({
       )
         return;
       if (data.type === "sdk-ready") {
+        if (typeof data.documentId === "string") {
+          if (hostDocument !== undefined && hostDocument !== data.documentId)
+            replaceHostDocument(data.documentId);
+          else hostDocument = data.documentId;
+        }
         clearTimeout(startupTimer);
         setStartup("ready");
         theme();
+        return;
+      }
+      if (data.type === "sdk-pagehide") {
+        if (hostDocument !== undefined && data.documentId === hostDocument)
+          replaceHostDocument();
         return;
       }
       if (data.type === "sdk-error") {
@@ -184,6 +203,12 @@ export function BrowserAppFrame({
         return;
       }
       if (data.type === "loaded") {
+        // A new SDK can announce its document before the native load event.
+        // The load event also covers replacement pages that do not load the SDK.
+        if (hasLoadedDocument && loadedDocument === hostDocument)
+          replaceHostDocument();
+        hasLoadedDocument = true;
+        loadedDocument = hostDocument;
         theme();
         return;
       }
@@ -233,6 +258,10 @@ export function BrowserAppFrame({
         return;
       }
       const frozen = latest.current;
+      const isHostTool = hostToolMethods.includes(data.method);
+      if (isHostTool && data.documentId !== undefined && data.documentId !== hostDocument)
+        return;
+      const requestDocumentEpoch = hostDocumentEpoch;
       if (inflight.size >= 32) {
         send({
           type: "response",
@@ -255,8 +284,8 @@ export function BrowserAppFrame({
           throw new Error(
             "This saved App view is read-only. Open the App panel to use live data or AI.",
           );
-        } else if (hostToolMethods.includes(data.method)) {
-          value = await handleHostTool.current(data.method as HostToolMethod, params);
+        } else if (isHostTool) {
+          value = await currentHostTools.current.handle(data.method as HostToolMethod, params);
         } else if (data.method === "chat.addToDraft") {
           if (!frozen.app.grants.includes("chat.attach"))
             throw new Error("Allow chat.attach in this app's settings");
@@ -339,10 +368,11 @@ export function BrowserAppFrame({
             throw new Error(task.error ?? "Model task did not complete");
           value = task.result ?? "";
         } else value = await browserApps.rpc(frozen.app, data.method, params);
-        if (active && latest.current.app.generation === frozen.app.generation)
+        if (active && latest.current.app.generation === frozen.app.generation &&
+            (!isHostTool || requestDocumentEpoch === hostDocumentEpoch))
           send({ type: "response", id: data.id, value });
       } catch (error) {
-        if (active)
+        if (active && (!isHostTool || requestDocumentEpoch === hostDocumentEpoch))
           send({
             type: "response",
             id: data.id,

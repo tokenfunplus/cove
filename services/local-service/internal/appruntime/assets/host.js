@@ -1,5 +1,6 @@
 "use strict";
 let session, config, frame, generation, hostTools;
+let hostDocument, loadedDocument, hasLoadedDocument, hostDocumentEpoch = 0, suspended = false;
 let reviewing = false, actionBusy = false;
 let registered = new Set();
 const pendingActions = new Map();
@@ -47,17 +48,30 @@ function theme() {
   }});
 }
 addEventListener("resize", hostContext);
-addEventListener("pagehide", () => hostTools?.dispose());
+function resetHostTools() {
+  hostTools?.dispose();
+  if (!suspended) hostTools = window.createCovePreviewTools({api, getConfig: () => config});
+}
+function replaceHostDocument(next) {
+  hostDocument = next;
+  hostDocumentEpoch++;
+  resetHostTools();
+}
+addEventListener("pagehide", () => {
+  suspended = true;
+  resetHostTools();
+});
 addEventListener("pageshow", event => {
   if (event.persisted && config) {
-    hostTools?.dispose();
-    hostTools = window.createCovePreviewTools({api, getConfig: () => config});
+    suspended = false;
+    resetHostTools();
   }
 });
 function cancelReview() { if (review.open) review.close("cancel"); }
 function mount() {
-  hostTools?.dispose();
-  hostTools = window.createCovePreviewTools({api, getConfig: () => config});
+  hasLoadedDocument = false;
+  loadedDocument = undefined;
+  replaceHostDocument();
   cancelReview();
   for (const pending of pendingActions.values()) {
     clearTimeout(pending.timer); pending.reject(new Error("App reloaded; inspect saved data before retrying"));
@@ -68,7 +82,13 @@ function mount() {
   fresh.id = "app"; fresh.title = config.manifest.name;
   fresh.setAttribute("sandbox", "allow-scripts"); fresh.src = config.entry;
   document.getElementById("app").replaceWith(fresh); frame = fresh;
-  frame.addEventListener("load", theme);
+  frame.addEventListener("load", () => {
+    if (frame !== fresh) return;
+    if (hasLoadedDocument && loadedDocument === hostDocument) replaceHostDocument();
+    hasLoadedDocument = true;
+    loadedDocument = hostDocument;
+    theme();
+  });
   document.getElementById("title").textContent = config.manifest.name;
   const selector = document.getElementById("action"); selector.replaceChildren();
   for (const action of config.manifest.actions ?? []) {
@@ -125,7 +145,17 @@ async function observeTask(id) {
 addEventListener("message", async event => {
   const data = event.data;
   if (!frame || event.source !== frame.contentWindow || !data || data.namespace !== "cove-spike") return;
-  if (data.type === "sdk-ready") { theme(); return; }
+  if (data.type === "sdk-ready") {
+    if (typeof data.documentId === "string") {
+      if (hostDocument !== undefined && hostDocument !== data.documentId) replaceHostDocument(data.documentId);
+      else hostDocument = data.documentId;
+    }
+    theme(); return;
+  }
+  if (data.type === "sdk-pagehide") {
+    if (hostDocument !== undefined && data.documentId === hostDocument) replaceHostDocument();
+    return;
+  }
   if (data.type === "sdk-error") { status.textContent = "App error: " + (data.kind === "resource_error" ? "a resource could not load." : data.kind === "promise_rejection" ? "an asynchronous operation failed." : "a script failed.") + " Inspect the App in developer tools; user content was not copied."; return; }
   if (data.type === "registered") {
     registered = new Set(Array.isArray(data.names) ? data.names.filter(name => typeof name === "string") : []);
@@ -141,10 +171,13 @@ addEventListener("message", async event => {
     send({type:"response", id:data.id, value:{ok:true}}); return;
   }
   if (data.type !== "request" || typeof data.id !== "string" || data.id.length > 80 || !allowed.has(data.method)) return;
+  const isHostTool = hostMethods.includes(data.method);
+  if (isHostTool && data.documentId !== undefined && data.documentId !== hostDocument) return;
+  const requestDocumentEpoch = hostDocumentEpoch;
   const source = event.source, owner = frame, boundGeneration = generation;
   let value, error;
   try {
-    if (hostMethods.includes(data.method)) value = await hostTools.handle(data.method, data.params);
+    if (isHostTool) value = await hostTools.handle(data.method, data.params);
     else if (data.method === "chat.addToDraft") { attachReference(data.params?.text); value = { ok: true }; }
     else if (data.method === "ai.generate") {
       await approve(data.params?.prompt);
@@ -154,7 +187,8 @@ addEventListener("message", async event => {
     } else if (data.method === "ai.cancel") { cancelReview(); value = await api("/api/cancel", {}); }
     else value = await api("/api/rpc", { ...data.params, method: data.method, generation: boundGeneration });
   } catch (failure) { error = failure.message ?? "App request failed."; }
-  if (frame === owner) source.postMessage({ namespace: "cove-spike", type: "response", id: data.id, value, error }, "*");
+  if (frame === owner && (!isHostTool || requestDocumentEpoch === hostDocumentEpoch))
+    source.postMessage({ namespace: "cove-spike", type: "response", id: data.id, value, error }, "*");
 });
 document.getElementById("runAction").addEventListener("click", async () => {
   const name = document.getElementById("action").value, owner = frame, boundGeneration = generation;

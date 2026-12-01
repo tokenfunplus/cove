@@ -51,7 +51,7 @@ export async function readTextFile(file: File): Promise<{name: string; text: str
   const name = textFileName(file.name);
   if (file.size > maxTextFileBytes) throw new Error("Choose a UTF-8 text file up to 1 MiB.");
   let value: string;
-  try { value = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()); }
+  try { value = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(await file.arrayBuffer()); }
   catch { throw new Error("This file is not valid UTF-8 text. Export it as UTF-8 and try again."); }
   if (value.includes("\0")) throw new Error("Binary files are not supported.");
   return {name, text: value};
@@ -65,50 +65,76 @@ export function localVoice(language: string): SpeechSynthesisVoice | undefined {
 }
 // Some browsers populate device voices asynchronously on their first lookup.
 // Start discovery from the user's host button, before its final grant check.
-export async function prepareLocalVoice(language: string): Promise<void> {
-  if (!("speechSynthesis" in window) || localVoice(language)) return;
+export async function prepareLocalVoice(language: string, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted || !("speechSynthesis" in window) || localVoice(language)) return;
   const synthesis = window.speechSynthesis;
   await new Promise<void>(resolve => {
     const finish = () => {
       clearInterval(poll); clearTimeout(timeout);
       synthesis.removeEventListener("voiceschanged", check);
+      signal?.removeEventListener("abort", finish);
       resolve();
     };
     const check = () => { if (localVoice(language)) finish(); };
     const poll = setInterval(check, 100);
     const timeout = setTimeout(finish, 3000);
     synthesis.addEventListener("voiceschanged", check);
+    signal?.addEventListener("abort", finish, {once: true});
     check();
   });
 }
 // A frame may stop its own speech, never another App's speech.
 let speechOwner: {owner: symbol; stop: () => void} | undefined;
 export function stopAppSpeech(owner: symbol): void {
-  if (speechOwner?.owner !== owner) return;
-  const stop = speechOwner.stop;
-  speechOwner = undefined;
-  stop();
-  window.speechSynthesis.cancel();
+  if (speechOwner?.owner === owner) speechOwner.stop();
 }
-export function speakAppText(owner: symbol, request: Extract<HostToolRequest, {method: "speech.speak"}>, ended: (error?: string) => void): void {
+export function speakAppText(
+  owner: symbol,
+  request: Extract<HostToolRequest, {method: "speech.speak"}>,
+  ended: (error?: string) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  signal?.throwIfAborted();
   if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
   const voice = localVoice(request.language);
   if (!voice) throw new Error(`No local voice is available for ${request.language}. Add a device voice in macOS System Settings, then reopen Cove. Remote voices are not used.`);
+  const synthesis = window.speechSynthesis;
   const utterance = new SpeechSynthesisUtterance(request.text);
   utterance.voice = voice; utterance.lang = voice.lang; utterance.rate = request.rate;
-  let timer: ReturnType<typeof setTimeout>;
-  const finish = (error?: string) => {
-    clearTimeout(timer);
-    if (speechOwner?.owner !== owner) return;
-    speechOwner = undefined; ended(error);
-  };
-  utterance.onend = () => finish();
-  utterance.onerror = () => finish("Device speech could not finish. Try again or choose another installed language.");
-  speechOwner = {owner, stop: () => { clearTimeout(timer); utterance.onend = null; utterance.onerror = null; }};
-  timer = setTimeout(() => {
-    if (speechOwner?.owner !== owner) return;
-    stopAppSpeech(owner); ended("Reading timed out. Shorten the text and try again.");
-  }, 180000);
-  try { window.speechSynthesis.speak(utterance); }
-  catch { clearTimeout(timer); speechOwner = undefined; throw new Error("Device speech could not start."); }
+  return new Promise<void>((resolve, reject) => {
+    let started = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (error?: string, cancel = false) => {
+      if (speechOwner !== playback) return;
+      speechOwner = undefined;
+      clearTimeout(timer);
+      utterance.onstart = null;
+      utterance.onend = null;
+      utterance.onerror = null;
+      signal?.removeEventListener("abort", playback.stop);
+      if (cancel) synthesis.cancel();
+      if (started) ended(error);
+      else reject(new Error(error ?? "Device speech ended before it started."));
+    };
+    const playback = {
+      owner,
+      stop: () => finish(started ? undefined : "Device speech was stopped before it started.", true),
+    };
+    utterance.onstart = () => {
+      if (speechOwner !== playback || started) return;
+      clearTimeout(timer);
+      started = true;
+      timer = setTimeout(() => finish("Reading timed out. Shorten the text and try again.", true), 180000);
+      resolve();
+    };
+    utterance.onend = () => finish();
+    utterance.onerror = () => finish(started
+      ? "Device speech could not finish. Try again or choose another installed language."
+      : "Device speech could not start. Try again or choose another installed language.");
+    speechOwner = playback;
+    signal?.addEventListener("abort", playback.stop, {once: true});
+    timer = setTimeout(() => finish("Device speech did not start in time. Try again.", true), 10000);
+    try { synthesis.speak(utterance); }
+    catch { finish("Device speech could not start."); }
+  });
 }

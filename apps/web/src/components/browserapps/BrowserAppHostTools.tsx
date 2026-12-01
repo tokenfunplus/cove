@@ -10,6 +10,7 @@ type Pending = {
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
   busy?: boolean;
+  speech?: AbortController;
 };
 let dialogOwner: symbol | undefined;
 
@@ -18,6 +19,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   const current = useRef(app); current.current = app;
   const pending = useRef<Pending | undefined>(undefined);
   const alive = useRef(false);
+  const pageHidden = useRef(false);
   const epoch = useRef(0);
   const lastToast = useRef(-Infinity);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -33,28 +35,46 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     clearTimeout(item.timer);
     if (dialogOwner === owner.current) dialogOwner = undefined;
     setDialog(undefined); setError("");
-    if (failure) item.reject(failure); else item.resolve(value);
+    if (failure) {
+      item.speech?.abort();
+      item.reject(failure);
+    } else item.resolve(value);
+  }
+  function clearView() {
+    setDialog(undefined); setNotice(""); setReading(false); setError("");
+  }
+  function start() {
+    if (pageHidden.current) return;
+    alive.current = true; epoch.current++;
+    clearView();
+  }
+  function stop() {
+    alive.current = false; epoch.current++;
+    const item = pending.current;
+    pending.current = undefined;
+    if (item) {
+      clearTimeout(item.timer);
+      item.speech?.abort();
+      item.reject(new Error("App closed; the host request was cancelled."));
+    }
+    if (dialogOwner === owner.current) dialogOwner = undefined;
+    stopAppSpeech(owner.current);
+    clearTimeout(noticeTimer.current);
+  }
+  function resetDocument() {
+    if (!alive.current) return;
+    stop();
+    start();
   }
   useEffect(() => {
-    const start = () => {
-      alive.current = true; epoch.current++;
-      setDialog(undefined); setNotice(""); setReading(false); setError("");
-    };
     start();
-    const stop = () => {
-      alive.current = false; epoch.current++;
-      const item = pending.current;
-      pending.current = undefined;
-      if (item) { clearTimeout(item.timer); item.reject(new Error("App closed; the host request was cancelled.")); }
-      if (dialogOwner === owner.current) dialogOwner = undefined;
-      stopAppSpeech(owner.current);
-      clearTimeout(noticeTimer.current);
-    };
     const hide = () => {
+      pageHidden.current = true;
       stop();
-      setDialog(undefined); setNotice(""); setReading(false); setError("");
+      clearView();
     };
     const show = (event: PageTransitionEvent) => {
+      pageHidden.current = false;
       if (event.persisted && !alive.current) start();
     };
     window.addEventListener("pagehide", hide);
@@ -89,6 +109,8 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       return {ok: true};
     }
     if (request.method === "speech.stop") {
+      if (pending.current?.speech)
+        settle(undefined, new Error("Device speech was stopped before it started."));
       stopAppSpeech(owner.current); setReading(false); return {stopped: true};
     }
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
@@ -99,28 +121,58 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       setError(""); setDialog(request);
     });
   }
-  async function act(action: (request: HostToolRequest) => Promise<unknown> | unknown) {
+  async function act(action: (request: HostToolRequest, item: Pending) => Promise<unknown> | unknown) {
     const item = pending.current;
     if (!item || item.busy) return;
     item.busy = true;
     try {
-      if (item.request.method === "speech.speak") await prepareLocalVoice(item.request.language);
+      if (item.request.method === "speech.speak") {
+        item.speech = new AbortController();
+        await prepareLocalVoice(item.request.language, item.speech.signal);
+      }
       if (pending.current !== item) return;
       await authorize(item.request.method);
       if (pending.current !== item) return;
-      const value = await action(item.request);
+      const value = await action(item.request, item);
       if (pending.current !== item) return;
       if (item.request.method === "files.open") await authorize(item.request.method);
       if (pending.current === item) settle(value);
     } catch (failure) {
       if (pending.current === item) {
         item.busy = false;
+        item.speech = undefined;
         setError(failure instanceof Error ? failure.message : "Host operation failed.");
       }
     }
   }
   function cancel() {
+    pending.current?.speech?.abort();
     settle(dialog?.method === "ui.confirm" ? {confirmed: false} : dialog?.method === "files.open" ? null : dialog?.method === "files.save" ? {downloaded: false} : {started: false});
+  }
+  async function startReading(request: HostToolRequest, item: Pending) {
+    if (request.method !== "speech.speak") throw new Error("Speech request changed.");
+    const version = epoch.current;
+    let finished = false;
+    clearTimeout(noticeTimer.current);
+    setNotice("");
+    const started = speakAppText(owner.current, request, failure => {
+      finished = true;
+      if (!alive.current || version !== epoch.current) return;
+      setReading(false);
+      if (failure) setNotice(failure);
+    }, item.speech?.signal);
+    try {
+      await started;
+    } catch (failure) {
+      if (pending.current === item) {
+        const error = failure instanceof Error ? failure : new Error("Device speech could not start.");
+        settle(undefined, error);
+        setNotice(error.message);
+      }
+      return;
+    }
+    if (pending.current === item && !finished) setReading(true);
+    return {started: true};
   }
   const title = dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
   const view = <>
@@ -158,20 +210,11 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
               try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
               return {downloaded: true};
             })}>Download file</Button>}
-            {dialog?.method === "speech.speak" && <Button onClick={() => void act(request => {
-              if (request.method !== "speech.speak") throw new Error("Speech request changed.");
-              const version = epoch.current;
-              setNotice("");
-              speakAppText(owner.current, request, failure => {
-                if (!alive.current || version !== epoch.current) return;
-                setReading(false); if (failure) setNotice(failure);
-              });
-              setReading(true); return {started: true};
-            })}>Start reading</Button>}
+            {dialog?.method === "speech.speak" && <Button onClick={() => void act(startReading)}>Start reading</Button>}
           </div>
         </DialogContent>
       </div>
     </Dialog>
   </>;
-  return {handle, view};
+  return {handle, resetDocument, view};
 }

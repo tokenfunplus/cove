@@ -41,13 +41,13 @@
       const remove = document.createElement('button'); remove.textContent = 'Remove';
       remove.onclick = async () => {
         try {
-          if (!cove.supports('ui.confirm')) throw new Error('Update Cove to use host confirmations.');
+          if (!cove.supports?.('ui.confirm')) throw new Error('Update Cove to use host confirmations.');
           const {confirmed} = await cove.ui.confirm({title:'Remove note?',message:'This note will be removed from your notebook.'});
           if (confirmed) { await cove.sql.execute('DELETE FROM notes WHERE id = ?', [note.id]); await render(); }
         } catch(error) { showError(error); }
       };
       item.append(text, document.createElement('br'), attach, remove);
-      if (cove.supports('speech.speak')) {
+      if (cove.supports?.('speech.speak')) {
         const read = document.createElement('button'); read.textContent = 'Read aloud';
         read.onclick = () => cove.speech.speak({text:note.text,language:'en-US'}).catch(showError);
         item.append(read);
@@ -77,7 +77,7 @@
     cove.actions.register('notes.add', addNote);
     await render(); document.getElementById('save').disabled = false;
     for (const [id, method] of [['import','files.open'], ['export','files.save'], ['stop-reading','speech.stop']])
-      document.getElementById(id).hidden = !cove.supports(method);
+      document.getElementById(id).hidden = !cove.supports?.(method);
     status.textContent = 'Ready.';
   })().catch(showError);
   document.getElementById('save').onclick = async () => {
