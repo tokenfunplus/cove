@@ -19,7 +19,7 @@ test("starter validates whitespace, bounds Chat results and preserves edits duri
  const element=()=>({value:"",disabled:false,textContent:"",append(){},replaceChildren(){}});
  const document={getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},createElement:element};
  const actions=new Map();let finishWrite,writeCount=0,noteText="\x01".repeat(2000);
- const cove={sql:{migrate:async()=>1,query:async()=>Array.from({length:16},(_,i)=>({id:i,text:noteText})),execute:async()=>{writeCount++;await new Promise(resolve=>{finishWrite=resolve})}},actions:{register:(name,handler)=>actions.set(name,handler)},chat:{addToDraft:async()=>{}}};
+ const cove={supports:()=>false,sql:{migrate:async()=>1,query:async()=>Array.from({length:16},(_,i)=>({id:i,text:noteText})),execute:async()=>{writeCount++;await new Promise(resolve=>{finishWrite=resolve})}},actions:{register:(name,handler)=>actions.set(name,handler)},chat:{addToDraft:async()=>{}}};
  vm.runInNewContext(script,{document,cove,TextEncoder,Error});
  for(let i=0;i<10&&!actions.size;i++)await new Promise(resolve=>setTimeout(resolve,0));
  await assert.rejects(actions.get("notes.add")({text:"   "}),/Enter a note/);

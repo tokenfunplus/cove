@@ -233,7 +233,7 @@ func validatePackage(pkg *Package) (*Package, error) {
 		return nil, errors.New("app entry is missing")
 	}
 	for _, capability := range m.Capabilities {
-		if capability != "ai.generate" && capability != "chat.attach" {
+		if capability != "ai.generate" && capability != "chat.attach" && capability != "files.open" && capability != "files.save" && capability != "speech.speak" {
 			return nil, errors.New("unsupported app capability")
 		}
 	}
@@ -317,7 +317,7 @@ func authorWarnings(pkg *Package) []string {
 		if regexp.MustCompile(`\bpostMessage\s*\(`).Match(raw) {
 			warnings = append(warnings, name+": direct postMessage found; use the documented Cove SDK")
 		}
-		for _, item := range []struct{ code, capability string }{{"cove.ai.generate", "ai.generate"}, {"cove.chat.addToDraft", "chat.attach"}} {
+		for _, item := range []struct{ code, capability string }{{"cove.ai.generate", "ai.generate"}, {"cove.chat.addToDraft", "chat.attach"}, {"cove.files.open", "files.open"}, {"cove.files.save", "files.save"}, {"cove.speech.speak", "speech.speak"}} {
 			if !bytes.Contains(raw, []byte(item.code)) {
 				continue
 			}

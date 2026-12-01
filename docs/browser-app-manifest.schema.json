@@ -48,7 +48,10 @@
       "items": {
         "enum": [
           "ai.generate",
-          "chat.attach"
+          "chat.attach",
+          "files.open",
+          "files.save",
+          "speech.speak"
         ]
       }
     },

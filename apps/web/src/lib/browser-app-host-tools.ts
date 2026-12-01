@@ -1,0 +1,140 @@
+// Host-only validation and device speech. No App window receives browser objects.
+export const hostToolMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"] as const;
+export type HostToolMethod = typeof hostToolMethods[number];
+export type HostToolRequest =
+  | { method: "ui.confirm"; title: string; message: string }
+  | { method: "ui.toast"; message: string }
+  | { method: "files.open" }
+  | { method: "files.save"; name: string; text: string }
+  | { method: "speech.speak"; text: string; language: string; rate: number }
+  | { method: "speech.stop" };
+export const maxTextFileBytes = 1024 * 1024;
+export const textFileAccept = ".txt,.md,.csv,.tsv,.json";
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+export function textFileName(value: unknown): string {
+  if (typeof value !== "string" || bytes(value) > 180 ||
+      !/^[^\\/\u0000-\u001f\u007f:]+\.(txt|md|csv|tsv|json)$/i.test(value) || value.startsWith("."))
+    throw new Error("Choose a plain filename ending in .txt, .md, .csv, .tsv or .json.");
+  return value;
+}
+function text(value: unknown, label: string, limit: number): string {
+  if (typeof value !== "string" || !value.trim() || bytes(value) > limit || value.includes("\0"))
+    throw new Error(`${label} is empty, invalid or too large.`);
+  return value;
+}
+export function parseHostTool(method: HostToolMethod, value: unknown): HostToolRequest {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid host tool parameters.");
+  const params = value as Record<string, unknown>;
+  const allowed: Record<HostToolMethod, string[]> = {
+    "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
+    "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate"], "speech.stop": [],
+  };
+  if (Object.keys(params).some(key => !allowed[method].includes(key))) throw new Error("Unexpected host tool parameter.");
+  switch (method) {
+    case "ui.confirm": return {method, title: text(params.title, "Title", 160), message: text(params.message, "Message", 4096)};
+    case "ui.toast": return {method, message: text(params.message, "Message", 512)};
+    case "files.open": case "speech.stop": return {method};
+    case "files.save": {
+      if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");
+      return {method, name: textFileName(params.name), text: params.text};
+    }
+    case "speech.speak": {
+      const language = text(params.language, "Language", 35);
+      if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(language)) throw new Error("Use a language tag such as ja-JP.");
+      const rate = params.rate === undefined ? 1 : params.rate;
+      if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0.5 || rate > 2) throw new Error("Speech rate must be between 0.5 and 2.");
+      return {method, text: text(params.text, "Speech text", 16384), language, rate};
+    }
+  }
+}
+export async function readTextFile(file: File): Promise<{name: string; text: string}> {
+  const name = textFileName(file.name);
+  if (file.size > maxTextFileBytes) throw new Error("Choose a UTF-8 text file up to 1 MiB.");
+  let value: string;
+  try { value = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(await file.arrayBuffer()); }
+  catch { throw new Error("This file is not valid UTF-8 text. Export it as UTF-8 and try again."); }
+  if (value.includes("\0")) throw new Error("Binary files are not supported.");
+  return {name, text: value};
+}
+export function localVoice(language: string): SpeechSynthesisVoice | undefined {
+  if (!("speechSynthesis" in window)) return;
+  const requested = language.toLowerCase();
+  const voices = window.speechSynthesis.getVoices().filter(voice => voice.localService);
+  return voices.find(voice => voice.lang.toLowerCase() === requested) ??
+    voices.find(voice => voice.lang.toLowerCase().split("-")[0] === requested.split("-")[0]);
+}
+// Some browsers populate device voices asynchronously on their first lookup.
+// Start discovery from the user's host button, before its final grant check.
+export async function prepareLocalVoice(language: string, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted || !("speechSynthesis" in window) || localVoice(language)) return;
+  const synthesis = window.speechSynthesis;
+  await new Promise<void>(resolve => {
+    const finish = () => {
+      clearInterval(poll); clearTimeout(timeout);
+      synthesis.removeEventListener("voiceschanged", check);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const check = () => { if (localVoice(language)) finish(); };
+    const poll = setInterval(check, 100);
+    const timeout = setTimeout(finish, 3000);
+    synthesis.addEventListener("voiceschanged", check);
+    signal?.addEventListener("abort", finish, {once: true});
+    check();
+  });
+}
+// A frame may stop its own speech, never another App's speech.
+let speechOwner: {owner: symbol; stop: () => void} | undefined;
+export function stopAppSpeech(owner: symbol): void {
+  if (speechOwner?.owner === owner) speechOwner.stop();
+}
+export function speakAppText(
+  owner: symbol,
+  request: Extract<HostToolRequest, {method: "speech.speak"}>,
+  ended: (error?: string) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  signal?.throwIfAborted();
+  if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
+  const voice = localVoice(request.language);
+  if (!voice) throw new Error(`No local voice is available for ${request.language}. Add a device voice in macOS System Settings, then reopen Cove. Remote voices are not used.`);
+  const synthesis = window.speechSynthesis;
+  const utterance = new SpeechSynthesisUtterance(request.text);
+  utterance.voice = voice; utterance.lang = voice.lang; utterance.rate = request.rate;
+  return new Promise<void>((resolve, reject) => {
+    let started = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (error?: string, cancel = false) => {
+      if (speechOwner !== playback) return;
+      speechOwner = undefined;
+      clearTimeout(timer);
+      utterance.onstart = null;
+      utterance.onend = null;
+      utterance.onerror = null;
+      signal?.removeEventListener("abort", playback.stop);
+      if (cancel) synthesis.cancel();
+      if (started) ended(error);
+      else reject(new Error(error ?? "Device speech ended before it started."));
+    };
+    const playback = {
+      owner,
+      stop: () => finish(started ? undefined : "Device speech was stopped before it started.", true),
+    };
+    utterance.onstart = () => {
+      if (speechOwner !== playback || started) return;
+      clearTimeout(timer);
+      started = true;
+      timer = setTimeout(() => finish("Reading timed out. Shorten the text and try again.", true), 180000);
+      resolve();
+    };
+    utterance.onend = () => finish();
+    utterance.onerror = () => finish(started
+      ? "Device speech could not finish. Try again or choose another installed language."
+      : "Device speech could not start. Try again or choose another installed language.");
+    speechOwner = playback;
+    signal?.addEventListener("abort", playback.stop, {once: true});
+    timer = setTimeout(() => finish("Device speech did not start in time. Try again.", true), 10000);
+    try { synthesis.speak(utterance); }
+    catch { finish("Device speech could not start."); }
+  });
+}

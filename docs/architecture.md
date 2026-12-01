@@ -167,3 +167,9 @@ the ordinary Generation input. Panel handoffs bind the opening conversation and
 reject busy or changed destinations. Standalone copies have stable instance URLs;
 new tabs use independent one-time session handoffs. See
 [ADR 0076](adr/0076-open-app-workspaces-beside-chat.md).
+
+Foreground App host tools use the same instance-bound RPC bridge. Go admits
+current enabled copies and grants; the trusted browser host owns confirmation,
+text file selection/download and local device speech. App frames receive neither
+filesystem paths nor browser speech objects. See
+[ADR 0079](adr/0079-add-user-mediated-app-host-tools.md).

@@ -6,6 +6,12 @@ const fields = {
   "chat.attach": [],
   "ai.cancel": [],
   "ai.generate": ["prompt", "id", "approved", "destination"],
+  "ui.confirm": [],
+  "ui.toast": [],
+  "files.open": [],
+  "files.save": [],
+  "speech.speak": [],
+  "speech.stop": [],
 } as const;
 
 // This encoder is shared by every privileged forwarding caller. App-controlled

@@ -1,0 +1,46 @@
+# Add user-mediated App host tools
+
+Date: 2026-12-01
+
+This extends ADR 0074's deferred capabilities with foreground confirmation,
+notices, text file import/export and local device speech. It does not add native
+macOS file access, arbitrary paths, attachments, network grants or background jobs.
+
+The host provides `ui.confirm`, `ui.toast`, `files.open`, `files.save`,
+`speech.speak` and `speech.stop` over the existing SDK RPC. File operations and
+speech require declared, explicitly granted capabilities (`files.open`,
+`files.save`, `speech.speak`). Basic host notices/confirmation need no additional
+grant. All operations check the installed generation and enabled state in Go.
+Saved inline views cannot use these methods. Availability remains distinct from
+permission. Unknown parameters are rejected rather than forwarded.
+
+File and speech requests open a host-owned, App-labelled dialog. A host button
+opens the browser file picker or starts a download/speech; an App's message alone
+is not treated as browser user activation. One host-tool dialog is admitted per
+Chat Surface. Requests expire, cancel on frame replacement and are checked again
+before delivering a selected file or starting a side effect. Text files are
+UTF-8, limited to 1 MiB, with txt/md/csv/tsv/json extensions. Import preserves a
+leading UTF-8 byte-order mark. File paths never enter the App. Export acknowledges
+browser download initiation, not durable disk saving.
+
+Speech uses the trusted host's Web Speech API and only voices the browser marks
+as local. There is no automatic remote voice fallback, provider call or model
+download. Missing language support is actionable. This is distinct from Cove's
+existing managed speech-model pipeline, which remains unchanged. The user's host
+button initiates device voice discovery, with a wait of up to three seconds for
+asynchronous initialization before the final grant check and playback. Speech has an
+explicit host stop control, is exclusive between App frames in one surface and
+stops on frame disposal or navigation. It is not background playback. The speak
+response resolves after the browser's playback start event. A native error before
+that event rejects the request.
+
+Navigating to a new App document or leaving the host cancels pending requests
+and stops speech. Restoring a cached page admits new requests without replaying
+cancelled operations. Execution state belongs to each request, and speech
+callbacks belong to each playback. Late work cannot change a replacement request
+or playback.
+
+SDK 1.2 adds these optional methods. Public author guidance guards supports()
+and keeps released-host documentation separate from the development preview.
+The developer preview exposes the same request/approval semantics; its App
+manifest acts as its grant list and the interface identifies preview mode.

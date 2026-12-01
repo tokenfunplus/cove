@@ -22,6 +22,12 @@ Cove's SDK provides `cove.sql`, `cove.ai` (when granted),
 `cove.ui.openPanel()` opens the live App beside Chat from a saved inline view.
 Do not send raw postMessage commands, ask for credentials, or invent host APIs.
 
+When the installed host supports them and the user grants access, the live App
+can import UTF-8 text into its editor, export the latest 16 notes as notes.txt,
+read a note with a local English device voice, and stop its own reading.
+Removing a note uses a host confirmation. These SDK 1.2 preview tools require
+explicit host interaction and are unavailable in saved inline views.
+
 ## Views
 
 The page and panel use index.html with responsive CSS. inline.html renders only

@@ -28,6 +28,14 @@ import {
 } from "@/components/ui/dialog";
 import "./browser-apps.css";
 
+const capabilityLabels: Record<string, string> = {
+  "chat.attach": "Add reference text to my Chat draft",
+  "ai.generate": "Use Cove's selected AI model",
+  "files.open": "Read a text file I choose",
+  "files.save": "Offer text files for me to download",
+  "speech.speak": "Read text with a local device voice",
+};
+
 export function BrowserAppsPage({
   attach,
 }: {
@@ -518,9 +526,7 @@ export function BrowserAppsPage({
                     )
                   }
                 />
-                {grant === "chat.attach"
-                  ? "Add reference text to my Chat draft"
-                  : "Use Cove's selected AI model"}
+                {capabilityLabels[grant] ?? grant}
               </label>
             ))}
             <div className="flex justify-end gap-2">
@@ -637,7 +643,7 @@ function AppSettings({
               })
             }
           />
-          {grant}
+          {capabilityLabels[grant] ?? grant}
         </label>
       ))}
       {value.grants.includes("ai.generate") && (

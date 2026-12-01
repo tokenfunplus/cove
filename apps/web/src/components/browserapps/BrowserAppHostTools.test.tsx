@@ -1,0 +1,201 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { BrowserAppFrame } from "./BrowserAppFrame";
+import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { useBrowserAppHostTools } from "./BrowserAppHostTools";
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const app = {id:"tools", generation:1, releaseId:"release", name:"Study Notes", grants:["files.open","files.save","speech.speak"],manifest:{entry:"index.html",capabilities:["files.open","files.save","speech.speak"]}} as BrowserApp;
+function request(view: ReturnType<typeof render>, method: string, params: unknown = {}) {
+  const frame = view.container.querySelector("iframe")!;
+  const reply = vi.spyOn(frame.contentWindow!, "postMessage");
+  act(() => window.dispatchEvent(new MessageEvent("message", {source:frame.contentWindow, origin:window.location.origin, data:{namespace:"cove-spike",type:"request",id:method,method,params}})));
+  return reply;
+}
+test("confirmation is host-labelled and resolves only after an explicit choice", async () => {
+  const authorize=vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
+  const view=render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+  const reply=request(view,"ui.confirm",{title:"Delete note?",message:"Remove this note from the notebook."});
+  await view.findByText("Cove · Request from Study Notes");
+  expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response"}),expect.anything());
+  fireEvent.click(view.getByRole("button",{name:/^Confirm$/}));
+  await waitFor(()=>expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:"ui.confirm",value:{confirmed:true}}),window.location.origin));
+  expect(authorize).toHaveBeenCalledTimes(2);
+});
+test("file export waits for host approval and cannot proceed after grant rejection", async () => {
+  const authorize=vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
+  const create=vi.fn(); vi.stubGlobal("URL",class extends URL {static createObjectURL=create;});
+  const view=render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+  request(view,"files.save",{name:"notes.txt",text:"private notes"});
+  await view.findByText("Export a text file");
+  expect(create).not.toHaveBeenCalled();
+  authorize.mockRejectedValueOnce(new Error("Permission revoked"));
+  fireEvent.click(view.getByRole("button",{name:"Download file"}));
+  await view.findByText("Permission revoked");
+  expect(create).not.toHaveBeenCalled();
+});
+test("closed frames cancel dialogs and inline snapshots cannot invoke host tools", async () => {
+  const authorize=vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
+  const view=render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+  request(view,"files.open"); await view.findByText("Import a text file");
+  view.unmount();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  const inline=render(<BrowserAppFrame app={app} attach={vi.fn()} surface="inline" />);
+  const before=authorize.mock.calls.length;
+  for(const method of ["ui.confirm","ui.toast","files.open","files.save","speech.speak","speech.stop"]) {
+    const reply=request(inline,method);
+    await waitFor(()=>expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:method,error:expect.stringContaining("read-only")}),window.location.origin));
+  }
+  expect(authorize).toHaveBeenCalledTimes(before);
+});
+
+test("file selection does not disclose bytes if access is revoked during the read", async () => {
+  const authorize=vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
+  const view=render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+  const reply=request(view,"files.open");
+  const input=await view.findByLabelText("Text file for App");
+  let complete!: (value: ArrayBuffer) => void;
+  const file={name:"notes.txt",size:5,arrayBuffer:()=>new Promise<ArrayBuffer>(resolve=>{complete=resolve;})};
+  fireEvent.change(input,{target:{files:[file]}});
+  await waitFor(()=>expect(complete).toBeTypeOf("function"));
+  authorize.mockRejectedValueOnce(new Error("Permission revoked during read"));
+  await act(async()=>complete(new TextEncoder().encode("notes").buffer));
+  await view.findByText("Permission revoked during read");
+  expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({value:expect.objectContaining({text:"notes"})}),expect.anything());
+});
+
+test("speech starts only from the host button and is stopped when the App closes", async () => {
+  vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
+  const synth={getVoices:()=>[{lang:"ja-JP",localService:true}],speak:vi.fn<(utterance: SpeechSynthesisUtterance) => void>(),cancel:vi.fn()};
+  vi.stubGlobal("speechSynthesis",synth);
+  vi.stubGlobal("SpeechSynthesisUtterance",class {constructor(public text:string){}});
+  const view=render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+  const reply=request(view,"speech.speak",{text:"\u3053\u3093\u306b\u3061\u306f",language:"ja-JP"});
+  await view.findByText("Read aloud on this device");
+  expect(synth.speak).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole("button",{name:"Start reading"}));
+  await waitFor(() => expect(synth.speak).toHaveBeenCalledTimes(1));
+  expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response"}), expect.anything());
+  expect(view.queryByRole("button", {name: "Stop reading"})).toBeNull();
+  const [[utterance]] = synth.speak.mock.calls;
+  await act(async () => utterance.onstart?.(new Event("start") as SpeechSynthesisEvent));
+  await waitFor(()=>expect(reply).toHaveBeenCalledWith(expect.objectContaining({value:{started:true}}),window.location.origin));
+  expect(view.getByRole("button", {name: "Stop reading"})).toBeTruthy();
+  view.unmount(); expect(synth.cancel).toHaveBeenCalledTimes(1);
+});
+
+let handle: ReturnType<typeof useBrowserAppHostTools>["handle"];
+function HostTools({app: current}: {app: BrowserApp}) {
+  const tools = useBrowserAppHostTools(current, 0, "page");
+  handle = tools.handle;
+  return tools.view;
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return {promise, resolve};
+}
+
+test("revision changes release old request locks without letting late work unlock new requests", async () => {
+  const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const view = render(<HostTools app={app} />);
+  let first!: Promise<unknown>;
+  await act(async () => {
+    first = handle("ui.confirm", {title: "First", message: "Old revision"}).catch(error => error.message);
+  });
+  const oldAuthorization = deferred<unknown>();
+  authorize.mockImplementationOnce(() => oldAuthorization.promise);
+  fireEvent.click(view.getByRole("button", {name: /^Confirm$/}));
+  expect(authorize).toHaveBeenCalledTimes(2);
+  view.rerender(<HostTools app={{...app, revision: 2}} />);
+  expect(await first).toContain("cancelled");
+
+  let second!: Promise<unknown>;
+  await act(async () => {
+    second = handle("ui.confirm", {title: "Second", message: "Current revision"});
+  });
+  const newAuthorization = deferred<unknown>();
+  authorize.mockImplementationOnce(() => newAuthorization.promise);
+  fireEvent.click(view.getByRole("button", {name: /^Confirm$/}));
+  expect(authorize).toHaveBeenCalledTimes(4);
+  await act(async () => oldAuthorization.resolve({ok: true}));
+  fireEvent.click(view.getByRole("button", {name: /^Confirm$/}));
+  expect(authorize).toHaveBeenCalledTimes(4);
+  await act(async () => newAuthorization.resolve({ok: true}));
+  expect(await second).toEqual({confirmed: true});
+});
+
+test("cached page restoration admits new requests without replaying cancelled dialogs", async () => {
+  const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const view = render(<HostTools app={app} />);
+  let pending!: Promise<unknown>;
+  await act(async () => {
+    pending = handle("files.save", {name: "notes.txt", text: "Private notes"}).catch(error => error.message);
+  });
+  act(() => window.dispatchEvent(new PageTransitionEvent("pagehide", {persisted: true})));
+  expect(await pending).toContain("cancelled");
+  expect(view.queryByRole("dialog")).toBeNull();
+  await expect(handle("ui.toast", {message: "Hidden"})).rejects.toThrow("App closed");
+  act(() => window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true})));
+  expect(authorize).toHaveBeenCalledTimes(1);
+  expect(view.queryByRole("dialog")).toBeNull();
+  let resumed!: Promise<unknown>;
+  await act(async () => {
+    resumed = handle("ui.confirm", {title: "Restored", message: "New request"});
+  });
+  fireEvent.click(view.getByRole("button", {name: /^Confirm$/}));
+  await act(async () => { expect(await resumed).toEqual({confirmed: true}); });
+});
+
+test("a voice list arriving after the App changes cannot reopen a stale speech review", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const voices = new EventTarget();
+  const getVoices = vi.fn(() => [] as SpeechSynthesisVoice[]);
+  vi.stubGlobal("speechSynthesis", {getVoices, addEventListener: voices.addEventListener.bind(voices), removeEventListener: voices.removeEventListener.bind(voices)});
+  const view = render(<HostTools app={app} />);
+  let result!: Promise<unknown>;
+  await act(async () => {
+    result = handle("speech.speak", {text: "Test speech", language: "ja-JP"}).catch(error => error.message);
+  });
+  fireEvent.click(view.getByRole("button", {name: "Start reading"}));
+  view.rerender(<HostTools app={{...app, revision: 2}} />);
+  getVoices.mockReturnValue([{lang: "ja-JP", localService: true}] as SpeechSynthesisVoice[]);
+  await act(async () => voices.dispatchEvent(new Event("voiceschanged")));
+  expect(await result).toContain("cancelled");
+  expect(view.queryByRole("dialog")).toBeNull();
+});
+
+test.each(["cancel", "stop", "error"] as const)("speech cleanup handles %s before native start", async action => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const synth = {
+    getVoices: () => [{lang: "ja-JP", localService: true}],
+    speak: vi.fn<(utterance: SpeechSynthesisUtterance) => void>(),
+    cancel: vi.fn(),
+  };
+  vi.stubGlobal("speechSynthesis", synth);
+  vi.stubGlobal("SpeechSynthesisUtterance", class {});
+  const view = render(<HostTools app={app} />);
+  let result!: Promise<unknown>;
+  await act(async () => {
+    result = handle("speech.speak", {text: "Test speech", language: "ja-JP"}).catch(error => error.message);
+  });
+  fireEvent.click(view.getByRole("button", {name: "Start reading"}));
+  await waitFor(() => expect(synth.speak).toHaveBeenCalledTimes(1));
+  const [[utterance]] = synth.speak.mock.calls;
+  if (action === "cancel") {
+    fireEvent.click(view.getByRole("button", {name: "Cancel"}));
+    expect(await result).toEqual({started: false});
+  } else if (action === "stop") {
+    await act(async () => { await handle("speech.stop", {}); });
+    expect(await result).toContain("stopped before it started");
+  } else {
+    await act(async () => utterance.onerror?.(new Event("error") as SpeechSynthesisErrorEvent));
+    expect(await result).toContain("could not start");
+    expect(view.getByRole("status").textContent).toContain("could not start");
+  }
+  expect(synth.cancel).toHaveBeenCalledTimes(action === "error" ? 0 : 1);
+  expect(utterance.onstart).toBeNull();
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.queryByRole("button", {name: "Stop reading"})).toBeNull();
+});

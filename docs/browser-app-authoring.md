@@ -22,7 +22,7 @@ while providing newer features, so do not infer support from version alone.
 The SDK is served by Cove at `/cove-sdk.js`; never bundle a copy or send raw
 postMessage calls. `cove.version` reports host release metadata and
 `cove.sdkVersion` identifies the SDK API. Await `cove.ready` before displaying
-host-dependent content, then use `cove.supports("ui.openPanel")` for optional
+host-dependent content, then use `cove.supports?.("ui.openPanel")` for optional
 features. It reflects the current surface, not model configuration or permission.
 An inline snapshot cannot gain SQL or AI access with feature detection.
 `ready` rejects if initialization times out; show an error and a reopen hint.
@@ -139,7 +139,7 @@ point, not the required appearance for every App.
   "description": "A quiet place for short notes.",
   "version": "1.0.0",
   "entry": "index.html",
-  "capabilities": ["chat.attach"],
+  "capabilities": ["chat.attach", "files.open", "files.save", "speech.speak"],
   "actions": [
     {"name":"notes.list","description":"Choose notes to discuss","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
     {"name":"notes.add","description":"Save a note","inputSchema":{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":2000}},"required":["text"],"additionalProperties":false}}
@@ -173,6 +173,9 @@ point, not the required appearance for every App.
   <h1>Tiny Notes</h1><p>Keep a thought, then bring it to Chat when needed.</p>
   <label for="text">Your note</label><textarea id="text" maxlength="2000"></textarea>
   <button id="save" disabled>Save note</button>
+  <button id="import" hidden>Import text</button>
+  <button id="export" hidden>Export notes</button>
+  <button id="stop-reading" hidden>Stop reading</button>
   <p id="status" role="status">Opening your notes…</p><ul id="notes"></ul>
 </main><script>
   const input = document.getElementById('text');
@@ -187,7 +190,21 @@ point, not the required appearance for every App.
       const text = document.createElement('span'); text.textContent = note.text;
       const attach = document.createElement('button'); attach.textContent = 'Add to Chat';
       attach.onclick = () => cove.chat.addToDraft(note.text).catch(showError);
-      item.append(text, document.createElement('br'), attach); list.append(item);
+      const remove = document.createElement('button'); remove.textContent = 'Remove';
+      remove.onclick = async () => {
+        try {
+          if (!cove.supports?.('ui.confirm')) throw new Error('Update Cove to use host confirmations.');
+          const {confirmed} = await cove.ui.confirm({title:'Remove note?',message:'This note will be removed from your notebook.'});
+          if (confirmed) { await cove.sql.execute('DELETE FROM notes WHERE id = ?', [note.id]); await render(); }
+        } catch(error) { showError(error); }
+      };
+      item.append(text, document.createElement('br'), attach, remove);
+      if (cove.supports?.('speech.speak')) {
+        const read = document.createElement('button'); read.textContent = 'Read aloud';
+        read.onclick = () => cove.speech.speak({text:note.text,language:'en-US'}).catch(showError);
+        item.append(read);
+      }
+      list.append(item);
     }
   }
   function showError(error) { status.textContent = error.message; }
@@ -211,6 +228,8 @@ point, not the required appearance for every App.
     });
     cove.actions.register('notes.add', addNote);
     await render(); document.getElementById('save').disabled = false;
+    for (const [id, method] of [['import','files.open'], ['export','files.save'], ['stop-reading','speech.stop']])
+      document.getElementById(id).hidden = !cove.supports?.(method);
     status.textContent = 'Ready.';
   })().catch(showError);
   document.getElementById('save').onclick = async () => {
@@ -219,6 +238,19 @@ point, not the required appearance for every App.
     try { await addNote({text:submitted}); if (input.value === submitted) input.value=''; status.textContent='Saved.'; }
     catch(error) { showError(error); }
   };
+  document.getElementById('import').onclick = async () => {
+    try {
+      const file = await cove.files.open();
+      if (!file) return;
+      if ([...file.text].length > 2000) throw new Error('This note supports up to 2000 characters. Shorten the file first.');
+      input.value = file.text; status.textContent = 'Imported into the editor. Review it, then save.';
+    } catch(error) { showError(error); }
+  };
+  document.getElementById('export').onclick = async () => {
+    try { await cove.files.save({name:'notes.txt',text:(await listNotes()).map(note=>note.text).join('\n\n')}); }
+    catch(error) { showError(error); }
+  };
+  document.getElementById('stop-reading').onclick = () => cove.speech.stop().catch(showError);
 </script></body></html>
 ```
 
@@ -259,6 +291,68 @@ not the App's persistence contract in this opaque-origin sandbox.
   Results have at most 100 items and 64 KiB total UTF-8 JSON. Cove renders plain
   text/checkboxes, not arbitrary JSON or your App UI. No action chains or model
   tool calling in this version.
+
+### Optional foreground host tools (SDK 1.2)
+
+These methods are development-preview additions. Released beta.15 does not have
+them. Check `cove.supports?.(method)` after `await cove.ready` and offer an in-App
+fallback or an update notice. The optional call also handles hosts that lack
+`supports`. Capability availability is not permission. Declare only what the App
+uses; new grants remain off until the user enables them.
+
+| Method | Manifest capability | Result |
+| --- | --- | --- |
+| `cove.ui.confirm({title,message})` | None | `{confirmed:boolean}` |
+| `cove.ui.toast(message)` | None | `{ok:true}` |
+| `cove.files.open()` | `files.open` | `{name,text}` or `null` on cancel |
+| `cove.files.save({name,text})` | `files.save` | `{downloaded:boolean}` |
+| `cove.speech.speak({text,language,rate?})` | `speech.speak` | `{started:boolean}` |
+| `cove.speech.stop()` | `speech.speak` | `{stopped:true}` |
+
+Confirmations show the requesting App name. Cancel is the default. Titles are
+at most 160 UTF-8 bytes, confirmation messages 4 KiB and notices 512 bytes.
+Notices last five seconds and are rate limited to one every two seconds per
+frame. Use them for occasional feedback, not progress updates or persistent UI.
+
+File operations open a trusted Cove dialog. The user selects a file or clicks
+Download there; the App cannot choose a path or silently read a directory.
+Only `.txt`, `.md`, `.csv`, `.tsv` and `.json` UTF-8 files up to **1 MiB** are
+supported. Binary/NUL-containing and invalid UTF-8 input is rejected. `open()`
+returns the basename and text, preserving any leading UTF-8 byte-order mark.
+Export requires a plain filename with one of those extensions and uses a text
+download. `downloaded:true` means
+the browser download was initiated, not that bytes are durably saved. Imported
+text is not automatically stored or sent to AI/Chat: review it in the App first.
+
+Speech opens a host review with a Start reading button and uses only voices the
+browser identifies as local. Use explicit language tags such as `ja-JP`, `en-US`
+or `zh-CN`, text up to 16 KiB and an optional rate from 0.5 to 2 (default 1).
+There is no remote voice fallback. A missing device voice produces an actionable
+error; do not claim every Mac has Japanese speech installed. This API uses device
+voices, not Cove's separately managed speech-model settings. `started:true` means
+the browser signaled that playback began. If the browser fails to start playback,
+the call rejects. Cove supplies a Stop control. Closing, reloading or navigating
+the App document stops its speech. Another App's speech cannot be stopped
+through this API. There are no background speech jobs or audio exports.
+
+One host-tool dialog can await review per Chat Surface. Requests expire after
+90 seconds and cancel if the App closes, navigates, reloads or changes generation.
+Saved inline views cannot use host tools. Handle cancellation separately from
+errors; never retry file writes or speech automatically.
+
+```js
+await cove.ready;
+if (cove.supports?.("files.open")) {
+  const file = await cove.files.open();
+  if (file) editor.value = file.text; // Review before storing or sending.
+}
+if (cove.supports?.("ui.confirm")) {
+  const {confirmed} = await cove.ui.confirm({
+    title: "Remove this note?", message: "The note will be removed from this notebook."
+  });
+  if (confirmed) await removeSelectedNote();
+}
+```
 
 ### SQL limits
 
