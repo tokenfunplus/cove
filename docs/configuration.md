@@ -24,6 +24,8 @@ OpenRouter defaults to `https://openrouter.ai/api/v1`; OpenAI to `https://api.op
 
 If a saved TrustedRouter model becomes unavailable, click **Refresh model list** in Provider settings. The refresh uses the key currently entered, or the saved key if the field is empty. Choose a replacement, then click **Test connection** and **Save Provider**. For routing pools such as `trustedrouter/zdr`, the model picker and suggested Debate rates use the published upper input and output prices. An unknown rate is left blank.
 
+![Saved TrustedRouter profile after refreshing the model list, with Test connection and Save Provider available](images/trustedrouter-refresh.png)
+
 Ollama defaults to `http://127.0.0.1:11434/v1` and LM Studio to `http://127.0.0.1:1234/v1`. Start the server and load a model in that application, then test and save the connection. None authentication requires no placeholder key and does not access Keychain. For a protected local server, select Bearer and enter its API token. These user-managed services remain separate from Cove's bundled models and Only on this Mac admission. See [ADR 0071](adr/0071-add-cloud-and-local-provider-setup-presets.md).
 
 Provider settings initially open the first Provider in the current Active Model Set, falling back to the first saved Provider when none is selected. Testing or saving another Provider does not switch the Active Model Set. Profiles with similar names retain separate destinations and keys; a successful test of a production connection does not validate a staging connection.
