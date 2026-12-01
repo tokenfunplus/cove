@@ -117,6 +117,8 @@ const messages = {
   provider: "Provider",
   selectProvider: "Select a Provider",
   loadingModels: "Loading models...",
+  refreshModelList: "Refresh model list",
+  modelListRefreshed: "Model list refreshed. Use Test connection to check the selected model.",
   modelsUnavailable: "Models unavailable",
   noModels: "No models available",
   modelUnavailable: "Selected model is no longer available",

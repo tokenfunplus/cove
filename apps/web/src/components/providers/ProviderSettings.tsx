@@ -22,9 +22,15 @@ import {
   type ProviderValidationResponse,
 } from "@cove/api-contract";
 import { KeyRound } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ProviderAuthMethod } from "@cove/api-contract";
 import { allowsNoAuthentication, providerPresetId, providerPresets } from "@/lib/provider-presets";
+
+function sameProfileRevision(left?: ProviderProfile, right?: ProviderProfile) {
+  return left?.id === right?.id &&
+    left?.updated_at === right?.updated_at &&
+    left?.configured === right?.configured;
+}
 
 export function ProviderSettings({
   id,
@@ -77,6 +83,8 @@ export function ProviderSettings({
   >({});
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
+  const testRevision = useRef(0);
+  const verifiedModelRevision = useRef<number | undefined>(undefined);
   const [isDeleting, setIsDeleting] = useState(false);
   const [connectionTest, setConnectionTest] = useState<
     "idle" | "verified" | "failed"
@@ -90,6 +98,28 @@ export function ProviderSettings({
   const busy = isTesting || isDeleting || isSaving;
   const keyless = authMethod === "none";
   const preset = providerPresets.find(item => item.id === providerPresetId({ kind, endpoint }));
+  const savedTrustedRouter = selectedProfile && preset?.id === "trustedrouter";
+  const connectionDraft = useMemo(
+    () => Symbol(),
+    [selectedProfile?.id, kind, endpoint, authMethod, model, secret],
+  );
+  const currentForm = useRef({ connectionDraft, profile: selectedProfile });
+  const publishedProfile = useRef<ProviderProfile | undefined>(undefined);
+
+  // Invalidate pending results and model proofs whenever their connection or
+  // credentials change. The proof holds only a revision, never a Provider Key.
+  useLayoutEffect(() => {
+    if (!sameProfileRevision(currentForm.current.profile, selectedProfile)) {
+      if (!publishedProfile.current || !sameProfileRevision(publishedProfile.current, selectedProfile)) {
+        setConnectionTest("idle");
+        setFeedback(undefined);
+      }
+      publishedProfile.current = undefined;
+    }
+    currentForm.current = { connectionDraft, profile: selectedProfile };
+    setIsTesting(false);
+    return () => { testRevision.current++; };
+  }, [connectionDraft, selectedProfile?.id, selectedProfile?.updated_at, selectedProfile?.configured]);
 
   useEffect(() => {
     if (preferredSelection.current.id !== initialProviderId) {
@@ -117,12 +147,12 @@ export function ProviderSettings({
     );
   }, [busy, initialProviderId, profiles, selectedProfile, selectedProviderId]);
 
-  const input = (): ProviderProfileInput => ({
+  const input = (modelId = model): ProviderProfileInput => ({
     id: selectedProfile?.id,
     kind,
     name,
     endpoint,
-    model_id: model,
+    model_id: modelId,
     auth_method: authMethod,
     ...(secret ? { secret } : {}),
   });
@@ -181,15 +211,18 @@ export function ProviderSettings({
     return result;
   }
 
-  async function testConnection() {
+  async function testConnection(scope: "selectedModel" | "catalog" = "selectedModel") {
     if (destinationNeedsKey()) {
       setFeedback({ text: copy.providerDestinationKeyRequired, tone: "error" });
       return;
     }
+    const revision = ++testRevision.current;
     setIsTesting(true);
+    setConnectionTest("idle");
     setFeedback(undefined);
     try {
-      const result = await onTest(input());
+      const result = await onTest(input(scope === "catalog" ? "" : model));
+      if (revision !== testRevision.current) return;
       const availableModels = Array.isArray(result) ? result : result.models;
       setMetadata(
         Object.fromEntries(
@@ -199,22 +232,36 @@ export function ProviderSettings({
         ),
       );
       setModels(availableModels);
-      const nextModel = defaultModelAfterTest(availableModels, model);
+      const nextModel = defaultModelAfterTest(
+        availableModels,
+        model,
+        preset?.id ?? kind,
+      );
       if (nextModel !== model) {
         setModel(nextModel);
       }
-      setConnectionTest("verified");
-      setFeedback({ text: copy.providerTested, tone: "success" });
+      if (scope === "catalog" || (savedTrustedRouter && !model)) {
+        setConnectionTest("idle");
+        setFeedback(availableModels.length
+          ? { text: copy.modelListRefreshed, tone: "success" }
+          : { text: copy.noModels, tone: "error" });
+      } else {
+        if (model && nextModel === model) verifiedModelRevision.current = revision;
+        setConnectionTest("verified");
+        setFeedback({ text: copy.providerTested, tone: "success" });
+      }
     } catch (error) {
+      if (revision !== testRevision.current) return;
       setConnectionTest(isLocalProviderSetupError(error) ? "idle" : "failed");
       setFeedback(connectionFeedback(error));
     } finally {
-      setIsTesting(false);
+      if (revision === testRevision.current) setIsTesting(false);
     }
   }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (busy) return;
     if (destinationNeedsKey()) {
       setFeedback({ text: copy.providerDestinationKeyRequired, tone: "error" });
       return;
@@ -228,8 +275,27 @@ export function ProviderSettings({
       return;
     }
     setIsSaving(true);
+    const revision = testRevision.current;
     try {
-      const saved = await onSave(input());
+      const draft = input();
+      let savedTestStatus = connectionTest;
+      // Saving a keyed profile only validates a newly supplied key. Check a
+      // replacement model with the saved key if it has only been discovered.
+      if (savedTrustedRouter && model !== selectedProfile.model_id && !secret && verifiedModelRevision.current !== revision) {
+        await onTest(draft);
+        if (revision !== testRevision.current) return;
+        verifiedModelRevision.current = revision;
+        savedTestStatus = "verified";
+        setConnectionTest("verified");
+      }
+      const saved = await onSave(draft);
+      const current = currentForm.current;
+      if (
+        current.connectionDraft !== connectionDraft ||
+        (!sameProfileRevision(current.profile, selectedProfile) && !sameProfileRevision(current.profile, saved))
+      ) return;
+      // The profile query can publish this revision before or after onSave resolves.
+      publishedProfile.current = saved;
       setSelectedProviderId(saved.id);
       setKind(saved.kind==="local"?"openai_compatible":saved.kind);
       setName(saved.name);
@@ -238,10 +304,10 @@ export function ProviderSettings({
       setModel(saved.model_id);
       setModels(saved.model_id ? [saved.model_id] : models);
       setSecret("");
-      if (secret || keyless) setConnectionTest("verified");
+      setConnectionTest(secret || keyless ? "verified" : savedTestStatus);
       setFeedback({ text: copy.providerSaved, tone: "success" });
     } catch (error) {
-      setFeedback(connectionFeedback(error));
+      if (revision === testRevision.current) setFeedback(connectionFeedback(error));
     } finally {
       setIsSaving(false);
     }
@@ -428,6 +494,7 @@ export function ProviderSettings({
                     setEndpoint(value);
                     setPresetId(providerPresetId({ kind, endpoint: value }));
                     setConnectionTest("idle");
+                    setFeedback(undefined);
                     setModels([]);
                     setMetadata({});
                     setModel("");
@@ -449,6 +516,7 @@ export function ProviderSettings({
                   setAuthMethod(value as ProviderAuthMethod);
                   if (value === "none") setSecret("");
                   setConnectionTest("idle");
+                  setFeedback(undefined);
                   setModels([]);
                   setMetadata({});
                   setModel("");
@@ -456,6 +524,7 @@ export function ProviderSettings({
               />
               {keyless && <p className="text-sm text-muted-foreground">Start the local server and load a model, then test the connection. Choose Bearer if the server requires an API token.</p>}
               {presetId === "minimax" && <p className="text-sm text-muted-foreground">Models are listed from MiniMax documentation. Testing checks access with a short chat request. Use a platform API key for this endpoint.</p>}
+              {presetId === "trustedrouter" && <p className="text-sm text-muted-foreground">Uses ordinary HTTPS/TLS inference in Cove; Cove does not verify TrustedRouter Confidential Space attestation or inference receipts.</p>}
               <ModelPicker
                 ariaLabel={copy.model}
                 label={copy.model}
@@ -465,9 +534,19 @@ export function ProviderSettings({
                 metadata={metadata}
                 showPrivacyMode={kind === "nearai"}
                 value={model}
-                onValueChange={setModel}
+                onValueChange={(value) => {
+                  if (value === model) return;
+                  setModel(value);
+                  setConnectionTest("idle");
+                  setFeedback(undefined);
+                }}
                 placeholder={copy.selectModel}
               />
+              {savedTrustedRouter && (
+                <Button className="justify-self-start" variant="outline" size="sm" type="button" onClick={() => void testConnection("catalog")}>
+                  {copy.refreshModelList}
+                </Button>
+              )}
             </div>
             {!keyless && <div
               className={cn(
@@ -487,6 +566,7 @@ export function ProviderSettings({
                   onChange={(event) => {
                     setSecret(event.target.value);
                     setConnectionTest("idle");
+                    setFeedback(undefined);
                   }}
                 />
               </label>
