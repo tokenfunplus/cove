@@ -128,13 +128,21 @@ final class LauncherDesktopActions: ObservableObject {
         Task { @MainActor in
             let restorePanel = quickPanel.hideForScreenCapture()
             defer { capturingScreen = false }
+            let region: CapturedScreenRegion?
             do {
-                if let region = try await ScreenRegionCapture.capture() {
-                    try stageImport(DesktopImport(text: region.text, imagePNG: region.pngData, textIssue: region.textIssue))
-                    return
-                }
+                region = try await ScreenRegionCapture.capture()
             } catch {
                 showNotice("Screen capture unavailable.", detail: error.localizedDescription)
+                region = nil
+            }
+            if let region {
+                do {
+                    let input = try DesktopImport(text: region.text, imagePNG: region.pngData, textIssue: region.textIssue)
+                    try stageImport(input)
+                    return
+                } catch {
+                    showNotice("Could not add the screenshot to Quick Panel.", detail: error.localizedDescription)
+                }
             }
             if restorePanel { showQuickPanel() }
         }
