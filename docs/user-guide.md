@@ -42,6 +42,16 @@ Select text in an app such as TextEdit and choose **Services > Ask Cove**. If th
 
 The selection fills an empty draft for a new chat. If a draft or conversation is open, choose **Add to Current Draft**, **Start New Draft**, or **Dismiss**. The selection waits while an answer is running. Review the model destination below the composer and click **Send** when ready. **Only on this Mac** in **Tools** restricts the answer to an installed Cove local model.
 
+### Capture a screen area
+
+Choose **Capture Area to Quick Panel…** from Cove's menu bar, then drag around a word, a diagram, or part of a window. Press **Escape** to cancel. On first use, macOS may ask for Screen Recording access for Cove in **System Settings > Privacy & Security**.
+
+The Quick Panel shows the selected area as a PNG attachment. Text recognized on your Mac goes into the editable message. You can correct the text, add a question, remove the image, or send just the image. An area with no recognized text still produces a screenshot. If a draft or conversation is open, choose where to add the capture. Nothing goes to a model until you click **Send**.
+
+![Quick Panel with a screen capture and its recognized text ready to edit](images/quick-panel-screen-capture.png)
+
+Choose an image-capable model on an OpenAI-compatible connection to send the screenshot. Each request supports up to four images, including images from earlier turns in the selected context. To use a bundled local model or the NearAI preset, remove the image and send the text in a chat without earlier images in context.
+
 ## Connect a Provider
 
 Open **Settings → Provider settings**, choose a Provider, enter its API key, click **Test connection**, choose a model target for initial setup, then click **Save Provider**. A connection test alone does not save the key or profile. Provider Profiles describe connections; model targets belong to the Active Model Set. Setup initializes the chosen target only when no targets are selected. Saving Provider edits leaves an existing set unchanged; use the workspace's model controls to change its targets.
@@ -100,7 +110,7 @@ A submitted turn captures its context. Retrying a target uses that same saved co
 
 Provider-supplied reasoning appears in a **Reasoning** section above the answer. It starts expanded while text is streaming and automatically collapses when streaming ends, including while a private response is being verified. Saved answers start collapsed. Click **Reasoning** to expand or collapse it manually. Structured reasoning is saved locally and included in exports, separately from the answer; later turns send only the selected answer body. Responses beginning with explicit `<think>`, `<reasoning>`, or `<analysis>` blocks also support folding, while retaining their original body and context. Previously saved prose without reasoning boundaries cannot be separated automatically.
 
-Model selectors include locally bundled brand icons, model names and identifiers, and available Provider catalog details: input/output USD prices per million tokens, context/output limits, and capability labels. Search by model ID, name, publisher, or capability. Missing details remain unavailable. These are Provider-advertised capabilities; Cove currently sends text and extracted document text. Catalog prices are indicative and do not change your manually configured Generation cost estimates.
+Model selectors include locally bundled brand icons, model names and identifiers, and available Provider catalog details: input/output USD prices per million tokens, context/output limits, and capability labels. Search by model ID, name, publisher, or capability. Missing details remain unavailable. The Provider supplies these labels. Cove accepts text and supports PNG input on compatible connections. Catalog prices are indicative and do not change your manually configured Generation cost estimates.
 
 ### Try interactive replies
 
@@ -196,15 +206,16 @@ Attach supported files in the composer, preview the extracted text, and inspect 
 | --- | --- |
 | Files per turn | Up to 4 |
 | Original file size | Up to 4 MiB per file |
-| Formats | UTF-8 text, Markdown, code, and text-based PDF |
+| Formats | UTF-8 text, Markdown, code, text-based PDF, and PNG |
+| PNG dimensions | Up to 8,192 pixels per side and 16,777,216 pixels in total |
 | Extracted text | Up to 60,000 Unicode characters per file and 120,000 across attachments |
 | Text lines | Up to 4,000 per text file |
 | PDF pages | Up to 50 |
 | Total application input | Up to 240,000 Unicode characters, including System Prompt and selected history |
 
-Empty, binary, password-protected, scanned-only, unsupported, and oversized inputs are rejected. Run OCR outside Cove for scanned PDFs. These application limits are not token counts; a model can have a smaller context window.
+Empty, unsupported, password-protected, scanned-only, and oversized files are rejected. For a scanned PDF, capture the passage on screen or run OCR on the document before attaching it. The selected model can have a smaller context window.
 
-On submission, Cove saves the original bytes and an immutable extracted-text snapshot with the turn. Providers receive extracted text through the selected transport. Comparisons, retries, and later selected context use the saved snapshot even if the original file changes on disk.
+On submission, Cove saves the original bytes with the turn. Providers receive extracted text for documents and image input for PNGs. Comparisons, retries, and later selected context use the saved snapshot even if the original file changes on disk.
 
 Open an answer's source citations to navigate saved lines or pages. Citations are navigation aids, not independent proof that a model's claim is correct. Original files can be downloaded from the saved source view. Conversation exports contain source text and metadata, but not original file bytes.
 

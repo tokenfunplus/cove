@@ -3,13 +3,33 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { SourceDocuments } from "@/components/chat/SourceDocuments";
+import { BatchSources, SourceDocuments } from "@/components/chat/SourceDocuments";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { createWorkspaceFixture } from "@/test/workspace-fixture";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+test("a saved screenshot is read from its batch on preview and shown as a PNG", async () => {
+  const batch = createWorkspaceFixture().completedBatch;
+  const id = "b".repeat(64);
+  batch.attachments = [{
+    id, name: "Screenshot.png", media_type: "image/png", image: { width: 1, height: 1 },
+    extraction_version: "cove-png-v1", size: 68, characters: 0, sections: [],
+  }];
+  const bytes = atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNo+A8AAgIBgG5WixMAAAAASUVORK5CYII=");
+  const blob = new Blob([Uint8Array.from(bytes, char => char.charCodeAt(0))], { type: "application/octet-stream" });
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob: async () => blob });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<BatchSources batch={batch} userBody="" />);
+  expect(fetchMock).not.toHaveBeenCalled();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Screenshot.png" }));
+  const image = await screen.findByRole("img", { name: "Screenshot.png" });
+  expect(image.getAttribute("src")).toBe(`data:image/png;base64,${btoa(bytes)}`);
+  expect(fetchMock).toHaveBeenCalledWith(`/api/generation-batches/${batch.id}/attachments/${id}`, expect.objectContaining({ redirect: "error" }));
 });
 
 test("only citations with an existing document and section open saved source text", async () => {

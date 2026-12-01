@@ -2304,6 +2304,114 @@ test("Quick Panel imports and appends macOS text selections without sending them
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
+const screenPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNo+A8AAgIBgG5WixMAAAAASUVORK5CYII=";
+
+function openCapturePanel() {
+  const postMessage = vi.fn();
+  vi.stubGlobal("webkit", { messageHandlers: { coveQuickPanel: { postMessage } } });
+  vi.mocked(transport.createConversation).mockResolvedValue(fixture.conversation);
+  vi.mocked(transport.previewAttachment).mockResolvedValue({
+    id: "a".repeat(64), name: "Screenshot.png", media_type: "image/png", size: 68, characters: 0,
+    image: { width: 1, height: 1 }, extraction_version: "cove-png-v1", sections: [],
+  });
+  window.history.replaceState(null, "", "/?surface=quick-panel");
+  render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  act(() => { window.dispatchEvent(new Event(quickPanelFocusEvent)); });
+  const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
+  const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send message" });
+  function deliver(text: string, imagePNG = screenPNG, textIssue?: string) {
+    act(() => { window.dispatchEvent(new CustomEvent(quickPanelImportEvent, {
+      cancelable: true, detail: { id: "00000000-0000-0000-0000-000000000001", text, imagePNG, textIssue },
+    })); });
+  }
+  return { deliver, composer, send, postMessage, user: userEvent.setup() };
+}
+
+test("Quick Panel sends an image without text only after the user reviews and submits", async () => {
+  const { deliver, composer, send, user } = openCapturePanel();
+  deliver("", screenPNG, "No text was recognized.");
+  const preview = await screen.findByRole("button", { name: "Preview image" });
+  expect(screen.getByText("No text was recognized.")).toBeTruthy();
+  expect(composer.value).toBe("");
+  await user.click(preview);
+  const dialog = await screen.findByRole("dialog", { name: "Screenshot.png" });
+  expect(within(dialog).getByRole("img").getAttribute("src")).toBe(`data:image/png;base64,${screenPNG}`);
+  await user.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(transport.createConversation).not.toHaveBeenCalled();
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+  await waitFor(() => expect(send.disabled).toBe(false));
+  await user.click(send);
+  await waitFor(() => expect(transport.createGenerationBatch).toHaveBeenCalledWith(
+    fixture.conversation.id,
+    expect.objectContaining({ body: "", attachments: [{ name: "Screenshot.png", data: screenPNG }] }),
+  ));
+});
+
+test("Quick Panel adds captured content to the current question and sends the edited text with the PNG", async () => {
+  const { deliver, composer, send, user } = openCapturePanel();
+  await user.type(composer, "Explain this");
+  deliver("Rec0gnized");
+  const review = screen.getByRole("region", { name: "Content from macOS" });
+  await user.click(within(review).getByRole("button", { name: "Add to Current Draft" }));
+  expect(composer.value).toBe("Explain this\n\nRec0gnized");
+  await screen.findByRole("button", { name: "Preview image" });
+  fireEvent.change(composer, { target: { value: "Explain this\n\nRecognized" } });
+  await user.click(send);
+  await waitFor(() => expect(transport.createGenerationBatch).toHaveBeenCalledWith(
+    fixture.conversation.id, expect.objectContaining({
+      body: "Explain this\n\nRecognized", attachments: [{ name: "Screenshot.png", data: screenPNG }],
+    }),
+  ));
+});
+
+test("Quick Panel starts a new capture draft from a saved conversation and preserves edits on rejection", async () => {
+  const { deliver, composer, send, user } = openCapturePanel();
+  await user.type(composer, "First question");
+  await waitFor(() => expect(send.disabled).toBe(false));
+  await user.click(send);
+  await waitFor(() => expect(transport.subscribeGenerationBatch).toHaveBeenCalled());
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  await act(async () => { feed.close(); });
+  await screen.findByRole("button", { name: "Continue in Cove" });
+  await user.type(composer, "Existing draft");
+  deliver("Readable text");
+  const review = screen.getByRole("region", { name: "Content from macOS" });
+  expect(within(review).getByRole("img")).toBeTruthy();
+  expect(transport.previewAttachment).not.toHaveBeenCalled();
+  await user.click(within(review).getByRole("button", { name: "Start New Draft" }));
+  const confirm = await screen.findByRole("dialog", { name: "Discard unsent draft?" });
+  expect(composer.value).toBe("Existing draft");
+  await user.click(within(confirm).getByRole("button", { name: "Discard and continue" }));
+  await screen.findByRole("button", { name: "Preview image" });
+  expect(composer.value).toBe("Readable text");
+  await user.clear(composer);
+  await user.type(composer, "Corrected text");
+  let rejectSend!: (message: Error) => void;
+  vi.mocked(transport.createGenerationBatch).mockReturnValueOnce(new Promise((_, reject) => { rejectSend = reject; }));
+  await user.click(send);
+  await waitFor(() => expect(transport.createGenerationBatch).toHaveBeenCalledTimes(2));
+  fireEvent.change(composer, { target: { value: "More detail" } });
+  await act(async () => { rejectSend(new transport.LocalServiceError({
+    error: { request_id: "local", code: "invalid_attachment", message: "Select a model with image input.", details: null },
+  })); });
+  expect(composer.value).toBe("Corrected text\n\nMore detail");
+  expect(await screen.findByRole("button", { name: "Preview image" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Remove attachment: Screenshot.png" }));
+  expect(composer.value).toBe("Corrected text\n\nMore detail");
+  expect(screen.queryByRole("img", { name: "Screenshot.png" })).toBeNull();
+  expect(transport.createGenerationBatch).toHaveBeenCalledTimes(2);
+});
+
+test("Quick Panel rejects malformed screenshot imports without applying their text", async () => {
+  const { deliver, composer, postMessage } = openCapturePanel();
+  deliver("Text in a malformed capture", "iVBORw0KGgo!");
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith({
+    action: "import-rejected", id: "00000000-0000-0000-0000-000000000001",
+  }));
+  expect(composer.value).toBe("");
+  expect(transport.previewAttachment).not.toHaveBeenCalled();
+});
+
 test("Quick Panel stages macOS selections during generation and can start a separate draft", async () => {
   const postMessage = vi.fn();
   vi.stubGlobal("webkit", { messageHandlers: { coveQuickPanel: { postMessage } } });

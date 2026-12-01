@@ -11,8 +11,20 @@ export type DraftAttachment = {
   webSourceToken?: string;
   expiresAt?: number;
   sourceUrl?: string;
+  textIssue?: string;
   error?: string;
 };
+
+function readFileData(file: File) {
+  if (!file.size || file.size > 4 * 1024 * 1024)
+    throw new Error("Each file must contain between 1 byte and 4 MiB.");
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
+    reader.onerror = () => reject(new Error("The file could not be read."));
+    reader.readAsDataURL(file);
+  });
+}
 
 function expireAttachments(items: DraftAttachment[]) {
   return items.map(item => item.webSourceToken && item.expiresAt !== undefined && Date.now() >= item.expiresAt
@@ -189,6 +201,41 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
       webRequests.current.delete(key);
     }
   }
+  async function prepareFile(
+    source: File | AttachmentInput,
+    textIssue?: string,
+  ) {
+    const item: DraftAttachment = { key: crypto.randomUUID(), name: source.name, textIssue };
+    if ("data" in source) item.input = source;
+    const currentEpoch = epoch.current;
+    count.current++;
+    setAttachments(current => [...current, item]);
+    try {
+      const input = "data" in source ? source : { name: source.name, data: await readFileData(source) };
+      if (epoch.current !== currentEpoch || !attachmentsRef.current.some(other => other.key === item.key)) return;
+      const snapshot = await preview(input);
+      if (epoch.current !== currentEpoch) return;
+      setAttachments(current => current.map(other => {
+        if (other.key !== item.key) return other;
+        if (current.some(candidate => candidate.key !== item.key && candidate.snapshot?.id === snapshot.id)) {
+          return { ...other, error: "The same file content is already attached." };
+        }
+        return { ...other, input, snapshot };
+      }));
+    } catch (error) {
+      if (epoch.current !== currentEpoch) return;
+      const message = error instanceof Error ? error.message : "The file could not be read.";
+      setAttachments(current => current.map(other => other.key === item.key ? { ...other, error: message } : other));
+    }
+  }
+
+  function addScreenCapture(data: string, textIssue?: string) {
+    if (count.current >= 4) return false;
+    setSelectionError(undefined);
+    void prepareFile({ name: "Screenshot.png", data }, textIssue);
+    return true;
+  }
+
   async function addAttachments(files: File[]) {
     setSelectionError(
       files.length + count.current > 4
@@ -198,52 +245,7 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     const currentEpoch = epoch.current;
     for (const file of files) {
       if (count.current >= 4 || epoch.current !== currentEpoch) break;
-      const key = crypto.randomUUID();
-      count.current++;
-      setAttachments((current) => [...current, { key, name: file.name }]);
-      try {
-        if (file.size === 0 || file.size > 4 * 1024 * 1024)
-          throw new Error("Each file must contain between 1 byte and 4 MiB.");
-        const data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () =>
-            resolve(String(reader.result).split(",", 2)[1] ?? "");
-          reader.onerror = () =>
-            reject(new Error("The file could not be read."));
-          reader.readAsDataURL(file);
-        });
-        const input = { name: file.name, data };
-        const snapshot = await preview(input);
-        if (epoch.current !== currentEpoch) continue;
-        setAttachments((current) =>
-          current.map((item) =>
-            item.key === key
-              ? current.some(
-                  (other) =>
-                    other.key !== key && other.snapshot?.id === snapshot.id,
-                )
-                ? {
-                    ...item,
-                    error: "The same file content is already attached.",
-                  }
-                : { ...item, input, snapshot }
-              : item,
-          ),
-        );
-      } catch (error) {
-        if (epoch.current !== currentEpoch) continue;
-        const message =
-          error instanceof LocalServiceError
-            ? error.envelope.error.message
-            : error instanceof Error
-              ? error.message
-              : "The file could not be parsed.";
-        setAttachments((current) =>
-          current.map((item) =>
-            item.key === key ? { ...item, error: message } : item,
-          ),
-        );
-      }
+      await prepareFile(file);
     }
   }
   const totalCharacters = attachments.reduce(
@@ -268,6 +270,8 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     addRetrievedSources,
     restoreAttachments,
     addAttachments,
+    addScreenCapture,
+    hasImage: attachments.some(item => item.snapshot?.media_type === "image/png"),
     addAppContext,
     addWebSource,
     removeAttachment,

@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -195,19 +196,19 @@ func (adapter *HTTPAdapter) stream(ctx context.Context, input CompletionInput, i
 		return nil, err
 	}
 	payload := struct {
-		ResponseFormat      *StructuredOutput `json:"response_format,omitempty"`
-		Model               string            `json:"model"`
-		Messages            []ProviderMessage `json:"messages"`
-		Temperature         *float64          `json:"temperature,omitempty"`
-		TopP                *float64          `json:"top_p,omitempty"`
-		MaxTokens           *int              `json:"max_tokens,omitempty"`
-		MaxCompletionTokens *int              `json:"max_completion_tokens,omitempty"`
-		Stream              bool              `json:"stream"`
-		Tools               []Tool            `json:"tools,omitempty"`
+		ResponseFormat      *StructuredOutput   `json:"response_format,omitempty"`
+		Model               string              `json:"model"`
+		Messages            []completionMessage `json:"messages"`
+		Temperature         *float64            `json:"temperature,omitempty"`
+		TopP                *float64            `json:"top_p,omitempty"`
+		MaxTokens           *int                `json:"max_tokens,omitempty"`
+		MaxCompletionTokens *int                `json:"max_completion_tokens,omitempty"`
+		Stream              bool                `json:"stream"`
+		Tools               []Tool              `json:"tools,omitempty"`
 		StreamOptions       *struct {
 			IncludeUsage bool `json:"include_usage"`
 		} `json:"stream_options,omitempty"`
-	}{Model: profile.Model, Messages: input.Messages, Temperature: input.GenerationParameters.Temperature, TopP: input.GenerationParameters.TopP, MaxTokens: input.GenerationParameters.MaxTokens, Stream: true}
+	}{Model: profile.Model, Messages: completionMessages(input.Messages), Temperature: input.GenerationParameters.Temperature, TopP: input.GenerationParameters.TopP, MaxTokens: input.GenerationParameters.MaxTokens, Stream: true}
 	if usesCompletionTokenLimit(profile) {
 		payload.MaxCompletionTokens, payload.MaxTokens = payload.MaxTokens, nil
 	}
@@ -227,7 +228,7 @@ func (adapter *HTTPAdapter) stream(ctx context.Context, input CompletionInput, i
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Body = io.NopCloser(strings.NewReader(string(body)))
+	request.Body = io.NopCloser(bytes.NewReader(body))
 	request.ContentLength = int64(len(body))
 	response, err := adapter.do(request)
 	if err != nil {
@@ -247,6 +248,38 @@ func (adapter *HTTPAdapter) stream(ctx context.Context, input CompletionInput, i
 		return nil, err
 	}
 	return newSSECompletionStream(response.Body), nil
+}
+
+type completionMessage struct {
+	ProviderMessage
+	Content any `json:"content"`
+}
+
+func completionMessages(messages []ProviderMessage) []completionMessage {
+	result := make([]completionMessage, 0, len(messages))
+	for _, message := range messages {
+		wire := completionMessage{ProviderMessage: message, Content: message.Content}
+		if len(message.PNGImages) != 0 {
+			type imageURL struct {
+				URL string `json:"url"`
+			}
+			type part struct {
+				Type     string    `json:"type"`
+				Text     string    `json:"text,omitempty"`
+				ImageURL *imageURL `json:"image_url,omitempty"`
+			}
+			var parts []part
+			if message.Content != "" {
+				parts = append(parts, part{Type: "text", Text: message.Content})
+			}
+			for _, encoded := range message.PNGImages {
+				parts = append(parts, part{Type: "image_url", ImageURL: &imageURL{URL: "data:image/png;base64," + encoded}})
+			}
+			wire.Content = parts
+		}
+		result = append(result, wire)
+	}
+	return result
 }
 
 func rejectsUsageOption(data []byte) bool {

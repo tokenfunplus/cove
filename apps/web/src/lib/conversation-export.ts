@@ -199,7 +199,7 @@ function markdownExport(view: ConversationView): string {
     lines.push(
       "## Source snapshots",
       "",
-      "Original file bytes are not included in this export. The extracted text below is the saved version supplied to Providers.",
+      "Original file bytes are not included in this export. Documents include their saved source text. Images include their dimensions and content hash.",
       "",
     );
   for (const source of sources.values()) {
@@ -219,6 +219,7 @@ function markdownExport(view: ConversationView): string {
       `Content SHA-256: ${source.web.content_sha256}`,
       "",
     );
+    if (source.image) lines.push(`Image dimensions: ${source.image.width} × ${source.image.height} pixels`, "");
     for (const section of source.sections) {
       lines.push(
         `#### ${section.id}`,

@@ -172,7 +172,8 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		return GenerationBatchStart{}, err
 	}
 	batch, err := service.store.BeginGenerationBatch(ctx, persistence.BeginGenerationBatchInput{
-		MiniApp: input.MiniApp, Interactive: input.Interactive, Card: input.Card, CardFingerprint: cardFingerprint,
+		AllowImages: targetsAllowImages(resolved),
+		MiniApp:     input.MiniApp, Interactive: input.Interactive, Card: input.Card, CardFingerprint: cardFingerprint,
 		LocalOnly:       input.LocalOnly,
 		ExpectedProject: input.ExpectedProject,
 		WebSearch:       searchPolicy,
@@ -192,6 +193,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	}
 	configuration := batch.Targets[0].Generation.ConfigurationSnapshot
 	messages := messagesFromBatchContext(batch, input.Body, configuration, batch.ContextItems)
+	batch.InputImages = nil
 
 	type batchRun struct {
 		context       context.Context
@@ -471,6 +473,10 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	configuration.GenerationParameters = effectiveGenerationParameters(configuration.GenerationParameters, snapshot.ProviderKind)
 	var messages []provider.ProviderMessage
 	if resolveErr == nil {
+		batch.InputImages, err = service.store.LoadGenerationBatchImages(ctx, batch.ID, targetsAllowImages(resolved))
+		if err != nil {
+			return GenerationStart{}, err
+		}
 		messages, err = service.messagesForBatch(ctx, batch, userBody, configuration)
 		if err != nil {
 			return GenerationStart{}, err
@@ -618,9 +624,11 @@ func messagesFromBatchContext(batch persistence.GenerationBatch, currentBody str
 		messages = append(messages, provider.ProviderMessage{Role: "system", Content: prompt})
 	}
 	for _, item := range contextItems {
-		messages = append(messages, historyMessages(item)...)
+		turn := historyMessages(item)
+		turn[0].PNGImages = batch.InputImages[item.UserMessageID]
+		messages = append(messages, turn...)
 	}
-	messages = append(messages, provider.ProviderMessage{Role: "user", Content: projectUserContent(modelAppReferences(currentBody), batch.ProjectContext)})
+	messages = append(messages, provider.ProviderMessage{Role: "user", Content: projectUserContent(modelAppReferences(currentBody), batch.ProjectContext), PNGImages: batch.InputImages[batch.UserMessageID]})
 	return messages
 }
 
@@ -641,6 +649,22 @@ type resolvedTarget struct {
 	profile  provider.Profile
 	secret   credentials.Secret
 	metadata provider.ModelMetadata
+}
+
+func targetsAllowImages(targets []resolvedTarget) bool {
+	for _, target := range targets {
+		if target.profile.Kind != provider.KindOpenAICompatible {
+			return false
+		}
+		// Some compatible catalogs omit modalities, including for vision models.
+		advertisesInput := slices.ContainsFunc(target.metadata.Capabilities, func(capability string) bool {
+			return strings.HasSuffix(capability, "_input")
+		})
+		if advertisesInput && !slices.Contains(target.metadata.Capabilities, "image_input") {
+			return false
+		}
+	}
+	return len(targets) > 0
 }
 
 func (target resolvedTarget) isPrivateTEE() bool {
@@ -696,6 +720,9 @@ func (service *Service) runBatchGeneration(ctx context.Context, batchID, targetI
 			service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationStopped, "stopped", "Generation stopped.")
 		} else {
 			message := "Provider could not start the generation."
+			if errors.Is(err, provider.ErrProtocol) && slices.ContainsFunc(messages, func(m provider.ProviderMessage) bool { return len(m.PNGImages) > 0 }) {
+				message = "The Provider rejected the image request. Check that the selected model accepts PNG image input."
+			}
 			if configuration.WebSearch != nil {
 				message = "The Provider could not start a Web search response. Check tool calling support or turn Web search off."
 			}

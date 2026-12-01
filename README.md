@@ -64,6 +64,7 @@ Additional captures: [Local math rendering](docs/images/chat-math.png) · [Revie
 This section describes the current source tree, including unreleased changes. See the [release notes for published downloads](docs/releases/0.1.0-beta.15.md) and the [unreleased changelog](CHANGELOG.md#unreleased) for newer work.
 
 - Enable **Quick Panel Shortcut** under **Launcher Settings**, then press **Control-Option-C**. Ask a short question, paste text, or drop a supported file. Pin the panel for reference or continue the same conversation in the browser.
+- Choose **Capture Area to Quick Panel…** from the menu bar and drag over any part of the screen. Review the screenshot and edit the recognized text before sending. [Screen capture guide](docs/user-guide.md#capture-a-screen-area)
 - Import personal Mini Apps with their own interface and local database. Run app actions from browser Chat and add selected results to a draft. See [Use a Mini App](docs/user-guide.md#use-a-mini-app).
 - Stream responses from OpenAI-compatible providers or the built-in NearAI preset.
 - Compare up to four models in one turn; select the answer used in later context.
@@ -77,7 +78,7 @@ This section describes the current source tree, including unreleased changes. Se
 - Open Response details for timings, Provider-reported token usage, the Provider Snapshot, and verification reports; estimate cost using your own model rates.
 - Expand the reading area with Focus mode and jump between turns using timeline previews and browser-local bookmarks.
 - Pause following by scrolling upward, retain the reading position through layout changes, and return with an updated-answer count.
-- Attach text, Markdown, code, and text-based PDF files; preview extracted text, inspect Provider context, and open cited source lines or pages. File chat supports four files per turn, up to 4 MiB each; scanned PDFs need OCR first.
+- Attach up to four files per turn, up to 4 MiB each. Supported documents supply extracted text with line or page citations. PNG images supply pixels to vision-capable models.
 - Read a public webpage from the composer, preview its extracted text, and retain cited source snapshots with their URLs and read time. Files and webpages share the four-source limit.
 - Enable per-conversation Web search through Tavily, Linkup, or Exa with per-model request budgets, saved citations and References, and verified NearAI tool requests.
 - Inspect the provider, destination, configuration snapshot, and available verification evidence for each response.

@@ -128,6 +128,12 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKNavigationDelega
         }
     }
 
+    func hideForScreenCapture() -> Bool {
+        guard hasPositionedWindow && panel.isVisible else { return false }
+        hide()
+        return true
+    }
+
     func serviceDidChange(baseURL: URL?) {
         guard let origin else { return }
         guard let baseURL = baseURL.flatMap(Self.loopbackOrigin) else {

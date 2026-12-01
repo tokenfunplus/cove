@@ -24,6 +24,8 @@ type Provider interface {
 }
 
 type ProviderMessage struct {
+	// Validated PNG originals, base64-encoded for the compatible HTTP transport.
+	PNGImages        []string   `json:"-"`
 	Role             string     `json:"role"`
 	Content          string     `json:"content"`
 	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`

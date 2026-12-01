@@ -641,7 +641,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		ExpectedTargets  []chat.ExpectedGenerationTarget `json:"expected_targets"`
 	}
 	request.Body = http.MaxBytesReader(writer, request.Body, documents.MaxRequestBytes)
-	if err := decodeJSON(request, &input); err != nil || strings.TrimSpace(input.ClientRequestID) == "" || (strings.TrimSpace(input.Body) == "" && input.Card == nil) || input.ProjectID != nil {
+	if err := decodeJSON(request, &input); err != nil || strings.TrimSpace(input.ClientRequestID) == "" || (strings.TrimSpace(input.Body) == "" && input.Card == nil && len(input.Attachments) == 0 && input.EditOfBatchID == "") || input.ProjectID != nil {
 		writeError(writer, http.StatusBadRequest, "validation", "The generation request is invalid.")
 		return
 	}

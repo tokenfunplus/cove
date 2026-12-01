@@ -8,6 +8,7 @@ final class LauncherDesktopActions: ObservableObject {
     @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published private(set) var shortcutEnabled = false
     @Published private(set) var checkingForUpdates = false
+    @Published private(set) var capturingScreen = false
     @Published private var updateAvailability = UpdateAvailability()
     @Published private(set) var providerSetupRequired: Bool?
 
@@ -118,6 +119,25 @@ final class LauncherDesktopActions: ObservableObject {
     func stageImport(_ input: DesktopImport) throws {
         try quickPanel.stageImport(input)
         showQuickPanel()
+    }
+
+    func captureToQuickPanel() {
+        guard !capturingScreen else { return }
+        capturingScreen = true
+        // Start the picker after the menu closes and keep the panel out of the capture.
+        Task { @MainActor in
+            let restorePanel = quickPanel.hideForScreenCapture()
+            defer { capturingScreen = false }
+            do {
+                if let region = try await ScreenRegionCapture.capture() {
+                    try stageImport(DesktopImport(text: region.text, imagePNG: region.pngData, textIssue: region.textIssue))
+                    return
+                }
+            } catch {
+                showNotice("Screen capture unavailable.", detail: error.localizedDescription)
+            }
+            if restorePanel { showQuickPanel() }
+        }
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

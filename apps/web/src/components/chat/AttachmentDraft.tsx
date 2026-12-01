@@ -117,6 +117,9 @@ export function AttachmentDraft({
   const ordinarySources = state.attachments.filter(
     (item) => !item.snapshot?.app_context,
   );
+  const hasDocuments = ordinarySources.some(item =>
+    item.snapshot ? item.snapshot.media_type !== "image/png" : !item.name.toLowerCase().endsWith(".png"),
+  );
   const details = (
     <>
       {state.selectionError && (
@@ -201,8 +204,16 @@ export function AttachmentDraft({
           )}
           key={item.key}
         >
+          {item.input && item.name.toLowerCase().endsWith(".png") && (
+            <img
+              src={`data:image/png;base64,${item.input.data}`}
+              alt={item.name}
+              className="size-12 shrink-0 rounded border border-border object-contain"
+            />
+          )}
           <div className="min-w-0 flex-1">
             <p className="break-words">{item.name}</p>
+            {item.textIssue && <p role="status" className="text-xs text-muted-foreground">{item.textIssue}</p>}
             {item.sourceUrl && (
               <p className="break-all text-xs text-muted-foreground">
                 {item.sourceUrl}
@@ -219,8 +230,9 @@ export function AttachmentDraft({
                 className="h-auto p-0 text-xs"
                 onClick={() => setSelected(item.snapshot)}
               >
-                {copy.previewSource} ·{" "}
-                {item.snapshot.characters.toLocaleString()} {copy.characters}
+                {item.snapshot.media_type === "image/png"
+                  ? "Preview image"
+                  : `${copy.previewSource} · ${item.snapshot.characters.toLocaleString()} ${copy.characters}`}
               </Button>
             ) : (
               <p role="status" className="text-xs text-muted-foreground">
@@ -240,7 +252,12 @@ export function AttachmentDraft({
           </Button>
         </div>
       ))}
-      {(ordinarySources.length > 0 || state.totalCharacters > 120000) && (
+      {state.hasImage && (
+        <p className={cn("mb-2 text-xs text-muted-foreground", compact && "order-first basis-full px-1")}>
+          Images are shared with the selected models when you send.
+        </p>
+      )}
+      {(hasDocuments || state.totalCharacters > 120000) && (
         <p
           className={cn(
             `mb-2 text-xs ${state.totalCharacters > 120000 ? "text-destructive" : "text-muted-foreground"}`,
@@ -271,6 +288,7 @@ export function AttachmentDraft({
       {selected && (
         <DocumentPreview
           document={selected}
+          imageData={selected.media_type === "image/png" ? state.attachments.find(item => item.snapshot?.id === selected.id)?.input?.data : undefined}
           onClose={() => setSelected(undefined)}
         />
       )}

@@ -157,7 +157,7 @@ export function useGenerationCommands({
       pendingSubmissionRef.current ||
       (!override?.interaction && !attachmentDraft.validateAttachments()) ||
       !conversationId ||
-      (!submittedBody && !override?.interaction) ||
+      (!submittedBody && !override?.interaction && (override?.editOfBatchId || !attachmentDraft.hasImage)) ||
       selectionStatus !== "ready" ||
       selectedTargets.length !== requestedTargets.length ||
       selectedTargets.length === 0
@@ -428,8 +428,10 @@ export function useGenerationCommands({
       ]);
     } catch (error) {
       if (selectedIdRef.current !== conversationId) return;
-      if (!override?.preserveDraft && !override?.editOfBatchId)
-        setDraft(override?.draftOnFailure ?? body);
+      if (!override?.preserveDraft && !override?.editOfBatchId) {
+        const restored = override?.draftOnFailure ?? body;
+        setDraft(current => current && restored ? `${restored}\n\n${current}` : restored || current);
+      }
       if (!accepted) override?.onFailure?.(generationErrorMessage(error, copy));
       if (attachmentsCleared) {
         attachmentDraft.restoreAttachments(originalAttachments);

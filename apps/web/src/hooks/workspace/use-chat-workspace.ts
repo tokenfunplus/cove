@@ -295,7 +295,7 @@ export function useChatWorkspace({
       return;
     }
     if (
-      !body.trim() ||
+      (!body.trim() && !attachmentDraft.hasImage) ||
       selectionStatus !== "ready" ||
       !attachmentDraft.validateAttachments()
     )

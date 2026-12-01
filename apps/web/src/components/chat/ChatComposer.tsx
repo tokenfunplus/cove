@@ -216,9 +216,12 @@ export function ChatComposer({
       (target) =>
         profiles.find((p) => p.id === target.providerId)?.kind === "local",
     );
+  const unsupportedImageTarget = attachmentDraft?.hasImage && activeModelSet.some(target =>
+    profiles.some(profile => profile.id === target.providerId && profile.kind !== "openai_compatible"),
+  );
   const executionNotice = allLocal
     ? "The selected models process your question and context on this Mac. Experimental local model: check facts, code, and citations."
-    : "Your question, selected history, project context, and attached source text go to the listed Providers.";
+    : "Your question, selected history, project context, attached images, and source text go to the listed Providers.";
   const toolsDisabled = isSending || navigationBusy || !connectionReady;
   const webSearchDisabled = Boolean(
     webSearch?.busy ||
@@ -238,13 +241,14 @@ export function ChatComposer({
   const canSend =
     connectionReady &&
     !localMismatch &&
+    !unsupportedImageTarget &&
     (!selectedApp || appTargetAllowed) &&
     !navigationBusy &&
     !attachmentDraft?.invalid &&
     !isSending &&
     !catalogLoading &&
     !requiresContextChoice &&
-    Boolean(draft.trim());
+    Boolean(draft.trim() || attachmentDraft?.hasImage);
   const canDiscover =
     !selectedApp &&
     !quickPanel &&
@@ -783,6 +787,11 @@ export function ChatComposer({
             )}
           </div>
         )
+      )}
+      {unsupportedImageTarget && (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          Choose an OpenAI-compatible model that accepts images, or remove the image to send only the text.
+        </p>
       )}
       <p
         className={cn(chatStyles.generationComposer_foot, compact && "hidden")}

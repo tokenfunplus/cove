@@ -93,20 +93,24 @@ export function QuickPanelPage() {
 
   function applyImport(startNew: boolean) {
     if (!pending || !canImport) return;
-    if (startNew) {
-      // Consume the pending import only after the draft-discard guard succeeds.
-      workspace.replaceQuickChat(pending.text, () => {
-        take(pending.id);
-        focusComposer();
+    const apply = () => {
+      take(pending.id, incoming => {
+        if (incoming.imagePNG && !workspace.attachmentDraft.addScreenCapture(incoming.imagePNG, incoming.textIssue)) {
+          workspace.setFeedback("Remove an attachment before adding the screenshot.");
+          return false;
+        }
+        if (incoming.text) {
+          workspace.setDraft(body => body ? `${body}\n\n${incoming.text}` : incoming.text);
+        }
+        return true;
       });
-      return;
+      focusComposer();
+    };
+    if (startNew) {
+      workspace.replaceQuickChat("", apply);
+    } else {
+      apply();
     }
-    const incoming = take(pending.id);
-    if (!incoming) return;
-    workspace.setDraft((body) =>
-      body ? `${body}\n\n${incoming.text}` : incoming.text,
-    );
-    focusComposer();
   }
 
   function handleDrop(event: DragEvent<HTMLElement>) {
@@ -206,9 +210,19 @@ export function QuickPanelPage() {
           <p role="status" className="font-medium">
             Content from macOS
           </p>
-          <p className="max-h-14 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {pending.text}
-          </p>
+          {pending.imagePNG && (
+            <img
+              alt="Screen capture awaiting import"
+              src={`data:image/png;base64,${pending.imagePNG}`}
+              className="max-h-20 max-w-full rounded border border-border object-contain"
+            />
+          )}
+          {pending.text && (
+            <p className="max-h-14 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {pending.text}
+            </p>
+          )}
+          {pending.textIssue && <p className="text-muted-foreground">{pending.textIssue}</p>}
           {hasDraft && (
             <p className="text-muted-foreground">
               Starting a new draft discards your current unsent text,
