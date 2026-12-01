@@ -104,6 +104,8 @@ if (cardCatalogV3 !== embeddedCardCatalogV3)
 const metadata = JSON.parse(
   await readFile(path.join(root, "package.json"), "utf8"),
 );
+if ((await readFile(path.join(root, "services/local-service/internal/appruntime/host-version.txt"), "utf8")).trim() !== metadata.version)
+  errors.push("Browser App host version must match release metadata");
 const plist = await readFile(
   path.join(root, "apps/macos/Resources/Info.plist"),
   "utf8",

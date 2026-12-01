@@ -169,3 +169,26 @@ test("a second renewal while retrying the proof leaves the write unsent", async 
     "/api/session",
   ]);
 });
+
+
+test.each([
+  "cove-session=fixture-session&intent=conversation&conversation_id=",
+  "intent=conversation&cove-session=fixture-session&conversation_id=",
+  "conversation_id=ID&intent=conversation&cove-session=fixture-session",
+])("conversation launch consumes a session in any fragment position: %s", async (query) => {
+  const id = "12345678-1234-4234-9234-123456789abc";
+  const fragment = query.includes("ID") ? query.replace("ID", id) : query + id;
+  window.history.replaceState(null, "", "/?surface=quick-panel#" + fragment);
+  const { browserSessionHeaders } = await import("./client");
+  expect(browserSessionHeaders()["X-Cove-Session-Token"]).toBe("fixture-session");
+  expect(window.location.hash).toBe("#conversation=" + id);
+  expect(window.location.search).toBe("?surface=quick-panel");
+});
+
+test("ordinary fragments preserve the stored session and navigation intent", async () => {
+  window.sessionStorage.setItem("cove.browser-session", "stored-session");
+  window.history.replaceState(null, "", "/#settings");
+  const { browserSessionHeaders } = await import("./client");
+  expect(browserSessionHeaders()["X-Cove-Session-Token"]).toBe("stored-session");
+  expect(window.location.hash).toBe("#settings");
+});

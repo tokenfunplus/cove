@@ -23,6 +23,7 @@ import (
 var starter []byte
 
 const usage = `Browser Apps:
+  coveapp --version
   coveapp validate DIRECTORY_OR_PACKAGE
   coveapp dev DIRECTORY [--no-open] [--launch-file PRIVATE_JSON] [--data-dir EMPTY_PREVIEW_DIRECTORY]
                         [--simulate | --model-endpoint LOOPBACK_URL [--model-id MODEL]]
@@ -51,6 +52,10 @@ func main() {
 }
 
 func run(args []string, out io.Writer) error {
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
+		_, err := fmt.Fprintln(out, "coveapp "+appruntime.HostVersion())
+		return err
+	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		_, err := fmt.Fprintln(out, usage)
 		return err
@@ -177,6 +182,9 @@ func run(args []string, out io.Writer) error {
 		if isBrowser {
 			if err != nil {
 				return err
+			}
+			for _, warning := range pkg.Warnings {
+				fmt.Fprintln(out, "Warning: "+warning)
 			}
 			if args[0] == "validate" {
 				_, err = fmt.Fprintf(out, "%s/%s %s is valid (%d resources)\n", pkg.Manifest.Publisher, pkg.Manifest.App, pkg.Manifest.Version, len(pkg.Files))

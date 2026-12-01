@@ -64,6 +64,9 @@ export function BrowserAppFrame({
   const frame = useRef<HTMLIFrameElement>(null),
     latest = useRef({ app, attach, requestExpand, snapshot, openPanel });
   latest.current = { app, attach, requestExpand, snapshot, openPanel };
+  const [reload, setReload] = useState(0);
+  const [startup, setStartup] = useState<"loading" | "ready" | "failed">("loading");
+  const [runtimeIssue, setRuntimeIssue] = useState("");
   const hostSurface = useRef(surface);
   hostSurface.current = surface;
   const lifetime = useRef(0);
@@ -109,11 +112,20 @@ export function BrowserAppFrame({
     let requestWindow = performance.now();
     let requestCount = 0;
     const controllers = new Set<AbortController>();
+    setStartup("loading");
+    setRuntimeIssue("");
+    setRegistered([]);
+    const startupTimer = setTimeout(() => { if (active) setStartup("failed"); }, 10000);
     const theme = () => {
-      const dark = document.documentElement.classList.contains("dark");
+      const dark = document.documentElement.dataset.theme === "dark";
+      const methods = ["ui.getContext", "ui.onContextChange"];
+      if (hostSurface.current !== "inline") methods.push("sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.cancel", "chat.addToDraft", "actions.register");
+      if (latest.current.requestExpand && hostSurface.current !== "inline") methods.push("ui.requestExpand");
+      if (latest.current.openPanel) methods.push("ui.openPanel");
       send({
         type: "host-context",
         value: {
+          methods,
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
           snapshot: latest.current.snapshot?.result,
@@ -144,7 +156,7 @@ export function BrowserAppFrame({
     if (frame.current) resize?.observe(frame.current);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class"],
+      attributeFilter: ["data-theme"],
     });
     async function receive(event: MessageEvent) {
       const data = event.data;
@@ -154,6 +166,17 @@ export function BrowserAppFrame({
         data?.namespace !== "cove-spike"
       )
         return;
+      if (data.type === "sdk-ready") {
+        clearTimeout(startupTimer);
+        setStartup("ready");
+        theme();
+        return;
+      }
+      if (data.type === "sdk-error") {
+        if (data.kind === "script_error" || data.kind === "promise_rejection" || data.kind === "resource_error")
+          setRuntimeIssue(data.kind === "resource_error" ? "An App resource could not load." : data.kind === "script_error" ? "An App script failed." : "An App operation failed.");
+        return;
+      }
       if (data.type === "loaded") {
         theme();
         return;
@@ -327,6 +350,7 @@ export function BrowserAppFrame({
     window.addEventListener("message", receive);
     return () => {
       active = false;
+      clearTimeout(startupTimer);
       if (lifetime.current === epoch) lifetime.current++;
       observer.disconnect();
       resize?.disconnect();
@@ -340,7 +364,7 @@ export function BrowserAppFrame({
       }
       pending.current.clear();
     };
-  }, [app.id, app.generation, send]);
+  }, [app.id, app.generation, reload, send]);
   const action = app.manifest.actions?.find((item) => item.name === actionName);
   async function invokeAction(
     name: string,
@@ -398,6 +422,15 @@ export function BrowserAppFrame({
             : "")
       }
     >
+      {startup === "failed" && (
+        <div role="alert" className="p-3 text-sm">
+          This App did not connect to Cove. Reopen it, or check that it loads /cove-sdk.js from this host.
+          <Button variant="ghost" size="sm" onClick={() => {
+            setReload(value => value + 1);
+          }}>Reload App</Button>
+        </div>
+      )}
+      {runtimeIssue && <div role="alert" className="p-3 text-sm">{runtimeIssue} Inspect saved data before retrying.</div>}
       {contextOpen && surface !== "inline" && onContextClose && (
         <AppContextReview
           app={app}
@@ -420,7 +453,7 @@ export function BrowserAppFrame({
         </Button>
       )}
       <iframe
-        key={app.releaseId + ":" + app.generation}
+        key={app.releaseId + ":" + app.generation + ":" + reload}
         ref={frame}
         title={app.name + " app"}
         src={

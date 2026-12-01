@@ -3,6 +3,14 @@
   const pending = new Map(), actions = new Map();
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
+  let contextReceived = false, themeReceived = false, attempts = 0;
+  let resolveReady, rejectReady;
+  const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+  // A page using only the older API does not need to consume this promise.
+  ready.catch(() => {});
+  const finishReady = () => {
+    if (contextReceived && themeReceived) { clearInterval(greeting); resolveReady(); }
+  };
   const send = data => parent.postMessage({ namespace: "cove-spike", ...data }, "*");
   function rpc(method, params = {}) {
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
@@ -17,6 +25,7 @@
     if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
       hostContext = Object.freeze({...hostContext, ...data.value});
+      contextReceived = true; finishReady();
       document.documentElement.dataset.coveSurface = hostContext.surface;
       for (const listener of contextListeners) { try { listener(hostContext); } catch { /* One listener cannot block protocol responses. */ } }
       return;
@@ -24,6 +33,7 @@
     if (data.type === "theme") {
       document.documentElement.dataset.coveTheme = data.value;
       for (const [name, value] of Object.entries(data.tokens ?? {})) if (name.startsWith("--cove-") && typeof value === "string") document.documentElement.style.setProperty(name, value);
+      themeReceived = true; finishReady();
       send({ type: "registered", names: [...actions.keys()] }); return;
     }
     if (data.type === "invoke") {
@@ -36,7 +46,10 @@
     if (data.error) {const error=new Error(data.error);error.code=data.code;request.reject(error);} else request.resolve(data.value);
   });
   const cove = {
-    version: "1",
+    version: "__COVE_HOST_VERSION__",
+    sdkVersion: "1.1.0",
+    ready,
+    supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
       getContext: () => hostContext,
       onContextChange: listener => {
@@ -58,4 +71,19 @@
     actions: Object.freeze({register(name,handler) {if (typeof name!=="string"||typeof handler!=="function"||actions.has(name)) throw new Error("Register each action once with a function");actions.set(name,handler);send({type:"registered",names:[...actions.keys()]});}}),
   };
   Object.defineProperty(window, "cove", { value: Object.freeze(cove), writable: false });
+  const report = kind => send({ type: "sdk-error", kind });
+  // Resource errors do not bubble. Capture them without forwarding URLs or text.
+  addEventListener("error", event => report(event.target && event.target !== window ? "resource_error" : "script_error"), true);
+  addEventListener("unhandledrejection", () => report("promise_rejection"));
+  const greet = () => {
+    if (contextReceived && themeReceived) return;
+    if (++attempts > 40) {
+      clearInterval(greeting);
+      rejectReady(new Error("Cove did not initialize this App. Reopen it in a compatible Cove build."));
+      return;
+    }
+    send({type:"sdk-ready"});
+  };
+  const greeting = setInterval(greet, 250);
+  greet();
 })();

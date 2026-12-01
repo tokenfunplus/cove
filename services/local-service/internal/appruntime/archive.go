@@ -12,21 +12,36 @@ import (
 	"strings"
 )
 
+// Bound archive overhead separately from application resources. Finder may add
+// one AppleDouble entry per file, plus metadata and directory entries.
+const maxArchiveEntries = 4*maxPackageFiles + 64
+
 func FromFiles(files map[string][]byte) (*Package, error) {
-	if len(files) == 0 || len(files) > maxPackageFiles {
+	if len(files) == 0 || len(files) > maxArchiveEntries {
 		return nil, errors.New("package file count is outside the allowed range")
 	}
 	total := 0
+	clean := make(map[string][]byte, len(files))
 	for name, raw := range files {
-		if !safeResource(name) {
+		if !safeArchivePath(name) {
 			return nil, errors.New("unsafe package path")
 		}
 		total += len(raw)
 		if total > maxPackageBytes {
 			return nil, errors.New("package exceeds 32 MiB")
 		}
+		if finderMetadata(name) {
+			continue
+		}
+		if !safeResource(name) {
+			return nil, errors.New("unsafe package path")
+		}
+		if len(clean) >= maxPackageFiles {
+			return nil, errors.New("too many package files")
+		}
+		clean[name] = raw
 	}
-	return validatePackage(&Package{Files: files, ResourceID: opaqueID()})
+	return validatePackage(&Package{Files: clean, ResourceID: opaqueID()})
 }
 
 func ReadArchive(raw []byte) (*Package, error) {
@@ -34,7 +49,7 @@ func ReadArchive(raw []byte) (*Package, error) {
 	if err != nil {
 		return nil, errors.New("choose a ZIP-based .coveapp package or an App folder")
 	}
-	if len(reader.File) > maxPackageFiles+64 {
+	if len(reader.File) > maxArchiveEntries {
 		return nil, errors.New("too many archive entries")
 	}
 	files := map[string][]byte{}
@@ -42,14 +57,18 @@ func ReadArchive(raw []byte) (*Package, error) {
 	total := 0
 	for _, file := range reader.File {
 		name := strings.TrimSuffix(file.Name, "/")
-		if !safeResource(name) || seen[name] || file.Mode()&fs.ModeSymlink != 0 {
+		if !safeArchivePath(name) || seen[name] || file.Mode()&fs.ModeSymlink != 0 {
 			return nil, errors.New("unsafe, duplicate or symlink archive entry")
 		}
 		seen[name] = true
+		metadata := finderMetadata(name)
+		if !metadata && !safeResource(name) {
+			return nil, errors.New("unsafe archive entry")
+		}
 		if file.FileInfo().IsDir() {
 			continue
 		}
-		if len(files) >= maxPackageFiles {
+		if !metadata && len(files) >= maxPackageFiles {
 			return nil, errors.New("too many package files")
 		}
 		source, err := file.Open()
@@ -68,7 +87,9 @@ func ReadArchive(raw []byte) (*Package, error) {
 		if total > maxPackageBytes {
 			return nil, errors.New("expanded package exceeds 32 MiB")
 		}
-		files[file.Name] = data
+		if !metadata {
+			files[file.Name] = data
+		}
 	}
 	return FromFiles(files)
 }
