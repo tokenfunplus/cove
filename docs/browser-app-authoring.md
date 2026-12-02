@@ -7,7 +7,8 @@ business rules. No Cove source changes or application server are needed.
 
 Cove 0.1.0-beta.15 introduced the base `cove.browser-app/1` format. The starter
 in this guide targets 0.1.0-beta.16, which adds the Chat panel, saved inline
-views and SDK 1.2. For beta.15 users, distribute a package built with the
+views and SDK 1.2. Beta.17 adds SDK 1.3 support for local image tools and
+App-owned speech controls. For beta.15 users, distribute a package built with the
 beta.15 kit. Its validator rejects `assistant`, `views`, `min_host_version`
 and capability declarations beyond `ai.generate` and `chat.attach`.
 
@@ -293,9 +294,10 @@ not the App's persistence contract in this opaque-origin sandbox.
   text/checkboxes, not arbitrary JSON or your App UI. No action chains or model
   tool calling in this version.
 
-### Local image tools (development build, SDK 1.3)
+### Local image tools (Cove 0.1.0-beta.17, SDK 1.3)
 
-Declare `images.recognize` and/or `images.generate` in the manifest. Each has its own grant.
+Declare `images.recognize` and/or `images.generate` in the manifest and set
+`"min_host_version": "0.1.0-beta.17"`. Each capability has its own grant.
 The installed App's page and panel support these methods. Check availability after
 `await cove.ready`. Saved inline views and the standalone `coveapp dev` preview
 do not provide the Mac model runtime. Use an installed copy to test inference.
@@ -367,8 +369,8 @@ There is no remote voice fallback. A missing device voice produces an actionable
 error; do not claim every Mac has Japanese speech installed. This API uses device
 voices, not Cove's separately managed speech-model settings. `started:true` means
 the browser signaled that playback began. If the browser fails to start playback,
-the call rejects. Cove supplies a compact Stop button by default. Development hosts that report
-`speechPlayback` in `cove.ui.getContext()` also accept `controls: "app"` in
+the call rejects. Cove supplies a compact Stop button by default. From beta.17,
+hosts that report `speechPlayback` in `cove.ui.getContext()` also accept `controls: "app"` in
 `speech.speak`. Use this option when the invoking button can stop the active
 reading with `speech.stop()`. Observe `ui.onContextChange` for `playing`,
 `idle` (including natural completion) and `failed`. Older hosts accept the
