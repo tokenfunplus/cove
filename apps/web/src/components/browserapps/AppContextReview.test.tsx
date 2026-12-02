@@ -64,7 +64,7 @@ test("review runs only on request and attaches only selected records", async () 
   expect(
     screen
       .getAllByRole("checkbox")
-      .every((box) => !(box as HTMLInputElement).checked),
+      .every((box) => box.getAttribute("aria-checked") === "false"),
   ).toBe(true);
   fireEvent.click(screen.getAllByRole("checkbox")[0]);
   fireEvent.click(

@@ -4,7 +4,6 @@ package localmodels
 import (
 	"context"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,14 +26,15 @@ const Gemma3ID = "gemma3-1b-chat"
 const RuntimeVersion = "b12606"
 
 type Model struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Role     string `json:"role"`
-	Revision string `json:"revision"`
-	SHA256   string `json:"sha256"`
-	Bytes    int64  `json:"bytes"`
-	URL      string `json:"source_url"`
-	Filename string `json:"filename"`
+	Projector *persistence.BundleArtifact `json:"projector,omitempty"`
+	ID        string                      `json:"id"`
+	Name      string                      `json:"name"`
+	Role      string                      `json:"role"`
+	Revision  string                      `json:"revision"`
+	SHA256    string                      `json:"sha256"`
+	Bytes     int64                       `json:"bytes"`
+	URL       string                      `json:"source_url"`
+	Filename  string                      `json:"filename"`
 }
 
 var Registry = []Model{
@@ -44,6 +44,7 @@ var Registry = []Model{
 	{ID: Qwen15BID, Name: "Qwen2.5 1.5B Instruct", Role: "chat", Revision: "91cad51170dc346986eccefdc2dd33a9da36ead9", SHA256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", Bytes: 1117320736, Filename: "qwen2.5-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf"},
 	{ID: QwenCoder15BID, Name: "Qwen2.5 Coder 1.5B Instruct", Role: "chat", Revision: "f86cb2c1fa58255f8052cc32aeede1b7482d4361", SHA256: "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046", Bytes: 1117320768, Filename: "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c1fa58255f8052cc32aeede1b7482d4361/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"},
 	{ID: Gemma3ID, Name: "Gemma 3 1B IT", Role: "chat", Revision: "116f76234503685a98f572982177b11d44ec8ff1", SHA256: "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d", Bytes: 806058496, Filename: "google_gemma-3-1b-it-Q4_K_M.gguf", URL: "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/116f76234503685a98f572982177b11d44ec8ff1/google_gemma-3-1b-it-Q4_K_M.gguf"},
+	smolVLM, internVL, sdTurbo, dreamShaper,
 }
 
 func IsChatModel(id string) bool {
@@ -65,6 +66,8 @@ type download struct {
 	status Status
 }
 type Manager struct {
+	bundles          persistence.ModelBundles
+	imageExecutable  string
 	files            persistence.ModelFiles
 	executable       string
 	client           *http.Client
@@ -99,7 +102,11 @@ func New(root, executable string) *Manager {
 		}
 		return nil
 	}}
-	manager := &Manager{files: persistence.ModelFiles{Root: filepath.Join(root, "models")}, executable: executable, client: client, jobs: map[string]*download{}, gate: make(chan struct{}, 1), workers: map[string]*worker{}, lifetime: ctx, cancel: cancel, metrics: map[string]Measurement{}}
+	imageExecutable := os.Getenv("COVE_IMAGE_RUNTIME")
+	if imageExecutable == "" {
+		imageExecutable = filepath.Join(filepath.Dir(executable), "..", "diffusion", "cove-image-worker")
+	}
+	manager := &Manager{imageExecutable: imageExecutable, bundles: persistence.ModelBundles{Root: filepath.Join(root, "models")}, files: persistence.ModelFiles{Root: filepath.Join(root, "models")}, executable: executable, client: client, jobs: map[string]*download{}, gate: make(chan struct{}, 1), workers: map[string]*worker{}, lifetime: ctx, cancel: cancel, metrics: map[string]Measurement{}}
 	manager.embeddingTimeout = 2 * time.Minute
 	go manager.reapIdle()
 	return manager
@@ -119,16 +126,26 @@ func (manager *Manager) RuntimeReady() bool {
 	if !platformSupported() {
 		return false
 	}
-	info, err := os.Stat(manager.executable)
+	return executableReady(manager.executable)
+}
+func executableReady(path string) bool {
+	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0
+}
+func (manager *Manager) runtimeFor(m Model) (bool, string) {
+	if m.Role == "text_to_image" {
+		return imagePlatformSupported() && executableReady(manager.imageExecutable), imageRuntimeVersion
+	}
+	return manager.RuntimeReady(), RuntimeVersion
 }
 func (manager *Manager) Statuses() []Status {
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	result := make([]Status, 0, len(Registry))
 	for _, m := range Registry {
-		s := Status{Model: m, State: "not_installed", RuntimeReady: manager.RuntimeReady(), RuntimeVersion: RuntimeVersion}
-		if manager.files.Installed(m.ID, m.SHA256, m.Bytes) {
+		ready, version := manager.runtimeFor(m)
+		s := Status{Model: m, State: "not_installed", RuntimeReady: ready, RuntimeVersion: version}
+		if manager.installed(m) {
 			s.State = "installed"
 			s.Downloaded = m.Bytes
 		}
@@ -143,7 +160,17 @@ func (manager *Manager) Statuses() []Status {
 }
 func (manager *Manager) Installed(id string) bool {
 	m, err := Lookup(id)
-	return err == nil && manager.files.Installed(id, m.SHA256, m.Bytes)
+	if err != nil {
+		return false
+	}
+	return manager.installed(m)
+}
+
+func (manager *Manager) installed(m Model) bool {
+	if m.Projector != nil {
+		return manager.bundles.Installed(m.visionBundle())
+	}
+	return manager.files.Installed(m.ID, m.SHA256, m.Bytes)
 }
 
 // SetDownloadNetwork installs the shared download routing service before use.
@@ -160,15 +187,15 @@ func (manager *Manager) Install(id string) error {
 	if err != nil {
 		return err
 	}
-	if !manager.RuntimeReady() {
-		return errors.New("The bundled inference runtime is unavailable. Rebuild Cove with its inference runtime.")
+	if ready, _ := manager.runtimeFor(m); !ready {
+		return errors.New("The required bundled model runtime is unavailable on this Mac.")
 	}
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	if job := manager.jobs[id]; job != nil && job.status.State == "downloading" {
 		return nil
 	}
-	if manager.Installed(id) {
+	if manager.installed(m) {
 		return nil
 	}
 	client, cleanup := manager.client, func() {}
@@ -185,9 +212,7 @@ func (manager *Manager) Install(id string) error {
 		defer close(job.done)
 		defer cancel()
 		defer cleanup()
-		err := manager.files.Download(ctx, id, m.SHA256, m.Bytes, func(offset int64) (io.ReadCloser, bool, error) {
-			return FetchArtifact(ctx, client, m.URL, m.Bytes, offset)
-		}, func(n int64) { manager.mu.Lock(); job.status.Downloaded = n; manager.mu.Unlock() })
+		err := manager.downloadWeights(ctx, m, client, func(n int64) { manager.mu.Lock(); job.status.Downloaded = n; manager.mu.Unlock() })
 		manager.mu.Lock()
 		defer manager.mu.Unlock()
 		job.status.State = "installed"
@@ -246,7 +271,12 @@ func (manager *Manager) Remove(ctx context.Context, id string) error {
 	}
 	defer manager.release()
 	manager.stopWorker(id)
-	if err = manager.files.Remove(id, m.SHA256); err != nil {
+	if m.Projector != nil {
+		err = manager.bundles.Remove(m.visionBundle())
+	} else {
+		err = manager.files.Remove(id, m.SHA256)
+	}
+	if err != nil {
 		return err
 	}
 	manager.mu.Lock()

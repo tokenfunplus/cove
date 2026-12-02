@@ -235,8 +235,15 @@ export interface ConversationView extends Conversation {
 export type ProviderKind = "nearai" | "openai_compatible" | "local";
 export type ProviderAuthMethod = "bearer" | "x_api_key" | "none";
 
+export interface LocalModelArtifact {
+  revision: string;
+  sha256: string;
+  projector_sha256?: string;
+  runtime_version: string;
+}
+
 export interface ProviderProfile {
-  local_model?: { revision: string; sha256: string; runtime_version: string };
+  local_model?: LocalModelArtifact;
   id: string;
   kind: ProviderKind;
   name: string;
@@ -337,7 +344,7 @@ export interface VerificationEvidence {
 }
 
 export interface ProviderSnapshot {
-  local_model?: { revision: string; sha256: string; runtime_version: string };
+  local_model?: LocalModelArtifact;
   provider_id: string;
   provider_kind?: ProviderKind;
   provider_name: string;
@@ -468,17 +475,20 @@ export interface PreparedWebSource {
 }
 
 export interface LocalModelStatus {
-  id: string; name: string; role: "embedding" | "chat" | "tts"; revision: string; sha256: string;
+  id: string; name: string; role: "embedding" | "chat" | "tts" | "text_to_image";
+  projector?: { filename: string; sha256: string; bytes: number };
+  revision: string; sha256: string;
   bytes: number; filename: string; source_url: string; state: "not_installed" | "downloading" | "installed" | "failed";
   downloaded_bytes: number; error?: string; runtime_ready: boolean; runtime_version: string;
 }
+export interface LocalImageResult { png_base64: string }
 export interface SpeechProfile { voice_id: string; speed: number; noise_scale: number; temperature: number }
 export interface SpeechSettings {
   mode: "auto" | "manual"; model_id: string; english_model_id: string; chinese_model_id: string;
   profiles: Record<string, SpeechProfile>; include_code: boolean; volume: number; threads: number;
 }
 export interface SpeechModel {
-  id: string; name: string; engine: "kokoro" | "kitten" | "melo" | "pocket"; languages: string[];
+  id: string; name: string; engine: "kokoro" | "kitten" | "melo" | "pocket" | "supertonic"; languages: string[];
   voices: {id: string; name: string; language: string; speaker: number}[]; default_voice: string;
   installed: boolean; runtime_ready: boolean;
 }

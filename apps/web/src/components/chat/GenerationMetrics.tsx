@@ -1,5 +1,6 @@
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type {
   GenerationMetrics as Metrics,
   ProviderSnapshot,
@@ -68,8 +69,9 @@ export function GenerationMetrics({
       ? metrics.output_tokens / (metrics.output_duration_ms / 1000)
       : undefined;
   const cost = metrics ? estimateGenerationCost(metrics, ...rates) : undefined;
-  const Container = embedded ? "section" : "details";
-  const Heading = embedded ? "h3" : "summary";
+  const Container = embedded ? "section" : Disclosure;
+  const Heading = embedded ? "h3" : DisclosureTrigger;
+  const Content = embedded ? Fragment : DisclosureContent;
   return (
     <Container
       className={
@@ -84,85 +86,87 @@ export function GenerationMetrics({
           ? ` · ${seconds(metrics.duration_ms)}${metrics.output_tokens === undefined ? "" : ` · ${metrics.output_tokens.toLocaleString()} output tokens`}`
           : " · Not recorded"}
       </Heading>
-      <dl className={styles.statGrid}>
-        <div>
-          <dt>{toolCopy.totalTime}</dt>
-          <dd>{seconds(metrics?.duration_ms)}</dd>
-        </div>
-        <div>
-          <dt>{toolCopy.firstText}</dt>
-          <dd>{seconds(metrics?.time_to_first_token_ms)}</dd>
-        </div>
-        <div>
-          <dt>{toolCopy.inputTokens}</dt>
-          <dd>
-            {metrics?.input_tokens?.toLocaleString() ?? toolCopy.notReported}
-          </dd>
-        </div>
-        <div>
-          <dt>{toolCopy.outputTokens}</dt>
-          <dd>
-            {metrics?.output_tokens?.toLocaleString() ?? toolCopy.notReported}
-          </dd>
-        </div>
-        <div>
-          <dt>{toolCopy.outputSpeed}</dt>
-          <dd>
-            {speed === undefined
-              ? toolCopy.notAvailable
-              : `${speed.toFixed(1)} tokens/s`}
-          </dd>
-        </div>
-        <div>
-          <dt>{toolCopy.estimatedCost}</dt>
-          <dd>
-            {cost === undefined ? toolCopy.notAvailable : `$${cost.toFixed(6)}`}
-          </dd>
-        </div>
-      </dl>
-      <div className="space-y-3 px-3 pb-3">
-        <p className={styles.hint}>
-          {toolCopy.timingIntro}{" "}
-          {metrics?.source === "browser"
-            ? toolCopy.browserTiming
-            : toolCopy.serviceTiming}
-          {toolCopy.speedNotice}
-        </p>
-        <fieldset className="grid grid-cols-2 gap-2">
-          <legend className="mb-2 text-muted-foreground">
-            {toolCopy.rates}
-          </legend>
-          {[toolCopy.inputRate, toolCopy.outputRate].map((label, index) => (
-            <label key={label} className="space-y-1">
-              {label}
-              <Input
-                aria-label={label}
-                type="number"
-                min="0"
-                max="1000000"
-                step="any"
-                placeholder={toolCopy.notSet}
-                value={rates[index]}
-                onChange={(event) =>
-                  setRates((current) =>
-                    index === 0
-                      ? [event.target.value, current[1]]
-                      : [current[0], event.target.value],
-                  )
-                }
-                onBlur={() => {
-                  try {
-                    localStorage.setItem(storageKey, JSON.stringify(rates));
-                  } catch {
-                    /* Rates remain available for this session. */
+      <Content>
+        <dl className={styles.statGrid}>
+          <div>
+            <dt>{toolCopy.totalTime}</dt>
+            <dd>{seconds(metrics?.duration_ms)}</dd>
+          </div>
+          <div>
+            <dt>{toolCopy.firstText}</dt>
+            <dd>{seconds(metrics?.time_to_first_token_ms)}</dd>
+          </div>
+          <div>
+            <dt>{toolCopy.inputTokens}</dt>
+            <dd>
+              {metrics?.input_tokens?.toLocaleString() ?? toolCopy.notReported}
+            </dd>
+          </div>
+          <div>
+            <dt>{toolCopy.outputTokens}</dt>
+            <dd>
+              {metrics?.output_tokens?.toLocaleString() ?? toolCopy.notReported}
+            </dd>
+          </div>
+          <div>
+            <dt>{toolCopy.outputSpeed}</dt>
+            <dd>
+              {speed === undefined
+                ? toolCopy.notAvailable
+                : `${speed.toFixed(1)} tokens/s`}
+            </dd>
+          </div>
+          <div>
+            <dt>{toolCopy.estimatedCost}</dt>
+            <dd>
+              {cost === undefined ? toolCopy.notAvailable : `$${cost.toFixed(6)}`}
+            </dd>
+          </div>
+        </dl>
+        <div className="space-y-3 px-3 pb-3">
+          <p className={styles.hint}>
+            {toolCopy.timingIntro}{" "}
+            {metrics?.source === "browser"
+              ? toolCopy.browserTiming
+              : toolCopy.serviceTiming}
+            {toolCopy.speedNotice}
+          </p>
+          <fieldset className="grid grid-cols-2 gap-2">
+            <legend className="mb-2 text-muted-foreground">
+              {toolCopy.rates}
+            </legend>
+            {[toolCopy.inputRate, toolCopy.outputRate].map((label, index) => (
+              <label key={label} className="space-y-1">
+                {label}
+                <Input
+                  aria-label={label}
+                  type="number"
+                  min="0"
+                  max="1000000"
+                  step="any"
+                  placeholder={toolCopy.notSet}
+                  value={rates[index]}
+                  onChange={(event) =>
+                    setRates((current) =>
+                      index === 0
+                        ? [event.target.value, current[1]]
+                        : [current[0], event.target.value],
+                    )
                   }
-                }}
-              />
-            </label>
-          ))}
-        </fieldset>
-        <p className={styles.hint}>{toolCopy.costNotice}</p>
-      </div>
+                  onBlur={() => {
+                    try {
+                      localStorage.setItem(storageKey, JSON.stringify(rates));
+                    } catch {
+                      /* Rates remain available for this session. */
+                    }
+                  }}
+                />
+              </label>
+            ))}
+          </fieldset>
+          <p className={styles.hint}>{toolCopy.costNotice}</p>
+        </div>
+      </Content>
     </Container>
   );
 }

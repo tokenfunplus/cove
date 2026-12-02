@@ -12,6 +12,19 @@ import (
 )
 
 const RuntimeVersion = "sherpa-onnx-1.12.40/onnx-1.28.2"
+const JapaneseModelID = "supertonic-3-ja"
+
+func (model Model) workerName() string {
+	switch model.Engine {
+	case "kitten", "supertonic":
+		return "kitten/cove-speech-worker"
+	case "pocket":
+		return "pocket-tts"
+	default:
+		return "cove-speech-worker"
+	}
+}
+
 const PocketRuntimeVersion = "pocket-tts-4.0.1"
 
 //go:embed models.json

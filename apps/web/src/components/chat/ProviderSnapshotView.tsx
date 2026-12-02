@@ -1,3 +1,5 @@
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { Fragment } from "react";
 import { messagesStyles } from "@/styles/messages";
 import { type ApplicationCopy } from "@/messages";
 import { type ProviderSnapshot } from "@cove/api-contract";
@@ -12,8 +14,9 @@ export function ProviderSnapshotView({
   copy: ApplicationCopy;
   embedded?: boolean;
 }) {
-  const Container = embedded ? "section" : "details";
-  const Heading = embedded ? "h3" : "summary";
+  const Container = embedded ? "section" : Disclosure;
+  const Heading = embedded ? "h3" : DisclosureTrigger;
+  const Content = embedded ? Fragment : DisclosureContent;
   return (
     <Container
       className={
@@ -23,6 +26,7 @@ export function ProviderSnapshotView({
       }
     >
       <Heading
+        {...(!embedded && { showChevron: false })}
         className={
           embedded
             ? "flex flex-wrap items-center justify-between gap-2 font-semibold"
@@ -54,34 +58,36 @@ export function ProviderSnapshotView({
           )}
         </span>
       </Heading>
-      <div className={messagesStyles.message_snapshotDetails}>
-        <dl>
-          <div>
-            <dt>{copy.provider}</dt>
-            <dd>{snapshot.provider_id}</dd>
+      <Content>
+        <div className={messagesStyles.message_snapshotDetails}>
+          <dl>
+            <div>
+              <dt>{copy.provider}</dt>
+              <dd>{snapshot.provider_id}</dd>
+            </div>
+            <div>
+              <dt>{copy.model}</dt>
+              <dd>{snapshot.model_id}</dd>
+            </div>
+            <div>
+              <dt>{copy.runtime}</dt>
+              <dd>{snapshot.runtime_location}</dd>
+            </div>
+            <div>
+              <dt>{copy.destination}</dt>
+              <dd>{snapshot.destination}</dd>
+            </div>
+            <div>
+              <dt>{copy.transport}</dt>
+              <dd>{snapshot.transport_security.toUpperCase()}</dd>
+            </div>
+          </dl>
+          <div className={messagesStyles.message_snapshotNotice}>
+            <span>{copy.privacyNotice}</span>
+            <small>{snapshot.privacy_notice}</small>
           </div>
-          <div>
-            <dt>{copy.model}</dt>
-            <dd>{snapshot.model_id}</dd>
-          </div>
-          <div>
-            <dt>{copy.runtime}</dt>
-            <dd>{snapshot.runtime_location}</dd>
-          </div>
-          <div>
-            <dt>{copy.destination}</dt>
-            <dd>{snapshot.destination}</dd>
-          </div>
-          <div>
-            <dt>{copy.transport}</dt>
-            <dd>{snapshot.transport_security.toUpperCase()}</dd>
-          </div>
-        </dl>
-        <div className={messagesStyles.message_snapshotNotice}>
-          <span>{copy.privacyNotice}</span>
-          <small>{snapshot.privacy_notice}</small>
         </div>
-      </div>
+      </Content>
     </Container>
   );
 }

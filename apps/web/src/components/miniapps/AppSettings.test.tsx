@@ -88,9 +88,8 @@ test("reviews the latest catalog update and applies it only to the chosen instan
   expect(install).not.toHaveBeenCalled();
   await user.click(screen.getByText("More access"));
   expect(
-    (screen.getByRole("checkbox", { name: "Use AI tools" }) as HTMLInputElement)
-      .checked,
-  ).toBe(false);
+    (screen.getByRole("checkbox", { name: "Use AI tools" })).getAttribute("aria-checked"),
+  ).toBe("false");
   await user.click(apply);
   await waitFor(() =>
     expect(upgrade).toHaveBeenCalledWith(book, "new", ["records.query"], false),
@@ -139,7 +138,7 @@ test("cloud permission starts off and can be changed independently of local gene
   const permission = screen.getByRole("checkbox", {
     name: "Allow this app to send selected input to cloud models",
   }) as HTMLInputElement;
-  expect(permission.checked).toBe(false);
+  expect(permission.getAttribute("aria-checked")).toBe("false");
   await user.click(permission);
   await user.click(screen.getByRole("button", { name: "Save settings" }));
   await waitFor(() =>

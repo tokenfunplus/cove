@@ -45,9 +45,10 @@ type Profile struct {
 }
 
 type ModelArtifact struct {
-	Revision       string `json:"revision"`
-	SHA256         string `json:"sha256"`
-	RuntimeVersion string `json:"runtime_version"`
+	ProjectorSHA256 string `json:"projector_sha256,omitempty"`
+	Revision        string `json:"revision"`
+	SHA256          string `json:"sha256"`
+	RuntimeVersion  string `json:"runtime_version"`
 }
 
 type ProfileInput struct {

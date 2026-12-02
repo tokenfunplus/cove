@@ -1,3 +1,4 @@
+import { chooseFrontOption } from "./controls.mjs";
 import {
   boundedCDP,
   callBrowserFunction,
@@ -161,6 +162,24 @@ export async function runBrowserAppsAcceptance({
   );
   await click(".browser-app-card .browser-app-open");
   await waitApp("document.getElementById('state').textContent==='Ready'");
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    const geometry = await callBrowserFunction(cdp, () => {
+      const page = document.querySelector(".browser-apps-detail");
+      const frame = page.querySelector("iframe").getBoundingClientRect();
+      const bounds = page.getBoundingClientRect();
+      return { top: frame.top - bounds.top, bottom: bounds.bottom - frame.bottom, overflow: page.scrollWidth - page.clientWidth };
+    });
+    assert(geometry.top <= 52 && geometry.bottom >= 0 && geometry.bottom <= 16 && geometry.overflow <= 1,
+      "App content should fit below a single toolbar at " + width + "px: " + JSON.stringify(geometry));
+    console.log("App toolbar at " + width + "px: " + geometry.top + "px before the frame.");
+    await snapshot("browser-app-toolbar-" + width);
+  }
+  await click('[aria-label="More app options"]');
+  await until("!!document.querySelector('[data-slot=popover-content]')");
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until("document.activeElement?.getAttribute('aria-label') === 'More app options'");
   assert.equal(await app("cove.supports('sql.query')"), true);
   assert.equal(await app("cove.supports('files.open')"), true);
   await app("window.hostReply=undefined; cove.ui.confirm({title:'Remove this note?',message:'Host confirmation test.'}).then(value=>window.hostReply=value); true");
@@ -319,7 +338,7 @@ export async function runBrowserAppsAcceptance({
     "[...document.querySelectorAll('.browser-app-actions button')].find(button=>button.textContent==='Run action').click()",
   );
   await until("document.querySelectorAll('.browser-result').length===1");
-  await click(".browser-result input");
+  await click(".browser-result [role=checkbox]");
   await evaluate(
     "[...document.querySelectorAll('button')].find(button=>button.textContent==='Add selected to draft').click()",
   );
@@ -383,10 +402,10 @@ export async function runBrowserAppsAcceptance({
     "[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Load records for review').click()",
   );
   await until(
-    "document.querySelectorAll('[role=dialog] input[type=checkbox]').length===1",
+    "document.querySelectorAll('[role=dialog] [role=checkbox]').length===1",
   );
   await snapshot("browser-app-context-review");
-  await click('[role=dialog] input[type="checkbox"]');
+  await click('[role=dialog] [role="checkbox"]');
   await evaluate(
     "[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Attach 1 selected record').click()",
   );
@@ -571,9 +590,9 @@ export async function runBrowserAppsAcceptance({
     "[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Load records for review').click()",
   );
   await until(
-    "document.querySelectorAll('[role=dialog] input[type=checkbox]').length===2",
+    "document.querySelectorAll('[role=dialog] [role=checkbox]').length===2",
   );
-  await click('[role=dialog] input[type="checkbox"]');
+  await click('[role=dialog] [role="checkbox"]');
   await evaluate(
     "[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Attach 1 selected record').click()",
   );
@@ -689,18 +708,7 @@ export async function runBrowserAppsAcceptance({
       await waitApp(`cove.ui.getContext().surface==='panel'`);
       await waitApp(`document.querySelector('body').textContent.length>100`);
       await click('[aria-label="App actions"]');
-      await callBrowserFunction(
-        cdp,
-        (action) => {
-          const select = document.querySelector(".browser-app-actions select");
-          Object.getOwnPropertyDescriptor(
-            HTMLSelectElement.prototype,
-            "value",
-          ).set.call(select, action);
-          select.dispatchEvent(new Event("change", { bubbles: true }));
-        },
-        [action],
-      );
+      await chooseFrontOption(click, "Action", action, ".browser-app-actions");
       for (const [key, value] of Object.entries(input)) {
         await waitForBrowserState(
           () =>
@@ -749,9 +757,9 @@ export async function runBrowserAppsAcceptance({
         "[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Load records for review').click()",
       );
       await until(
-        "document.querySelectorAll('[role=dialog] input[type=checkbox]').length===1",
+        "document.querySelectorAll('[role=dialog] [role=checkbox]').length===1",
       );
-      await click('[role=dialog] input[type="checkbox"]');
+      await click('[role=dialog] [role="checkbox"]');
       await snapshot("public-" + name + "-context-review");
       await evaluate(
         "[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Attach 1 selected record').click()",

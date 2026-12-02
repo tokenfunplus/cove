@@ -117,7 +117,7 @@ test("reveals the answer, previews only changes, and retries the same confirmati
   expect(invoke.mock.calls[1]).toEqual(["book", signedCommand]);
   expect(invoke.mock.calls[2]).toEqual(["book", signedCommand]);
   expect(changed).toHaveBeenCalledOnce();
-  expect(screen.getByRole("progressbar").getAttribute("value")).toBe("1");
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
   await user.click(screen.getByRole("button", { name: "Return to book" }));
   expect(finish).toHaveBeenCalledOnce();
 });

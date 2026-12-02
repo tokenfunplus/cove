@@ -272,6 +272,10 @@ export function useChatWorkspace({
     connection: quickPanel ? "loading" : workspaceState.connection,
     onNewChat: conversationLifecycle.handleCreateConversation,
     onOpenSettings: workspaceUi.setSettingsEntry,
+    onDiscoverModels: purpose => {
+      workspaceUi.setLocalCapabilityEntry({tab: "discover", purpose});
+      workspaceUi.setSettingsEntry("local-models");
+    },
     onOpenConversation: conversationLifecycle.handleSelectConversation,
   });
 

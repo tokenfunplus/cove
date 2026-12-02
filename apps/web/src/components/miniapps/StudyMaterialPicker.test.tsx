@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOption, setupControlTests } from "@/test/control-helpers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,6 +12,8 @@ import type {
 } from "@cove/api-contract";
 import { miniApps } from "@/api/mini-apps";
 import { StudyMaterialPicker } from "./StudyMaterialPicker";
+
+setupControlTests();
 const action: MiniAppAction = {
   title: "Generate",
   op: "generate",
@@ -125,13 +128,12 @@ test("keeps a chosen material selected without an id binding, including duplicat
     />,
   );
   const user = userEvent.setup();
-  await screen.findByRole("option", { name: "Second lesson" });
-  const select = screen.getByLabelText("Source material") as HTMLSelectElement;
-  await user.selectOptions(select, "second");
-  expect(select.value).toBe("second");
+  const select = screen.getByLabelText("Source material");
+  await chooseOption(user, select, "Second lesson");
+  expect(select.textContent).toBe("Second lesson");
   expect(choose).toHaveBeenLastCalledWith({ passage: "Shared passage" });
-  await user.selectOptions(select, "");
-  expect(select.value).toBe("");
+  await chooseOption(user, select, "Paste your own material");
+  expect(select.textContent).toBe("Paste your own material");
   expect(choose).toHaveBeenLastCalledWith({ passage: "" });
 });
 
@@ -181,12 +183,11 @@ test("returning to pasted material resolves date defaults and preserves input ty
     />,
   );
   const user = userEvent.setup();
-  await screen.findByRole("option", { name: "Dated lesson" });
-  const select = screen.getByLabelText("Source material") as HTMLSelectElement;
-  await user.selectOptions(select, "dated");
-  expect(select.value).toBe("dated");
-  await user.selectOptions(select, "");
-  expect(select.value).toBe("");
+  const select = screen.getByLabelText("Source material");
+  await chooseOption(user, select, "Dated lesson");
+  expect(select.textContent).toBe("Dated lesson");
+  await chooseOption(user, select, "Paste your own material");
+  expect(select.textContent).toBe("Paste your own material");
   expect(choose).toHaveBeenLastCalledWith({
     source: "",
     passage: "",
@@ -246,8 +247,7 @@ test("selects a source from a later page and passes its stable id and actual pas
   await user.click(
     await screen.findByRole("button", { name: "Load more materials" }),
   );
-  await screen.findByRole("option", { name: "Second lesson" });
-  await user.selectOptions(screen.getByLabelText("Source material"), "second");
+  await chooseOption(user, screen.getByLabelText("Source material"), "Second lesson");
   expect(choose).toHaveBeenLastCalledWith({
     source: "second",
     passage: "Second passage",

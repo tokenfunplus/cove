@@ -94,8 +94,9 @@ export function targetsAllowImages(
 ): boolean {
   return targets.length > 0 && targets.every(target => {
     const profile = profiles.find(item => item.id === target.providerId);
-    if (profile?.kind !== "openai_compatible") return false;
     const capabilities = modelMetadataForTarget(catalogs, target)?.capabilities ?? [];
+    if (profile?.kind === "local") return capabilities.includes("image_input");
+    if (profile?.kind !== "openai_compatible") return false;
     return capabilities.includes("image_input") || !capabilities.some(capability => capability.endsWith("_input"));
   });
 }

@@ -179,3 +179,10 @@ func (service *Service) invalidateLocalSources(id string) {
 		}
 	}
 }
+
+func (service *Service) GenerateLocalImage(ctx context.Context, modelID, prompt string) ([]byte, error) {
+	if service.localModels == nil {
+		return nil, errors.New("Local image generation is unavailable.")
+	}
+	return service.localModels.GenerateImage(ctx, modelID, prompt)
+}

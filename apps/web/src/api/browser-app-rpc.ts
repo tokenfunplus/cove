@@ -11,6 +11,8 @@ const fields = {
   "files.open": [],
   "files.save": [],
   "speech.speak": [],
+  "images.recognize": [],
+  "images.generate": [],
   "speech.stop": [],
 } as const;
 

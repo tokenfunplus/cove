@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { setupControlTests } from "@/test/control-helpers";
 
 import {afterEach, expect, test, vi} from "vitest";
 import {act, cleanup, render, screen, waitFor} from "@testing-library/react";
@@ -8,6 +9,8 @@ import type {LocalDocument, MiniAppInstance} from "@cove/api-contract";
 import {getLocalDocuments} from "@/api/local-models";
 import {fetchLocalService, request} from "@/api/client";
 import {AppProcessing, LocalReading} from "./AppProcessing";
+
+setupControlTests();
 
 vi.mock("@/api/local-models",()=>({getLocalDocuments:vi.fn()}));
 vi.mock("@/api/client",()=>({request:vi.fn(),fetchLocalService:vi.fn()}));
@@ -79,7 +82,7 @@ test("a library refresh removes deleted and reindexing documents from the select
     ]);
   });
   await waitFor(() => expect(screen.queryByRole("checkbox", { name: "one.txt" })).toBeNull());
-  expect((screen.getByRole("checkbox", { name: "two.txt (reindex required)" }) as HTMLInputElement).checked).toBe(false);
+  expect((screen.getByRole("checkbox", { name: "two.txt (reindex required)" })).getAttribute("aria-checked")).toBe("false");
   await user.click(screen.getByRole("checkbox", { name: "five.txt" }));
   await user.type(screen.getByRole("textbox"), "Find");
   await user.click(screen.getByRole("button", { name: "Search" }));

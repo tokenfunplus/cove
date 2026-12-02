@@ -21,11 +21,11 @@ export async function downloadVerifiedRuntime(target, url, digest, curl = spawnS
       ], { stdio: "inherit" });
       if (result.status !== 0) {
         if (attempt < 2) continue;
-        throw new Error(`Speech runtime download failed: ${path.basename(target)} after 3 attempts`);
+        throw new Error(`Runtime download failed: ${path.basename(target)} after 3 attempts`);
       }
       const bytes = await readFile(partial);
       if (createHash("sha256").update(bytes).digest("hex") !== digest) {
-        throw new Error(`Speech runtime SHA-256 mismatch: ${path.basename(target)}`);
+        throw new Error(`Runtime SHA-256 mismatch: ${path.basename(target)}`);
       }
       await rename(partial, target);
       return target;

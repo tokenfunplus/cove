@@ -1,3 +1,6 @@
+import { FrontSelect } from "@/components/ui/front-select";
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useAppTaskStatus } from "./use-app-task-status";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -20,7 +23,7 @@ import {
   stopVerifiedAppTask,
 } from "@/lib/inference/mini-app-task";
 import { Button } from "@/components/ui/button";
-import { ErrorMessage, Fields, labelStyle, selectStyle } from "./presentation";
+import { ErrorMessage, Fields } from "./presentation";
 
 export function candidateRows(
   body: string,
@@ -369,27 +372,20 @@ export function AppModelTask({
         </Button>
       </fieldset>
       {previous.length > 0 && (
-        <label className={labelStyle}>
-          Recent tasks
-          <select
-            className={selectStyle}
-            disabled={active}
-            value={recent?.id ?? ""}
-            onChange={(e) => {
-              setSubmitted(undefined);
-              const selected = previous.find((t) => t.id === e.target.value);
-              setStarted(selected && { instance: instance.id, task: selected });
-            }}
-          >
-            <option value="">Select a previous task</option>
-            {previous.map((t, i) => (
-              <option key={t.id} value={t.id}>
-                {t.modelId} · {taskNeedsSave(t) ? "save needed" : t.state} ·{" "}
-                {i + 1}
-              </option>
-            ))}
-          </select>
-        </label>
+        <FrontSelect
+          label="Recent tasks"
+          disabled={active}
+          value={recent?.id ?? ""}
+          onValueChange={(next) => {
+            setSubmitted(undefined);
+            const selected = previous.find((t) => t.id === next);
+            setStarted(selected && { instance: instance.id, task: selected });
+          }}
+          options={[
+            { value: "", label: "Select a previous task" },
+            ...previous.map((task, index) => ({ value: task.id, label: `${task.modelId} · ${taskNeedsSave(task) ? "save needed" : task.state} · ${index + 1}` })),
+          ]}
+        />
       )}
       <ErrorMessage
         error={
@@ -457,15 +453,17 @@ export function AppModelTask({
             </Button>
           )}
           {task.verification && (
-            <details className="text-sm">
-              <summary>
+            <Disclosure className="text-sm">
+              <DisclosureTrigger>
                 NearAI verification ·{" "}
                 {task.verification.status.replaceAll("_", " ")}
-              </summary>
-              <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all">
-                {JSON.stringify(task.verification, null, 2)}
-              </pre>
-            </details>
+              </DisclosureTrigger>
+              <DisclosureContent>
+                <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all">
+                  {JSON.stringify(task.verification, null, 2)}
+                </pre>
+              </DisclosureContent>
+            </Disclosure>
           )}
           {task.error && <ErrorMessage error={task.error} />}
           <ErrorMessage error={duplicates.error} />
@@ -578,8 +576,7 @@ function CandidateSelection({
           className="space-y-2 rounded-xl border border-border p-3"
         >
           <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={selected.includes(index)}
               disabled={
                 !canSave ||
@@ -588,9 +585,9 @@ function CandidateSelection({
                 invalid.some((item) => item.index === index) ||
                 (!selected.includes(index) && selected.length >= 50)
               }
-              onChange={(e) =>
+              onCheckedChange={(state) =>
                 setSelection(
-                  e.target.checked
+                  state === true
                     ? [...selected, index]
                     : selected.filter((n) => n !== index),
                 )

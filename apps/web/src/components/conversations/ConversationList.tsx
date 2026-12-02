@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { cn } from "@/lib/utils";
 import { workspaceStyles } from "@/styles/workspace";
@@ -278,7 +279,7 @@ export function ConversationList({
             <span>{showingArchived ? copy.allChats : copy.archivedChats}</span>
           </Button>
         ) : null}
-        <a
+        <TextLink
           className={workspaceStyles.conversationList_feedback}
           title={copy.feedback}
           aria-label={copy.feedback}
@@ -288,7 +289,7 @@ export function ConversationList({
         >
           <MessageCircleMore aria-hidden="true" size={16} strokeWidth={1.8} />
           <span>{copy.feedback}</span>
-        </a>
+        </TextLink>
         <Button
           variant="ghost"
           aria-label={copy.settingsNav}

@@ -23,7 +23,7 @@ func TestSpeechDiscoveryDoesNotRequireChatInference(t *testing.T) {
 	defer manager.Close()
 	service.SetSpeech(manager)
 	statuses, err := service.LocalModels()
-	if err != nil || len(statuses) != 5 {
+	if err != nil || len(statuses) != len(speech.Registry) {
 		t.Fatal("speech depends on chat inference", err)
 	}
 	for _, status := range statuses {

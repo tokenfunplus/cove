@@ -1,3 +1,7 @@
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { TextLink } from "@/components/ui/text-link";
 import { useState, type ReactNode } from "react";
 import type {
   MiniAppFields,
@@ -59,8 +63,6 @@ export function catalogSourceLabel(source: {
 }
 export const sectionStyle =
   "space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5";
-export const selectStyle =
-  "min-h-9 w-full rounded-xl border border-input bg-background px-3 text-sm";
 export const labelStyle = "grid gap-1.5 text-sm font-medium";
 export function humanize(key: string) {
   const words = key.replace(/[_-]/g, " ");
@@ -89,14 +91,16 @@ export function Fields({
             <div key={key}>
               <dt className="sr-only">{humanize(key)}</dt>
               <dd>
-                <details>
-                  <summary className="cursor-pointer font-medium text-primary">
+                <Disclosure>
+                  <DisclosureTrigger className="cursor-pointer font-medium text-primary">
                     Show {humanize(key).toLowerCase()}
-                  </summary>
-                  <div className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {String(value)}
-                  </div>
-                </details>
+                  </DisclosureTrigger>
+                  <DisclosureContent>
+                    <div className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {String(value)}
+                    </div>
+                  </DisclosureContent>
+                </Disclosure>
               </dd>
             </div>
           ) : (
@@ -125,9 +129,9 @@ export function OpenApp({
 }) {
   return (
     <Button asChild variant="link" size="sm">
-      <a href={appBookmark(instance.id, view)}>
+      <TextLink href={appBookmark(instance.id, view)}>
         {children ?? "Open in browser"}
-      </a>
+      </TextLink>
     </Button>
   );
 }
@@ -155,7 +159,7 @@ export function CopyAppLink({
         {copied ? "Link copied" : "Copy local app link"}
       </Button>
       {denied && (
-        <input
+        <Input
           aria-label="Local app link"
           readOnly
           value={link}
@@ -192,12 +196,11 @@ export function Grants({
       </legend>
       {capabilities.map((cap) => (
         <label key={cap} className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={selected.includes(cap)}
-            onChange={(e) =>
+            onCheckedChange={(state) =>
               onChange(
-                e.target.checked
+                state === true
                   ? [...selected, cap]
                   : selected.filter((c) => c !== cap),
               )

@@ -1,0 +1,65 @@
+import { TextLink } from "@/components/ui/text-link";
+import { useEffect, useRef, useState } from "react";
+import { generateLocalImage } from "@/api/local-models";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+
+export function LocalImageDialog({ model, onClose }: { model: { id: string; name: string }; onClose: () => void }) {
+  const [prompt, setPrompt] = useState("");
+  const [result, setResult] = useState<{ src: string; description: string }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  function stop() {
+    pending.current?.abort();
+    pending.current = null;
+    setBusy(false);
+  }
+
+  async function generate() {
+    const description = prompt.trim();
+    if (!description || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const { png_base64 } = await generateLocalImage(model.id, description, controller.signal);
+      if (!controller.signal.aborted) setResult({ src: `data:image/png;base64,${png_base64}`, description });
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Image generation failed.");
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  return <Dialog open label="Generate an image" onClose={onClose} className="fixed inset-0 z-80 flex items-center justify-center p-3">
+    <DialogOverlay />
+    <DialogContent className="grid max-h-full w-full max-w-lg gap-4 overflow-y-auto rounded-2xl p-5">
+      <header className="flex items-center justify-between gap-3">
+        <div><h3 className="text-lg font-semibold">Generate an image</h3><p className="text-sm text-muted-foreground">{model.name} · On this Mac · 512 × 512</p></div>
+        <Button variant="ghost" onClick={onClose}>Close</Button>
+      </header>
+      <label className="grid gap-2 text-sm font-medium">Image description
+        <Textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1000}
+          placeholder="Describe a scene in English" rows={3} />
+      </label>
+      <div className="flex items-center gap-3">
+        <Button disabled={busy || !prompt.trim()} onClick={() => void generate()}>Generate image</Button>
+        {busy && <Button variant="outline" onClick={stop}>Stop</Button>}
+      </div>
+      {busy && <p role="status" className="text-sm text-muted-foreground">Generating on this Mac…</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {result && <figure className="grid gap-2">
+        <img src={result.src} alt={result.description} width={512} height={512} className="h-auto w-full rounded-xl" />
+        <figcaption><TextLink className="text-sm font-medium text-primary underline" href={result.src} download={`${model.id}.png`}>Save PNG</TextLink></figcaption>
+      </figure>}
+    </DialogContent>
+  </Dialog>;
+}

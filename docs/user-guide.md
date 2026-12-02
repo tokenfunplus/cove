@@ -18,13 +18,29 @@ Troubleshooting contains Restart Local Service, Open Data Folder, and Copy Diagn
 
 ## Use a Mini App
 
-Choose **Mini Apps…** in the Launcher. Select **Import app** for a ZIP-based `.coveapp` or **Import folder** for a folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. External AI starts off.
+Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. External AI starts off.
+
+When an app is open, its toolbar has **My apps**, **Use in Chat**, and **App settings**. Open **More app options** (•••) to see the version, open the app in another tab, or import another app.
 
 In browser Chat, type `@` and choose an installed copy to open it beside your conversation. In **Review App context**, you can attach the App guide or choose **Load records for review** if the App offers it. Select the records you want, attach them to the draft and click **Send** when ready. To run a manual action, open **App actions** in the panel. You can also open the App in its own tab.
 
 To update, import the newer package, select the existing copy and choose **Back up & update**. If the installed copy is signed, its update must use the same signing key. The app's settings let you export its package and database, restore a matching database backup or recover the previous version with its data. Deleting a copy removes its local database and backups.
 
 To try a working example, import the Tiny Notes starter folder from `/Applications/Cove.app/Contents/Resources/mini-apps/examples/starter`. See the [browser App author guide](browser-app-authoring.md) to build your own.
+
+### Use local images in a Mini App
+
+In **Settings → On this Mac → Discover**, install a model for image recognition
+or image generation. Open a Mini App that declares the corresponding permission
+and enable it in the App's settings. An App can also open the filtered Discover
+view when it has no ready model.
+
+The bundled example is in `/Applications/Cove.app/Contents/Resources/mini-apps/examples/local-images`. Import that folder to try both operations.
+
+For recognition, choose a PNG (up to 4 MiB) in Cove, click **Recognize PNG**,
+then review and **Share answer**. Only that answer goes to the App. For generation,
+review the description, choose the local model and click **Generate preview**.
+Select **Use this image** to return the PNG. **Cancel** discards the request.
 
 ## Use the Quick Panel
 
@@ -50,7 +66,7 @@ The Quick Panel shows the selected area as a PNG attachment. Text recognized on 
 
 ![Quick Panel with a screen capture and its recognized text ready to edit](images/quick-panel-screen-capture.png)
 
-Choose an image-capable model on an OpenAI-compatible connection to send the screenshot. Each request supports up to four images, including images from earlier turns in the selected context. To use a bundled local model or the NearAI preset, remove the image and send the text in a chat without earlier images in context.
+Choose a local vision model or an image-capable model on an OpenAI-compatible connection to send the screenshot. Each request supports up to four images, including images from earlier turns in the selected context. To use a text-only model or the NearAI preset, remove the image and send the text in a chat without earlier images in context.
 
 ## Connect a Provider
 
@@ -66,7 +82,7 @@ macOS may request permission when Cove first reads an existing Provider Key or w
 
 ## Install and use small local models
 
-Open **Settings > On this Mac > Discover** to explore 31 small models across eleven uses, including retrieval, reranking, writing, code, translation, OCR, transcription, speech synthesis, audio preparation, image tools, and text classification. **Ready to use in Cove** separates integrated models from **Explore other models**, whose entries require separate integration. Choose a task, search text, or **Cove integration**; **Filters** adds language, file-size limits, and sorting by the smallest files first within each group. Explore-only results appear six at a time; **Show more models** reveals the next group. Switching between Installed and Discover preserves filters while Settings stays open. **Files and requirements** expands limitations, selected files, runtime, model license, publisher, conversion source, source revision, and external source links. Management and removal remain in Installed.
+Open **Settings > On this Mac > Discover** to explore 39 models across twelve uses, including retrieval, reranking, writing, code, translation, OCR, transcription, speech synthesis, audio preparation, image generation, image recognition, and text classification. **Ready to use in Cove** separates integrated models from **Explore other models**, whose entries require separate integration. Choose a task, search text, or **Cove integration**; **Filters** adds language, file-size limits, and sorting by the smallest files first within each group. Explore-only results appear six at a time; **Show more models** reveals the next group. Switching between Installed and Discover preserves filters while Settings stays open. **Files and requirements** expands limitations, selected files, runtime, model license, publisher, conversion source, source revision, and external source links. Management and removal remain in Installed.
 
 Use the 10 MB size limit to find tiny utilities such as language detection, portrait matting, or image classification. Larger limits expose Chinese OCR, bidirectional English/Chinese translation, Chinese speech synthesis, multilingual search, and additional small chat families. Sizes count the selected files rather than total installed memory or runtime disk space. See [catalog source notes](local-model-catalog.md).
 
@@ -76,7 +92,11 @@ After validating retrieval, install **Qwen2.5 0.5B Instruct** (about 491 MB) and
 
 For an alternative experimental chat target, install **Qwen3 0.6B Abliterated Q5_K_M** (444.4 MB) and choose **Use in this chat** on its own card. Qwen3 runs in non-thinking mode with the same context/output limits and offline controls. Its reduced refusals do not improve factual or coding accuracy. See [ADR-0054](adr/0054-add-qwen3-abliterated-local-chat.md).
 
-Discover also installs **Qwen2.5 1.5B Instruct** and **Qwen2.5 Coder 1.5B Instruct** (about 1.12 GB each), plus **Gemma 3 1B IT** (about 806 MB). All three use Q4_K_M weights with the same local context/output limits, streaming, history, and Stop controls. Gemma 3 1B accepts text only and retains the custom Gemma model license. Review and independently test generated code. Discover shows files up to 1.5 GB by default; its size filter can narrow results to 500 MB or 1 GB. All five chat models can remain installed and selected independently. Installing does not switch the current chat target, and removing one model does not replace another model's weights or saved answers. See [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md).
+To create a picture, filter **Discover** by **Generate images**. Install **SD-Turbo** for general prompts or **LCM DreamShaper v7** for illustrations. Choose **Generate an image**, enter a description in English, and click **Generate image**. Choose **Save PNG** to keep the 512 × 512 result before closing the preview. Both run on Apple Silicon with macOS 15 or later.
+
+For local image recognition, filter by **Work with images**, then install **SmolVLM2 500M** for short English descriptions or **InternVL3 1B** for Chinese and English questions. Select **Use in this chat**, attach a PNG, and ask about its contents. Installation includes the matching vision projector. These chat models require Apple Silicon with macOS 13.3 or later.
+
+Discover also installs **Qwen2.5 1.5B Instruct** and **Qwen2.5 Coder 1.5B Instruct** (about 1.12 GB each), plus **Gemma 3 1B IT** (about 806 MB). All three use Q4_K_M weights with the same local context/output limits, streaming, history, and Stop controls. Gemma 3 1B accepts text only and retains the custom Gemma model license. Review and independently test generated code. Discover shows downloads up to 2.5 GB by default and includes smaller size filters. All five text-only chat models can remain installed and selected independently. Installing does not switch the current chat target, and removing one model does not replace another model's weights or saved answers. See [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md).
 
 Downloads show progress, support cancellation, and verify pinned file sizes and SHA-256 hashes before installation. Removing BGE deletes its vector indexes but keeps original library documents for reindexing. Deleting a library document removes its original, vectors, and pending result attachments; copies already saved in conversations remain. Clearing chat data also clears the library and keeps installed weights.
 
@@ -84,7 +104,7 @@ You can choose up to 32 files for a library import; each selected file is proces
 
 For PDFs marked **PDF text update available**, open **Documents** and choose **Index again** to rebuild the index from Cove's saved original. Search again after the update to review the refreshed excerpts and page text. Selected Project materials are updated when you search them. Saved conversations continue to use the source snapshots captured when those turns were submitted.
 
-Five supported speech bundles can also be installed and used with Read aloud; see [local speech](local-speech.md). Unsupported catalog entries remain discovery-only. **View files** and **About this model** open external source websites. File sizes exclude runtimes and working memory. The discovery list itself works without a model-hub request. See [local inference acceptance](local-inference.md) for observed smoke-test results and their limits.
+For Japanese, choose **Speak text** in Discover and install **Supertonic 3 · Japanese** (398.9 MB). Open **Speech settings**, select a voice and click **Preview voice**. Automatic reading recognizes passages containing kana. Choose Supertonic under **Reading model** for kanji-only names or titles. Six speech bundles are available for Read aloud. See [local speech](local-speech.md). Unsupported catalog entries remain discovery-only. **View files** and **About this model** open external source websites. File sizes exclude runtimes and working memory. The discovery list itself works without a model-hub request. See [local inference acceptance](local-inference.md) for observed smoke-test results and their limits.
 
 Hugging Face and publisher GitHub repositories provide the listed files. ModelScope is another hub to inspect individually; a matching name does not establish the same revision or artifact. Local tools can still supply results to a remote Provider when that Provider generates the final answer.
 

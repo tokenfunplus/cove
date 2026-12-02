@@ -5,28 +5,6 @@
   color: var(--foreground);
   font-size: 14px;
 }
-.browser-apps-header,
-.browser-app-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.browser-apps-header {
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--border);
-}
-.browser-apps-header > span,
-.browser-eyebrow {
-  font-size: 11px;
-  letter-spacing: 0.15em;
-  color: var(--muted-foreground);
-}
-.browser-apps-header > div {
-  display: flex;
-  gap: 8px;
-}
 .browser-apps-intro {
   padding: 68px 0 38px;
   max-width: 680px;
@@ -122,16 +100,6 @@
   max-width: 500px;
   line-height: 1.6;
 }
-.browser-app-title {
-  padding: 18px 0;
-}
-.browser-app-title h1 {
-  font-size: 20px;
-  font-weight: 600;
-}
-.browser-app-title small {
-  color: var(--muted-foreground);
-}
 .browser-app-frame {
   display: flex;
   position: relative;
@@ -185,18 +153,7 @@
   font-size: 13px;
   margin: 16px 0;
 }
-.browser-app-actions input:not([type="checkbox"]),
-.browser-app-actions select,
-.browser-app-settings input:not([type="checkbox"]),
-.browser-app-settings select,
-.browser-import-dialog input:not([type="checkbox"]),
-.browser-import-dialog select {
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
-  width: 100%;
-}
+
 .browser-app-actions .browser-result,
 .browser-grant {
   flex-direction: row !important;
@@ -262,9 +219,6 @@
   .browser-apps-page {
     padding: 18px;
   }
-  .browser-apps-header > span {
-    display: none;
-  }
   .browser-apps-intro {
     padding-top: 38px;
   }
@@ -284,15 +238,25 @@
   .browser-app-frame > iframe {
     min-height: 350px;
   }
-  .browser-app-title small {
-    display: none;
-  }
 }
 
 /* App workspaces share the same runtime in a page or beside Chat. */
 .browser-apps-page {
   height: 100dvh;
   overflow-y: auto;
+}
+.browser-apps-page.browser-apps-detail {
+  display: flex;
+  flex-direction: column;
+  padding: 0 clamp(8px, 1.6vw, 24px) 8px;
+}
+.browser-apps-detail > .browser-app-frame {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.browser-apps-detail > .browser-app-frame > iframe {
+  min-height: 0;
 }
 .browser-apps-library-header {
   display: flex;
@@ -372,32 +336,6 @@
 .browser-app-open:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.browser-import-menu {
-  position: relative;
-  font-size: 13px;
-}
-.browser-import-menu summary {
-  cursor: pointer;
-  list-style: none;
-  border: 1px solid var(--border);
-  background: var(--card);
-  padding: 10px 16px;
-  border-radius: 10px;
-  font-weight: 600;
-}
-.browser-import-menu > div {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 20;
-  display: grid;
-  min-width: 200px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  background: var(--popover);
-  border-radius: 12px;
-  box-shadow: 0 6px 20px #0001;
 }
 .app-side-panel {
   position: relative;
@@ -637,8 +575,8 @@
   font-size: 12px;
   gap: 6px;
 }
-.browser-app-frame-panel .browser-app-actions input:not([type="checkbox"]),
-.browser-app-frame-panel .browser-app-actions select {
+.browser-app-frame-panel .browser-app-actions [data-slot="input"],
+.browser-app-frame-panel .browser-app-actions [data-slot="select-trigger"] {
   padding: 8px 10px;
   font-size: 13px;
 }

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOption, setupControlTests } from "@/test/control-helpers";
 
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, render, screen, waitFor, act } from "@testing-library/react";
@@ -7,6 +8,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MiniAppPackage } from "@cove/api-contract";
 import { request } from "@/api/client";
 import { AppProposal } from "./AppProposal";
+
+setupControlTests();
 
 vi.mock("@/api/client", () => ({ request: vi.fn() }));
 vi.mock("@/api/hooks/useProviders", () => ({
@@ -98,8 +101,11 @@ test("proposal model choices follow the instance cloud grant while retaining loo
   await user.click(
     screen.getByRole("button", { name: "Ask a model to propose an action" }),
   );
+  await user.click(screen.getByRole("combobox", { name: "Model provider" }));
   expect(screen.queryByRole("option", { name: "Cloud · remote" })).toBeNull();
+  await user.keyboard("{Escape}");
   await user.click(screen.getByLabelText("Only on this Mac"));
+  await user.click(screen.getByRole("combobox", { name: "Model provider" }));
   expect(screen.getByRole("option", { name: "Cloud · remote" })).toBeTruthy();
   expect(screen.getByRole("option", { name: "Loopback · local" })).toBeTruthy();
   rerender(view(false));
@@ -184,9 +190,8 @@ test("sends only chosen action names and opens a suggestion for editing on reque
     screen.getByLabelText("What would you like to do?"),
     "Save tea",
   );
-  await user.selectOptions(screen.getByLabelText("Model provider"), "local");
-  await screen.findByRole("option", { name: "model-1" });
-  await user.selectOptions(
+  await chooseOption(user, screen.getByLabelText("Model provider"), "Local · Cove-managed local model");
+  await chooseOption(user,
     screen.getByLabelText("Model", { exact: true }),
     "model-1",
   );
@@ -313,9 +318,8 @@ test("a live activity refresh clears an obsolete proposal admission error", asyn
   await user.click(screen.getByRole("button", { name: "Ask a model to propose an action" }));
   await user.click(screen.getByLabelText("Add note"));
   await user.type(screen.getByLabelText("What would you like to do?"), "Keep this question");
-  await user.selectOptions(screen.getByLabelText("Model provider"), "local");
-  await screen.findByRole("option", { name: "model-1" });
-  await user.selectOptions(screen.getByLabelText("Model", { exact: true }), "model-1");
+  await chooseOption(user, screen.getByLabelText("Model provider"), "Local · Cove-managed local model");
+  await chooseOption(user, screen.getByLabelText("Model", { exact: true }), "model-1");
   await user.click(screen.getByRole("button", { name: "Request suggestion" }));
   await screen.findByText(/A result from Other app is waiting/);
   act(() => client.setQueryData(["mini-app-host-activity"], { activity: [] }));

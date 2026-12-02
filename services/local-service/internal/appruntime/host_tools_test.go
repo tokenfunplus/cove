@@ -16,7 +16,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 	defer store.Close()
 	service := New(store, nil, nil, nil)
 	ctx := context.Background()
-	caps := []string{"files.open", "files.save", "speech.speak"}
+	caps := []string{"files.open", "files.save", "speech.speak", "images.generate", "images.recognize"}
 	raw, _ := json.Marshal(Manifest{Format: Format, Publisher: "personal", App: "tools", Name: "Tools", Version: "1.0.0", Entry: "index.html", Capabilities: caps})
 	pkg, err := FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<!doctype html><title>Tools</title>")})
 	if err != nil {
@@ -35,18 +35,34 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		return copy
 	}
 	denied, allowed := install(nil), install(caps)
-	for _, method := range []string{"ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"} {
-		_, err := service.RPC(ctx, "owner", allowed.ID, Request{Generation: allowed.Generation, Method: method})
+	for _, method := range []string{"ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.stop"} {
+		_, err := service.RPC(ctx, "owner", allowed.ID, Request{Generation: allowed.Generation, Revision: allowed.Revision, Method: method})
 		if err != nil {
 			t.Fatalf("%s rejected: %v", method, err)
 		}
-		_, err = service.RPC(ctx, "owner", denied.ID, Request{Generation: denied.Generation, Method: method})
+		_, err = service.RPC(ctx, "owner", denied.ID, Request{Generation: denied.Generation, Revision: denied.Revision, Method: method})
 		if method != "ui.confirm" && method != "ui.toast" && err == nil {
 			t.Fatalf("%s bypassed grant", method)
 		}
 		_, err = service.RPC(ctx, "owner", allowed.ID, Request{Generation: allowed.Generation + 1, Method: method})
 		if err == nil {
 			t.Fatalf("stale generation admitted for %s", method)
+		}
+	}
+	for _, grant := range []string{"images.generate", "images.recognize"} {
+		copy := install([]string{grant})
+		for _, tool := range []string{"images.generate", "images.recognize"} {
+			err := service.CheckImageAccess(copy.ID, copy.Generation, copy.Revision, tool)
+			if (err == nil) != (grant == tool) {
+				t.Fatalf("grant %s admitted %s: %v", grant, tool, err)
+			}
+		}
+		updated, err := service.Configure(copy.ID, copy.Revision, copy.Name, true, []string{grant}, false, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = service.CheckImageAccess(copy.ID, updated.Generation, copy.Revision, grant); err == nil {
+			t.Fatal("accepted stale settings")
 		}
 	}
 	disabled, err := service.Configure(allowed.ID, allowed.Revision, allowed.Name, false, caps, false, "", "")

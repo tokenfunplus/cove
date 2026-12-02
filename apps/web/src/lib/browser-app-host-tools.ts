@@ -1,7 +1,8 @@
 // Host-only validation and device speech. No App window receives browser objects.
-export const hostToolMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"] as const;
+export const hostToolMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop", "images.recognize", "images.generate"] as const;
 export type HostToolMethod = typeof hostToolMethods[number];
 export type HostToolRequest =
+  | { method: "images.recognize" | "images.generate"; prompt: string }
   | { method: "ui.confirm"; title: string; message: string }
   | { method: "ui.toast"; message: string }
   | { method: "files.open" }
@@ -26,11 +27,17 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid host tool parameters.");
   const params = value as Record<string, unknown>;
   const allowed: Record<HostToolMethod, string[]> = {
+    "images.generate": ["prompt"], "images.recognize": ["prompt"],
     "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
     "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate"], "speech.stop": [],
   };
   if (Object.keys(params).some(key => !allowed[method].includes(key))) throw new Error("Unexpected host tool parameter.");
   switch (method) {
+    case "images.generate": case "images.recognize": {
+      const prompt = text(params.prompt, "Image prompt", 4000).trim();
+      if ([...prompt].length > 1000) throw new Error("Enter an image prompt of up to 1,000 characters.");
+      return {method, prompt};
+    }
     case "ui.confirm": return {method, title: text(params.title, "Title", 160), message: text(params.message, "Message", 4096)};
     case "ui.toast": return {method, message: text(params.message, "Message", 512)};
     case "files.open": case "speech.stop": return {method};

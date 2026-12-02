@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import {
   useLayoutEffect,
   useState,
@@ -118,7 +119,7 @@ export function AppMentionMenu({
           Your apps
         </p>
         {matches.map((app, row) => (
-          <button
+          <Button variant="plain" size="none"
             type="button"
             key={app.id}
             tabIndex={-1}
@@ -138,7 +139,7 @@ export function AppMentionMenu({
                 {app.manifest.publisher} · {app.manifest.name}
               </small>
             </span>
-          </button>
+          </Button>
         ))}
         {!matches.length && (
           <p role="status" className="px-3 py-4 text-sm">

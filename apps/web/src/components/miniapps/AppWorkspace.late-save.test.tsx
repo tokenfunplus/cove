@@ -120,6 +120,6 @@ test("a late confirmed write refreshes records without discarding a newer form o
       .value,
   ).toBe("Keep this new draft");
   expect(
-    (screen.getByLabelText("Select record 2") as HTMLInputElement).checked,
-  ).toBe(true);
+    (screen.getByLabelText("Select record 2")).getAttribute("aria-checked"),
+  ).toBe("true");
 });

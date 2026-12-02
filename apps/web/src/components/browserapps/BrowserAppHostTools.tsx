@@ -1,3 +1,5 @@
+import { FilePicker } from "@/components/ui/file-input";
+import { BrowserAppImageReview } from "./BrowserAppImageReview";
 import { useEffect, useRef, useState } from "react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
@@ -116,7 +118,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
     dialogOwner = owner.current;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Nothing was started; try again.")), 90000);
+      const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), method.startsWith("images.") ? 600000 : 90000);
       pending.current = {request, resolve, reject, timer};
       setError(""); setDialog(request);
     });
@@ -147,7 +149,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   }
   function cancel() {
     pending.current?.speech?.abort();
-    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : dialog?.method === "files.open" ? null : dialog?.method === "files.save" ? {downloaded: false} : {started: false});
+    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : (dialog?.method === "files.open" || dialog?.method.startsWith("images.")) ? null : dialog?.method === "files.save" ? {downloaded: false} : {started: false});
   }
   async function startReading(request: HostToolRequest, item: Pending) {
     if (request.method !== "speech.speak") throw new Error("Speech request changed.");
@@ -174,7 +176,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (pending.current === item && !finished) setReading(true);
     return {started: true};
   }
-  const title = dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
+  const title = dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
   const view = <>
     {notice && <div role="status" className="rounded-lg border border-border bg-muted p-3 text-sm"><strong>{app.name}</strong><p className="whitespace-pre-wrap">{notice}</p></div>}
     {reading && <div role="status" className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"><span>{app.name} · Reading with a local device voice</span><Button variant="outline" size="sm" onClick={() => { stopAppSpeech(owner.current); setReading(false); }}>Stop reading</Button></div>}
@@ -184,18 +186,15 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
         <DialogContent className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6">
           <p className="mb-2 text-sm text-muted-foreground">Cove · Request from {app.name}</p>
           <DialogTitle>{title}</DialogTitle>
+          {(dialog?.method === "images.generate" || dialog?.method === "images.recognize") &&
+            <BrowserAppImageReview app={app} request={dialog} onShare={value => void act(() => value)} onCancel={cancel} />}
           {dialog?.method === "ui.confirm" && <p className="my-4 whitespace-pre-wrap">{dialog.message}</p>}
-          {dialog?.method === "files.open" && <label className="my-4 grid gap-2 text-sm">Choose UTF-8 text (.txt, .md, .csv, .tsv, .json), up to 1 MiB. Only this file's name and text are shared with this App.
-            <input aria-label="Text file for App" type="file" accept={textFileAccept} ref={node => {
-              if (!node) return;
-              const cancelSelection = () => settle(null);
-              node.addEventListener("cancel", cancelSelection);
-              return () => node.removeEventListener("cancel", cancelSelection);
-            }} onChange={event => {
+          {dialog?.method === "files.open" && <div className="my-4 grid gap-2 text-sm">Choose UTF-8 text (.txt, .md, .csv, .tsv, .json), up to 1 MiB. Only this file's name and text are shared with this App.
+            <FilePicker label="Text file for App" buttonLabel="Choose text file" accept={textFileAccept} onPickerCancel={() => settle(null)} onChange={event => {
               const file = event.currentTarget.files?.[0]; event.currentTarget.value = "";
               if (file) void act(() => readTextFile(file));
             }} />
-          </label>}
+          </div>}
           {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
           {error && <p role="alert" className="my-3 text-sm text-destructive">{error}</p>}

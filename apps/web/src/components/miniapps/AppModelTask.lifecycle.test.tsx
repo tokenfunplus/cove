@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import userEvent from "@testing-library/user-event";
+import { chooseOption, setupControlTests } from "@/test/control-helpers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -17,6 +19,8 @@ import {
   stopVerifiedAppTask,
 } from "@/lib/inference/mini-app-task";
 import { AppModelTask } from "./AppModelTask";
+
+setupControlTests();
 
 vi.mock("@/lib/inference/mini-app-task", () => ({
   startVerifiedAppTask: vi.fn(async () => {}),
@@ -244,9 +248,7 @@ test("historical candidates wait for their frozen inputs before saving", async (
       />
     </QueryClientProvider>,
   );
-  fireEvent.change(await screen.findByLabelText("Recent tasks"), {
-    target: { value: "task" },
-  });
+  await chooseOption(userEvent.setup(), await screen.findByLabelText("Recent tasks"), "fixture · completed · 1");
   expect(screen.queryByRole("button", { name: "Use candidate 1" })).toBeNull();
   await act(async () => {
     complete({
@@ -319,9 +321,7 @@ test("candidate checks isolate invalid and duplicate rows while valid candidates
       />
     </QueryClientProvider>,
   );
-  fireEvent.change(await screen.findByLabelText("Recent tasks"), {
-    target: { value: "task" },
-  });
+  await chooseOption(userEvent.setup(), await screen.findByLabelText("Recent tasks"), "fixture · completed · 1");
   await waitFor(() => expect(check).toHaveBeenCalled());
   await screen.findByText(
     "1 candidate is already saved or repeated in this result.",
@@ -425,9 +425,7 @@ test("a candidate save can select fifty rows and explains the limit", async () =
       />
     </QueryClientProvider>,
   );
-  fireEvent.change(await screen.findByLabelText("Recent tasks"), {
-    target: { value: "task" },
-  });
+  await chooseOption(userEvent.setup(), await screen.findByLabelText("Recent tasks"), "fixture · completed · 1");
   await screen.findByLabelText("Select candidate 51");
   for (let index = 1; index <= 50; index++)
     fireEvent.click(screen.getByLabelText("Select candidate " + index));
@@ -475,7 +473,7 @@ test.each(["old-release", undefined])("historical candidates from release %s rem
       />
     </QueryClientProvider>,
   );
-  fireEvent.change(await screen.findByLabelText("Recent tasks"), { target: { value: old.id } });
+  await chooseOption(userEvent.setup(), await screen.findByLabelText("Recent tasks"), "fixture · completed · 1");
   await screen.findByText(old.result!);
   expect(screen.getByText(/different or unknown app release/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Use candidate 1" })).toBeNull();

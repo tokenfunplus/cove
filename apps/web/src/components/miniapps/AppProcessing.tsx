@@ -1,3 +1,5 @@
+import { AudioPlayer } from "@/components/ui/audio-player";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
@@ -113,16 +115,15 @@ function DocumentPicker({
           <ErrorMessage error={library.error} />
           {library.data?.map((doc) => (
             <label key={doc.id} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={selectedIds.includes(doc.id)}
                 disabled={
                   doc.needs_reindex ||
                   (!selectedIds.includes(doc.id) && selectedIds.length >= 4)
                 }
-                onChange={(e) =>
+                onCheckedChange={(state) =>
                   setIds(
-                    e.target.checked
+                    state === true
                       ? [...selectedIds, doc.id]
                       : selectedIds.filter((id) => id !== doc.id),
                   )
@@ -292,15 +293,7 @@ function ReadingJob({
       ) : (
         <>
           {url && (
-            <audio
-              controls
-              src={url}
-              aria-label="Local reading"
-              onLoadedMetadata={(e) => {
-                e.currentTarget.volume = Math.max(0, Math.min(1, job.volume));
-                e.currentTarget.playbackRate = job.playback_rate;
-              }}
-            />
+            <AudioPlayer key={url} src={url} label="Local reading" volume={job.volume} playbackRate={job.playback_rate} />
           )}
           {status.data?.state === "failed" && (
             <p role="alert">{status.data.error || "Local reading failed."}</p>

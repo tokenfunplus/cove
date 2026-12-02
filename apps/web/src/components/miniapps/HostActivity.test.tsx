@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
+import { chooseOption, setupControlTests } from "@/test/control-helpers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -11,6 +11,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { miniApps } from "@/api/mini-apps";
 import { HostActivity } from "./HostActivity";
+
+setupControlTests();
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -53,13 +55,10 @@ test("global activity loads on demand and requests the selected instance", async
     </QueryClientProvider>,
   );
   expect(history).not.toHaveBeenCalled();
-  const details = screen.getByText("Host activity").closest("details")!;
-  details.open = true;
-  fireEvent(details, new Event("toggle"));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Host activity" }));
   await screen.findByText("Review", { selector: "strong" });
-  fireEvent.change(screen.getByLabelText("App"), {
-    target: { value: "book" },
-  });
+  await chooseOption(user, screen.getByLabelText("App"), "Review");
   await waitFor(() => expect(history).toHaveBeenLastCalledWith("book"));
 });
 

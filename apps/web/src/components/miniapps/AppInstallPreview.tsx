@@ -1,3 +1,6 @@
+import { FrontSelect } from "@/components/ui/front-select";
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, ChevronDown, ShieldCheck } from "lucide-react";
@@ -13,7 +16,6 @@ import {
   catalogSourceLabel,
   ErrorMessage,
   labelStyle,
-  selectStyle,
 } from "./presentation";
 import { StudyDialog } from "./StudyDialog";
 
@@ -93,13 +95,12 @@ function AccessChoice({
   const identity = useId();
   return (
     <label className="flex cursor-pointer items-start gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-muted/60 has-checked:bg-primary/5">
-      <input
-        type="checkbox"
-        className="mt-0.5 size-4 shrink-0 accent-primary"
+      <Checkbox
+        className="mt-0.5 size-4 shrink-0"
         checked={checked}
         aria-labelledby={identity + "-title"}
         aria-describedby={identity + "-description"}
-        onChange={(event) => onChange(event.target.checked)}
+        onCheckedChange={(state) => onChange(state === true)}
       />
       <span className="min-w-0 space-y-1">
         <span id={identity + "-title"} className="block text-sm font-medium">
@@ -334,37 +335,24 @@ export function PackagePreview({
             </div>
           )}
           {!targetInstance && (previous.length > 0 || selectedId !== "") && (
-            <label className={labelStyle}>
-              Update an existing copy
-              <select
-                className={selectStyle}
-                aria-label="Update an existing copy"
+            <div className={labelStyle}>
+              <FrontSelect
+                label="Update an existing copy"
                 aria-describedby={formId + "-update-hint"}
                 value={upgradeId}
-                onChange={(event) => {
+                onValueChange={(next) => {
                   const target = previous.find(
-                    (item) => item.id === event.target.value,
+                    (item) => item.id === next,
                   );
-                  reviewTarget(target, event.target.value);
+                  reviewTarget(target, next);
                 }}
-              >
-                {previous.length > 1 && (
-                  <option value="choose" disabled>
-                    Choose a copy to update
-                  </option>
-                )}
-                {upgrade && !currentTarget && (
-                  <option value={selectedId} disabled>
-                    {upgrade.name} · No longer available
-                  </option>
-                )}
-                {previous.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {versions[item.release_id]} → {pkg.version}
-                  </option>
-                ))}
-                <option value="">Create a separate copy</option>
-              </select>
+                options={[
+                  ...(previous.length > 1 ? [{ value: "choose", label: "Choose a copy to update", disabled: true }] : []),
+                  ...(upgrade && !currentTarget ? [{ value: selectedId, label: `${upgrade.name} · No longer available`, disabled: true }] : []),
+                  ...previous.map(item => ({ value: item.id, label: `${item.name} · ${versions[item.release_id]} → ${pkg.version}` })),
+                  { value: "", label: "Create a separate copy" },
+                ]}
+              />
               <span
                 id={formId + "-update-hint"}
                 className="font-normal leading-relaxed text-muted-foreground"
@@ -372,7 +360,7 @@ export function PackagePreview({
                 Updates keep your saved items. A separate copy starts with its
                 own data.
               </span>
-            </label>
+            </div>
           )}
           {targetChanged && (
             <div
@@ -433,33 +421,35 @@ export function PackagePreview({
                 {core.map(permission)}
               </div>
             )}
-            <details className="group rounded-2xl border border-border/80">
-              <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            <Disclosure className="group rounded-2xl border border-border/80">
+              <DisclosureTrigger showChevron={false} className="flex cursor-pointer items-center gap-3 px-4 py-3 text-sm font-medium">
                 More access
                 <span className="ml-auto text-xs font-normal text-muted-foreground">
                   {optionalAllowed ? `${optionalAllowed} allowed` : "Optional"}
                 </span>
                 <ChevronDown
-                  className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
+                  className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
                   aria-hidden="true"
                 />
-              </summary>
-              <div className="space-y-1 border-t border-border/70 p-1">
-                {optional.map(permission)}
-                <div
-                  className={
-                    optional.length ? "border-t border-border/70 pt-1" : ""
-                  }
-                >
-                  <AccessChoice
-                    title="Allow cloud models"
-                    description="Allow app input to be sent to a cloud model. You still choose the model for each task."
-                    checked={cloudEnabled}
-                    onChange={setCloudEnabled}
-                  />
+              </DisclosureTrigger>
+              <DisclosureContent>
+                <div className="space-y-1 border-t border-border/70 p-1">
+                  {optional.map(permission)}
+                  <div
+                    className={
+                      optional.length ? "border-t border-border/70 pt-1" : ""
+                    }
+                  >
+                    <AccessChoice
+                      title="Allow cloud models"
+                      description="Allow app input to be sent to a cloud model. You still choose the model for each task."
+                      checked={cloudEnabled}
+                      onChange={setCloudEnabled}
+                    />
+                  </div>
                 </div>
-              </div>
-            </details>
+              </DisclosureContent>
+            </Disclosure>
           </section>
 
           <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
@@ -471,35 +461,37 @@ export function PackagePreview({
             destination you choose.
           </p>
 
-          <details className="group text-sm">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">
+          <Disclosure className="group text-sm">
+            <DisclosureTrigger showChevron={false} className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
               Advanced
               <ChevronDown
-                className="size-3 transition-transform group-open:rotate-180"
+                className="size-3 transition-transform group-data-[state=open]:rotate-180"
                 aria-hidden="true"
               />
-            </summary>
-            <div className="mt-3 space-y-3 rounded-2xl bg-muted/50 p-4">
-              <p className="break-all text-xs text-muted-foreground">
-                {pkg.publisher} / {pkg.app} · {pkg.version}
-              </p>
-              {!targetInstance && source.kind !== "installed" && (
-                <div className="space-y-2">
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    Keep the app package for later without creating a copy or
-                    granting access.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => submit(false)}
-                  >
-                    Install package only
-                  </Button>
-                </div>
-              )}
-            </div>
-          </details>
+            </DisclosureTrigger>
+            <DisclosureContent>
+              <div className="mt-3 space-y-3 rounded-2xl bg-muted/50 p-4">
+                <p className="break-all text-xs text-muted-foreground">
+                  {pkg.publisher} / {pkg.app} · {pkg.version}
+                </p>
+                {!targetInstance && source.kind !== "installed" && (
+                  <div className="space-y-2">
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Keep the app package for later without creating a copy or
+                      granting access.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => submit(false)}
+                    >
+                      Install package only
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </DisclosureContent>
+          </Disclosure>
           <ErrorMessage error={install.error} />
         </div>
 

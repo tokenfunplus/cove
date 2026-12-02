@@ -86,7 +86,7 @@ run(cmake, ["--build", espeakBuild, "--target", "espeak-ng", "--parallel", "4"])
 for (const name of ["libespeak-ng.dylib", "libespeak-ng.1.dylib"]) await copyFile(path.join(espeakBuild, "src/libespeak-ng/libespeak-ng.dylib"), path.join(kittenDirectory, name));
 run("install_name_tool", ["-id", "@rpath/libespeak-ng.1.dylib", path.join(kittenDirectory, "libespeak-ng.dylib")]);
 run("install_name_tool", ["-id", "@rpath/libespeak-ng.1.dylib", path.join(kittenDirectory, "libespeak-ng.1.dylib")]);
-run("xcrun", ["clang++", "-std=c++17", "-O2", "-DCOVE_KITTEN_V8", "-arch", "arm64", "-mmacosx-version-min=13.3", "-I", kittenDirectory, "-I", path.join(espeakSource, "src/include"), "-L", kittenDirectory, "-Wl,-rpath,@executable_path", "-lsherpa-onnx-c-api", "-lespeak-ng", path.join(root, "scripts/native/speech-worker.cpp"), "-o", path.join(kittenDirectory, "cove-speech-worker")]);
+run("xcrun", ["clang++", "-std=c++17", "-O2", "-DCOVE_SHERPA_V2", "-arch", "arm64", "-mmacosx-version-min=13.3", "-I", kittenDirectory, "-I", path.join(espeakSource, "src/include"), "-L", kittenDirectory, "-Wl,-rpath,@executable_path", "-lsherpa-onnx-c-api", "-lespeak-ng", path.join(root, "scripts/native/speech-worker.cpp"), "-o", path.join(kittenDirectory, "cove-speech-worker")]);
 const sourceDirectory = path.join(destination, "source");
 await mkdir(sourceDirectory, { recursive: true });
 for (const [name, url, digest] of [

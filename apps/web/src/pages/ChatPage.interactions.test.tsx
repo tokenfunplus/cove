@@ -1211,7 +1211,9 @@ test("local model discovery is reachable from settings without starting generati
   expect(screen.getByRole("tab", { name: "On this Mac" }).getAttribute("aria-selected")).toBe("true");
   const panel = document.getElementById("settings-local-models")!;
   await user.click(within(panel).getByRole("button",{name:"Discover"}));
-  expect(within(panel).getAllByRole("article")).toHaveLength(17);
+  for (const model of ["SD-Turbo", "LCM DreamShaper v7", "SmolVLM2 500M", "InternVL3 1B"]) {
+    expect(within(panel).getByText(model, {exact:true})).toBeTruthy();
+  }
   await chooseOption(user,within(panel).getByRole("combobox", { name: "Task" }),"Write offline");
   await user.click(within(panel).getByRole("button", { name: "Installed" }));
   await user.click(within(panel).getByRole("button", { name: "Discover" }));
@@ -1228,6 +1230,8 @@ test.each(["Installed", "Discover"].flatMap(view => [
   [view, "qwen25-1-5b-chat", "Qwen2.5 1.5B Instruct"],
   [view, "qwen25-coder-1-5b-chat", "Qwen2.5 Coder 1.5B Instruct"],
   [view, "gemma3-1b-chat", "Gemma 3 1B IT"],
+  [view, "smolvlm2-500m", "SmolVLM2 500M"],
+  [view, "internvl3-1b", "InternVL3 1B"],
 ]))("%s selects %s and preserves the draft", async (view, modelId, name) => {
   const localProfile = { ...fixture.profile, id: "cove-local", kind: "local" as const, name: "On this Mac", endpoint: "http://127.0.0.1", configured: true };
   vi.mocked(transport.getProviderProfiles).mockResolvedValue([fixture.profile, localProfile]);
@@ -2424,7 +2428,7 @@ test("Quick Panel blocks a PNG for a mixed vision and text-only comparison until
   const { deliver, composer, send, user } = openCapturePanel();
   deliver("Recognized words");
   await screen.findByRole("button", { name: "Preview image" });
-  expect(await screen.findByText(/Choose an OpenAI-compatible model that accepts images/)).toBeTruthy();
+  expect(await screen.findByText(/Choose a model that accepts images/)).toBeTruthy();
   expect(send.disabled).toBe(true);
   await user.click(composer);
   await user.keyboard("{Enter}");

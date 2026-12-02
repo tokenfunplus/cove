@@ -653,6 +653,9 @@ type resolvedTarget struct {
 
 func targetsAllowImages(targets []resolvedTarget) bool {
 	for _, target := range targets {
+		if target.profile.Kind == provider.KindLocal && slices.Contains(target.metadata.Capabilities, "image_input") {
+			continue
+		}
 		if target.profile.Kind != provider.KindOpenAICompatible {
 			return false
 		}
@@ -679,6 +682,9 @@ func snapshotFor(profile provider.Profile, privacyMode string) persistence.Provi
 	if profile.Kind == provider.KindLocal {
 		if model, err := localmodels.Lookup(profile.Model); err == nil && model.Role == "chat" {
 			profile.LocalModel = &provider.ModelArtifact{Revision: model.Revision, SHA256: model.SHA256, RuntimeVersion: localmodels.RuntimeVersion}
+			if model.Projector != nil {
+				profile.LocalModel.ProjectorSHA256 = model.Projector.SHA256
+			}
 		}
 	}
 	return persistence.ProviderSnapshot{

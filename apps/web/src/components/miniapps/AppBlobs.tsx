@@ -1,3 +1,4 @@
+import { FilePicker } from "@/components/ui/file-input";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { MiniAppInstance } from "@cove/api-contract";
@@ -70,10 +71,9 @@ export function AppBlobs({ instance }: { instance: MiniAppInstance }) {
   return (
     <section className={sectionStyle} aria-label="Instance attachments">
       <h2 className="font-semibold">Attachments</h2>
-      <label className="grid gap-2 text-sm">
+      <div className="grid gap-2 text-sm">
         Import a file (up to 4 MiB)
-        <input
-          type="file"
+        <FilePicker label="Import a file (up to 4 MiB)" buttonLabel="Choose file"
           disabled={action.isPending}
           onChange={(event) => {
             const file = event.target.files?.[0];
@@ -81,7 +81,7 @@ export function AppBlobs({ instance }: { instance: MiniAppInstance }) {
             if (file) action.mutate({ file });
           }}
         />
-      </label>
+      </div>
       {list.data?.attachments.map((item) => (
         <div
           key={item.id}

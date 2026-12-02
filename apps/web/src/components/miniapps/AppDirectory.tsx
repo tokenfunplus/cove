@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
@@ -222,7 +223,7 @@ export function AppDirectory({
   const navigation = !target && (
     <div className="flex items-center justify-between gap-4 border-b border-border">
       <nav aria-label="Mini Apps navigation" className="mini-app-nav !border-0">
-        <button
+        <Button variant="plain" size="none"
           aria-current={section === "mine" ? "page" : undefined}
           onClick={() => changeSection("mine")}
         >
@@ -230,8 +231,8 @@ export function AppDirectory({
           {books.length > 0 && (
             <span className="ml-2 text-[10px] opacity-50">{books.length}</span>
           )}
-        </button>
-        <a
+        </Button>
+        <TextLink
           href={COVEWEB_APPS_URL}
           target="_blank"
           rel="noreferrer"
@@ -241,7 +242,7 @@ export function AppDirectory({
           <span className="sm:hidden">CoveWeb apps</span>
           <span className="hidden sm:inline">Browse apps on CoveWeb</span>
           <ArrowUpRight size={13} />
-        </a>
+        </TextLink>
       </nav>
       <div className="flex items-center gap-1">
         <Button
@@ -278,12 +279,12 @@ export function AppDirectory({
                 ] as const
               ).map(([value, label]) => (
                 <MenuItem key={value}>
-                  <button
+                  <Button variant="plain" size="none"
                     className="w-full rounded-lg px-3 py-2.5 text-left data-focus:bg-muted"
                     onClick={() => changeSection(value)}
                   >
                     {label}
-                  </button>
+                  </Button>
                 </MenuItem>
               ))}
             </MenuItems>
@@ -393,9 +394,9 @@ export function AppDirectory({
                   Pick an app to start your own copy.
                 </p>
                 <Button asChild className="mt-6 rounded-full px-5">
-                  <a href={COVEWEB_APPS_URL} target="_blank" rel="noreferrer">
+                  <TextLink href={COVEWEB_APPS_URL} target="_blank" rel="noreferrer">
                     Browse apps on CoveWeb <ArrowRight />
-                  </a>
+                  </TextLink>
                 </Button>
                 <p className="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground sm:justify-start">
                   <HardDrive size={13} />
@@ -437,9 +438,9 @@ export function AppDirectory({
                 Room for another little helper?
               </p>
               <Button asChild size="sm" variant="ghost">
-                <a href={COVEWEB_APPS_URL} target="_blank" rel="noreferrer">
+                <TextLink href={COVEWEB_APPS_URL} target="_blank" rel="noreferrer">
                   Browse apps on CoveWeb <ArrowRight />
-                </a>
+                </TextLink>
               </Button>
             </div>
           )}
@@ -503,14 +504,14 @@ export function AppDirectory({
               </Button>
             </div>
           )}
-          <a
+          <TextLink
             className="inline-flex items-center gap-1 text-sm text-primary underline"
             href={coveWebAppURL(target!.publisher, target!.app, target!.version)}
             target="_blank"
             rel="noreferrer"
           >
             View app on CoveWeb <ArrowRight size={14} />
-          </a>
+          </TextLink>
         </section>
       )}
       {standalone && section === "activity" && (
@@ -750,7 +751,7 @@ function InstanceCard({
   open: () => void;
 }) {
   return (
-    <button
+    <Button variant="plain" size="none"
       className="group flex min-h-40 w-full flex-col items-start rounded-2xl border border-border/80 bg-card p-5 text-left transition hover:-translate-y-0.5 hover:border-primary/30 focus-visible:outline-2 focus-visible:outline-ring"
       onClick={open}
     >
@@ -768,6 +769,6 @@ function InstanceCard({
         {release?.package.name}
         {book.enabled ? "" : " · Access paused"}
       </span>
-    </button>
+    </Button>
   );
 }

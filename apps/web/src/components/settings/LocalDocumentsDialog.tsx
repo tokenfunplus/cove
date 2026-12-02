@@ -1,3 +1,4 @@
+import { readFileBase64 as readFile } from "@/lib/read-file-base64";
 import { Slider } from "@/components/ui/slider";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FileInput } from "@/components/ui/file-input";
@@ -12,20 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { DocumentPreview } from "@/components/chat/SourceDocuments";
 import { releaseWebSource } from "@/api";
-
-function readFile(file: File, signal: AbortSignal) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    const stopped = () => { reader.abort(); reject(new DOMException("File reading stopped.", "AbortError")); };
-    const cleanup = () => signal.removeEventListener("abort", stopped);
-    if (signal.aborted) { stopped(); return; }
-    signal.addEventListener("abort", stopped, {once:true});
-    reader.onload = () => { cleanup(); resolve(String(reader.result).split(",", 2)[1] ?? ""); };
-    reader.onerror = () => { cleanup(); reject(new Error("The file could not be read.")); };
-    reader.onabort = cleanup;
-    reader.readAsDataURL(file);
-  });
-}
 
 type Operation = { signal: AbortSignal; isCurrent: () => boolean };
 type SearchOptions = "documents" | "filters";

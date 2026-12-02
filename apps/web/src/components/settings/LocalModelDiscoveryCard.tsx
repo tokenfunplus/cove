@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
 import { useState } from "react";
 import { ArrowUpRight, AudioLines, Code2, FileSearch, Image as ImageIcon, Languages, ListFilter, ScanText, Sparkles, Tags, Volume2, Waves } from "lucide-react";
@@ -6,7 +7,7 @@ import { localModelsCopy as copy } from "@/messages/local-models";
 import { localModelsStyles as styles } from "@/styles/local-models";
 import { LocalModelControl } from "./LocalModelControl";
 
-const purposeIcons = { search: FileSearch, rerank: ListFilter, voice: AudioLines, speak: Volume2, write: Sparkles, code: Code2, translate: Languages, ocr: ScanText, vision: ImageIcon, classify: Tags, audio: Waves };
+const purposeIcons = { search: FileSearch, rerank: ListFilter, voice: AudioLines, speak: Volume2, write: Sparkles, code: Code2, translate: Languages, ocr: ScanText, vision: ImageIcon, image_generation: Sparkles, classify: Tags, audio: Waves };
 
 export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch, onUseSpeech }: {
   model: LocalModel;
@@ -60,15 +61,15 @@ export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch,
         <dt>Publisher</dt><dd>{model.publisher}</dd>
         <dt>Format</dt><dd>{model.format}</dd>
         <dt>{copy.source}</dt><dd>{model.source}</dd>
-        <dt>{copy.license}</dt><dd><a href={model.licenseUrl} target="_blank" rel="noopener noreferrer">{model.license}<span className="sr-only"> license for {model.name} (external website)</span></a></dd>
+        <dt>{copy.license}</dt><dd><TextLink href={model.licenseUrl} target="_blank" rel="noopener noreferrer">{model.license}<span className="sr-only"> license for {model.name} (external website)</span></TextLink></dd>
         <dt>{copy.runtime}</dt><dd>{model.runtime}</dd>
         {model.revision && <><dt>{copy.revision}</dt><dd className="break-all font-mono text-xs">{model.revision}</dd></>}
       </dl>
       <ul className="my-3 grid gap-1">{model.files.map(file => <li key={file}><code>{file}</code></li>)}</ul>
       <p>{model.setup}</p>
       <div className={styles.actions}>
-        <a href={model.filesUrl} target="_blank" rel="noopener noreferrer">{copy.files}<ArrowUpRight className="size-3.5" aria-hidden="true" /><span className="sr-only"> for {model.name} (external website)</span></a>
-        <a href={model.modelUrl} target="_blank" rel="noopener noreferrer">{copy.model}<ArrowUpRight className="size-3.5" aria-hidden="true" /><span className="sr-only">: {model.name} (external website)</span></a>
+        <TextLink href={model.filesUrl} target="_blank" rel="noopener noreferrer">{copy.files}<ArrowUpRight className="size-3.5" aria-hidden="true" /><span className="sr-only"> for {model.name} (external website)</span></TextLink>
+        <TextLink href={model.modelUrl} target="_blank" rel="noopener noreferrer">{copy.model}<ArrowUpRight className="size-3.5" aria-hidden="true" /><span className="sr-only">: {model.name} (external website)</span></TextLink>
       </div>
     </DisclosureContent></Disclosure>
     </div>

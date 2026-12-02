@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -240,7 +241,7 @@ export function AppSidePanel() {
           <label className="app-panel-search">
             <Search size={16} aria-hidden="true" />
             <span className="sr-only">Find an app</span>
-            <input
+            <Input
               placeholder="Search your apps…"
               type="search"
               value={search}
@@ -254,7 +255,7 @@ export function AppSidePanel() {
               search,
               readAppPreferences().recent,
             ).map((app) => (
-              <button
+              <Button variant="plain" size="none"
                 key={app.id}
                 type="button"
                 className="app-picker-row"
@@ -272,7 +273,7 @@ export function AppSidePanel() {
                   className="app-panel-row-arrow"
                   aria-hidden="true"
                 />
-              </button>
+              </Button>
             ))}
             {!findApps(apps.data?.apps ?? [], search).length && (
               <p className="py-4 text-sm text-muted-foreground">

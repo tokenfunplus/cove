@@ -106,7 +106,9 @@ Schema 23 stores Projects, current instructions/background and fixed sources in 
 
 Installed chat artifacts share the managed Provider but retain independent model targets, workers, and saved artifact revisions/hashes. Model selection, local-only admission, and removal honor the chosen target. Qwen3 Abliterated runs its embedded template in non-thinking mode. See [multiple local chat targets](adr/0054-add-qwen3-abliterated-local-chat.md).
 
-The registry also includes Qwen2.5 1.5B Instruct, Qwen2.5 Coder 1.5B Instruct, and text-only Gemma 3 1B IT, each as a pinned Q4_K_M artifact. Discover includes file-size filters through 1.5 GB. See [additional managed chat models](adr/0069-add-qwen15b-and-gemma-local-chat.md).
+The registry also includes Qwen2.5 1.5B Instruct, Qwen2.5 Coder 1.5B Instruct, and text-only Gemma 3 1B IT, each as a pinned Q4_K_M artifact. Discover includes file-size filters through 2.5 GB. See [additional managed chat models](adr/0069-add-qwen15b-and-gemma-local-chat.md).
+
+Managed vision chat verifies and loads a matched model/projector pair with the existing llama.cpp worker. The image generator uses a separate one-shot diffusion worker on the same inference lease. Its prompt and PNG travel over process pipes, and the browser owns the temporary preview. See [local image generation and vision](adr/0080-add-local-image-generation-and-vision.md).
 
 Chat exposes explicit library import, search, source selection, and deletion operations. `internal/retrieval` indexes only selected documents with versioned embeddings and resolves hits back to original source sections. Persistence owns library originals, vectors, and weight files. Selected results enter the existing immutable source-snapshot and citation path; library deletion does not mutate saved history. See [managed local inference and retrieval](adr/0048-add-managed-local-inference-and-document-retrieval.md).
 

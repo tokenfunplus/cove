@@ -53,7 +53,7 @@ export function useWorkspaceUi() {
   const [projectContextPreview, setProjectContextPreview] = useState<ProjectContextPreview>();
 
   const [settingsEntry, setSettingsEntry] = useState<"general" | "provider" | "web-search" | "local-models" | "chat-data" | "network">();
-  const [localCapabilityEntry, setLocalCapabilityEntry] = useState<{tab:"installed"|"discover"|"speech";purpose?:"speak";modelId?:string}>();
+  const [localCapabilityEntry, setLocalCapabilityEntry] = useState<{tab:"installed"|"discover"|"speech";purpose?:"speak"|"vision"|"image_generation";modelId?:string}>();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 

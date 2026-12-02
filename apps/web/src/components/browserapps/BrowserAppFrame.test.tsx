@@ -263,3 +263,39 @@ test("resource failures appear after SDK readiness without exposing the App URL"
   expect(view.container.textContent).not.toContain("PRIVATE_RESOURCE_URL");
   cleanup();vi.restoreAllMocks();
 });
+
+test("external model approval belongs to the document that requested it", async () => {
+  const { browserApps } = await import("@/api/browser-apps");
+  vi.spyOn(client, "request").mockResolvedValue({ name: "Test provider", endpoint: "https://model.example" });
+  const rpc = vi.spyOn(browserApps, "rpc").mockResolvedValue({ state: "completed", result: "Done" });
+  const app = {
+    id: "copy", generation: 1, revision: 1, releaseId: "release", name: "Notes",
+    grants: ["ai.generate"], providerId: "external", modelId: "m1", cloudEnabled: true,
+    manifest: { entry: "index.html", capabilities: ["ai.generate"] },
+  } as BrowserApp;
+  const view = render(createElement(BrowserAppFrame, { app, attach: vi.fn() }));
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const send = (data: Record<string, unknown>) => act(() => {
+    window.dispatchEvent(new MessageEvent("message", {
+      source, origin: window.location.origin, data: { namespace: "cove-spike", ...data },
+    }));
+  });
+  const ask = (id: string) => send({ type: "request", id, documentId: id, method: "ai.generate", params: { prompt: "Review this prompt." } });
+  try {
+    send({ type: "sdk-ready", documentId: "first" });
+    ask("first");
+    await view.findByRole("dialog", { name: "Send prompt to Test provider?" });
+    expect(rpc).not.toHaveBeenCalled();
+    send({ type: "sdk-pagehide", documentId: "first" });
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(rpc).not.toHaveBeenCalled();
+    send({ type: "sdk-ready", documentId: "second" });
+    ask("second");
+    fireEvent.click(await view.findByRole("button", { name: "Send prompt" }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledExactlyOnceWith(app, "ai.generate",
+      expect.objectContaining({ approved: true, destination: "https://model.example", prompt: "Review this prompt." })));
+  } finally {
+    cleanup();
+    vi.restoreAllMocks();
+  }
+});

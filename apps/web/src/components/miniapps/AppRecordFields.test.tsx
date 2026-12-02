@@ -27,15 +27,15 @@ test("shows content and a concealed answer while keeping all metadata inspectabl
     />,
   );
   expect(screen.getByText("Study this sentence").tagName).toBe("P");
-  const reveal = screen.getByText("Show back").closest("details")!;
-  const metadata = screen.getByText("Record details").closest("details")!;
-  expect(reveal.open).toBe(false);
-  expect(metadata.open).toBe(false);
+  const reveal = screen.getByText("Show back").closest('[data-slot="disclosure"]')!;
+  const metadata = screen.getByText("Record details").closest('[data-slot="disclosure"]')!;
+  expect(reveal.getAttribute("data-state")).toBe("closed");
+  expect(metadata.getAttribute("data-state")).toBe("closed");
   expect(screen.queryByText("false")).toBeNull();
   await userEvent.click(screen.getByText("Show back"));
-  expect(reveal.open).toBe(true);
+  expect(reveal.getAttribute("data-state")).toBe("open");
   await userEvent.click(screen.getByText("Record details"));
-  expect(metadata.open).toBe(true);
+  expect(metadata.getAttribute("data-state")).toBe("open");
   expect(screen.getByText("No")).toBeTruthy();
   expect(screen.getByText("2")).toBeTruthy();
 });
@@ -47,8 +47,8 @@ test("write review expands proposed metadata and preserves every value", () => {
       fields={{ text: "A saved note", count: 0, active: false, empty: "" }}
     />,
   );
-  expect(screen.getByText("Record details").closest("details")!.open).toBe(
-    true,
+  expect(screen.getByText("Record details").closest('[data-slot="disclosure"]')!.getAttribute("data-state")).toBe(
+    "open",
   );
   expect(screen.getByText("A saved note")).toBeTruthy();
   expect(screen.getByText("0")).toBeTruthy();
@@ -65,7 +65,7 @@ test("the concealed field never becomes the visible heading", () => {
     />,
   );
   const answer = screen.getByText("Do not reveal yet");
-  expect(answer.closest("details")!.open).toBe(false);
+  expect(answer.closest('[data-slot="disclosure"]')!.getAttribute("data-state")).toBe("closed");
   expect(screen.getAllByText("Do not reveal yet")).toHaveLength(1);
 });
 

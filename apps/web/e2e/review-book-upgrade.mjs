@@ -1,3 +1,4 @@
+import { chooseFrontOption } from "./controls.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
@@ -32,14 +33,7 @@ export async function runReviewBookUpgrade({ packageFixtures, installPackageFixt
   const release = await installPackageFixture(entry);
   await goto(path + "/home");
   await button("Settings");
-  await until(
-    "Array.from(document.querySelectorAll('select option')).some(option=>option.value==='" +
-      release.id +
-      "')",
-  );
-  await evaluate(
-    `{const select=Array.from(document.querySelectorAll('select')).find(select=>Array.from(select.options).some(option=>option.value===${JSON.stringify(release.id)}));select.value=${JSON.stringify(release.id)};select.dispatchEvent(new Event('change',{bubbles:true}));}`,
-  );
+  await chooseFrontOption(click, "Installed release", release.id);
   await button("Migrate and activate release");
   await until("document.body.textContent.includes('v1.1.0')");
   await goto(path + "/home");
@@ -103,14 +97,14 @@ export async function runReviewBookUpgrade({ packageFixtures, installPackageFixt
   await readyRows(3);
   await button("Due for review");
   const filterOptions =
-    "Array.from(document.querySelectorAll('summary')).find(element=>element.textContent.trim()==='Filter options')";
+    "Array.from(document.querySelectorAll('[data-slot=disclosure-trigger]')).find(element=>element.textContent.trim()==='Filter options')";
   await until("!!(" + filterOptions + ")");
   assert.equal(
-    await evaluate("(" + filterOptions + ").parentElement.open"),
+    await evaluate("(" + filterOptions + ").getAttribute('aria-expanded') === 'true'"),
     false,
   );
   await evaluate("(" + filterOptions + ").click()");
-  await until("(" + filterOptions + ").parentElement.open");
+  await until("(" + filterOptions + ").getAttribute('aria-expanded') === 'true'");
   await fill('input[type="number"]', "1");
   await button("Find records");
   await readyRows(1);
@@ -233,28 +227,15 @@ export async function runReviewBookUpgrade({ packageFixtures, installPackageFixt
   );
   assert.equal(
     await evaluate(
-      `document.querySelector('[aria-label="Select record 1"]').checked`,
+      `document.querySelector('[aria-label="Select record 1"]').getAttribute('aria-checked') === 'true'`,
     ),
     false,
     "A material can start generation without selecting it first",
   );
   await fill('input[type="number"]', "1");
-  await click("input[type=checkbox]:not([aria-label])");
-  await until(
-    "Array.from(document.querySelectorAll('select option')).some(o=>o.value===" +
-      JSON.stringify(profile.id) +
-      ")",
-  );
-  async function chooseModel(value) {
-    await evaluate(
-      `{const s=Array.from(document.querySelectorAll("select")).find(s=>Array.from(s.options).some(o=>o.value===${JSON.stringify(value)}));s.value=${JSON.stringify(value)};s.dispatchEvent(new Event("change",{bubbles:true}));}`,
-    );
-  }
-  await chooseModel(profile.id);
-  await until(
-    "Array.from(document.querySelectorAll('select option')).some(o=>o.value==='model-one')",
-  );
-  await chooseModel("model-one");
+  await click("[role=checkbox]:not([aria-label])");
+  await chooseFrontOption(click, "Model provider", profile.id);
+  await chooseFrontOption(click, "Model", "model-one");
   await fill(
     'section[aria-label="Generate practice questions"] textarea',
     "Mini App excess candidate fixture",

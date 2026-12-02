@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOption, setupControlTests } from "@/test/control-helpers";
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -7,6 +8,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MiniAppPackage } from "@cove/api-contract";
 import { miniApps, type CatalogEntry } from "@/api/mini-apps";
 import { AppDirectory, type DirectorySection, type InstallTarget } from "./AppDirectory";
+
+setupControlTests();
 
 const review: MiniAppPackage = {
   format: 1,
@@ -174,8 +177,8 @@ test("creating another copy from installed files never upgrades an older copy", 
   await screen.findAllByRole("button", { name: "New instance" });
   await user.click(within(document.querySelector('[data-release="current"]') as HTMLElement).getByRole("button", { name: "New instance" }));
   const dialog = await screen.findByRole("dialog", { name: "Review installation" });
-  expect((within(dialog).getByRole("combobox", { name: "Update an existing copy" }) as HTMLSelectElement).value).toBe("");
-  expect(within(dialog).getAllByRole("checkbox").every(box => !(box as HTMLInputElement).checked)).toBe(true);
+  expect(within(dialog).getByRole("combobox", { name: "Update an existing copy" }).textContent).toBe("Create a separate copy");
+  expect(within(dialog).getAllByRole("checkbox").every(box => box.getAttribute("aria-checked") === "false")).toBe(true);
   await user.click(within(dialog).getByRole("button", { name: "Create copy" }));
   await waitFor(() => expect(create).toHaveBeenCalledExactlyOnceWith(current.id, review.name, [], false));
   expect(upgrade).not.toHaveBeenCalled();
@@ -230,9 +233,9 @@ test.each(["key-a", "key-b"])(
         (
           screen.getByRole("combobox", {
             name: "Update an existing copy",
-          }) as HTMLSelectElement
-        ).value,
-      ).toBe(book.id);
+          })
+        ).textContent,
+      ).toContain(book.name);
     } else {
       expect(
         screen.queryByRole("combobox", { name: "Update an existing copy" }),
@@ -365,8 +368,8 @@ test.each([
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Preview release" }));
   const dialog = await screen.findByRole("dialog", { name: "Review installation" });
-  const copies = within(dialog).queryByRole("combobox", { name: "Update an existing copy" }) as HTMLSelectElement | null;
-  if (update) expect(copies?.value).toBe("older-copy");
+  const copies = within(dialog).queryByRole("combobox", { name: "Update an existing copy" });
+  if (update) expect(copies?.textContent).toContain("My existing book");
   else expect(copies).toBeNull();
   expect(upgrade).not.toHaveBeenCalled();
 });
@@ -416,24 +419,24 @@ test.each([
   const latest = { id: "latest", digest: "latest", origin: "builtin", package: review };
   const saved = { id: "saved-book", release_id: older.id, name: "My saved book", revision: 4, enabled: true, grants: ["records.query"], cloud_enabled: false };
   vi.mocked(miniApps.releases).mockResolvedValue({ packages: [older, latest] });
-  vi.mocked(miniApps.instances).mockResolvedValue({ instances: Array.from({ length: count }, (_, i) => ({ ...saved, id: i ? "other-book" : saved.id })) });
+  vi.mocked(miniApps.instances).mockResolvedValue({ instances: Array.from({ length: count }, (_, i) => ({ ...saved, id: i ? "other-book" : saved.id, name: i ? "Other book" : saved.name })) });
   const upgrade = vi.spyOn(miniApps, "upgrade").mockResolvedValue({ ...saved, release_id: latest.id, revision: 5 });
   const create = vi.spyOn(miniApps, "create");
   const { open } = show("mine", vi.fn(), { publisher: review.publisher, app: review.app, version: review.version });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: action }));
   const dialog = await screen.findByRole("dialog", { name: "Review installation" });
-  const chooser = within(dialog).getByRole("combobox", { name: "Update an existing copy" }) as HTMLSelectElement;
-  expect(chooser.value).toBe(action === "Review update" ? (count === 1 ? "saved-book" : "choose") : "");
+  const chooser = within(dialog).getByRole("combobox", { name: "Update an existing copy" });
+  expect(chooser.textContent).toContain(action === "Review update" ? (count === 1 ? saved.name : "Choose a copy") : "Create a separate copy");
   if (action === "New instance") {
     expect((within(dialog).getByRole("textbox", { name: "App name" }) as HTMLInputElement).value).toBe(review.name);
-    expect(within(dialog).getAllByRole("checkbox").every(box => !(box as HTMLInputElement).checked)).toBe(true);
+    expect(within(dialog).getAllByRole("checkbox").every(box => box.getAttribute("aria-checked") === "false")).toBe(true);
   }
   expect(upgrade).not.toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();
   expect(miniApps.catalog).not.toHaveBeenCalled();
   if (action === "Review update") {
-    if (count > 1) await user.selectOptions(chooser, saved.id);
+    if (count > 1) await chooseOption(user, chooser, saved.name + " · 1.0.0 → " + review.version);
     await user.click(within(dialog).getByRole("button", { name: "Update to " + review.version }));
     await waitFor(() => expect(upgrade).toHaveBeenCalledExactlyOnceWith(saved, latest.id, saved.grants, false));
     expect(create).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
@@ -162,13 +163,12 @@ function ProposalForm({
           </legend>
           {actions.map((id) => (
             <label className="flex items-center gap-2 text-sm" key={id}>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={allowed.includes(id)}
                 disabled={!allowed.includes(id) && allowed.length >= 16}
-                onChange={(e) =>
+                onCheckedChange={(state) =>
                   setSelected((old) =>
-                    e.target.checked
+                    state === true
                       ? [...old, id]
                       : old.filter((key) => key !== id),
                   )

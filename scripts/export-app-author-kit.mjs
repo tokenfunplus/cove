@@ -12,6 +12,8 @@ const sources = {
   "examples/starter/index.html": "docs/browser-app-starter/index.html",
 };
 const optional = {
+  "examples/local-images/manifest.json": "docs/browser-app-examples/local-images/manifest.json",
+  "examples/local-images/index.html": "docs/browser-app-examples/local-images/index.html",
   "cove-sdk.d.ts": "docs/cove-sdk.d.ts",
   "examples/starter/agent.md": "docs/browser-app-starter/agent.md",
   "examples/starter/inline.html": "docs/browser-app-starter/inline.html",
@@ -53,7 +55,7 @@ export async function exportAuthorKit({ root = project, output, ref } = {}) {
       throw error;
     }
     if (name.endsWith(".md")) {
-      bytes = Buffer.from(bytes.toString().replaceAll("](development.md)",
+      bytes = Buffer.from(bytes.toString().replaceAll("docs/browser-app-examples/local-images", "examples/local-images").replaceAll("](browser-app-examples/local-images/)", "](examples/local-images/)").replaceAll("](development.md)",
         `](https://github.com/tokenfunplus/cove/blob/${revision}/docs/development.md)`));
     }
     await mkdir(dirname(resolve(output, name)), { recursive: true });

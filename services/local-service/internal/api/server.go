@@ -164,6 +164,7 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("PATCH /api/generations/{id}/interactive-card", browserSession(http.HandlerFunc(server.interactiveCard)))
 	mux.Handle("POST /api/conversations/{id}/messages", browserSession(http.HandlerFunc(server.createGeneration)))
 	mux.Handle("POST /api/attachments/preview", browserSession(http.HandlerFunc(server.previewAttachment)))
+	mux.Handle("POST /api/local-models/{model}/generate-image", browserSession(http.HandlerFunc(server.generateLocalImage)))
 	mux.Handle("GET /api/local-models", browserSession(http.HandlerFunc(server.localModelCommand)))
 	mux.Handle("POST /api/local-models/{model}/{action}", browserSession(http.HandlerFunc(server.localModelCommand)))
 	mux.Handle("DELETE /api/local-models/{model}", browserSession(http.HandlerFunc(server.localModelCommand)))

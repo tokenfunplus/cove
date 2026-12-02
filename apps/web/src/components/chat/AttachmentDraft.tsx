@@ -159,7 +159,7 @@ export function AttachmentDraft({
                   suppressRestoredFocus
                   content="Preview the App context that will be shared when you send."
                 >
-                  <button
+                  <Button variant="plain" size="none"
                     type="button"
                     aria-label={`Preview ${reference.name} context`}
                     onClick={() => setSelected(item.snapshot)}
@@ -176,7 +176,7 @@ export function AttachmentDraft({
                         {summary}
                       </span>
                     </span>
-                  </button>
+                  </Button>
                 </Tooltip>
                 <Tooltip content="Remove App context">
                   <Button

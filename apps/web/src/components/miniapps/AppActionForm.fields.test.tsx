@@ -90,11 +90,11 @@ test("defaulted options stay out of the main form and are preserved without open
     .spyOn(miniApps, "invoke")
     .mockResolvedValue({ records: [], confirmation: "reviewed" });
   mount();
-  const options = screen.getByText("More options").closest("details")!;
-  expect(options.open).toBe(false);
+  const options = screen.getByText("More options").closest('[data-slot="disclosure"]')!;
+  expect(options.getAttribute("data-state")).toBe("closed");
   const user = userEvent.setup();
   await user.type(screen.getByRole("textbox", { name: "Body" }), "A note");
-  expect(screen.getByLabelText("Active").closest("details")).toBe(options);
+  expect(screen.getByLabelText("Active").closest('[data-slot="disclosure"]')).toBe(options);
   await user.click(screen.getByRole("button", { name: "Preview changes" }));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith(
@@ -108,14 +108,14 @@ test("defaulted options stay out of the main form and are preserved without open
 
 test("proposed non-default options open automatically and remain editable", async () => {
   mount({ body: "Proposed note", active: true, remindOn: "2030-01-05" });
-  const options = screen.getByText("More options").closest("details")!;
-  expect(options.open).toBe(true);
-  expect((screen.getByLabelText("Active") as HTMLInputElement).checked).toBe(
-    true,
+  const options = screen.getByText("More options").closest('[data-slot="disclosure"]')!;
+  expect(options.getAttribute("data-state")).toBe("open");
+  expect((screen.getByLabelText("Active")).getAttribute("aria-checked")).toBe(
+    "true",
   );
   const user = userEvent.setup();
   await user.click(screen.getByText("More options"));
-  expect(options.open).toBe(false);
+  expect(options.getAttribute("data-state")).toBe("closed");
 });
 
 test("a proposal equal to a resolved date default does not expand ordinary options", () => {
@@ -140,7 +140,7 @@ test("a proposal equal to a resolved date default does not expand ordinary optio
       },
     },
   );
-  expect(screen.getByText("More options").closest("details")!.open).toBe(false);
+  expect(screen.getByText("More options").closest('[data-slot="disclosure"]')!.getAttribute("data-state")).toBe("closed");
 });
 
 test("optional values can be reviewed and edited explicitly before confirmation", async () => {
@@ -170,7 +170,7 @@ test("optional values can be reviewed and edited explicitly before confirmation"
       inputs: { body: "A note", active: true, remindOn: "2030-01-05" },
     }),
   );
-  expect(screen.getByText("Record details").closest("details")!.open).toBe(
-    true,
+  expect(screen.getByText("Record details").closest('[data-slot="disclosure"]')!.getAttribute("data-state")).toBe(
+    "open",
   );
 });

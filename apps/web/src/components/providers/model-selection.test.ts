@@ -27,9 +27,11 @@ test("image admission uses each target's declared input modalities when availabl
   expect(targetsAllowImages([target], [profile], catalog(["image_output", "tools"]))).toBe(true);
   expect(targetsAllowImages([target], [profile], catalog(["text_input", "image_input"]))).toBe(true);
   expect(targetsAllowImages([target], [profile], catalog(["text_input", "image_output"]))).toBe(false);
-  for (const kind of ["nearai", "local"] as const) {
-    expect(targetsAllowImages([target], [{ ...profile, kind }], catalog(["image_input"]))).toBe(false);
-  }
+  expect(targetsAllowImages([target], [{ ...profile, kind: "nearai" }], catalog(["image_input"]))).toBe(false);
+  const local = { ...profile, kind: "local" } as const;
+  expect(targetsAllowImages([target], [local], catalog(["image_input"]))).toBe(true);
+  expect(targetsAllowImages([target], [local], catalog(["text_input"]))).toBe(false);
+  expect(targetsAllowImages([target], [local], {})).toBe(false);
   expect(targetsAllowImages([], [profile], {})).toBe(false);
 });
 

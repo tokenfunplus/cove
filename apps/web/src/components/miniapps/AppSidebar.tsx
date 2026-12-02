@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -32,7 +33,7 @@ export function AppSidebar({
     icon: React.ReactNode,
     active: boolean,
   ) => (
-    <a
+    <TextLink
       key={path}
       href={path}
       aria-current={active ? "page" : undefined}
@@ -45,11 +46,11 @@ export function AppSidebar({
     >
       {icon}
       <span>{label}</span>
-    </a>
+    </TextLink>
   );
   return (
     <aside className="mini-app-sidebar" aria-label="Mini Apps navigation">
-      <a
+      <TextLink
         className="mini-app-brand"
         href="/apps"
         onClick={(e) => {
@@ -59,14 +60,14 @@ export function AppSidebar({
         }}
       >
         <span>C</span> Cove
-      </a>
+      </TextLink>
       <p>Workspace</p>
       {link("/", "Cove Chat", <MessageSquare />, false)}
       {link("/apps", "My apps", <Library />, !instance && current === "mine")}
-      <a href={COVEWEB_APPS_URL} target="_blank" rel="noreferrer">
+      <TextLink href={COVEWEB_APPS_URL} target="_blank" rel="noreferrer">
         <ArrowUpRight />
         <span>Browse apps on CoveWeb</span>
-      </a>
+      </TextLink>
       <p>Installed apps</p>
       {apps.data?.instances.map((app) =>
         link(

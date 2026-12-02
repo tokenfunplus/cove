@@ -30,11 +30,7 @@ func (manager *Manager) runWorker(ctx context.Context, model Model, profile pers
 		return manager.runPocket(ctx, model, profile, voice, threads, parts, receive)
 	}
 	args := []string{"engine", model.Engine, "model", model.ModelFile, "tokens", model.TokensFile, "voices", model.VoicesFile, "data", model.DataDir, "dict", model.DictDir, "lexicon", strings.Join(model.Lexicon, ","), "rules", strings.Join(model.Rules, ","), "voice", strconv.Itoa(voice.Speaker), "speed", strconv.FormatFloat(profile.Speed, 'f', 3, 64), "threads", strconv.Itoa(threads), "noise", strconv.FormatFloat(profile.NoiseScale, 'f', 3, 64), "language", language}
-	worker := "cove-speech-worker"
-	if model.Engine == "kitten" {
-		worker = "kitten/cove-speech-worker"
-	}
-	command := manager.command(ctx, model, worker, args...)
+	command := manager.command(ctx, model, model.workerName(), args...)
 	var input bytes.Buffer
 	for _, part := range parts {
 		_ = binary.Write(&input, binary.LittleEndian, uint32(len([]byte(part))))

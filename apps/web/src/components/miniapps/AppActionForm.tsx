@@ -1,3 +1,5 @@
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { Checkbox } from "@/components/ui/checkbox";
 import { StudyMaterialPicker } from "./StudyMaterialPicker";
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -207,11 +209,10 @@ export function AppActionForm({
               ? "Maximum results"
               : fieldLabel(key)}
           {type === "bool" ? (
-            <input
-              type="checkbox"
+            <Checkbox
               className="justify-self-start"
               checked={!!inputs[key]}
-              onChange={(e) => update(key, e.target.checked)}
+              onCheckedChange={(state) => update(key, state === true)}
             />
           ) : type === "text" ? (
             <Textarea
@@ -362,31 +363,33 @@ export function AppActionForm({
             )}
             {contentFields.map(renderField)}
             {additionalFields.length > 0 && (
-              <details
+              <Disclosure
                 open={optionsOpen}
-                onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
+                onOpenChange={setOptionsOpen}
                 className="group/options rounded-xl border border-border/70 bg-muted/25 px-4 py-3"
               >
-                <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                <DisclosureTrigger showChevron={false} className="flex cursor-pointer items-center gap-2 text-sm font-medium">
                   <SlidersHorizontal
                     className="size-3.5 text-muted-foreground"
                     aria-hidden="true"
                   />
                   {action.op === "query" ? "Filter options" : "More options"}
                   <ChevronDown
-                    className="ml-auto size-3.5 text-muted-foreground transition-transform group-open/options:rotate-180"
+                    className="ml-auto size-3.5 text-muted-foreground transition-transform group-data-[state=open]/options:rotate-180"
                     aria-hidden="true"
                   />
-                </summary>
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  {action.op === "query"
-                    ? "Suggested filters are ready to use. Adjust them to narrow your results."
-                    : "We've filled these in for you. Adjust them if needed."}
-                </p>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  {additionalFields.map(renderField)}
-                </div>
-              </details>
+                </DisclosureTrigger>
+                <DisclosureContent>
+                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                    {action.op === "query"
+                      ? "Suggested filters are ready to use. Adjust them to narrow your results."
+                      : "We've filled these in for you. Adjust them if needed."}
+                  </p>
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                    {additionalFields.map(renderField)}
+                  </div>
+                </DisclosureContent>
+              </Disclosure>
             )}
           </fieldset>
           {action.op === "generate" ? (

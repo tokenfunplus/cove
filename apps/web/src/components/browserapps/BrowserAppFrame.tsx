@@ -1,3 +1,7 @@
+import { useConfirmation } from "@/components/ui/use-confirmation";
+import { FrontSelect } from "@/components/ui/front-select";
+import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   browserApps,
@@ -66,6 +70,8 @@ export function BrowserAppFrame({
   const frame = useRef<HTMLIFrameElement>(null),
     latest = useRef({ app, attach, requestExpand, snapshot, openPanel });
   latest.current = { app, attach, requestExpand, snapshot, openPanel };
+  const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
+  useEffect(() => cancelApproval, [app.revision, cancelApproval]);
   const [reload, setReload] = useState(0);
   const hostTools = useBrowserAppHostTools(app, reload, surface);
   const currentHostTools = useRef(hostTools);
@@ -119,6 +125,7 @@ export function BrowserAppFrame({
     let hostDocumentEpoch = 0;
     function replaceHostDocument(next?: string) {
       hostDocumentEpoch++;
+      cancelApproval();
       hostDocument = next;
       currentHostTools.current.resetDocument();
     }
@@ -259,7 +266,8 @@ export function BrowserAppFrame({
       }
       const frozen = latest.current;
       const isHostTool = hostToolMethods.includes(data.method);
-      if (isHostTool && data.documentId !== undefined && data.documentId !== hostDocument)
+      const tiedToDocument = isHostTool || data.method === "ai.generate";
+      if (tiedToDocument && data.documentId !== undefined && data.documentId !== hostDocument)
         return;
       const requestDocumentEpoch = hostDocumentEpoch;
       if (inflight.size >= 32) {
@@ -312,16 +320,17 @@ export function BrowserAppFrame({
             destination = profile.endpoint;
             if (!frozen.app.cloudEnabled)
               throw new Error("Enable external AI in app settings first");
-            approved = window.confirm(
-              "Allow " +
-                frozen.app.name +
-                " to send this prompt to " +
-                profile.name +
-                "?\n\n" +
-                destination +
-                "\n\n" +
-                String(params.prompt),
-            );
+            const isCurrent = () => active && requestDocumentEpoch === hostDocumentEpoch &&
+              frozen.app.revision === latest.current.app.revision && frozen.app.generation === latest.current.app.generation;
+            if (!isCurrent()) throw new Error("App changed before prompt review");
+            approved = await ask({
+              title: "Send prompt to " + profile.name + "?",
+              confirmLabel: "Send prompt",
+              description: `${frozen.app.name} will send this prompt to ${destination}.
+
+${String(params.prompt)}`,
+            });
+            if (!isCurrent()) throw new Error("App changed before prompt approval");
             if (!approved) throw new Error("Model request declined");
           }
           const id = crypto.randomUUID();
@@ -369,10 +378,10 @@ export function BrowserAppFrame({
           value = task.result ?? "";
         } else value = await browserApps.rpc(frozen.app, data.method, params);
         if (active && latest.current.app.generation === frozen.app.generation &&
-            (!isHostTool || requestDocumentEpoch === hostDocumentEpoch))
+            (!tiedToDocument || requestDocumentEpoch === hostDocumentEpoch))
           send({ type: "response", id: data.id, value });
       } catch (error) {
-        if (active && (!isHostTool || requestDocumentEpoch === hostDocumentEpoch))
+        if (active && (!tiedToDocument || requestDocumentEpoch === hostDocumentEpoch))
           send({
             type: "response",
             id: data.id,
@@ -388,6 +397,7 @@ export function BrowserAppFrame({
     window.addEventListener("message", receive);
     return () => {
       active = false;
+      cancelApproval();
       clearTimeout(startupTimer);
       if (lifetime.current === epoch) lifetime.current++;
       observer.disconnect();
@@ -402,7 +412,7 @@ export function BrowserAppFrame({
       }
       pending.current.clear();
     };
-  }, [app.id, app.generation, reload, send]);
+  }, [app.id, app.generation, reload, send, ask, cancelApproval]);
   const action = app.manifest.actions?.find((item) => item.name === actionName);
   async function invokeAction(
     name: string,
@@ -460,6 +470,7 @@ export function BrowserAppFrame({
             : "")
       }
     >
+      {approvalDialog}
       {hostTools.view}
       {startup === "failed" && (
         <div role="alert" className="p-3 text-sm">
@@ -523,89 +534,66 @@ export function BrowserAppFrame({
             )}
           </div>
           <p>Run an action or choose results to add to Chat.</p>
-          <label>
-            Action
-            <select
-              value={actionName}
-              onChange={(e) => {
-                setAction(e.target.value);
-                setInput(
-                  actionInputDefaults(
-                    app.manifest.actions?.find(
-                      (action) => action.name === e.target.value,
-                    ),
+          <FrontSelect
+            label="Action"
+            value={actionName}
+            onValueChange={(next) => {
+              setAction(next);
+              setInput(
+                actionInputDefaults(
+                  app.manifest.actions?.find(
+                    (action) => action.name === next,
                   ),
-                );
-                setResult(undefined);
-              }}
-            >
-              {app.manifest.actions?.map((action) => (
-                <option key={action.name}>{action.name}</option>
-              ))}
-            </select>
-          </label>
+                ),
+              );
+              setResult(undefined);
+            }}
+            options={(app.manifest.actions ?? []).map(action => ({ value: action.name, label: action.name }))}
+          />
           <p>{action?.description}</p>
           {Object.entries(action?.inputSchema.properties ?? {}).map(
-            ([name, property]) => (
-              <label key={name}>
-                {name}
-                {property.enum ? (
-                  <select
-                    value={String(input[name] ?? "")}
-                    onChange={(e) =>
-                      setInput({
-                        ...input,
-                        [name]: property.enum?.find(
-                          (value) => String(value) === e.target.value,
-                        ),
-                      })
-                    }
-                  >
-                    <option value="">Choose…</option>
-                    {property.enum.map((value) => (
-                      <option key={String(value)}>{String(value)}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    aria-label={name}
-                    type={
-                      property.type === "boolean"
-                        ? "checkbox"
-                        : property.type === "string"
-                          ? "text"
-                          : "number"
-                    }
-                    required={action?.inputSchema.required?.includes(name)}
-                    checked={
-                      property.type === "boolean"
-                        ? Boolean(input[name])
-                        : undefined
-                    }
-                    value={
-                      property.type === "boolean"
-                        ? undefined
-                        : String(input[name] ?? "")
-                    }
-                    min={property.minimum}
-                    max={property.maximum}
-                    onChange={(e) =>
-                      setInput({
-                        ...input,
-                        [name]:
-                          property.type === "boolean"
-                            ? e.target.checked
-                            : property.type === "string"
-                              ? e.target.value
-                              : e.target.value === ""
-                                ? undefined
-                                : Number(e.target.value),
-                      })
-                    }
-                  />
-                )}
-              </label>
-            ),
+            ([name, property]) => {
+              if (property.enum) {
+                return <FrontSelect
+                  key={name}
+                  label={name}
+                  value={String(input[name] ?? "")}
+                  onValueChange={next => setInput({
+                    ...input, [name]: property.enum?.find(value => String(value) === next),
+                  })}
+                  options={[
+                    { value: "", label: "Choose…" },
+                    ...property.enum.map(value => ({ value: String(value), label: String(value) })),
+                  ]}
+                />;
+              }
+              const required = action?.inputSchema.required?.includes(name);
+              return (
+                <label key={name}>
+                  {name}
+                  {property.type === "boolean" ? (
+                    <Checkbox
+                      required={required}
+                      checked={Boolean(input[name])}
+                      onCheckedChange={checked => setInput({ ...input, [name]: checked === true })}
+                    />
+                  ) : (
+                    <Input
+                      aria-label={name}
+                      type={property.type === "string" ? "text" : "number"}
+                      required={required}
+                      value={String(input[name] ?? "")}
+                      min={property.minimum}
+                      max={property.maximum}
+                      onChange={({ target }) => {
+                        const value = property.type === "string" ? target.value : target.value === "" ? undefined : Number(target.value);
+                        setInput({ ...input, [name]: value });
+                      }}
+                    />
+                  )}
+                </label>
+              );
+            },
           )}
           <Button
             disabled={busy || !registered.includes(actionName)}
@@ -631,12 +619,11 @@ export function BrowserAppFrame({
             <div>
               {result.items.map((item, index) => (
                 <label key={index} className="browser-result">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={selected.includes(index)}
-                    onChange={(e) =>
+                    onCheckedChange={(state) =>
                       setSelected(
-                        e.target.checked
+                        state === true
                           ? [...selected, index]
                           : selected.filter((i) => i !== index),
                       )

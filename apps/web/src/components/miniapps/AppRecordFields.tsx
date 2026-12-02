@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import type { MiniAppFields, MiniAppPackage } from "@cove/api-contract";
 import { CalendarDays, ChevronDown } from "lucide-react";
 
@@ -114,21 +115,23 @@ export function AppRecordFields({
           <div>
             <dt className="sr-only">{fieldLabel(reveal)}</dt>
             <dd>
-              <details
-                open={expanded || undefined}
+              <Disclosure
+                defaultOpen={expanded}
                 className="group/answer rounded-xl bg-muted/40 px-3 py-2"
               >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-primary [&::-webkit-details-marker]:hidden">
+                <DisclosureTrigger showChevron={false} className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium text-primary">
                   Show {fieldLabel(reveal).toLowerCase()}
                   <ChevronDown
-                    className="size-3.5 transition-transform group-open/answer:rotate-180"
+                    className="size-3.5 transition-transform group-data-[state=open]/answer:rotate-180"
                     aria-hidden="true"
                   />
-                </summary>
-                <p className={contentStyle + " mt-2 text-sm"}>
-                  {displayValue(fields[reveal])}
-                </p>
-              </details>
+                </DisclosureTrigger>
+                <DisclosureContent>
+                  <p className={contentStyle + " mt-2 text-sm"}>
+                    {displayValue(fields[reveal])}
+                  </p>
+                </DisclosureContent>
+              </Disclosure>
             </dd>
           </div>
         </dl>
@@ -155,28 +158,30 @@ export function AppRecordFields({
         </div>
       )}
       {details.length > 0 && (
-        <details open={expanded || undefined} className="group/details">
-          <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <Disclosure defaultOpen={expanded} className="group/details">
+          <DisclosureTrigger showChevron={false} className="inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
             Record details
             <ChevronDown
-              className="size-3 transition-transform group-open/details:rotate-180"
+              className="size-3 transition-transform group-data-[state=open]/details:rotate-180"
               aria-hidden="true"
             />
-          </summary>
-          <dl className="mt-2 grid gap-2 border-l-2 border-border pl-3 text-xs">
-            {details.map(([key, value]) => (
-              <div
-                key={key}
-                className="grid min-w-0 gap-1 sm:grid-cols-[minmax(5rem,0.25fr)_minmax(0,1fr)]"
-              >
-                <dt className="text-muted-foreground">{fieldLabel(key)}</dt>
-                <dd className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                  {displayValue(value)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </details>
+          </DisclosureTrigger>
+          <DisclosureContent>
+            <dl className="mt-2 grid gap-2 border-l-2 border-border pl-3 text-xs">
+              {details.map(([key, value]) => (
+                <div
+                  key={key}
+                  className="grid min-w-0 gap-1 sm:grid-cols-[minmax(5rem,0.25fr)_minmax(0,1fr)]"
+                >
+                  <dt className="text-muted-foreground">{fieldLabel(key)}</dt>
+                  <dd className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                    {displayValue(value)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </DisclosureContent>
+        </Disclosure>
       )}
     </div>
   );

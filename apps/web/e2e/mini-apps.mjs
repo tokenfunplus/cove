@@ -1,3 +1,4 @@
+import { chooseFrontOption } from "./controls.mjs";
 import { runMiniAppWorkspace } from "./mini-app-workspace.mjs";
 import { checkMiniAppScroll } from "./mini-app-scroll.mjs";
 import { runReviewBookUpgrade } from "./review-book-upgrade.mjs";
@@ -35,14 +36,14 @@ export async function runMiniAppsAcceptance({ packageFixtures, installPackageFix
   };
   const grantBookAccess = async () => {
     const scope = 'section[aria-label="Choose app access"]';
-    const selector = scope + ' input[type="checkbox"]';
+    const selector = scope + ' [role="checkbox"]';
     await until(
       "document.querySelectorAll(" + JSON.stringify(selector) + ").length > 0",
     );
     assert.equal(
       await evaluate(
         "document.querySelectorAll(" +
-          JSON.stringify(selector + ":checked") +
+          JSON.stringify(selector + "[aria-checked=true]") +
           ").length",
       ),
       0,
@@ -50,14 +51,14 @@ export async function runMiniAppsAcceptance({ packageFixtures, installPackageFix
     );
     const disclosure =
       "Array.from(document.querySelectorAll(" +
-      JSON.stringify(scope + " summary") +
+      JSON.stringify(scope + " [data-slot=disclosure-trigger]") +
       ")).find(element=>element.textContent.trim().startsWith('More access'))";
     assert.equal(
-      await evaluate("(" + disclosure + ").parentElement.open"),
+      await evaluate("(" + disclosure + ").getAttribute('aria-expanded') === 'true'"),
       false,
     );
     await evaluate("(" + disclosure + ").click()");
-    await until("(" + disclosure + ").parentElement.open");
+    await until("(" + disclosure + ").getAttribute('aria-expanded') === 'true'");
     await evaluate(
       "document.querySelectorAll(" +
         JSON.stringify(selector) +
@@ -67,7 +68,7 @@ export async function runMiniAppsAcceptance({ packageFixtures, installPackageFix
       await evaluate(
         "Array.from(document.querySelectorAll(" +
           JSON.stringify(selector) +
-          ")).find(element=>document.getElementById(element.getAttribute('aria-labelledby'))?.textContent==='Allow cloud models').checked",
+          ")).find(element=>document.getElementById(element.getAttribute('aria-labelledby'))?.textContent==='Allow cloud models').getAttribute('aria-checked') === 'true'",
       ),
       false,
       "Allowing declared capabilities does not implicitly opt into cloud models",
@@ -100,13 +101,13 @@ export async function runMiniAppsAcceptance({ packageFixtures, installPackageFix
   await button("Create copy");
   await readyRows(3);
   const disclosures =
-    "Array.from(document.querySelectorAll('details')).filter(e=>e.querySelector('summary')?.textContent==='Show answer')";
-  assert.equal(await evaluate(disclosures + ".filter(e=>!e.open).length"), 3);
-  await click("dd summary");
-  assert.equal(await evaluate(disclosures + ".filter(e=>e.open).length"), 1);
+    "Array.from(document.querySelectorAll('[data-slot=disclosure-trigger]')).filter(e=>e.textContent==='Show answer')";
+  assert.equal(await evaluate(disclosures + ".filter(e=>e.getAttribute('aria-expanded')==='false').length"), 3);
+  await click("dd [data-slot=disclosure-trigger]");
+  assert.equal(await evaluate(disclosures + ".filter(e=>e.getAttribute('aria-expanded')==='true').length"), 1);
   assert.equal(
     await evaluate(
-      "document.querySelectorAll('[aria-label^=\"Select record \"]:checked').length",
+      "document.querySelectorAll('[aria-label^=\"Select record \"][aria-checked=true]').length",
     ),
     0,
   );
@@ -216,21 +217,9 @@ export async function runMiniAppsAcceptance({ packageFixtures, installPackageFix
   await readyRows(3);
   await button("Generate practice questions");
   await fill("textarea", "Mini App study fixture");
-  await click("input[type=checkbox]:not([aria-label])");
-  await until(
-    "Array.from(document.querySelectorAll('select option')).some(o=>o.value===" +
-      JSON.stringify(profile.id) +
-      ")",
-  );
-  await evaluate(
-    `{const s=document.querySelector("select");s.value=${JSON.stringify(profile.id)};s.dispatchEvent(new Event("change",{bubbles:true}));}`,
-  );
-  await until(
-    "Array.from(document.querySelectorAll('select option')).some(o=>o.value==='model-one')",
-  );
-  await evaluate(
-    `{const s=Array.from(document.querySelectorAll("select")).find(s=>Array.from(s.options).some(o=>o.value==="model-one"));s.value="model-one";s.dispatchEvent(new Event("change",{bubbles:true}));}`,
-  );
+  await click("[role=checkbox]:not([aria-label])");
+  await chooseFrontOption(click, "Model provider", profile.id);
+  await chooseFrontOption(click, "Model", "model-one");
   await button("Start model task");
   await button("Use candidate 1");
   await button("Preview changes");
@@ -333,7 +322,7 @@ export async function runMiniAppsAcceptance({ packageFixtures, installPackageFix
   const before = await api(instanceURL + "/export");
   await importInbox("reading-inbox-1.1.coveapp");
   await until(
-    `document.querySelector("select")?.value === ${JSON.stringify(inbox)}`,
+    `document.querySelector('[role=combobox][aria-label="Update an existing copy"]')?.dataset.value === ${JSON.stringify(inbox)}`,
   );
   await button("Update to 1.1.0");
   await until("location.pathname.includes(" + JSON.stringify(inbox) + ")");

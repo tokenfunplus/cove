@@ -1,3 +1,4 @@
+import { FrontSelect } from "@/components/ui/front-select";
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type {
@@ -11,7 +12,7 @@ import type {
 import { miniApps } from "@/api/mini-apps";
 import { Button } from "@/components/ui/button";
 import { recordPrimaryField } from "./AppRecordFields";
-import { ErrorMessage, selectStyle } from "./presentation";
+import { ErrorMessage } from "./presentation";
 
 function inputDefault(action: MiniAppAction, input: string) {
   const value = action.defaults?.[input];
@@ -104,45 +105,34 @@ export function StudyMaterialPicker({
   const primary = recordPrimaryField(pkg, mapping!.collection);
   return (
     <div className="space-y-2">
-      <label className="grid gap-2 text-sm font-medium">
-        Source material
-        <select
-          className={selectStyle}
-          value={current}
-          onChange={(e) => {
-            const record = records.find((r) => r.id === e.target.value);
-            setSelectedId(record?.id ?? "");
-            choose(
-              Object.fromEntries(
-                Object.entries(mapping!.fields).map(([input, field]) => [
-                  input,
-                  record
-                    ? field === "$id"
-                      ? record.id
-                      : record.fields[field]
-                    : inputDefault(action, input),
-                ]),
-              ),
-            );
-          }}
-        >
-          <option value="">Paste your own material</option>
-          {current && !records.some((record) => record.id === current) && (
-            <option value={current}>Selected material</option>
-          )}
-          {records.map((record) => (
-            <option key={record.id} value={record.id}>
-              {String(
-                record.fields[primary ?? ""] ??
-                  Object.values(record.fields).find(
-                    (value) => typeof value === "string",
-                  ) ??
-                  "Saved material",
-              )}
-            </option>
-          ))}
-        </select>
-      </label>
+      <FrontSelect
+        label="Source material"
+        value={current}
+        onValueChange={(next) => {
+          const record = records.find((r) => r.id === next);
+          setSelectedId(record?.id ?? "");
+          choose(
+            Object.fromEntries(
+              Object.entries(mapping!.fields).map(([input, field]) => [
+                input,
+                record
+                  ? field === "$id"
+                    ? record.id
+                    : record.fields[field]
+                  : inputDefault(action, input),
+              ]),
+            ),
+          );
+        }}
+        options={[
+          { value: "", label: "Paste your own material" },
+          ...(current && !records.some(record => record.id === current) ? [{ value: current, label: "Selected material" }] : []),
+          ...records.map(record => ({
+            value: record.id,
+            label: String(record.fields[primary ?? ""] ?? Object.values(record.fields).find(value => typeof value === "string") ?? "Saved material"),
+          })),
+        ]}
+      />
       {rows.isPending && (
         <p className="text-xs text-muted-foreground">Loading saved material…</p>
       )}

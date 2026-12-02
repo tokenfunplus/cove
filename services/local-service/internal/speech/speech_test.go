@@ -78,7 +78,7 @@ func TestSpeechPreferencesRejectUnsupportedChoices(t *testing.T) {
 	}
 	value = DefaultSettings()
 	value.Profiles = map[string]persistence.SpeechProfile{}
-	if err := ValidateSettings(&value); err != nil || len(value.Profiles) != 5 {
+	if err := ValidateSettings(&value); err != nil || len(value.Profiles) != len(Registry) {
 		t.Fatal("default profiles were not restored", err)
 	}
 }
@@ -184,5 +184,28 @@ func TestPreviewOverridesValidateWithoutSavingPreferences(t *testing.T) {
 	settings, err := manager.Settings(context.Background())
 	if err != nil || settings.Volume != 0.9 || settings.Threads != 2 {
 		t.Fatal("preview overrides changed saved preferences", err)
+	}
+}
+
+func TestJapaneseReadingSelection(t *testing.T) {
+	for _, test := range []struct{ text, selected, language string }{
+		{"\u660e\u65e5\u306e\u5929\u6c17", "", "ja"},
+		{"\uff76\uff80\uff76\uff85", "", "ja"},
+		{"\u6771\u4eac\u99c5", JapaneseModelID, "ja"},
+		{"\u4eca\u5929\u4e0b\u96e8", "", "zh"},
+		{"Hello", "", "en"},
+	} {
+		if got := readingLanguage(test.text, test.selected); got != test.language {
+			t.Errorf("readingLanguage(%q, %q) = %q, want %q", test.text, test.selected, got, test.language)
+		}
+	}
+	manager := New(t.TempDir(), "", nil)
+	defer manager.Close()
+	settings := DefaultSettings()
+	settings.EnglishModelID, settings.ChineseModelID = "kitten-nano-en", "kokoro-zh"
+	_, err := manager.choose(settings, "ja", "")
+	var required *ModelRequiredError
+	if !errors.As(err, &required) || required.ModelID != JapaneseModelID || required.Language != "ja" {
+		t.Fatalf("Japanese reading offered the wrong installation: %v", err)
 	}
 }

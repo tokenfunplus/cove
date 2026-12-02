@@ -88,6 +88,9 @@ func TestRealLocalSpeechAcceptance(t *testing.T) {
 			if model.Supports("zh") {
 				text = "\u4f60\u597d\uff0c\u8fd9\u662f Cove \u7684\u672c\u5730\u6717\u8bfb\u6d4b\u8bd5\u3002\u4eca\u5929\u662f\u661f\u671f\u65e5\uff0c\u8bf7\u4fdd\u7559\u4e03\u5929\u7684\u5907\u4efd\u3002"
 			}
+			if model.Supports("ja") {
+				text = "\u3053\u3093\u306b\u3061\u306f\u3002\u4eca\u65e5\u306f\u3044\u3044\u5929\u6c17\u3067\u3059\u306d\u3002\u5348\u5f8c\u306f\u4eac\u90fd\u306e\u56f3\u66f8\u9928\u3067\u672c\u3092\u8aad\u307f\u307e\u3059\u3002"
+			}
 			started := time.Now()
 			job, err := manager.Start(ctx, "native-acceptance", Request{Text: text})
 			if err != nil {

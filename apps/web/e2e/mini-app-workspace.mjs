@@ -1,3 +1,4 @@
+import { chooseFrontOption } from "./controls.mjs";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { checkMiniAppScroll } from "./mini-app-scroll.mjs";
@@ -74,8 +75,7 @@ export async function runMiniAppWorkspace({ packageFixtures, installPackageFixtu
     assert(!before.some(book => book.release_id === cached.id));
     await goto("/apps/install/cove/japanese-review-book?version=1.2.0");
     await button("Review update");
-    await until("!!document.querySelector('select[aria-label=\"Update an existing copy\"]')");
-    await evaluate(`{const select=document.querySelector('select[aria-label="Update an existing copy"]'); select.value=${JSON.stringify(exactCopies[0].id)}; select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await chooseFrontOption(click, "Update an existing copy", exactCopies[0].id);
     await until("Array.from(document.querySelectorAll('button')).some(button=>button.textContent.trim()==='Update to 1.2.0' && !button.disabled)");
     await button("Cancel");
     assert.deepEqual((await api("/api/mini-apps/instances")).instances, before);
@@ -93,7 +93,7 @@ export async function runMiniAppWorkspace({ packageFixtures, installPackageFixtu
     await button("New instance", '[data-release="' + installed.id + '"]');
     await until("!!document.querySelector('section[aria-label=\"Choose app access\"]')");
     assert.equal(
-      await evaluate("document.querySelector('select[aria-label=\"Update an existing copy\"]')?.value ?? ''"),
+      await evaluate("document.querySelector('[role=combobox][aria-label=\"Update an existing copy\"]')?.dataset.value"),
       "",
       "New instance starts fresh even when an older copy can be updated",
     );
@@ -154,11 +154,11 @@ export async function runMiniAppWorkspace({ packageFixtures, installPackageFixtu
   );
   await button("Validate and preview package", "#mini-app-agent");
   const advanced =
-    "Array.from(document.querySelectorAll('summary')).find(element=>element.textContent.trim()==='Advanced')";
+    "Array.from(document.querySelectorAll('[data-slot=disclosure-trigger]')).find(element=>element.textContent.trim()==='Advanced')";
   await until("!!(" + advanced + ")");
-  assert.equal(await evaluate("(" + advanced + ").parentElement.open"), false);
+  assert.equal(await evaluate("(" + advanced + ").getAttribute('aria-expanded') === 'true'"), false);
   await evaluate("(" + advanced + ").click()");
-  await until("(" + advanced + ").parentElement.open");
+  await until("(" + advanced + ").getAttribute('aria-expanded') === 'true'");
   await button("Install package only");
   const releases = await api("/api/mini-apps/packages");
   const release = releases.packages.find(

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import * as models from "@/api/local-models";
+import type { LocalModelStatus } from "@cove/api-contract";
 import { BrowserAppFrame } from "./BrowserAppFrame";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { useBrowserAppHostTools } from "./BrowserAppHostTools";
@@ -43,7 +45,7 @@ test("closed frames cancel dialogs and inline snapshots cannot invoke host tools
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   const inline=render(<BrowserAppFrame app={app} attach={vi.fn()} surface="inline" />);
   const before=authorize.mock.calls.length;
-  for(const method of ["ui.confirm","ui.toast","files.open","files.save","speech.speak","speech.stop"]) {
+  for(const method of ["ui.confirm","ui.toast","files.open","files.save","speech.speak","speech.stop","images.generate","images.recognize"]) {
     const reply=request(inline,method);
     await waitFor(()=>expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:method,error:expect.stringContaining("read-only")}),window.location.origin));
   }
@@ -198,4 +200,64 @@ test.each(["cancel", "stop", "error"] as const)("speech cleanup handles %s befor
   expect(utterance.onstart).toBeNull();
   expect(view.queryByRole("dialog")).toBeNull();
   expect(view.queryByRole("button", {name: "Stop reading"})).toBeNull();
+});
+
+const imageApp = {...app, revision: 4, grants: ["images.recognize", "images.generate"]};
+const readyModels = [
+  {id: "sd", name: "Diffusion", role: "text_to_image"},
+  {id: "vision", name: "Vision", role: "chat", projector: {}},
+  {id: "text", name: "Text only", role: "chat"},
+].map(model => ({...model, state: "installed", runtime_ready: true})) as LocalModelStatus[];
+
+test("an App receives the generated image only after the preview is approved and permission is rechecked", async () => {
+  const access = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  vi.spyOn(models, "getLocalModels").mockResolvedValue(readyModels);
+  const generate = vi.spyOn(browserApps, "generateImage").mockResolvedValue({png_base64: "test"});
+  const view = render(<BrowserAppFrame app={imageApp} attach={vi.fn()} />);
+  const reply = request(view, "images.generate", {prompt: "A boat"});
+  const start = await view.findByRole("button", {name: "Generate preview"});
+  expect(generate).not.toHaveBeenCalled();
+  fireEvent.click(start);
+  const share = await view.findByRole("button", {name: "Use this image"});
+  expect(generate).toHaveBeenCalledWith(imageApp, "sd", "A boat", expect.any(AbortSignal));
+  const response = expect.objectContaining({id: "images.generate", value: expect.objectContaining({dataUrl: "data:image/png;base64,test"})});
+  expect(reply).not.toHaveBeenCalledWith(response, expect.anything());
+  access.mockRejectedValueOnce(new Error("App settings changed"));
+  fireEvent.click(share);
+  await view.findByText("App settings changed");
+  expect(reply).not.toHaveBeenCalledWith(response, expect.anything());
+  fireEvent.click(view.getByRole("button", {name: "Cancel"}));
+  await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({id: "images.generate", value: null}), expect.anything()));
+});
+
+test("recognition shares only the approved answer from a host-selected PNG", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  vi.spyOn(models, "getLocalModels").mockResolvedValue(readyModels);
+  const recognize = vi.spyOn(browserApps, "recognizeImage").mockResolvedValue({text: "A blue boat"});
+  const view = render(<BrowserAppFrame app={imageApp} attach={vi.fn()} />);
+  const reply = request(view, "images.recognize", {prompt: "What color?"});
+  const input = await view.findByLabelText("PNG for recognition");
+  fireEvent.change(input, {target: {files: [new File(["host-only bytes"], "chosen.png", {type: "image/png"})]}});
+  fireEvent.click(view.getByRole("button", {name: "Recognize PNG"}));
+  const share = await view.findByRole("button", {name: "Share answer"});
+  expect(recognize).toHaveBeenCalledWith(imageApp, "vision", "What color?", btoa("host-only bytes"), expect.any(AbortSignal));
+  const response = expect.objectContaining({id: "images.recognize", value: {text: "A blue boat"}});
+  expect(reply).not.toHaveBeenCalledWith(response, expect.anything());
+  fireEvent.click(share);
+  await waitFor(() => expect(reply).toHaveBeenCalledWith(response, expect.anything()));
+});
+
+test("closing a review aborts inference and ignores a late result", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  vi.spyOn(models, "getLocalModels").mockResolvedValue(readyModels);
+  let finish!: (result: {png_base64: string}) => void;
+  const generate = vi.spyOn(browserApps, "generateImage").mockImplementation(() => new Promise(resolve => {finish = resolve;}));
+  const view = render(<BrowserAppFrame app={imageApp} attach={vi.fn()} />);
+  const reply = request(view, "images.generate", {prompt: "A boat"});
+  fireEvent.click(await view.findByRole("button", {name: "Generate preview"}));
+  await waitFor(() => expect(generate).toHaveBeenCalled());
+  fireEvent.click(view.getByRole("button", {name: "Cancel"}));
+  expect(generate.mock.calls[0]![3].aborted).toBe(true);
+  await act(async () => finish({png_base64: "late"}));
+  expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({value: expect.objectContaining({dataUrl: expect.any(String)})}), expect.anything());
 });
