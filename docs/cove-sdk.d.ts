@@ -5,6 +5,7 @@ interface CoveContext {
   width: number;
   height: number;
   readOnly?: boolean;
+  speechPlayback?: "idle" | "playing" | "failed";
   snapshot?: { text?: string; items?: {label: string; detail?: string; content: string}[] };
 }
 interface CoveSDK {
@@ -32,7 +33,7 @@ interface CoveSDK {
   };
   speech: {
     /** Uses a local device voice after host review; resolves when started. */
-    speak(options: {text: string; language: string; rate?: number}): Promise<{started: boolean}>;
+    speak(options: {text: string; language: string; rate?: number; controls?: "app"}): Promise<{started: boolean}>;
     stop(): Promise<{stopped: boolean}>;
   };
   sql: {

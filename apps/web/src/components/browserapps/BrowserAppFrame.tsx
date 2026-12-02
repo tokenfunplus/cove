@@ -74,7 +74,17 @@ export function BrowserAppFrame({
   const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
   useEffect(() => cancelApproval, [app.revision, cancelApproval]);
   const [reload, setReload] = useState(0);
-  const hostTools = useBrowserAppHostTools(app, reload, surface);
+  const send = useCallback(
+    (data: Record<string, unknown>) =>
+      frame.current?.contentWindow?.postMessage(
+        { namespace: "cove-spike", ...data },
+        window.location.origin,
+      ),
+    [],
+  );
+  const hostTools = useBrowserAppHostTools(app, reload, surface, speechPlayback =>
+    send({type: "host-context", value: {speechPlayback}}),
+  );
   const currentHostTools = useRef(hostTools);
   currentHostTools.current = hostTools;
   const [startup, setStartup] = useState<"loading" | "ready" | "failed">("loading");
@@ -100,14 +110,6 @@ export function BrowserAppFrame({
       throw new Error("App closed before reference handoff");
     await attach(referenceText(app, text));
   }
-  const send = useCallback(
-    (data: Record<string, unknown>) =>
-      frame.current?.contentWindow?.postMessage(
-        { namespace: "cove-spike", ...data },
-        window.location.origin,
-      ),
-    [],
-  );
   useEffect(() => {
     const epoch = ++lifetime.current;
     let active = true;
@@ -141,6 +143,7 @@ export function BrowserAppFrame({
         type: "host-context",
         value: {
           methods,
+          ...(methods.includes("speech.speak") ? {speechPlayback: currentHostTools.current.playback.current} : {}),
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
           snapshot: latest.current.snapshot?.result,

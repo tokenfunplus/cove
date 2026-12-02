@@ -17,7 +17,9 @@ type Pending = {
 };
 let dialogOwner: symbol | undefined;
 
-export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface: string) {
+export type SpeechPlayback = "idle" | "playing" | "failed";
+
+export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface: string, onPlayback?: (state: SpeechPlayback) => void) {
   const owner = useRef(Symbol("App host tools"));
   const current = useRef(app); current.current = app;
   const pending = useRef<Pending | undefined>(undefined);
@@ -28,7 +30,13 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [dialog, setDialog] = useState<HostToolRequest>();
   const [notice, setNotice] = useState("");
-  const [reading, setReading] = useState(false);
+  const playback = useRef<SpeechPlayback>("idle");
+  const [showHostStop, setShowHostStop] = useState(false);
+  function setPlayback(state: SpeechPlayback, hostControls = false) {
+    playback.current = state;
+    setShowHostStop(state === "playing" && hostControls);
+    onPlayback?.(state);
+  }
   const [error, setError] = useState("");
 
   function settle(value: unknown, failure?: Error) {
@@ -45,7 +53,8 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     } else item.resolve(value);
   }
   function clearView() {
-    setDialog(undefined); setNotice(""); setReading(false); setError("");
+    setDialog(undefined); setNotice(""); setError("");
+    if (playback.current !== "idle") setPlayback("idle");
   }
   function start() {
     if (pageHidden.current) return;
@@ -105,6 +114,14 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     const request = parseHostTool(method, params);
     const version = epoch.current;
     if (!alive.current) throw new Error("App closed.");
+    if (request.method === "speech.stop") {
+      // Stop this frame's speech before yielding to the authorization request.
+      if (pending.current?.speech)
+        settle(undefined, new Error("Device speech was stopped before it started."));
+      stopAppSpeech(owner.current);
+      await authorize(method);
+      return {stopped: true};
+    }
     await authorize(method);
     if (request.method === "ui.toast") {
       if (performance.now() - lastToast.current < 2000) throw new Error("Wait before showing another App notice.");
@@ -112,11 +129,6 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       setNotice(request.message);
       noticeTimer.current = setTimeout(() => { if (alive.current && version === epoch.current) setNotice(""); }, 5000);
       return {ok: true};
-    }
-    if (request.method === "speech.stop") {
-      if (pending.current?.speech)
-        settle(undefined, new Error("Device speech was stopped before it started."));
-      stopAppSpeech(owner.current); setReading(false); return {stopped: true};
     }
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
     dialogOwner = owner.current;
@@ -163,29 +175,30 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     let finished = false;
     clearTimeout(noticeTimer.current);
     setNotice("");
-    const started = speakAppText(owner.current, request, failure => {
-      finished = true;
-      if (!alive.current || version !== epoch.current) return;
-      setReading(false);
-      if (failure) setNotice(failure);
-    }, item.speech?.signal);
     try {
-      await started;
+      await speakAppText(owner.current, request, failure => {
+        finished = true;
+        if (!alive.current || version !== epoch.current) return;
+        setPlayback(failure ? "failed" : "idle");
+        if (failure && request.controls !== "app") setNotice(failure);
+      }, item.speech?.signal);
     } catch (failure) {
       if (pending.current === item) {
         const error = failure instanceof Error ? failure : new Error("Device speech could not start.");
+        // A second request can fail while the current utterance continues playing.
+        if (playback.current !== "playing") setPlayback("failed");
         settle(undefined, error);
-        setNotice(error.message);
+        if (request.controls !== "app") setNotice(error.message);
       }
       return;
     }
-    if (pending.current === item && !finished) setReading(true);
+    if (pending.current === item && !finished) setPlayback("playing", request.controls !== "app");
     return {started: true};
   }
   const title = dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
   const view = <>
     {notice && <div role="status" className="rounded-lg border border-border bg-muted p-3 text-sm"><strong>{app.name}</strong><p className="whitespace-pre-wrap">{notice}</p></div>}
-    {reading && <div role="status" className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"><span>{app.name} · Reading with a local device voice</span><Button variant="outline" size="sm" onClick={() => { stopAppSpeech(owner.current); setReading(false); }}>Stop reading</Button></div>}
+    {showHostStop && <Button className="absolute right-3 top-3 z-10" variant="outline" size="sm" onClick={() => stopAppSpeech(owner.current)}>Stop reading</Button>}
     <Dialog open={!!dialog} onClose={cancel} layer="confirmation" className="fixed inset-0">
       <DialogOverlay />
       <div className="fixed inset-0 flex items-center justify-center p-4">
@@ -221,5 +234,5 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       </div>
     </Dialog>
   </>;
-  return {handle, resetDocument, view};
+  return {handle, resetDocument, playback, view};
 }

@@ -30,7 +30,7 @@ function send(data) {
   frame?.contentWindow.postMessage({ namespace: "cove-spike", ...data }, "*");
 }
 function hostContext() {
-  send({type: "host-context", value: {methods: [...allowed, "ui.getContext", "ui.onContextChange", "ui.requestExpand", "actions.register"].filter(method => !method.startsWith("speech.") || "speechSynthesis" in window), surface: document.getElementById("width").value === "narrow" ? "panel" : "page", width: frame?.clientWidth ?? 0, height: frame?.clientHeight ?? 0}});
+  send({type: "host-context", value: {speechPlayback: hostTools?.speechPlayback ?? "idle", methods: [...allowed, "ui.getContext", "ui.onContextChange", "ui.requestExpand", "actions.register"].filter(method => !method.startsWith("speech.") || "speechSynthesis" in window), surface: document.getElementById("width").value === "narrow" ? "panel" : "page", width: frame?.clientWidth ?? 0, height: frame?.clientHeight ?? 0}});
 }
 function theme() {
   hostContext();
@@ -50,7 +50,7 @@ function theme() {
 addEventListener("resize", hostContext);
 function resetHostTools() {
   hostTools?.dispose();
-  if (!suspended) hostTools = window.createCovePreviewTools({api, getConfig: () => config});
+  if (!suspended) hostTools = window.createCovePreviewTools({api, getConfig: () => config, onPlayback: speechPlayback => send({type: "host-context", value: {speechPlayback}})});
 }
 function replaceHostDocument(next) {
   hostDocument = next;

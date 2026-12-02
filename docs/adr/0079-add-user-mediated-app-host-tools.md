@@ -44,3 +44,18 @@ SDK 1.2 adds these optional methods. Public author guidance guards supports()
 and keeps released-host documentation separate from the development preview.
 The developer preview exposes the same request/approval semantics; its App
 manifest acts as its grant list and the interface identifies preview mode.
+
+## Playback controls, 2026-12-02
+
+The foreground host can delegate the playback button to the requesting App after
+the trusted Start reading confirmation. An App opts in for that utterance and
+receives its own playback state through the existing UI context. The host still
+owns grant checks, voice selection, playback and document-lifetime cleanup.
+Earlier Apps receive a compact host Stop button. Both presentations leave the
+App frame at its original size while reading.
+
+Startup errors and playback timeouts report `failed`. Finishing playback,
+explicitly stopping it, and resetting the host's speech state report `idle`.
+A Stop request cancels the requesting frame's current utterance before awaiting
+authorization for the SDK response, so slow or failed authorization cannot
+leave that utterance playing or stop a newer one.
