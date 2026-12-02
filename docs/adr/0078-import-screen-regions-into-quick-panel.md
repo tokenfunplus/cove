@@ -9,3 +9,5 @@ This also extends [source document snapshots](0025-snapshot-local-source-documen
 The NearAI preset and bundled local inference currently accept text. Chat rejects requests containing images for these targets before starting a Batch. Users can opt into sending just the recognized text by removing the screenshot.
 
 SQLite schema 33 supports a user message with an empty text body when it contains an image. The migration updates history search for these messages and retains existing conversations and indexes. Older services reject the newer database version.
+
+[ADR 0080](0080-add-local-image-generation-and-vision.md) extends PNG admission to managed local vision chat models.

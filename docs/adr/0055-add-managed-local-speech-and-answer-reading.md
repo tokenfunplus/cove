@@ -28,3 +28,13 @@ Downloads include voice and language files. Enforce declared byte counts and SHA
 ## Consequences
 
 The runtime adds native binaries and licensing obligations to Mac packaging. Model download sizes are complete compressed bundles rather than bare network weights. First audio includes model initialization and verification; passages introduce small gaps. Pocket speed is applied during playback, so exported WAV uses its original pace. Quality varies by model and text; successful synthesis is not a language-quality benchmark.
+
+## Japanese reading (2026-12-02)
+
+The sixth managed bundle is Supertonic 3 for Japanese. Its four publisher ONNX
+networks and packed language and voice assets fit within 400 MB. The existing
+sherpa-onnx 2.0.3 worker selects Japanese explicitly and runs 12 synthesis steps.
+Its ten preset voices accept native Japanese text. Automatic mode gives kana
+precedence over shared Han characters. An explicitly selected Japanese model
+also handles kanji-only passages. The saved voice profile and local WAV job use
+the existing storage format. See [local speech](../local-speech.md).

@@ -1,3 +1,4 @@
+import { AppSection } from "./AppSection";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { miniApps } from "@/api/mini-apps";
@@ -12,20 +13,16 @@ export function CatalogSettings({ expanded = false }: { expanded?: boolean }) {
     enabled: open || expanded,
     retry: false,
   });
-  const Container = expanded ? "section" : "details";
+
   return (
-    <Container
+    <AppSection
       className={sectionStyle}
-      onToggle={(event) => {
-        if (event.currentTarget instanceof HTMLDetailsElement)
-          setOpen(event.currentTarget.open);
-      }}
+      expanded={expanded}
+      open={open}
+      onOpenChange={setOpen}
+      title="Signed release source"
+      foldedTitle="Release source"
     >
-      {expanded ? (
-        <h3 className="font-semibold">Signed release source</h3>
-      ) : (
-        <summary className="cursor-pointer font-semibold">Release source</summary>
-      )}
       {(open || expanded) && (
         <>
           {saved.isPending && <p role="status">Loading release source…</p>}
@@ -49,6 +46,6 @@ export function CatalogSettings({ expanded = false }: { expanded?: boolean }) {
           <ErrorMessage error={saved.error} />
         </>
       )}
-    </Container>
+    </AppSection>
   );
 }

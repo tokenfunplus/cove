@@ -62,7 +62,7 @@ export function ConfirmationDialog({
             <TriangleAlert size={20} strokeWidth={1.8} />
           </div>
           <DialogTitle as="h2">{title}</DialogTitle>
-          <p>{description}</p>
+          <p className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap break-words">{description}</p>
           <div className={settingsStyles.conversationDialog_actions}>
             <Button
               variant="outline"

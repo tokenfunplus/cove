@@ -257,6 +257,7 @@ func (s *Service) Check(id string, generation uint64, capability string) (Instal
 }
 
 type Request struct {
+	Revision    uint64                          `json:"revision,omitempty"`
 	Generation  uint64                          `json:"generation"`
 	Method      string                          `json:"method"`
 	Statement   persistence.AppSQLStatement     `json:"statement,omitempty"`
@@ -278,6 +279,10 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 	defer s.Store.Changes.Unlock()
 	if _, err := s.Check(id, in.Generation, ""); err != nil {
 		return nil, err
+	}
+	if in.Method == "images.generate" || in.Method == "images.recognize" {
+		err := s.CheckImageAccess(id, in.Generation, in.Revision, in.Method)
+		return map[string]bool{"ok": err == nil}, err
 	}
 	if capability, ok := hostToolCapability(in.Method); ok {
 		_, err := s.Check(id, in.Generation, capability)

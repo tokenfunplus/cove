@@ -9,7 +9,7 @@
 #include <map>
 #include <string>
 #include <vector>
-#ifdef COVE_KITTEN_V8
+#ifdef COVE_SHERPA_V2
 #include <codecvt>
 #include <locale>
 #include "espeak-ng/speak_lib.h"
@@ -48,6 +48,17 @@ int main(int argc, char** argv) {
       auto& m = config.model.kitten;
       m.model = arg("model"); m.voices = arg("voices"); m.tokens = arg("tokens");
       m.data_dir = arg("data"); m.length_scale = 1.0f;
+#ifdef COVE_SHERPA_V2
+    } else if (engine == "supertonic") {
+      auto& m = config.model.supertonic;
+      m.duration_predictor = "duration_predictor.onnx";
+      m.text_encoder = "text_encoder.onnx";
+      m.vector_estimator = "vector_estimator.onnx";
+      m.vocoder = "vocoder.onnx";
+      m.tts_json = "tts.json";
+      m.unicode_indexer = "unicode_indexer.bin";
+      m.voice_style = "voice.bin";
+#endif
     } else if (engine == "melo") {
       auto& m = config.model.vits;
       m.model = arg("model"); m.tokens = arg("tokens"); m.lexicon = arg("lexicon");
@@ -56,8 +67,8 @@ int main(int argc, char** argv) {
     } else return 2;
     const auto* tts = SherpaOnnxCreateOfflineTts(&config);
     if (!tts) return 3;
-#ifdef COVE_KITTEN_V8
-    if (espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS, 0, ".", 0) < 0 || espeak_SetVoiceByName("en-us") != EE_OK) {
+#ifdef COVE_SHERPA_V2
+    if (engine == "kitten" && (espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS, 0, ".", 0) < 0 || espeak_SetVoiceByName("en-us") != EE_OK)) {
       SherpaOnnxDestroyOfflineTts(tts); return 7;
     }
 #endif
@@ -65,24 +76,34 @@ int main(int argc, char** argv) {
     generation.sid = std::stoi(options["voice"]);
     generation.speed = std::stof(options["speed"]);
     generation.silence_scale = 0.2f;
+#ifdef COVE_SHERPA_V2
+    if (engine == "supertonic") {
+      generation.extra = R"({"lang":"ja"})";
+      generation.num_steps = 12;
+    }
+#endif
     uint32_t length;
     while (read32(length)) {
       if (!length || length > 8192) { SherpaOnnxDestroyOfflineTts(tts); return 4; }
       std::string text(length, '\0');
       if (!std::cin.read(text.data(), length)) { SherpaOnnxDestroyOfflineTts(tts); return 4; }
-#ifdef COVE_KITTEN_V8
-      const void* cursor = text.c_str();
-      std::string phonemes;
-      while (cursor) {
-        const auto* value = espeak_TextToPhonemes(&cursor, espeakCHARS_UTF8, espeakPHONEMES_IPA);
-        if (value) { if (!phonemes.empty()) phonemes += " "; phonemes += value; }
+#ifdef COVE_SHERPA_V2
+      std::u32string codepoints;
+      int32_t phoneme_length = 0;
+      if (engine == "kitten") {
+        const void* cursor = text.c_str();
+        std::string phonemes;
+        while (cursor) {
+          const auto* value = espeak_TextToPhonemes(&cursor, espeakCHARS_UTF8, espeakPHONEMES_IPA);
+          if (value) { if (!phonemes.empty()) phonemes += " "; phonemes += value; }
+        }
+        std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> conversion;
+        codepoints = conversion.from_bytes(phonemes);
+        phoneme_length = static_cast<int32_t>(codepoints.size());
+        generation.phoneme_codepoints = reinterpret_cast<const int32_t*>(codepoints.data());
+        generation.phoneme_codepoints_lens = &phoneme_length;
+        generation.phoneme_codepoints_num_sentences = 1;
       }
-      std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> conversion;
-      const auto codepoints = conversion.from_bytes(phonemes);
-      const int32_t phoneme_length = codepoints.size();
-      generation.phoneme_codepoints = reinterpret_cast<const int32_t*>(codepoints.data());
-      generation.phoneme_codepoints_lens = &phoneme_length;
-      generation.phoneme_codepoints_num_sentences = 1;
 #endif
       const auto* audio = SherpaOnnxOfflineTtsGenerateWithConfig(tts, text.c_str(), &generation, nullptr, nullptr);
       if (!audio || audio->n <= 0 || audio->n > 24000 * 120) {

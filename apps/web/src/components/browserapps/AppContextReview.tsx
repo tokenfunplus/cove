@@ -1,3 +1,5 @@
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useRef, useState } from "react";
 import {
   browserApps,
@@ -101,25 +103,29 @@ export function AppContextReview({
         </p>
         <p>{app.manifest.description || "This app has no description."}</p>
         {app.assistantGuide && (
-          <details className="rounded-xl border p-3 text-sm">
-            <summary>Author guide · reference material</summary>
-            <pre className="mt-3 whitespace-pre-wrap break-words font-sans">
-              {app.assistantGuide}
-            </pre>
-          </details>
+          <Disclosure className="rounded-xl border p-3 text-sm">
+            <DisclosureTrigger>Author guide · reference material</DisclosureTrigger>
+            <DisclosureContent>
+              <pre className="mt-3 whitespace-pre-wrap break-words font-sans">
+                {app.assistantGuide}
+              </pre>
+            </DisclosureContent>
+          </Disclosure>
         )}
         {!!app.manifest.assistant?.fields?.length && (
-          <details className="text-sm">
-            <summary>Data fields</summary>
-            <dl>
-              {app.manifest.assistant.fields.map((field) => (
-                <div key={field.name} className="mt-2">
-                  <dt className="font-medium">{field.name}</dt>
-                  <dd>{field.description}</dd>
-                </div>
-              ))}
-            </dl>
-          </details>
+          <Disclosure className="text-sm">
+            <DisclosureTrigger>Data fields</DisclosureTrigger>
+            <DisclosureContent>
+              <dl>
+                {app.manifest.assistant.fields.map((field) => (
+                  <div key={field.name} className="mt-2">
+                    <dt className="font-medium">{field.name}</dt>
+                    <dd>{field.description}</dd>
+                  </div>
+                ))}
+              </dl>
+            </DisclosureContent>
+          </Disclosure>
         )}
         {action ? (
           <div className="space-y-3">
@@ -147,11 +153,10 @@ export function AppContextReview({
         )}
         {result?.text !== undefined && (
           <label className="flex items-start gap-3 rounded-xl border p-3">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={includeText}
               disabled={busy}
-              onChange={(e) => setIncludeText(e.target.checked)}
+              onCheckedChange={(state) => setIncludeText(state === true)}
             />
             <pre className="whitespace-pre-wrap break-words font-sans text-sm">
               {result.text || "No records returned."}
@@ -163,13 +168,12 @@ export function AppContextReview({
             key={index}
             className="flex items-start gap-3 rounded-xl border p-3"
           >
-            <input
-              type="checkbox"
+            <Checkbox
               checked={selected.includes(index)}
               disabled={busy}
-              onChange={(event) =>
+              onCheckedChange={(state) =>
                 setSelected((current) =>
-                  event.target.checked
+                  state === true
                     ? [...current, index]
                     : current.filter((value) => value !== index),
                 )

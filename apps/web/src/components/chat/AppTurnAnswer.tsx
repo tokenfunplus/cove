@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { useLayoutEffect, useRef } from "react";
 import { getBrowserAppTurn } from "@/api/generations";
 import { useQuery } from "@tanstack/react-query";
@@ -142,10 +143,12 @@ export default function AppTurnAnswer({
         <OpenApp instance={instance} view={page.id} />
       </header>
       {verifiedGeneration && (
-        <details>
-          <summary>Original verified response</summary>
-          <pre className="whitespace-pre-wrap">{body}</pre>
-        </details>
+        <Disclosure>
+          <DisclosureTrigger>Original verified response</DisclosureTrigger>
+          <DisclosureContent>
+            <pre className="whitespace-pre-wrap">{body}</pre>
+          </DisclosureContent>
+        </Disclosure>
       )}
       {disabled && (
         <p>

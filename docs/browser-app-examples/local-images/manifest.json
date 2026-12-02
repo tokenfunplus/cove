@@ -1,0 +1,10 @@
+{
+  "format": "cove.browser-app/1",
+  "publisher": "examples",
+  "app": "local-images",
+  "name": "Local Images",
+  "description": "Ask about a PNG or create an illustration on this Mac.",
+  "version": "1.0.0",
+  "entry": "index.html",
+  "capabilities": ["images.recognize", "images.generate"]
+}

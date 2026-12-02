@@ -1,3 +1,4 @@
+import { chooseFrontOption } from "./controls.mjs";
 import assert from "node:assert/strict";
 
 export async function runMiniAppTurn({ packageFixtures, installPackageFixture,
@@ -70,18 +71,18 @@ export async function runMiniAppTurn({ packageFixtures, installPackageFixture,
     "Mentioning an instance requires explicit action selection",
   );
   await until(
-    'Array.from(document.querySelectorAll("summary")).some(e=>e.textContent==="Use app actions in my next message")',
+    'Array.from(document.querySelectorAll("[data-slot=disclosure-trigger]")).some(e=>e.textContent==="Use app actions in my next message")',
   );
   await evaluate(
-    'Array.from(document.querySelectorAll("summary")).find(e=>e.textContent==="Use app actions in my next message").click()',
+    'Array.from(document.querySelectorAll("[data-slot=disclosure-trigger]")).find(e=>e.textContent==="Use app actions in my next message").click()',
   );
   const read = release.package.actions["inbox.queue"].title,
     write = release.package.actions["inbox.defer"].title;
   for (const label of [read, write]) {
     await evaluate(
-      'Array.from(document.querySelectorAll("details[open] label")).find(e=>e.textContent.trim()===' +
+      'Array.from(document.querySelectorAll("[data-slot=disclosure][data-state=open] label")).find(e=>e.textContent.trim()===' +
         JSON.stringify(label) +
-        ').querySelector("input").click()',
+        ').querySelector("[role=checkbox]").click()',
     );
   }
   await button("Use in next message");
@@ -147,7 +148,7 @@ export async function runMiniAppTurn({ packageFixtures, installPackageFixture,
   const selection = region + ' [aria-label="Select record 1"]';
   if (
     !(await evaluate(
-      "document.querySelector(" + JSON.stringify(selection) + ").checked",
+      "document.querySelector(" + JSON.stringify(selection) + ").getAttribute('aria-checked') === 'true'",
     ))
   )
     await click(selection);
@@ -181,11 +182,11 @@ export async function runMiniAppTurn({ packageFixtures, installPackageFixture,
   await until("!!(" + reviewButton + ")");
   await evaluate("(" + reviewButton + ").closest('button').click()");
   const details =
-    'Array.from(document.querySelectorAll("summary")).find(e=>e.textContent==="Use app actions in my next message")';
+    'Array.from(document.querySelectorAll("[data-slot=disclosure-trigger]")).find(e=>e.textContent==="Use app actions in my next message")';
   await until("!!(" + details + ")");
   await evaluate("(" + details + ").click()");
   await evaluate(
-    'Array.from(document.querySelectorAll("details[open] label")).find(e=>e.textContent.trim()==="Generate practice questions").querySelector("input").click()',
+    'Array.from(document.querySelectorAll("[data-slot=disclosure][data-state=open] label")).find(e=>e.textContent.trim()==="Generate practice questions").querySelector("[role=checkbox]").click()',
   );
   await button("Use in next message");
   await fill("#generation-input", "Make study questions for this app turn.");
@@ -202,24 +203,10 @@ export async function runMiniAppTurn({ packageFixtures, installPackageFixture,
   await evaluate(
     "Array.from(document.querySelector(" +
       JSON.stringify(taskRegion) +
-      ').querySelectorAll("label")).find(e=>e.textContent.trim()==="Only on this Mac").querySelector("input").click()',
+      ').querySelectorAll("label")).find(e=>e.textContent.trim()==="Only on this Mac").querySelector("[role=checkbox]").click()',
   );
-  for (const value of [profile.id, "model-one"]) {
-    const picker =
-      "Array.from(document.querySelector(" +
-      JSON.stringify(taskRegion) +
-      ').querySelectorAll("select")).find(e=>Array.from(e.options).some(o=>o.value===' +
-      JSON.stringify(value) +
-      "))";
-    await until("!!(" + picker + ")");
-    await evaluate(
-      "{const s=" +
-        picker +
-        ";s.value=" +
-        JSON.stringify(value) +
-        ";s.dispatchEvent(new Event('change',{bubbles:true}));}",
-    );
-  }
+  await chooseFrontOption(click, "Model provider", profile.id, taskRegion);
+  await chooseFrontOption(click, "Model", "model-one", taskRegion);
   await button("Start model task", taskRegion);
   await until(
     "document.querySelector(" +

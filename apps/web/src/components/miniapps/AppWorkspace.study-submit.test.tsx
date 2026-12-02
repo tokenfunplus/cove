@@ -158,6 +158,6 @@ test("practice's own record refresh does not report an unexpected stale selectio
   );
   expect(screen.queryByText(/Some selected items changed/)).toBeNull();
   expect(
-    (screen.getByLabelText("Select record 1") as HTMLInputElement).checked,
-  ).toBe(false);
+    (screen.getByLabelText("Select record 1")).getAttribute("aria-checked"),
+  ).toBe("false");
 });

@@ -64,6 +64,9 @@ cove_app="$cove_stage/Cove.app"
 cove_dmg="$cove_output/Cove-$cove_version-arm64.dmg"
 ditto "$cove_source" "$cove_app"
 
+if [ -d "$cove_app/Contents/Resources/diffusion" ]; then
+  find "$cove_app/Contents/Resources/diffusion" -type f \( -name '*.dylib' -o -name cove-image-worker \) -exec codesign --force --options runtime --timestamp --sign "$cove_identity" {} +
+fi
 if [ -d "$cove_app/Contents/Resources/inference" ]; then
   find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --options runtime --timestamp --sign "$cove_identity" {} +
 fi

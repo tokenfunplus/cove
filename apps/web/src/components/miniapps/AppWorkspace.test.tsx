@@ -173,11 +173,11 @@ test("refresh invalidates changed and removed selections while retaining unchang
     ),
   ).toBeTruthy();
   expect(
-    (screen.getByLabelText("Select record 1") as HTMLInputElement).checked,
-  ).toBe(false);
+    (screen.getByLabelText("Select record 1")).getAttribute("aria-checked"),
+  ).toBe("false");
   expect(
-    (screen.getByLabelText("Select record 2") as HTMLInputElement).checked,
-  ).toBe(true);
+    (screen.getByLabelText("Select record 2")).getAttribute("aria-checked"),
+  ).toBe("true");
   await user.click(
     screen.getByRole("button", { name: "Add to current draft (1)" }),
   );
@@ -234,8 +234,8 @@ test("opening a query form does not freeze the current record selection", async 
     (screen.getByLabelText("Select record 1") as HTMLInputElement).disabled,
   ).toBe(false);
   expect(
-    (screen.getByLabelText("Select record 1") as HTMLInputElement).checked,
-  ).toBe(true);
+    (screen.getByLabelText("Select record 1")).getAttribute("aria-checked"),
+  ).toBe("true");
 });
 
 test("editing freezes the selected record and a write-only chat proposal offers a local query", async () => {
@@ -391,7 +391,7 @@ test.each(["changed", "removed"])(
     ).toBe(true);
     const selected = screen
       .getAllByRole("checkbox")
-      .filter((box) => (box as HTMLInputElement).checked);
+      .filter((box) => box.getAttribute("aria-checked") === "true");
     expect(selected).toHaveLength(1);
   },
 );

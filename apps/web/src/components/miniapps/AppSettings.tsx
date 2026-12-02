@@ -1,3 +1,6 @@
+import { FrontSelect } from "@/components/ui/front-select";
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MiniAppInstance, MiniAppPackage } from "@cove/api-contract";
@@ -9,9 +12,7 @@ import {
   ErrorMessage,
   Grants,
   canUpgrade,
-  labelStyle,
   sectionStyle,
-  selectStyle,
 } from "./presentation";
 
 export function AppSettings({
@@ -146,23 +147,25 @@ export function AppSettings({
       <p className="text-sm text-muted-foreground">
         {pkg.publisher} / {pkg.app} · {pkg.version}
       </p>
-      <details
-        onToggle={(e) => {
-          if (e.currentTarget.open) void activity.refetch();
+      <Disclosure
+        onOpenChange={(open) => {
+          if (open) void activity.refetch();
         }}
       >
-        <summary>Recent app activity</summary>
-        <ul>
-          {activity.data?.activity.map((row) => (
-            <li key={row.operation_id}>
-              {row.action} · {row.surface} · {row.status} ·{" "}
-              {new Date(row.time * 1000).toLocaleString()}
-            </li>
-          ))}
-        </ul>
-        {activity.data?.activity.length === 0 && <p>No activity yet.</p>}
-        <ErrorMessage error={activity.error} />
-      </details>
+        <DisclosureTrigger>Recent app activity</DisclosureTrigger>
+        <DisclosureContent>
+          <ul>
+            {activity.data?.activity.map((row) => (
+              <li key={row.operation_id}>
+                {row.action} · {row.surface} · {row.status} ·{" "}
+                {new Date(row.time * 1000).toLocaleString()}
+              </li>
+            ))}
+          </ul>
+          {activity.data?.activity.length === 0 && <p>No activity yet.</p>}
+          <ErrorMessage error={activity.error} />
+        </DisclosureContent>
+      </Disclosure>
       <Button
         size="sm"
         variant="outline"
@@ -208,35 +211,26 @@ export function AppSettings({
         className="space-y-4"
       >
         {choices.length > 1 && (
-          <label className={labelStyle}>
-            Installed release
-            <select
-              className={selectStyle}
-              value={releaseId}
-              onChange={(e) => {
-                setRelease(e.target.value);
-                const selected = choices.find((p) => p.id === e.target.value)!;
-                setGrants(
-                  instance.grants.filter((cap) =>
-                    selected.package.capabilities.includes(cap),
-                  ),
-                );
-              }}
-            >
-              {choices.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.package.version}
-                </option>
-              ))}
-            </select>
-          </label>
+          <FrontSelect
+            label="Installed release"
+            value={releaseId}
+            onValueChange={(next) => {
+              setRelease(next);
+              const selected = choices.find((p) => p.id === next)!;
+              setGrants(
+                instance.grants.filter((cap) =>
+                  selected.package.capabilities.includes(cap),
+                ),
+              );
+            }}
+            options={choices.map(r => ({ value: r.id, label: r.package.version }))}
+          />
         )}
         {!upgrading && (
           <label className="flex gap-2 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
+              onCheckedChange={(state) => setEnabled(state === true)}
             />
             Enable this instance
           </label>
@@ -248,10 +242,9 @@ export function AppSettings({
         />
         {
           <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={cloudEnabled}
-              onChange={(event) => setCloudEnabled(event.target.checked)}
+              onCheckedChange={(state) => setCloudEnabled(state === true)}
             />
             Allow this app to send selected input to cloud models
           </label>

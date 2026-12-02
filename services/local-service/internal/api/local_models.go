@@ -193,3 +193,30 @@ func (server *Server) projectSourceUsage(writer http.ResponseWriter, request *ht
 	}
 	writeJSON(writer, 200, result)
 }
+
+func (server *Server) generateLocalImage(writer http.ResponseWriter, request *http.Request) {
+	service, ok := server.chat.(interface {
+		GenerateLocalImage(context.Context, string, string) ([]byte, error)
+	})
+	if !ok {
+		writeError(writer, http.StatusServiceUnavailable, "unavailable", "Local image generation is unavailable.")
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, 16<<10)
+	var input struct {
+		Prompt string `json:"prompt"`
+	}
+	if decodeJSON(request, &input) != nil {
+		writeError(writer, http.StatusBadRequest, "validation", "Enter an image description of up to 1,000 characters.")
+		return
+	}
+	data, err := service.GenerateLocalImage(request.Context(), request.PathValue("model"), input.Prompt)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "local_image", err.Error())
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writeJSON(writer, http.StatusOK, struct {
+		PNG []byte `json:"png_base64"`
+	}{PNG: data})
+}

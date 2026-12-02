@@ -7,6 +7,10 @@ import (
 )
 
 func platformSupported() bool {
+	return macOSAtLeast(13, 3)
+}
+func imagePlatformSupported() bool { return macOSAtLeast(15, 0) }
+func macOSAtLeast(minMajor, minMinor int) bool {
 	version, err := syscall.Sysctl("kern.osproductversion")
 	if err != nil {
 		return false
@@ -17,5 +21,5 @@ func platformSupported() bool {
 	if len(parts) > 1 {
 		minor, _ = strconv.Atoi(parts[1])
 	}
-	return major > 13 || major == 13 && minor >= 3
+	return major > minMajor || major == minMajor && minor >= minMinor
 }

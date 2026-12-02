@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { LocalServiceError } from "@/api/client";
@@ -56,9 +57,9 @@ export function AppFileInput({
         </Button>
       ) : op && !expired && (!file.data || file.data.state === "pending") ? (
         <Button asChild size="xs" variant="outline">
-          <a href={"cove://pick/" + encodeURIComponent(op.id)}>
+          <TextLink href={"cove://pick/" + encodeURIComponent(op.id)}>
             Open Mac file picker
-          </a>
+          </TextLink>
         </Button>
       ) : (
         <Button

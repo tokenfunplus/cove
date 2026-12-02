@@ -1,5 +1,5 @@
-export type LocalModelPurpose = "search" | "rerank" | "voice" | "speak" | "write" | "code" | "translate" | "ocr" | "vision" | "classify" | "audio";
-export type LocalModelLanguage = "en" | "zh" | "multilingual" | "independent";
+export type LocalModelPurpose = "search" | "rerank" | "voice" | "speak" | "write" | "code" | "translate" | "ocr" | "image_generation" | "vision" | "classify" | "audio";
+export type LocalModelLanguage = "en" | "zh" | "ja" | "multilingual" | "independent";
 export type LocalModelAvailability = "ready" | "explore";
 
 export type LocalModel = {

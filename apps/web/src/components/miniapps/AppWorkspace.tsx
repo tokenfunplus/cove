@@ -1,3 +1,6 @@
+import { FrontSelect } from "@/components/ui/front-select";
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { Checkbox } from "@/components/ui/checkbox";
 import "./study-book.css";
 import { StudyDialog } from "./StudyDialog";
 import { BookOpen, Layers, FileText, ChevronRight } from "lucide-react";
@@ -174,14 +177,16 @@ export function AppWorkspace({ id, view, back, navigate, ...context }: Props) {
             {pkg.description}
           </p>
         )}
-        <details className="mt-3 text-xs text-muted-foreground">
-          <summary className="w-fit cursor-pointer hover:text-foreground">
+        <Disclosure className="mt-3 text-xs text-muted-foreground">
+          <DisclosureTrigger className="w-fit cursor-pointer hover:text-foreground">
             About this app
-          </summary>
-          <p className="mt-2 break-words">
-            {pkg.name} · v{pkg.version} · {pkg.publisher} / {pkg.app}
-          </p>
-        </details>
+          </DisclosureTrigger>
+          <DisclosureContent>
+            <p className="mt-2 break-words">
+              {pkg.name} · v{pkg.version} · {pkg.publisher} / {pkg.app}
+            </p>
+          </DisclosureContent>
+        </Disclosure>
         {artwork && (
           <img
             className="mt-3 max-h-64 max-w-full rounded-lg object-contain"
@@ -673,24 +678,15 @@ export function AppView({
           <MacSelection instance={instance.id} view={page.id} open={openForm} />
         )}
       {selectionQueries.length > 0 && (
-        <label className="grid gap-1 text-sm">
-          Choose records locally
-          <select
-            value={query?.action ?? ""}
-            onChange={(event) => choose(event.target.value)}
-          >
-            {!query && (
-              <option value="" disabled>
-                Choose a query
-              </option>
-            )}
-            {selectionQueries.map((id) => (
-              <option key={id} value={id}>
-                {pkg.actions[id].title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <FrontSelect
+          label="Choose records locally"
+          value={query?.action ?? ""}
+          onValueChange={(next) => choose(next)}
+          options={[
+            ...(!query ? [{ value: "", label: "Choose a query", disabled: true }] : []),
+            ...selectionQueries.map(id => ({ value: id, label: pkg.actions[id].title })),
+          ]}
+        />
       )}
       <div
         className="flex flex-wrap items-center justify-between gap-3"
@@ -948,18 +944,16 @@ export function AppView({
               }
               key={record.id}
             >
-              <input
-                className="mt-1 size-4 shrink-0 accent-[var(--primary)]"
+              <Checkbox
+                className="mt-1 size-4 shrink-0"
                 aria-label={"Select record " + (i + 1)}
-                type="checkbox"
                 checked={selectedRefs[record.id] === record.revision}
                 disabled={
                   !!form?.records?.length ||
                   (selected.length >= 50 &&
                     selectedRefs[record.id] !== record.revision)
                 }
-                onChange={(e) => {
-                  const checked = e.target.checked;
+                onCheckedChange={(checked) => {
                   setSelected((old) => {
                     const next = { ...old };
                     if (checked) next[record.id] = record;
@@ -970,7 +964,7 @@ export function AppView({
               />
               <div className="min-w-0 flex-1">
                 {studySurface ? (
-                  <button
+                  <Button variant="plain" size="none"
                     type="button"
                     className="study-record-open"
                     onClick={() => setDetail(record)}
@@ -1019,7 +1013,7 @@ export function AppView({
                       </span>
                     </span>
                     <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                  </button>
+                  </Button>
                 ) : (
                   <AppRecordFields
                     fields={Object.fromEntries(

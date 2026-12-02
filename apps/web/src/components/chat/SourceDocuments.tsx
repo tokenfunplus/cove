@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
 import { ProjectContextUsage } from "@/components/chat/ProjectContextUsage";
 import { projectSystemPrompt, projectUserInput } from "@/lib/chat/project-context";
@@ -149,9 +150,9 @@ export function DocumentPreview({
         {document.retrieval && <p className="text-sm text-muted-foreground">Selected original sections from local semantic search · {document.retrieval.model_id} · {document.retrieval.index_version}</p>}
         {document.web && (
           <div className="space-y-1 text-sm">
-            <a className="break-all text-primary underline" href={document.web.final_url} target="_blank" rel="noopener noreferrer">
+            <TextLink className="break-all text-primary underline" href={document.web.final_url} target="_blank" rel="noopener noreferrer">
               {copy.openWebpage}
-            </a>
+            </TextLink>
             <p className="break-all text-xs text-muted-foreground">
               {document.web.final_url}
             </p>

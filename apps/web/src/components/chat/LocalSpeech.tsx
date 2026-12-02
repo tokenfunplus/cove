@@ -87,6 +87,7 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
     const {settings,models}=configuration;
     const choices=settings.mode==="manual"?models.filter(model=>model.id===settings.model_id):models.filter(model=>
       model.languages.some(language=>{
+        if(language==="ja")return true;
         const preferred=language==="zh"?settings.chinese_model_id:settings.english_model_id;
         return !preferred||preferred===model.id;
       }));

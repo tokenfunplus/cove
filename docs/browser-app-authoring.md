@@ -291,6 +291,41 @@ not the App's persistence contract in this opaque-origin sandbox.
   text/checkboxes, not arbitrary JSON or your App UI. No action chains or model
   tool calling in this version.
 
+### Local image tools (development build, SDK 1.3)
+
+Declare `images.recognize` and/or `images.generate` in the manifest. Each has its own grant.
+The installed App's page and panel support these methods. Check availability after
+`await cove.ready`. Saved inline views and the standalone `coveapp dev` preview
+do not provide the Mac model runtime. Use an installed copy to test inference.
+
+| SDK call | What the user reviews | Result |
+| --- | --- | --- |
+| `cove.images.recognize({prompt})` | A local vision model, a PNG they choose (up to 4 MiB), and the answer | `{text}` after **Share answer**, or `null` on cancel |
+| `cove.images.generate({prompt})` | A local text-to-image model and its preview | `{mimeType:"image/png", dataUrl, width:512, height:512}` after **Use this image**, or `null` on cancel |
+
+Both calls take one text prompt of up to 1,000 Unicode characters. The host
+opens Discover when the user asks to install a compatible model. Installation
+requires a separate user action. The recognition input stays in Cove and the
+inference exchange is transient. The App decides how to use the approved result.
+An image review expires after ten minutes. The frame's 30-second action timeout
+pauses while Cove displays the review and resumes with the remaining time when
+it closes. Closing the App cancels pending work.
+
+```js
+await cove.ready;
+if (cove.supports?.("images.recognize")) {
+  const answer = await cove.images.recognize({prompt: "What is written on the sign?"});
+  if (answer) caption.textContent = answer.text;
+}
+if (cove.supports?.("images.generate")) {
+  const image = await cove.images.generate({prompt: "A sailboat in blue watercolor"});
+  if (image) illustration.src = image.dataUrl;
+}
+```
+
+The [Local Images example](browser-app-examples/local-images/) can be imported
+as a folder or packed with `coveapp pack docs/browser-app-examples/local-images Local-Images.coveapp`.
+
 ### Optional foreground host tools (SDK 1.2)
 
 These methods are available from Cove 0.1.0-beta.16. Check

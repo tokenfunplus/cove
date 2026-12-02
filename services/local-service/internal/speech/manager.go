@@ -65,14 +65,7 @@ func (manager *Manager) RuntimeReady(model Model) bool {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || !localmodels.PlatformSupported() {
 		return false
 	}
-	name := "cove-speech-worker"
-	if model.Engine == "kitten" {
-		name = "kitten/cove-speech-worker"
-	}
-	if model.Engine == "pocket" {
-		name = "pocket-tts"
-	}
-	info, err := os.Stat(filepath.Join(manager.runtime, name))
+	info, err := os.Stat(filepath.Join(manager.runtime, model.workerName()))
 	return err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0
 }
 func (manager *Manager) Statuses() []localmodels.Status {
@@ -83,6 +76,9 @@ func (manager *Manager) Statuses() []localmodels.Status {
 		version := RuntimeVersion
 		if model.Engine == "kitten" {
 			version = "sherpa-onnx-2.0.3/espeak-1.52.0"
+		}
+		if model.Engine == "supertonic" {
+			version = "sherpa-onnx-2.0.3/onnx-1.28.2"
 		}
 		if model.Engine == "pocket" {
 			version = PocketRuntimeVersion

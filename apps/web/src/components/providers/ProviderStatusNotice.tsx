@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { modelsStyles } from "@/styles/models";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -41,7 +42,7 @@ export function ProviderStatusNotice({
             {copy.openProviderSettings}
           </Button>
         ) : (
-          <a href="#provider-settings">{copy.openProviderSettings}</a>
+          <TextLink href="#provider-settings">{copy.openProviderSettings}</TextLink>
         )}
       </div>
     );

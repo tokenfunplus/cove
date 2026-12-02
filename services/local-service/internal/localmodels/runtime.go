@@ -69,7 +69,7 @@ func (manager *Manager) startWorker(ctx context.Context, id string) (*worker, er
 	if err != nil {
 		return nil, err
 	}
-	path, err := manager.files.Verify(ctx, id, m.SHA256, m.Bytes)
+	path, projectorArgs, err := manager.workerWeights(ctx, m)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +104,7 @@ func (manager *Manager) startWorker(ctx context.Context, id string) (*worker, er
 			args = append(args, "--chat-template-kwargs", `{"enable_thinking":false}`)
 		}
 	}
+	args = append(args, projectorArgs...)
 	command := exec.CommandContext(manager.lifetime, manager.executable, args...)
 	command.Env = []string{"PATH=/usr/bin:/bin", "TMPDIR=" + os.TempDir()}
 	command.Stdout = io.Discard

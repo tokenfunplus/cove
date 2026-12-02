@@ -3,6 +3,122 @@ import type { LocalModel } from "./local-model-types";
 // Curated discovery metadata. Only entries marked ready have Cove installers.
 export const curatedLocalModels = [
   {
+    "id": "smolvlm2-500m",
+    "name": "SmolVLM2 500M",
+    "publisher": "Hugging Face",
+    "purpose": "vision",
+    "role": "Chat model",
+    "availability": "ready",
+    "benefit": "Describe an image offline",
+    "example": "Attach a PNG and ask which objects are visible.",
+    "limitation": "Small print, counts, and fine details can be misread.",
+    "languages": [
+      "en"
+    ],
+    "languageLabel": "English",
+    "weightMB": 545.6,
+    "format": "GGUF \u00b7 Q8_0",
+    "runtime": "llama.cpp",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/HuggingFaceTB/SmolVLM2-500M-Video-Instruct",
+    "files": [
+      "SmolVLM2-500M-Video-Instruct-Q8_0.gguf",
+      "mmproj-SmolVLM2-500M-Video-Instruct-Q8_0.gguf"
+    ],
+    "setup": "Cove installs the matching model and vision projector together. Choose Use in this chat, attach a PNG, and enter your question.",
+    "modelUrl": "https://huggingface.co/HuggingFaceTB/SmolVLM2-500M-Video-Instruct",
+    "filesUrl": "https://huggingface.co/ggml-org/SmolVLM2-500M-Video-Instruct-GGUF/tree/ccd7aae53bcb1997355c2f094959e72b3642ce17",
+    "source": "Community conversion",
+    "revision": "ccd7aae53bcb1997355c2f094959e72b3642ce17"
+  },
+  {
+    "id": "internvl3-1b",
+    "name": "InternVL3 1B",
+    "publisher": "OpenGVLab",
+    "purpose": "vision",
+    "role": "Chat model",
+    "availability": "ready",
+    "benefit": "Ask about an image in Chinese or English",
+    "example": "Attach a screenshot and ask about a label or a visible object.",
+    "limitation": "Small print, counts, and fine details can be misread.",
+    "languages": [
+      "zh",
+      "en",
+      "multilingual"
+    ],
+    "languageLabel": "Chinese and English",
+    "weightMB": 1007.8,
+    "format": "GGUF \u00b7 Q8_0",
+    "runtime": "llama.cpp",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/OpenGVLab/InternVL3-1B",
+    "files": [
+      "InternVL3-1B-Instruct-Q8_0.gguf",
+      "mmproj-InternVL3-1B-Instruct-Q8_0.gguf"
+    ],
+    "setup": "Cove installs the matching model and vision projector together. Choose Use in this chat, attach a PNG, and enter your question.",
+    "modelUrl": "https://huggingface.co/OpenGVLab/InternVL3-1B",
+    "filesUrl": "https://huggingface.co/ggml-org/InternVL3-1B-Instruct-GGUF/tree/c622c04f3b46dc8ef733ca64ffb25a800c4041cc",
+    "source": "Community conversion",
+    "revision": "c622c04f3b46dc8ef733ca64ffb25a800c4041cc"
+  },
+  {
+    "id": "sd-turbo",
+    "name": "SD-Turbo",
+    "publisher": "Stability AI",
+    "purpose": "image_generation",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Generate a picture from a description",
+    "example": "Describe a subject, setting, and lighting in English.",
+    "limitation": "Generates one 512 \u00d7 512 PNG. Fine lettering and faces may be inaccurate.",
+    "languages": [
+      "en"
+    ],
+    "languageLabel": "English",
+    "weightMB": 1847.9,
+    "format": "GGUF \u00b7 Q4_0",
+    "runtime": "stable-diffusion.cpp \u00b7 macOS 15+",
+    "license": "Stability AI Community License",
+    "licenseUrl": "https://huggingface.co/samoudi/sd-turbo-gguf/blob/0b5ee51e9a43b33b2d32865781719a85a2248c12/LICENSE.md",
+    "files": [
+      "sd_turbo_q4_0.gguf"
+    ],
+    "setup": "Powered by Stability AI. Download the model, then choose Generate an image. Inference runs locally on Apple Silicon with macOS 15 or later.",
+    "modelUrl": "https://huggingface.co/stabilityai/sd-turbo",
+    "filesUrl": "https://huggingface.co/samoudi/sd-turbo-gguf/tree/0b5ee51e9a43b33b2d32865781719a85a2248c12",
+    "source": "Community conversion",
+    "revision": "0b5ee51e9a43b33b2d32865781719a85a2248c12"
+  },
+  {
+    "id": "lcm-dreamshaper-v7",
+    "name": "LCM DreamShaper v7",
+    "publisher": "Latent Consistency Models / Lykon",
+    "purpose": "image_generation",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Create an illustration from a prompt",
+    "example": "Describe a watercolor landscape or a character portrait in English.",
+    "limitation": "Generates one 512 \u00d7 512 PNG. Exact composition and lettering can vary.",
+    "languages": [
+      "en"
+    ],
+    "languageLabel": "English",
+    "weightMB": 2134.7,
+    "format": "GGUF \u00b7 F16",
+    "runtime": "stable-diffusion.cpp \u00b7 macOS 15+",
+    "license": "MIT (LCM model card), CreativeML Open RAIL-M (base)",
+    "licenseUrl": "https://huggingface.co/SimianLuo/LCM_Dreamshaper_v7",
+    "files": [
+      "LCM_Dreamshaper_v7-f16.gguf"
+    ],
+    "setup": "Download the checkpoint and choose Generate an image. Four LCM sampling steps run locally on Apple Silicon with macOS 15 or later.",
+    "modelUrl": "https://huggingface.co/SimianLuo/LCM_Dreamshaper_v7",
+    "filesUrl": "https://huggingface.co/Steward/lcm-dreamshaper-v7-gguf/tree/ae3fa73e105d5f848a4ef122e2ce14c92123bf1a",
+    "source": "Community conversion",
+    "revision": "ae3fa73e105d5f848a4ef122e2ce14c92123bf1a"
+  },
+  {
     "id": "bge-small-zh",
     "name": "BGE Small Chinese v1.5",
     "publisher": "BAAI",
@@ -237,6 +353,41 @@ export const curatedLocalModels = [
     "filesUrl": "https://huggingface.co/Xenova/opus-mt-en-zh/tree/046f55aec303cdee3e0318604406d4df20f1e8ea",
     "source": "Community conversion",
     "revision": "046f55aec303cdee3e0318604406d4df20f1e8ea"
+  },
+  {
+    "id": "supertonic-3-ja",
+    "name": "Supertonic 3 \u00b7 Japanese",
+    "publisher": "Supertone",
+    "purpose": "speak",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Read Japanese aloud on this Mac",
+    "example": "Listen to a Japanese story or review a pronunciation with one of ten voices.",
+    "limitation": "Names and uncommon kanji may have multiple readings. Use kana to specify a reading.",
+    "languages": [
+      "ja"
+    ],
+    "languageLabel": "Japanese",
+    "weightMB": 398.9,
+    "format": "ONNX \u00b7 full precision",
+    "runtime": "Bundled sherpa-onnx 2.0.3 \u00b7 Apple Silicon",
+    "license": "Open RAIL-M",
+    "licenseUrl": "https://huggingface.co/Supertone/supertonic-3/blob/3cadd1ee6394adea1bd021217a0e650ede09a323/LICENSE",
+    "files": [
+      "duration_predictor.onnx",
+      "text_encoder.onnx",
+      "vector_estimator.onnx",
+      "vocoder.onnx",
+      "tts.json",
+      "LICENSE",
+      "unicode_indexer.bin",
+      "voice.bin"
+    ],
+    "setup": "Install the full-precision networks and preset voices, then open On this Mac > Speech to preview Japanese text. Requires macOS 13.3 or later on Apple Silicon.",
+    "modelUrl": "https://huggingface.co/Supertone/supertonic-3",
+    "filesUrl": "https://huggingface.co/Supertone/supertonic-3/tree/3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "source": "Publisher",
+    "revision": "3cadd1ee6394adea1bd021217a0e650ede09a323"
   },
   {
     "id": "kokoro-zh",

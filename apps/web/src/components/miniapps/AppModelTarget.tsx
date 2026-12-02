@@ -1,10 +1,12 @@
+import { FrontSelect } from "@/components/ui/front-select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   providerCatalogQueryOptions,
   useProviders,
 } from "@/api/hooks/useProviders";
-import { ErrorMessage, labelStyle, selectStyle } from "./presentation";
+import { ErrorMessage } from "./presentation";
 import { Button } from "@/components/ui/button";
 
 export function useAppModelTarget(
@@ -62,12 +64,11 @@ export function AppModelTarget({
   return (
     <>
       <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={policyLocal}
           disabled={localRequired}
-          onChange={(e) => {
-            setLocalOnly(e.target.checked);
+          onCheckedChange={(state) => {
+            setLocalOnly(state === true);
             setProvider("");
             setModel("");
           }}
@@ -80,27 +81,18 @@ export function AppModelTarget({
           to use a remote destination.
         </p>
       )}
-      <label className={labelStyle}>
-        Model provider
-        <select
-          className={selectStyle}
-          value={profile?.id ?? ""}
-          onChange={(e) => {
-            setProvider(e.target.value);
-            setModel("");
-          }}
-        >
-          <option value="">Select a provider</option>
-          {choices.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ·{" "}
-              {p.kind === "local"
-                ? "Cove-managed local model"
-                : p.runtime_location}
-            </option>
-          ))}
-        </select>
-      </label>
+      <FrontSelect
+        label="Model provider"
+        value={profile?.id ?? ""}
+        onValueChange={(next) => {
+          setProvider(next);
+          setModel("");
+        }}
+        options={[
+          { value: "", label: "Select a provider" },
+          ...choices.map(p => ({ value: p.id, label: `${p.name} · ${p.kind === "local" ? "Cove-managed local model" : p.runtime_location}` })),
+        ]}
+      />
       {profiles.isSuccess && choices.length === 0 && (
         <p className="text-sm text-muted-foreground">
           Configure a compatible provider or install a local chat model in Cove
@@ -108,19 +100,15 @@ export function AppModelTarget({
         </p>
       )}
       {profile && (
-        <label className={labelStyle}>
-          Model
-          <select
-            className={selectStyle}
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-          >
-            <option value="">Select a model</option>
-            {(catalog.data?.models ?? []).map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-        </label>
+        <FrontSelect
+          label="Model"
+          value={model}
+          onValueChange={(next) => setModel(next)}
+          options={[
+            { value: "", label: "Select a model" },
+            ...(catalog.data?.models ?? []).map(m => ({ value: m, label: m })),
+          ]}
+        />
       )}
       {profile && catalog.isError && (
         <div>

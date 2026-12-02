@@ -26,12 +26,21 @@ func (manager *Manager) Metadata() []provider.ModelMetadata {
 	}
 	var result []provider.ModelMetadata
 	for _, model := range Registry {
-		if model.Role != "chat" || !manager.Installed(model.ID) {
+		if model.Role != "chat" || !manager.installed(model) {
 			continue
 		}
 		owner := "Qwen"
 		description := "Experimental local model for short rewrites and extraction. Facts and code may be wrong."
+		capabilities := []string{"text_input"}
 		switch model.ID {
+		case InternVLID:
+			owner = "OpenGVLab"
+			description = "Describe a PNG image and ask questions about visible objects or text in Chinese or English."
+			capabilities = append(capabilities, "image_input")
+		case SmolVLMID:
+			owner = "Hugging Face"
+			description = "Describe a PNG image or answer short questions about its visible contents in English."
+			capabilities = append(capabilities, "image_input")
 		case Qwen3AbliteratedID:
 			owner = "mlabonne / Qwen"
 			description = "Experimental abliterated model with reduced refusals. Non-thinking mode. Facts and code may be wrong."
@@ -41,7 +50,7 @@ func (manager *Manager) Metadata() []provider.ModelMetadata {
 			owner = "Google"
 			description = "Experimental local text-only model for short writing and summarization. Facts and code may be wrong."
 		}
-		result = append(result, provider.ModelMetadata{ID: model.ID, Name: model.Name + " · local", Owner: owner, Description: description, ContextLength: &contextLength, MaxOutputTokens: &output, Capabilities: []string{"text_input"}})
+		result = append(result, provider.ModelMetadata{ID: model.ID, Name: model.Name + " · local", Owner: owner, Description: description, ContextLength: &contextLength, MaxOutputTokens: &output, Capabilities: capabilities})
 	}
 	return result
 }

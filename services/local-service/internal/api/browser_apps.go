@@ -34,6 +34,7 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 	mux.Handle("POST /api/browser-apps/import", middleware(http.HandlerFunc(s.browserImport)))
 	mux.Handle("POST /api/browser-apps/install", middleware(http.HandlerFunc(s.browserInstall)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/context", middleware(http.HandlerFunc(s.browserContext)))
+	mux.Handle("POST /api/browser-apps/instances/{copy}/images/{operation}", middleware(http.HandlerFunc(s.browserImage)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/open", middleware(http.HandlerFunc(s.browserOpen)))
 	mux.Handle("/api/browser-apps/instances/{copy}", middleware(http.HandlerFunc(s.browserCopy)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/database", middleware(http.HandlerFunc(s.browserImportDatabase)))

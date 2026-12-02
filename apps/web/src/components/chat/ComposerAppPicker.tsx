@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import {
   useCallback,
   useEffect,
@@ -73,7 +74,7 @@ export default function ComposerAppPicker(props: Props) {
     return (
       <div role="alert">
         <p>Apps could not load. Close this panel and try again.</p>
-        <button onClick={props.close}>Close</button>
+        <Button variant="plain" size="none" onClick={props.close}>Close</Button>
       </div>
     );
   if (runtime === true && props.surface === "chat")

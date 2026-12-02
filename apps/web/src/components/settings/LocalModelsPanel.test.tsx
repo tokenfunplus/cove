@@ -26,7 +26,7 @@ test("larger integrated chat models appear by default and respect file-size filt
   expect(screen.queryByText("Gemma 3 1B IT")).toBeNull();
   await user.click(screen.getAllByRole("button", { name: "Reset filters" })[0]);
   expect(screen.getByText("Qwen2.5 Coder 1.5B Instruct")).toBeTruthy();
-  expect(screen.getByRole("combobox", { name: "Model file size" }).textContent).toBe("Up to 1.5 GB");
+  expect(screen.getByRole("combobox", { name: "Model file size" }).textContent).toBe("Up to 2.5 GB");
 });
 
 test("task, language, size, and search filters combine and can be reset", async () => {
@@ -139,4 +139,19 @@ test("discovery separates integrated models and reveals more candidates without 
   await user.click(screen.getByRole("button", { name: "See available models" }));
   expect(screen.getAllByRole("article")).toHaveLength(localModelCatalog.filter(model=>model.availability==="ready").length);
   expect(screen.queryByRole("region", { name: /Explore other models/ })).toBeNull();
+});
+
+
+test("both image generators appear in Discover and respect the existing size tiers", async () => {
+  const user = userEvent.setup();
+  render(<LocalModelsPanel />);
+  await chooseOption(user, screen.getByRole("combobox", {name:"Task"}), "Generate images");
+  expect(screen.getByText("SD-Turbo")).toBeTruthy();
+  expect(screen.getByText("LCM DreamShaper v7")).toBeTruthy();
+  await user.click(screen.getByRole("button", {name:"Filters"}));
+  await chooseOption(user, screen.getByRole("combobox", {name:"Model file size"}), "Up to 1.5 GB");
+  expect(screen.queryAllByRole("article")).toHaveLength(0);
+  await chooseOption(user, screen.getByRole("combobox", {name:"Task"}), "Work with images");
+  expect(screen.getByText("InternVL3 1B")).toBeTruthy();
+  expect(screen.getByText("SmolVLM2 500M")).toBeTruthy();
 });

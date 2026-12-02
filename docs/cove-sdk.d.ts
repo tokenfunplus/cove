@@ -26,6 +26,10 @@ interface CoveSDK {
     /** Acknowledges initiating a browser download, not durable disk saving. */
     save(options: {name: string; text: string}): Promise<{downloaded: boolean}>;
   };
+  images: {
+    recognize(options: {prompt: string}): Promise<{text: string} | null>;
+    generate(options: {prompt: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;
+  };
   speech: {
     /** Uses a local device voice after host review; resolves when started. */
     speak(options: {text: string; language: string; rate?: number}): Promise<{started: boolean}>;

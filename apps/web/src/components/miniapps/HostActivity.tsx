@@ -1,12 +1,12 @@
+import { FrontSelect } from "@/components/ui/front-select";
+import { AppSection } from "./AppSection";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { miniApps, type HostActivity as Activity } from "@/api/mini-apps";
 import { Button } from "@/components/ui/button";
 import {
   ErrorMessage,
-  labelStyle,
   sectionStyle,
-  selectStyle,
 } from "./presentation";
 import type { MiniAppInstance } from "@cove/api-contract";
 import { AppTaskSaveNotice } from "./AppTaskSaveNotice";
@@ -30,40 +30,28 @@ export function HostActivity({
         ? 1000
         : false,
   });
-  const Container = expanded ? "section" : "details";
+
   return (
-    <Container
+    <AppSection
       id="mini-app-activity"
       className={sectionStyle}
-      onToggle={(event) => {
-        if (event.currentTarget instanceof HTMLDetailsElement)
-          setOpen(event.currentTarget.open);
-      }}
+      expanded={expanded}
+      open={open}
+      onOpenChange={setOpen}
+      title="Recent activity"
+      foldedTitle="Host activity"
     >
-      {expanded ? (
-        <h3 className="font-semibold">Recent activity</h3>
-      ) : (
-        <summary className="cursor-pointer font-semibold">
-          Host activity
-        </summary>
-      )}
       {(open || expanded) && (
         <>
-          <label className={labelStyle}>
-            App
-            <select
-              className={selectStyle}
-              value={instance}
-              onChange={(event) => setInstance(event.target.value)}
-            >
-              <option value="">All apps</option>
-              {instances.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <FrontSelect
+            label="App"
+            value={instance}
+            onValueChange={(next) => setInstance(next)}
+            options={[
+              { value: "", label: "All apps" },
+              ...instances.map(item => ({ value: item.id, label: item.name })),
+            ]}
+          />
           <Button
             variant="outline"
             size="sm"
@@ -104,6 +92,6 @@ export function HostActivity({
           </ol>
         </>
       )}
-    </Container>
+    </AppSection>
   );
 }

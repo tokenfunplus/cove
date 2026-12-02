@@ -51,7 +51,9 @@
           "chat.attach",
           "files.open",
           "files.save",
-          "speech.speak"
+          "speech.speak",
+          "images.recognize",
+          "images.generate"
         ]
       }
     },

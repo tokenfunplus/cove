@@ -75,3 +75,21 @@ test("SDK cancels pending host tools on pagehide and reannounces the document af
  assert.equal(f.sent.at(-1).documentId, documentId);
  assert.equal(f.sent.filter(message => message.type === "request").length, 1);
 });
+
+test("image methods require a foreground image host and bind results to the App document", async () => {
+ const f = await fixture();
+ const methods = ["images.recognize", "images.generate"];
+ for (const method of methods) {
+  await assert.rejects(f.cove.images[method.split(".")[1]]({prompt:"A boat"}), /local image tools/);
+ }
+ await f.emit({type:"host-context", value:{surface:"page", methods}});
+ for (const method of methods) {
+  const result = f.cove.images[method.split(".")[1]]({prompt:"A boat"});
+  const request = f.sent.at(-1);
+  assert.equal(request.method, method);
+  assert.equal(request.documentId, f.sent[0].documentId);
+  assert.deepEqual(Object.keys(request.params), ["prompt"]);
+  await f.emit({type:"response", id:request.id, value:null});
+  assert.equal(await result, null);
+ }
+});

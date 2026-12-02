@@ -67,7 +67,10 @@ A text, code, or text-based PDF file, or an explicitly retrieved public webpage 
 _Avoid_: Provider upload, Knowledge base
 
 **Screen Capture**:
-A PNG image attached to Chat is sent as image input to supported models. For a screen capture, the Quick Panel imports its on-device OCR as editable user text alongside the image. See [screen captures](docs/adr/0078-import-screen-regions-into-quick-panel.md).
+A PNG image attached to Chat is sent as image input to supported models, including installed local vision models. For a screen capture, the Quick Panel imports its on-device OCR as editable user text alongside the image. See [screen captures](docs/adr/0078-import-screen-regions-into-quick-panel.md).
+
+**Local Image Generation**:
+An explicitly invoked on-device tool that turns a text description into a downloadable PNG. Its preview belongs to the open dialog. Installed Mini Apps can receive a user-approved generated PNG or a user-approved answer about a selected PNG through separate image permissions. Local vision chat uses image attachments within ordinary Generations. See [local image generation and vision](docs/adr/0080-add-local-image-generation-and-vision.md).
 
 **Project**:
 A local grouping of Conversations with shared Project Instructions, editable Project Background, and fixed Project Sources. Project membership controls future context selection, not access permissions in this single-user application. See [ADR-0045](docs/adr/0045-add-projects-and-independent-context-snapshots.md).
@@ -167,7 +170,7 @@ _Avoid_: Mutated original conversation, newly verified copied answer
 A separate locally saved conversation created by editing a saved user turn. Its inherited history copies that turn's immutable Selected Answer context and source snapshots; the new prompt uses current generation settings. Deleting the source does not remove the branch's copies.
 _Avoid_: Edited original history, regenerated evidence
 
-Local speech is a managed processing capability, separate from chat Providers. Five pinned speech bundles can be installed in Discover and configured in On this Mac > Speech. Chat resolves saved assistant text and completed Debate participant bodies for bounded, session-owned local WAV jobs; persistence owns speech preferences (schema 27), bundle files, and temporary audio. Debate read aloud is opt-in and follows new turns sequentially without controlling generation. See [ADR 0055](docs/adr/0055-add-managed-local-speech-and-answer-reading.md), [ADR 0056](docs/adr/0056-read-debate-turns-with-local-speech.md), and [Local speech](docs/local-speech.md).
+Local speech is a managed processing capability, separate from chat Providers. Six pinned speech bundles can be installed in Discover and configured in On this Mac > Speech. Chat resolves saved assistant text and completed Debate participant bodies for bounded, session-owned local WAV jobs; persistence owns speech preferences (schema 27), bundle files, and temporary audio. Debate read aloud is opt-in and follows new turns sequentially without controlling generation. See [ADR 0055](docs/adr/0055-add-managed-local-speech-and-answer-reading.md), [ADR 0056](docs/adr/0056-read-debate-turns-with-local-speech.md), and [Local speech](docs/local-speech.md).
 
 **Mini App Package**:
 A folder or ZIP-based `.coveapp` containing a manifest, HTML/CSS/JavaScript and

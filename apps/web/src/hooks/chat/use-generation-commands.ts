@@ -124,7 +124,7 @@ export function useGenerationCommands({
   const { loadBatch: getGenerationBatch } = useGenerationCache();
   function imageTargetWarning(targets: ActiveModelSet) {
     if (attachmentDraft.hasImage && !targetsAllowImages(targets, providerProfiles, catalogs)) {
-      return "Choose an OpenAI-compatible model that accepts images, or remove the image to send only the text.";
+      return "Choose a model that accepts images, or remove the image to send only the text.";
     }
   }
 

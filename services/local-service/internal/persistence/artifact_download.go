@@ -17,7 +17,7 @@ type ArtifactFetch func(offset int64) (io.ReadCloser, bool, error)
 // downloadArtifact retains interrupted bytes, but never publishes an unverified file.
 // Explicit cancellation discards the partial file; network failures and timeouts can resume.
 func downloadArtifact(ctx context.Context, directory, digest string, size int64, fetch ArtifactFetch, progress func(int64)) (string, error) {
-	if !modelDigest.MatchString(digest) || size <= 0 || size > 1<<30 {
+	if !modelDigest.MatchString(digest) || size <= 0 || size > 2<<30 {
 		return "", errModelIdentity
 	}
 	// Cancellation must also clear bytes retained by an earlier failed attempt.

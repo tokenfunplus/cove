@@ -59,15 +59,35 @@ type Request struct {
 	PreserveOtherReadings bool
 }
 
+// Kana disambiguates Japanese even when the passage starts with shared kanji.
+// An explicitly selected Japanese voice also covers kanji-only names or titles.
+func readingLanguage(text, selected string) string {
+	if strings.ContainsFunc(text, func(r rune) bool {
+		return unicode.In(r, unicode.Hiragana, unicode.Katakana)
+	}) {
+		return "ja"
+	}
+	if strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+		if selected == JapaneseModelID {
+			return "ja"
+		}
+		return "zh"
+	}
+	return "en"
+}
+
 func (manager *Manager) choose(settings persistence.SpeechSettings, language, override string) (Model, error) {
 	id := override
 	if id == "" && settings.Mode == "manual" {
 		id = settings.ModelID
 	}
 	if id == "" {
-		if language == "zh" {
+		switch language {
+		case "ja":
+			id = JapaneseModelID
+		case "zh":
 			id = settings.ChineseModelID
-		} else {
+		default:
 			id = settings.EnglishModelID
 		}
 	}
@@ -77,7 +97,7 @@ func (manager *Manager) choose(settings persistence.SpeechSettings, language, ov
 			return Model{}, err
 		}
 		if !model.Supports(language) {
-			return Model{}, errors.New("This model does not read Chinese. Choose a Chinese speech model in Settings.")
+			return Model{}, errors.New("Choose a speech model that supports the language of this passage.")
 		}
 		if !manager.files.Installed(model.Bundle()) {
 			return Model{}, &ModelRequiredError{Language: language, ModelID: id}
@@ -125,13 +145,11 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 	if err != nil {
 		return JobStatus{}, err
 	}
-	language := "en"
-	for _, letter := range text {
-		if unicode.Is(unicode.Han, letter) {
-			language = "zh"
-			break
-		}
+	selected := input.ModelID
+	if selected == "" && settings.Mode == "manual" {
+		selected = settings.ModelID
 	}
+	language := readingLanguage(text, selected)
 	var model Model
 	var voice Voice
 	var profile persistence.SpeechProfile

@@ -1095,5 +1095,142 @@
       "model.safetensors",
       "tokenizer.model"
     ]
+  },
+  {
+    "id": "supertonic-3-ja",
+    "name": "Supertonic 3 \u00b7 Japanese",
+    "role": "tts",
+    "revision": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "sha256": "56aa9577f227711bdec66a272167a5a78c96308e14f21efc33d5a9596894652e",
+    "bytes": 398877845,
+    "source_url": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/duration_predictor.onnx",
+    "filename": "vector_estimator.onnx",
+    "engine": "supertonic",
+    "languages": [
+      "ja"
+    ],
+    "voices": [
+      {
+        "id": "F1",
+        "name": "F1",
+        "speaker": 0,
+        "language": "ja"
+      },
+      {
+        "id": "F2",
+        "name": "F2",
+        "speaker": 1,
+        "language": "ja"
+      },
+      {
+        "id": "F3",
+        "name": "F3",
+        "speaker": 2,
+        "language": "ja"
+      },
+      {
+        "id": "F4",
+        "name": "F4",
+        "speaker": 3,
+        "language": "ja"
+      },
+      {
+        "id": "F5",
+        "name": "F5",
+        "speaker": 4,
+        "language": "ja"
+      },
+      {
+        "id": "M1",
+        "name": "M1",
+        "speaker": 5,
+        "language": "ja"
+      },
+      {
+        "id": "M2",
+        "name": "M2",
+        "speaker": 6,
+        "language": "ja"
+      },
+      {
+        "id": "M3",
+        "name": "M3",
+        "speaker": 7,
+        "language": "ja"
+      },
+      {
+        "id": "M4",
+        "name": "M4",
+        "speaker": 8,
+        "language": "ja"
+      },
+      {
+        "id": "M5",
+        "name": "M5",
+        "speaker": 9,
+        "language": "ja"
+      }
+    ],
+    "default_voice": "F1",
+    "artifacts": [
+      {
+        "filename": "duration_predictor.onnx",
+        "sha256": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
+        "bytes": 3700147,
+        "url": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/duration_predictor.onnx"
+      },
+      {
+        "filename": "text_encoder.onnx",
+        "sha256": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff",
+        "bytes": 36416150,
+        "url": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/text_encoder.onnx"
+      },
+      {
+        "filename": "vector_estimator.onnx",
+        "sha256": "883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c",
+        "bytes": 256534781,
+        "url": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/vector_estimator.onnx"
+      },
+      {
+        "filename": "vocoder.onnx",
+        "sha256": "085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba",
+        "bytes": 101424195,
+        "url": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/vocoder.onnx"
+      },
+      {
+        "filename": "tts.json",
+        "sha256": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09",
+        "bytes": 8253,
+        "url": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/tts.json"
+      },
+      {
+        "filename": "LICENSE",
+        "sha256": "0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f",
+        "bytes": 15007,
+        "url": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/LICENSE"
+      },
+      {
+        "filename": "unicode_indexer.bin",
+        "sha256": "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30",
+        "bytes": 262144,
+        "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/unicode_indexer.bin"
+      },
+      {
+        "filename": "voice.bin",
+        "sha256": "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8",
+        "bytes": 517168,
+        "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/voice.bin"
+      }
+    ],
+    "required": [
+      "duration_predictor.onnx",
+      "text_encoder.onnx",
+      "vector_estimator.onnx",
+      "vocoder.onnx",
+      "tts.json",
+      "LICENSE",
+      "unicode_indexer.bin",
+      "voice.bin"
+    ]
   }
 ]

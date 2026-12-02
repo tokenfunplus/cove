@@ -1,8 +1,14 @@
 # Local inference and retrieval acceptance
 
-On this Mac installs BGE Small Chinese v1.5 Q8_0 for local document search, plus five independently selectable offline chat models: Qwen2.5 0.5B Instruct Q4_K_M, Qwen3 0.6B Abliterated Q5_K_M, Qwen2.5 1.5B Instruct Q4_K_M, Qwen2.5 Coder 1.5B Instruct Q4_K_M, and text-only Gemma 3 1B IT Q4_K_M. Model downloads use pinned Hugging Face revisions and SHA-256 verification. The registry is in `services/local-service/internal/localmodels/models.go`; runtime archive integrity is pinned in `scripts/prepare-inference-runtime.mjs`. See [ADR-0048](adr/0048-add-managed-local-inference-and-document-retrieval.md), [ADR-0054](adr/0054-add-qwen3-abliterated-local-chat.md), and [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md) for lifecycle, storage, and compatibility decisions.
+On this Mac installs BGE Small Chinese v1.5 Q8_0 for local document search, plus five offline text-only chat models: Qwen2.5 0.5B Instruct Q4_K_M, Qwen3 0.6B Abliterated Q5_K_M, Qwen2.5 1.5B Instruct Q4_K_M, Qwen2.5 Coder 1.5B Instruct Q4_K_M, and text-only Gemma 3 1B IT Q4_K_M. Model downloads use pinned Hugging Face revisions and SHA-256 verification. The registry is in `services/local-service/internal/localmodels/models.go`; runtime archive integrity is pinned in `scripts/prepare-inference-runtime.mjs`. See [ADR-0048](adr/0048-add-managed-local-inference-and-document-retrieval.md), [ADR-0054](adr/0054-add-qwen3-abliterated-local-chat.md), and [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md) for lifecycle, storage, and compatibility decisions.
 
 The optional native inference runtime requires an Apple Silicon Mac running macOS 13.3 or later. `make build-service` prepares the runtime before building the service. `COVE_INFERENCE_RUNTIME` can select a developer-built helper; it is a process configuration value, never a browser setting.
+
+## Local image models
+
+SmolVLM2 500M and InternVL3 1B accept PNG attachments through the local chat provider. SD-Turbo and LCM DreamShaper v7 use a separate image worker on macOS 15 or later. For development, `make build-image-runtime` prepares that worker. The Local Service also accepts an explicit `COVE_IMAGE_RUNTIME` executable. See [local image generation and vision](adr/0080-add-local-image-generation-and-vision.md).
+
+In a disposable service on an Apple Silicon Mac on 2026-12-02, each image model generated and exported a 512 × 512 PNG through the browser. A local-only Chat submission attached the SD-Turbo image of a red apple. SmolVLM2 identified the apple and its color in English, and InternVL3 did so in Chinese. Both saved answers included the expected projector digest.
 
 ## Observed acceptance results
 

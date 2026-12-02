@@ -1,3 +1,4 @@
+import { AppSection } from "./AppSection";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { miniApps, appKeys, type CatalogEntry } from "@/api/mini-apps";
@@ -73,23 +74,16 @@ export function PackageEditor({
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
-  const Container = expanded ? "section" : "details";
+
   return (
-    <Container
+    <AppSection
       id="mini-app-agent"
       className={sectionStyle}
-      onToggle={(event) => {
-        if (event.currentTarget instanceof HTMLDetailsElement)
-          setOpen(event.currentTarget.open);
-      }}
+      expanded={expanded}
+      open={open}
+      onOpenChange={setOpen}
+      title="Agent packages"
     >
-      {expanded ? (
-        <h3 className="font-semibold">Agent packages</h3>
-      ) : (
-        <summary className="cursor-pointer font-semibold">
-          Agent packages
-        </summary>
-      )}
       <p className="text-sm">
         Edit a package from your agent, validate it and review its installation.
         Use your own publisher when changing an example. The author CLI supplies
@@ -193,6 +187,6 @@ export function PackageEditor({
           catalog.error
         }
       />
-    </Container>
+    </AppSection>
   );
 }

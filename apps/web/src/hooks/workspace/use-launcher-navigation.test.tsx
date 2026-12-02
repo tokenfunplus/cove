@@ -87,3 +87,11 @@ test("a continued conversation opens once after authorization", () => {
   expect(onNewChat).not.toHaveBeenCalled();
   expect(onOpenSettings).not.toHaveBeenCalled();
 });
+
+test.each([["vision", "vision"], ["image-generation", "image_generation"]])("opens the filtered %s model catalog once", (hash, purpose) => {
+  window.history.replaceState(null, "", "/#discover-" + hash);
+  const onDiscoverModels = vi.fn();
+  renderHook(() => useLauncherNavigation({connection: "ready", onNewChat: vi.fn(), onOpenSettings: vi.fn(), onDiscoverModels}));
+  expect(onDiscoverModels).toHaveBeenCalledExactlyOnceWith(purpose);
+  expect(window.location.hash).toBe("");
+});

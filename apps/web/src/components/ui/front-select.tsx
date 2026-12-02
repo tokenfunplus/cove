@@ -60,6 +60,7 @@ export function FrontSelect({
   id,
   label,
   ariaLabel,
+  "aria-describedby": describedBy,
   placeholder = "-",
   options,
   value,
@@ -76,6 +77,7 @@ export function FrontSelect({
   id?: string;
   label?: ReactNode;
   ariaLabel?: string;
+  "aria-describedby"?: string;
   placeholder?: ReactNode;
   options: readonly FrontSelectOption[];
   value: string;
@@ -132,7 +134,8 @@ export function FrontSelect({
             <ComboboxInput
               as={Input}
               id={triggerId}
-              aria-label={ariaLabel}
+              aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)}
+              aria-describedby={describedBy}
               autoComplete="off"
               spellCheck={false}
               className={cn(
@@ -249,7 +252,9 @@ export function FrontSelect({
         ) : null}
         <SelectTrigger
           id={triggerId}
-          aria-label={ariaLabel}
+          data-value={value}
+          aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)}
+          aria-describedby={describedBy}
           className={cn(primitivesStyles.fieldSelect_trigger, className)}
         >
           <SelectValue placeholder={placeholder}>
@@ -260,7 +265,7 @@ export function FrontSelect({
         </SelectTrigger>
         <SelectContent
           className={cn(
-            "z-[100] max-h-[min(360px,50dvh)] max-w-[calc(100vw-28px)]",
+            "z-[140] max-h-[min(360px,50dvh)] max-w-[calc(100vw-28px)]",
             panelClassName,
           )}
         >
@@ -268,6 +273,7 @@ export function FrontSelect({
             <SelectItem
               className={optionClassName}
               key={option.value}
+              data-value={option.value}
               value={encodeValue(option.value)}
               disabled={option.disabled}
             >

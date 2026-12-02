@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Images</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0 auto; max-width: 42rem; padding: clamp(1rem,4vw,3rem); color: var(--cove-text,#253329); background: var(--cove-bg,#f8f9f6); font: 1rem/1.5 var(--cove-font,system-ui) }
+  h1 { font: 2.6rem/1.1 Georgia,serif; margin: 0 0 1.25rem }
+  section { padding: 1rem 0; border-top: 1px solid var(--cove-border,#c3ccbd) }
+  label { display: block; font-weight: 600 }
+  textarea { display: block; margin: .5rem 0; padding: .7rem; width: 100%; font: inherit; color: inherit; background: var(--cove-surface,white); border: 1px solid var(--cove-border,#a8b3aa); border-radius: .5rem }
+  button { font: inherit; padding: .45rem .9rem; color: white; background: #386048; border: 0; border-radius: .5rem; cursor: pointer }
+  button:disabled { opacity: .55 }
+  output { display: block; white-space: pre-wrap; margin-top: .75rem }
+  img { display: block; max-width: 100%; height: auto; margin-top: 1rem; border-radius: .5rem }
+  [hidden] { display: none }
+</style>
+<h1>Local Images</h1>
+<section>
+  <label for="question">Question about a PNG</label>
+  <textarea id="question" rows="2" maxlength="1000">What can you see in this image?</textarea>
+  <button id="recognize" disabled>Choose a PNG</button>
+  <output id="answer"></output>
+</section>
+<section>
+  <label for="prompt">Image description</label>
+  <textarea id="prompt" rows="2" maxlength="1000">A watercolor of an orange sailboat on a calm blue lake</textarea>
+  <button id="generate" disabled>Create an image</button>
+  <output id="status"></output>
+  <img id="image" hidden width="512" height="512" alt="">
+</section>
+<script src="/cove-sdk.js"></script>
+<script type="module">
+  const byId = id => document.getElementById(id);
+  await cove.ready;
+  function bind(method, field, output, handle) {
+    const button = byId(method);
+    const message = byId(output);
+    if (!cove.supports?.("images." + method)) {
+      message.textContent = "Open this App in a Cove build with local image tools.";
+      return;
+    }
+    button.disabled = false;
+    button.onclick = async () => {
+      button.disabled = true;
+      message.textContent = "";
+      try { await handle({prompt: byId(field).value}); }
+      catch (error) { message.textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+  }
+  bind("recognize", "question", "answer", async options => {
+    const answer = await cove.images.recognize(options);
+    if (answer) byId("answer").textContent = answer.text;
+  });
+  bind("generate", "prompt", "status", async options => {
+    const image = await cove.images.generate(options);
+    if (image) {
+      byId("image").src = image.dataUrl;
+      byId("image").alt = options.prompt;
+      byId("image").hidden = false;
+    }
+  });
+</script>
+</html>

@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -82,7 +83,7 @@ func (files ModelBundles) Installed(bundle ModelBundle) bool {
 }
 func (files ModelBundles) Verify(ctx context.Context, bundle ModelBundle) error {
 	if !files.Installed(bundle) {
-		return errors.New("Download and install this speech model first.")
+		return errors.New("Download and install this model first.")
 	}
 	marker, err := os.ReadFile(filepath.Join(files.Path(bundle), ".installed.json"))
 	if err != nil {
@@ -92,13 +93,16 @@ func (files ModelBundles) Verify(ctx context.Context, bundle ModelBundle) error 
 	if err = json.Unmarshal(marker, &state); err != nil {
 		return err
 	}
+	if bundle.ArchiveRoot == "" && len(bundle.Generated) == 0 && !slices.Equal(state.Files, bundle.Artifacts) {
+		return errors.New("The model files do not match the installation manifest.")
+	}
 	for _, item := range state.Files {
 		if !safeBundlePath(item.Filename) || !bundleHash.MatchString(item.SHA256) || item.Bytes < 0 || item.Bytes > 1<<30 {
-			return errors.New("The speech model manifest is invalid.")
+			return errors.New("The model manifest is invalid.")
 		}
 		file, err := os.Open(filepath.Join(files.Path(bundle), item.Filename))
 		if err != nil {
-			return errors.New("The speech model is incomplete. Remove it and download again.")
+			return errors.New("The model is incomplete. Remove it and download again.")
 		}
 		hash := sha256.New()
 		n, err := io.Copy(hash, &contextReader{ctx: ctx, reader: io.LimitReader(file, item.Bytes+1)})
@@ -107,7 +111,7 @@ func (files ModelBundles) Verify(ctx context.Context, bundle ModelBundle) error 
 			return err
 		}
 		if n != item.Bytes || hex.EncodeToString(hash.Sum(nil)) != item.SHA256 {
-			return errors.New("The speech model failed its integrity check. Remove it and download again.")
+			return errors.New("The model failed its integrity check. Remove it and download again.")
 		}
 	}
 	for name, expected := range bundle.Generated {
@@ -197,7 +201,7 @@ func (files ModelBundles) Install(ctx context.Context, bundle ModelBundle, fetch
 			return closeErr
 		}
 		if total != asset.Bytes || hex.EncodeToString(hash.Sum(nil)) != asset.SHA256 {
-			return errors.New("The speech model download failed its size or SHA-256 check.")
+			return errors.New("The model download failed its size or SHA-256 check.")
 		}
 		downloaded += total
 		if bundle.ArchiveRoot != "" {
@@ -231,7 +235,7 @@ func (files ModelBundles) Install(ctx context.Context, bundle ModelBundle, fetch
 		}
 		info, err := os.Stat(filepath.Join(stage, name))
 		if err != nil || !info.Mode().IsRegular() {
-			return fmt.Errorf("The speech package is missing a required file: %s", name)
+			return fmt.Errorf("The model package is missing a required file: %s", name)
 		}
 	}
 	if err := ctx.Err(); err != nil {

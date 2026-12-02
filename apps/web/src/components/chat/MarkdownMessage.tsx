@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/chat/CodeBlock";
 import { messagesStyles } from "@/styles/messages";
@@ -191,9 +192,9 @@ function renderInline(
       const href = safeMarkdownHref(match[4]);
       nodes.push(
         href ? (
-          <a href={href} key={key} rel="noreferrer" target="_blank">
+          <TextLink href={href} key={key} rel="noreferrer" target="_blank">
             {renderText(match[3])}
-          </a>
+          </TextLink>
         ) : (
           <span key={key}>{renderText(match[3])}</span>
         ),

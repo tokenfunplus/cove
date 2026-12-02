@@ -84,7 +84,7 @@ export const interactiveStyles = {
   gaugeFill:
     "transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none",
   progress:
-    "h-3 w-full appearance-none overflow-hidden rounded-full border-0 bg-primary/10 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-primary/10 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-500 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary data-[over=true]:[&::-webkit-progress-value]:bg-destructive data-[over=true]:[&::-moz-progress-bar]:bg-destructive",
+    "h-3 bg-primary/10 data-[over=true]:[&>[data-slot=progress-indicator]]:bg-destructive",
   editor:
     "grid min-w-0 gap-3 rounded-2xl border border-primary/15 bg-accent/30 p-5 transition-[border-color,box-shadow] duration-200 focus-within:border-primary/60 focus-within:shadow-panel",
   preview:

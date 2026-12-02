@@ -1,3 +1,4 @@
+import { Progress } from "@/components/ui/progress";
 import "./study-book.css";
 import { StudyDialog } from "./StudyDialog";
 import { BookOpen, Check, ArrowRight } from "lucide-react";
@@ -97,8 +98,8 @@ export function AppPractice({
             : "Practice complete"}
         </h3>
       </div>
-      <progress
-        className="study-progress"
+      <Progress
+        className="h-1.5"
         aria-label="Session progress"
         value={index}
         max={Math.max(records.length, 1)}

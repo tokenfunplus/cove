@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
 import { useEffect, useState } from "react";
@@ -11,9 +12,9 @@ import { localModelsStyles as styles } from "@/styles/local-models";
 import { LocalDocumentsDialog } from "./LocalDocumentsDialog";
 import { LocalModelDiscoveryCard } from "./LocalModelDiscoveryCard";
 
-const languages = ["all", "zh", "en", "multilingual", "independent"] as const;
+const languages = ["all", "zh", "en", "ja", "multilingual", "independent"] as const;
 const availabilities = ["all", "ready", "explore"] as const;
-const sizes = [[10, copy.sizes.tiny], [50, copy.sizes.small], [100, copy.sizes.medium], [250, copy.sizes.large], [500, copy.sizes.compact], [1000, copy.sizes.larger], [localModelCatalogMaxWeightMB, copy.sizes.all]] as const;
+const sizes = [[10, copy.sizes.tiny], [50, copy.sizes.small], [100, copy.sizes.medium], [250, copy.sizes.large], [500, copy.sizes.compact], [1000, copy.sizes.larger], [1500, copy.sizes.largeChat], [localModelCatalogMaxWeightMB, copy.sizes.all]] as const;
 const initialFilters = { query: "", purpose: "all" as LocalModelPurpose | "all", language: "all" as LocalModelLanguage | "all", availability: "all" as LocalModelAvailability | "all", maxWeightMB: localModelCatalogMaxWeightMB };
 const pageSize = 6;
 
@@ -97,7 +98,7 @@ export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, o
       {!models.length && <div className={styles.empty}><Search className="mx-auto size-6 text-muted-foreground" aria-hidden="true" /><h4>{copy.empty}</h4><p>{copy.emptyHint}</p><Button variant="outline" onClick={() => reset()}>{copy.reset}</Button></div>}
       <Disclosure className={styles.sources}>
         <DisclosureTrigger>{copy.sourcesTitle}</DisclosureTrigger><DisclosureContent>
-        <p>{copy.sourcesDescription}</p><p>{copy.alternativeSource} <a href="https://modelscope.cn/models" target="_blank" rel="noopener noreferrer">{copy.sourceLink}</a></p>
+        <p>{copy.sourcesDescription}</p><p>{copy.alternativeSource} <TextLink href="https://modelscope.cn/models" target="_blank" rel="noopener noreferrer">{copy.sourceLink}</TextLink></p>
         <p>{copy.sizeNotice}</p><p>{copy.privacyNotice}</p>
         <p>{copy.reviewed}: <time dateTime={localModelCatalogReviewed}>{localModelCatalogReviewed}</time>. Performance varies by task, context, and hardware. Explore-only entries have not been tested in Cove.</p>
       </DisclosureContent></Disclosure>

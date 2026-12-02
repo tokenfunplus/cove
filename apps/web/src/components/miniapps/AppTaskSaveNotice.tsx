@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { useEffect, useState } from "react";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -145,7 +146,7 @@ export function AppTaskSaveBlockedNotice({
         : "An app result is waiting to be saved. "}
       Open Activity to retry saving or discard the unsaved output before
       starting another app task.{" "}
-      <a
+      <TextLink
         className="font-medium text-primary underline underline-offset-4"
         href="/apps?section=activity"
         onClick={(event) => {
@@ -162,7 +163,7 @@ export function AppTaskSaveBlockedNotice({
         }}
       >
         Open Activity
-      </a>
+      </TextLink>
     </p>
   );
 }

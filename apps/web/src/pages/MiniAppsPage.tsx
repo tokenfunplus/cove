@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/ui/text-link";
 import { BrowserAppsPage } from "@/components/browserapps/BrowserAppsPage";
 import { useQuery } from "@tanstack/react-query";
 import { browserApps } from "@/api/browser-apps";
@@ -133,7 +134,7 @@ function LegacyMiniAppsPage({
           <div className="flex items-center gap-1 sm:gap-3">
             <WorkspaceSearch navigate={(path) => navigate(path)} />
             <Button asChild size="sm" variant="ghost" className="!text-xs">
-              <a
+              <TextLink
                 href="/"
                 onClick={(e) => {
                   if (
@@ -150,7 +151,7 @@ function LegacyMiniAppsPage({
               >
                 <ArrowLeft className="hidden sm:block" />
                 Cove Chat
-              </a>
+              </TextLink>
             </Button>
           </div>
         </header>
@@ -166,9 +167,9 @@ function LegacyMiniAppsPage({
                 Reopen this page from the Cove Launcher to start a browser
                 session.{" "}
                 {resume && (
-                  <a href={resume} className="underline">
+                  <TextLink href={resume} className="underline">
                     Open in Cove
-                  </a>
+                  </TextLink>
                 )}
               </p>
             )}
@@ -210,7 +211,7 @@ export default function MiniAppsPage(props: {
   if (!session.isSuccess) return <main>
     {session.isPending ? <p role="status">Connecting to Cove…</p> : <>
       <ErrorMessage error={session.error} />
-      <p>Reopen this page from the Cove Launcher to start a browser session. <a href={recoveryDestination(address)} className="underline">Open in Cove</a></p>
+      <p>Reopen this page from the Cove Launcher to start a browser session. <TextLink href={recoveryDestination(address)} className="underline">Open in Cove</TextLink></p>
     </>}
   </main>;
   if (runtime.data?.enabled) return <BrowserAppsPage {...props} />;
@@ -220,10 +221,10 @@ export default function MiniAppsPage(props: {
       <main>
         <p>Apps could not load. Your installed apps have not changed.</p>
         <ErrorMessage error={runtime.error} />
-        <a href="/" className="underline" onClick={(event) => {
+        <TextLink href="/" className="underline" onClick={(event) => {
           if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
           event.preventDefault(); navigate("/");
-        }}>Cove Chat</a>
+        }}>Cove Chat</TextLink>
         <Button onClick={() => void runtime.refetch()}>Try again</Button>
       </main>
     );

@@ -1,3 +1,4 @@
+import { chooseFrontOption } from "./controls.mjs";
 import assert from "node:assert/strict";
 
 export async function runMiniAppDialogs({ packageFixtures, installPackageFixture, api, cdp, evaluate, until, click, fill, loadPage, origin, profile, requests, snapshot }) {
@@ -103,13 +104,10 @@ export async function runMiniAppDialogs({ packageFixtures, installPackageFixture
     await discardFrom("app", "mini-app-picker-discard-confirmation");
     await evaluate("window.__miniDialogFixture.blocked = true");
     await fill('[aria-label="Model task"] fieldset textarea, section[aria-label="Generate practice questions"] textarea', "A local recovery fixture");
-    await evaluate(`Array.from(document.querySelectorAll('[aria-label="Model task"] label')).find(element => element.textContent.trim() === 'Only on this Mac').querySelector('input').setAttribute('data-dialog-test-local', '')`);
+    await evaluate(`Array.from(document.querySelectorAll('[aria-label="Model task"] label')).find(element => element.textContent.trim() === 'Only on this Mac').querySelector('[role=checkbox]').setAttribute('data-dialog-test-local', '')`);
     await click("[data-dialog-test-local]");
-    for (const value of [profile.id, "model-one"]) {
-      const picker = `Array.from(document.querySelectorAll('[aria-label="Model task"] select')).find(element => Array.from(element.options).some(option => option.value === ${JSON.stringify(value)}))`;
-      await until(`!!(${picker})`);
-      await evaluate(`{ const select = ${picker}; select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change', { bubbles: true })); }`);
-    }
+    await chooseFrontOption(click, "Model provider", profile.id, '[aria-label="Model task"]');
+    await chooseFrontOption(click, "Model", "model-one", '[aria-label="Model task"]');
     const before = requests.length;
     await button("Start model task");
     await until("!!Array.from(document.querySelectorAll('a')).find(element => element.textContent.trim() === 'Open Activity')");

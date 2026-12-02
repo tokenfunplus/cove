@@ -127,8 +127,9 @@ MACOSX_DEPLOYMENT_TARGET="$cove_minimum" \
   mkdir -p "$cove_author_kit/examples"
   MACOSX_DEPLOYMENT_TARGET="$cove_minimum" "$cove_root/scripts/go" build -C "$cove_root/services/local-service" -o "$cove_app/Contents/MacOS/coveapp" ./cmd/coveapp
   cp -R "$cove_root/docs/browser-app-starter" "$cove_author_kit/examples/starter"
-  cp "$cove_root/docs/browser-app-manifest.schema.json" "$cove_author_kit/"
-  sed -e 's#](browser-app-starter/#](examples/starter/#g' \
+  cp -R "$cove_root/docs/browser-app-examples/local-images" "$cove_author_kit/examples/local-images"
+  cp "$cove_root/docs/browser-app-manifest.schema.json" "$cove_root/docs/cove-sdk.d.ts" "$cove_author_kit/"
+  sed -e 's#](browser-app-starter/#](examples/starter/#g' -e 's#browser-app-examples/local-images#examples/local-images#g' -e 's#docs/examples/local-images#examples/local-images#g' \
       "$cove_root/docs/browser-app-authoring.md" > "$cove_author_kit/authoring.md"
   cd "$cove_root/apps/macos"
   swift build -c release --product CoveLauncherApp
@@ -147,6 +148,9 @@ node "$cove_root/scripts/prepare-inference-runtime.mjs"
 mkdir -p "$cove_app/Contents/Resources/inference"
 cp "$cove_root/.artifacts/inference/llama-server" "$cove_root/.artifacts/inference/LICENSE" "$cove_app/Contents/Resources/inference/"
 cp -P "$cove_root/.artifacts/inference/"*.dylib "$cove_app/Contents/Resources/inference/"
+node "$cove_root/scripts/prepare-image-runtime.mjs"
+mkdir -p "$cove_app/Contents/Resources/diffusion"
+cp "$cove_root/.artifacts/diffusion/cove-image-worker" "$cove_root/.artifacts/diffusion/libstable-diffusion.dylib" "$cove_root/.artifacts/diffusion/"*.txt "$cove_app/Contents/Resources/diffusion/"
 node "$cove_root/scripts/prepare-speech-runtime.mjs"
 mkdir -p "$cove_app/Contents/Resources/speech/kitten" "$cove_app/Contents/Resources/speech/source"
 cp "$cove_root/.artifacts/speech/cove-speech-worker" "$cove_root/.artifacts/speech/pocket-tts" "$cove_root/.artifacts/speech/"*.dylib "$cove_root/.artifacts/speech/SPEECH_NOTICES.md" "$cove_root/.artifacts/speech/runtime-version.json" "$cove_app/Contents/Resources/speech/"
@@ -201,6 +205,7 @@ if [ "$cove_release" = "1" ]; then
 fi
 if [ -n "$cove_signing_identity" ]; then
   require_command codesign
+  find "$cove_app/Contents/Resources/diffusion" -type f ! -name "*.txt" -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
   find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
   find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
   codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Resources/cove-local-service"
@@ -209,6 +214,7 @@ if [ -n "$cove_signing_identity" ]; then
   codesign --verify --deep --strict "$cove_app"
 else
   require_command codesign
+  find "$cove_app/Contents/Resources/diffusion" -type f ! -name "*.txt" -exec codesign --force --sign - --timestamp=none {} \;
   find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --sign - --timestamp=none {} \;
   find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name pocket-tts \) -exec codesign --force --sign - --timestamp=none {} \;
   codesign --force --sign - --timestamp=none \

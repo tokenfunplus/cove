@@ -78,6 +78,7 @@ See the [Beta 16 release notes](docs/releases/0.1.0-beta.16.md) for new features
 - Open Response details for timings, Provider-reported token usage, the Provider Snapshot, and verification reports; estimate cost using your own model rates.
 - Expand the reading area with Focus mode and jump between turns using timeline previews and browser-local bookmarks.
 - Pause following by scrolling upward, retain the reading position through layout changes, and return with an updated-answer count.
+- Generate a 512 × 512 PNG locally with SD-Turbo or LCM DreamShaper v7, or ask SmolVLM2 and InternVL3 about an attached picture. Install models in **Settings → On this Mac → Discover**.
 - Attach up to four files per turn, up to 4 MiB each. Supported documents supply extracted text with line or page citations. PNG images supply pixels to vision-capable models.
 - Read a public webpage from the composer, preview its extracted text, and retain cited source snapshots with their URLs and read time. Files and webpages share the four-source limit.
 - Enable per-conversation Web search through Tavily, Linkup, or Exa with per-model request budgets, saved citations and References, and verified NearAI tool requests.

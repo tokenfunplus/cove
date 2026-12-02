@@ -130,7 +130,15 @@ export const browserApps = {
   ) =>
     request<T>(base + "/instances/" + app.id + "/rpc", {
       method: "POST",
-      body: JSON.stringify(browserAppRequest(app.generation, method, params)),
+      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...(method.startsWith("images.") && {revision: app.revision}) }),
+    }),
+  recognizeImage: (app: BrowserApp, model: string, prompt: string, png: string, signal: AbortSignal) =>
+    request<{text: string}>(base + "/instances/" + app.id + "/images/recognize", {
+      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt, png_base64: png}),
+    }),
+  generateImage: (app: BrowserApp, model: string, prompt: string, signal: AbortSignal) =>
+    request<{png_base64: string}>(base + "/instances/" + app.id + "/images/generate", {
+      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt}),
     }),
   action: (
     app: BrowserApp,

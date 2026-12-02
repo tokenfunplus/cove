@@ -1,3 +1,4 @@
+import { Progress } from "@/components/ui/progress";
 import {
   ArrowDown,
   ArrowUp,
@@ -351,7 +352,7 @@ export function AllocationControl({
           </span>
         </div>
       </div>
-      <progress
+      <Progress
         aria-label={`${label} allocated`}
         max={Math.max(total, 1)}
         value={Math.max(0, Math.min(sum, total))}

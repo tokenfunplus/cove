@@ -7,6 +7,7 @@ type Dependencies = {
   connection: ConnectionState;
   onNewChat: () => Promise<void>;
   onOpenSettings: (entry: "general" | "provider") => void;
+  onDiscoverModels?: (purpose: "vision" | "image_generation") => void;
   onOpenConversation?: (id: string) => Promise<void>;
 };
 
@@ -15,6 +16,7 @@ export function useLauncherNavigation({
   onNewChat,
   onOpenSettings,
   onOpenConversation,
+  onDiscoverModels,
 }: Dependencies) {
   const active = useWorkspaceActive();
   useEffect(() => {
@@ -24,14 +26,16 @@ export function useLauncherNavigation({
       const destination = window.location.hash;
       const conversationId = destination.startsWith("#conversation=")
         ? destination.slice("#conversation=".length) : null;
-      if (destination !== "#new-chat" && destination !== "#settings" && destination !== "#provider-setup" && !isConversationId(conversationId)) return;
+      const imagePurpose = destination === "#discover-vision" ? "vision" : destination === "#discover-image-generation" ? "image_generation" : undefined;
+      if (!imagePurpose && destination !== "#new-chat" && destination !== "#settings" && destination !== "#provider-setup" && !isConversationId(conversationId)) return;
       // Consume the presentation intent before dispatch so rerenders cannot repeat it.
       window.history.replaceState(
         window.history.state,
         "",
         window.location.pathname + window.location.search,
       );
-      if (destination === "#settings") onOpenSettings("general");
+      if (imagePurpose) onDiscoverModels?.(imagePurpose);
+      else if (destination === "#settings") onOpenSettings("general");
       else if (destination === "#provider-setup") onOpenSettings("provider");
       else if (destination === "#new-chat") void onNewChat();
       else if (conversationId) void onOpenConversation?.(conversationId);
@@ -43,5 +47,5 @@ export function useLauncherNavigation({
       window.removeEventListener("hashchange", navigate);
       window.removeEventListener("popstate", navigate);
     };
-  }, [active, connection, onNewChat, onOpenSettings, onOpenConversation]);
+  }, [active, connection, onNewChat, onOpenSettings, onOpenConversation, onDiscoverModels]);
 }

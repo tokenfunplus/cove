@@ -1,0 +1,70 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+)
+
+type imageReviewChat struct {
+	fakeChat
+	generate func() ([]byte, error)
+}
+
+func (s *imageReviewChat) GenerateLocalImage(context.Context, string, string) ([]byte, error) {
+	return s.generate()
+}
+
+func (s *imageReviewChat) RecognizeLocalImage(context.Context, string, string, []byte) (string, error) {
+	panic("recognition must be denied before inference")
+}
+
+func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	rt := appruntime.New(store, nil, nil, nil)
+	raw, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "images", Name: "Images", Version: "1.0.0", Entry: "index.html", Capabilities: []string{"images.generate", "images.recognize"}})
+	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Images</title>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := rt.Preview("test", pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := rt.Install(context.Background(), "test", preview.ID, "", "Images", []string{"images.generate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &imageReviewChat{}
+	s := &Server{browserAppsRuntime: rt, chat: host}
+	call := func(op string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{"generation": app.Generation, "revision": app.Revision, "model": "sd-turbo", "prompt": "A boat"})
+		r := httptest.NewRequest("POST", "/", strings.NewReader(string(body)))
+		r.SetPathValue("copy", app.ID)
+		r.SetPathValue("operation", op)
+		w := httptest.NewRecorder()
+		s.browserImage(w, r)
+		return w
+	}
+	if reply := call("recognize"); reply.Code != 400 || !strings.Contains(reply.Body.String(), "allow images.recognize") {
+		t.Fatalf("recognition without grant: %d %s", reply.Code, reply.Body)
+	}
+	calls := 0
+	host.generate = func() ([]byte, error) {
+		calls++
+		_, err := rt.Configure(app.ID, app.Revision, app.Name, true, nil, false, "", "")
+		return []byte("private result"), err
+	}
+	if reply := call("generate"); calls != 1 || reply.Code != 400 || strings.Contains(reply.Body.String(), "png_base64") {
+		t.Fatalf("unexpected result after revocation: %d %s", reply.Code, reply.Body)
+	}
+}

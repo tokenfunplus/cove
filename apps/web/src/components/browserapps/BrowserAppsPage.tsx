@@ -1,3 +1,11 @@
+import { useConfirmation } from "@/components/ui/use-confirmation";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { FrontSelect } from "@/components/ui/front-select";
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { FileInput, FilePicker } from "@/components/ui/file-input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { TextLink } from "@/components/ui/text-link";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppIcon } from "./AppIcon";
@@ -9,7 +17,7 @@ import {
   saveAppPreferences,
   rememberApp,
 } from "@/lib/browser-app-workspace";
-import { ExternalLink, Pin, Search } from "lucide-react";
+import { ArrowLeft, ChevronRight, Ellipsis, ExternalLink, MessageSquare, Pin, Plus, Search, Settings2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   browserApps,
@@ -32,6 +40,8 @@ const capabilityLabels: Record<string, string> = {
   "chat.attach": "Add reference text to my Chat draft",
   "ai.generate": "Use Cove's selected AI model",
   "files.open": "Read a text file I choose",
+  "images.recognize": "Receive a local model’s answer about a PNG I choose",
+  "images.generate": "Request a local image and use the PNG I approve",
   "files.save": "Offer text files for me to download",
   "speech.speak": "Read text with a local device voice",
 };
@@ -65,6 +75,7 @@ export function BrowserAppsPage({
   function onThisPage() {
     return mounted.current && window.location.pathname === path;
   }
+  const [menuOpen, setMenuOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [preferences, setPreferences] = useState(readAppPreferences);
   const archive = useRef<HTMLInputElement>(null),
@@ -171,51 +182,79 @@ export function BrowserAppsPage({
     }
   }
   return (
-    <main className="browser-apps-page">
-      <header className="browser-apps-header">
-        <a
-          href="/"
-          onClick={(event) => {
+    <main className={current ? "browser-apps-page browser-apps-detail" : "browser-apps-page"}>
+      <header className="flex min-w-0 shrink-0 items-center gap-1.5 py-1.5">
+        <TextLink
+          className="inline-flex h-8 shrink-0 items-center gap-1 px-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+          href={current ? "/apps" : "/"}
+          onClick={event => {
+            if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
-            navigateWorkspace("/");
+            setSettings(false);
+            navigateWorkspace(current ? "/apps" : "/");
           }}
         >
-          ← Cove Chat
-        </a>
-        <span>YOUR LOCAL WORKSPACE</span>
-        <div>
-          <details className="browser-import-menu">
-            <summary>Import app</summary>
-            <div>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => archive.current?.click()}
-              >
-                Choose .coveapp file
+          <ArrowLeft size={14} aria-hidden="true" />{current ? "My apps" : "Cove Chat"}
+        </TextLink>
+        {current && <>
+          <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-muted-foreground/60" />
+          <h1 title={current.name} className="min-w-0 truncate text-sm font-semibold">{current.name}</h1>
+        </>}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {current && <>
+            <Button type="button" size="sm" variant="ghost" aria-label="Use in Chat" title="Use in Chat"
+              onClick={() => navigateWorkspace("/?app=" + current.id)}>
+              <MessageSquare aria-hidden="true" /><span className="max-sm:sr-only">Use in Chat</span>
+            </Button>
+            <Button type="button" size="icon-sm" variant="ghost" aria-label="App settings" title="App settings"
+              aria-pressed={settings} onClick={() => setSettings(!settings)}>
+              <Settings2 aria-hidden="true" />
+            </Button>
+          </>}
+          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+            <PopoverTrigger asChild>
+              <Button type="button" size={current ? "icon-sm" : "sm"} variant={current ? "ghost" : "outline"}
+                aria-label={current ? "More app options" : "Import app"} title={current ? "More app options" : undefined}>
+                {current ? <Ellipsis aria-hidden="true" /> : <><Plus aria-hidden="true" />Import app</>}
               </Button>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => folder.current?.click()}
-              >
-                Choose app folder
-              </Button>
-            </div>
-          </details>
+            </PopoverTrigger>
+            <PopoverContent className="grid w-56 gap-1 p-1.5">
+              {current && <>
+                <p className="border-b border-border px-2 py-1.5 text-xs text-muted-foreground">v{current.manifest.version} · Saved on this Mac</p>
+                <Button variant="ghost" size="sm" className="justify-start" onClick={() => {
+                  setMenuOpen(false);
+                  void browserApps.openTab(current).catch(e => setError(String(e)));
+                }}><ExternalLink aria-hidden="true" />Open app in new tab</Button>
+                <Button asChild variant="ghost" size="sm" className="justify-start">
+                  <TextLink href="/" onClick={event => {
+                    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    setMenuOpen(false);
+                    navigateWorkspace("/");
+                  }}>Cove Chat</TextLink>
+                </Button>
+              </>}
+              <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
+                setMenuOpen(false);
+                archive.current?.click();
+              }}>Choose .coveapp file</Button>
+              <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
+                setMenuOpen(false);
+                folder.current?.click();
+              }}>Choose app folder</Button>
+            </PopoverContent>
+          </Popover>
         </div>
       </header>
-      <input
+      <FileInput
         hidden
         ref={archive}
-        type="file"
         accept=".coveapp,.zip"
         onChange={(e) => void importFiles(e.target.files, false)}
       />
-      <input
+      <FileInput
         hidden
         ref={folder}
-        type="file"
         {...{ webkitdirectory: "" }}
         onChange={(e) => void importFiles(e.target.files, true)}
       />
@@ -232,43 +271,6 @@ export function BrowserAppsPage({
         </section>
       ) : current ? (
         <>
-          <div className="browser-app-title">
-            <div className="flex items-center gap-3">
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setCurrent(undefined);
-                  setSettings(false);
-                }}
-              >
-                ← My apps
-              </Button>
-              <h1>{current.name}</h1>
-              <small>v{current.manifest.version} · Saved on this Mac</small>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                onClick={() => navigateWorkspace("/?app=" + current.id)}
-              >
-                Use in Chat
-              </Button>
-              <Button
-                variant="ghost"
-                aria-label="Open app in new tab"
-                onClick={() =>
-                  void browserApps
-                    .openTab(current)
-                    .catch((e) => setError(String(e)))
-                }
-              >
-                <ExternalLink />
-              </Button>
-              <Button variant="outline" onClick={() => setSettings(!settings)}>
-                App settings
-              </Button>
-            </div>
-          </div>
           {settings ? (
             <AppSettings
               key={current.id + ":" + current.revision}
@@ -286,12 +288,6 @@ export function BrowserAppsPage({
                 await reload();
               }}
               recover={async () => {
-                if (
-                  !window.confirm(
-                    "Restore the previous app version and its pre-update data? Current data will be retained as a recovery file.",
-                  )
-                )
-                  return;
                 try {
                   await browserApps.recover(current);
                   await reload();
@@ -302,12 +298,6 @@ export function BrowserAppsPage({
                 }
               }}
               remove={async () => {
-                if (
-                  !window.confirm(
-                    "Delete this app copy, its local database and backups? Export your data first.",
-                  )
-                )
-                  return;
                 try {
                   await browserApps.remove(current);
                   setCurrent(undefined);
@@ -332,22 +322,21 @@ export function BrowserAppsPage({
         <>
           <section className="browser-apps-library-header">
             <div>
-              <p className="browser-eyebrow">YOUR LOCAL WORKSPACE</p>
               <h1>My apps</h1>
               <p>Open a workspace, or use it beside your conversation.</p>
             </div>
-            <a
+            <TextLink
               href="https://www.hicove.io/build"
               target="_blank"
               rel="noreferrer"
             >
               Build your first app ↗
-            </a>
+            </TextLink>
           </section>
           {!!apps.data?.apps.length && (
             <label className="browser-app-search">
               <Search size={17} aria-hidden="true" />
-              <input
+              <Input
                 type="search"
                 aria-label="Find an installed app"
                 placeholder="Find an app…"
@@ -372,7 +361,7 @@ export function BrowserAppsPage({
                     <Pin />
                   </Button>
                 </div>
-                <a
+                <TextLink
                   className="browser-app-open"
                   href={appPath(app.id)}
                   onClick={(event) => {
@@ -390,7 +379,7 @@ export function BrowserAppsPage({
                   }}
                 >
                   <h2>{app.name}</h2>
-                </a>
+                </TextLink>
                 <p>
                   {app.manifest.description ?? "Your personal app workspace."}
                 </p>
@@ -473,35 +462,29 @@ export function BrowserAppsPage({
               an app from freezing a tab.
             </p>
             {preview.matches.length > 0 && (
-              <label>
-                Where to install
-                <select
-                  value={target}
-                  onChange={(e) => {
-                    setTarget(e.target.value);
-                    setGrants(
-                      preview.matches
-                        .find((row) => row.id === e.target.value)
-                        ?.grants.filter((grant) =>
-                          preview.manifest.capabilities.includes(grant),
-                        ) ?? [],
-                    );
-                  }}
-                >
-                  {preview.matches.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      Update {row.name}: {row.manifest.version} →{" "}
-                      {preview.manifest.version}
-                    </option>
-                  ))}
-                  <option value="">Create another copy</option>
-                </select>
-              </label>
+              <FrontSelect
+                label="Where to install"
+                value={target}
+                onValueChange={(next) => {
+                  setTarget(next);
+                  setGrants(
+                    preview.matches
+                      .find((row) => row.id === next)
+                      ?.grants.filter((grant) =>
+                        preview.manifest.capabilities.includes(grant),
+                      ) ?? [],
+                  );
+                }}
+                options={[
+                  ...preview.matches.map(row => ({ value: row.id, label: `Update ${row.name}: ${row.manifest.version} → ${preview.manifest.version}` })),
+                  { value: "", label: "Create another copy" },
+                ]}
+              />
             )}
             {!target && (
               <label>
                 App copy name
-                <input
+                <Input
                   maxLength={120}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -515,12 +498,11 @@ export function BrowserAppsPage({
             </p>
             {preview.manifest.capabilities.map((grant) => (
               <label key={grant} className="browser-grant">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={grants.includes(grant)}
-                  onChange={(e) =>
+                  onCheckedChange={(state) =>
                     setGrants(
-                      e.target.checked
+                      state === true
                         ? [...grants, grant]
                         : grants.filter((item) => item !== grant),
                     )
@@ -568,6 +550,7 @@ function AppSettings({
   restored: () => Promise<void>;
   download: (kind: "package" | "database") => void;
 }) {
+  const { ask, dialog } = useConfirmation();
   const [value, setValue] = useState(app);
   const profiles = useQuery({
     queryKey: ["browser-app-providers"],
@@ -612,32 +595,31 @@ function AppSettings({
   }
   return (
     <section className="browser-app-settings">
+      {dialog}
       <h2>App settings</h2>
       <label>
         Name
-        <input
+        <Input
           maxLength={120}
           value={value.name}
           onChange={(e) => setValue({ ...value, name: e.target.value })}
         />
       </label>
       <label className="browser-grant">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={value.enabled}
-          onChange={(e) => setValue({ ...value, enabled: e.target.checked })}
+          onCheckedChange={(state) => setValue({ ...value, enabled: state === true })}
         />
         Enable this app
       </label>
       {app.manifest.capabilities.map((grant) => (
         <label key={grant} className="browser-grant">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={value.grants.includes(grant)}
-            onChange={(e) =>
+            onCheckedChange={(state) =>
               setValue({
                 ...value,
-                grants: e.target.checked
+                grants: state === true
                   ? [...value.grants, grant]
                   : value.grants.filter((item) => item !== grant),
               })
@@ -648,42 +630,31 @@ function AppSettings({
       ))}
       {value.grants.includes("ai.generate") && (
         <>
-          <label>
-            Model provider
-            <select
-              value={value.providerId ?? ""}
-              onChange={(e) =>
-                setValue({ ...value, providerId: e.target.value, modelId: "" })
-              }
-            >
-              <option value="">Choose a provider</option>
-              {(profiles.data ?? []).map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name} · {profile.endpoint}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Model
-            <select
-              value={value.modelId ?? ""}
-              onChange={(e) => setValue({ ...value, modelId: e.target.value })}
-            >
-              <option value="">Choose a model</option>
-              {models.data?.models?.map((model) => (
-                <option key={model} value={model}>
-                  {model}
-                </option>
-              ))}
-            </select>
-          </label>
+          <FrontSelect
+            label="Model provider"
+            value={value.providerId ?? ""}
+            onValueChange={(next) =>
+              setValue({ ...value, providerId: next, modelId: "" })
+            }
+            options={[
+              { value: "", label: "Choose a provider" },
+              ...(profiles.data ?? []).map(profile => ({ value: profile.id, label: `${profile.name} · ${profile.endpoint}` })),
+            ]}
+          />
+          <FrontSelect
+            label="Model"
+            value={value.modelId ?? ""}
+            onValueChange={(next) => setValue({ ...value, modelId: next })}
+            options={[
+              { value: "", label: "Choose a model" },
+              ...(models.data?.models ?? []).map(model => ({ value: model, label: model })),
+            ]}
+          />
           <label className="browser-grant">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={value.cloudEnabled}
-              onChange={(e) =>
-                setValue({ ...value, cloudEnabled: e.target.checked })
+              onCheckedChange={(state) =>
+                setValue({ ...value, cloudEnabled: state === true })
               }
             />
             Allow external/compatible AI after reviewing each prompt
@@ -701,49 +672,44 @@ function AppSettings({
       </p>
       {taskError && <p role="alert">{taskError}</p>}
       {tasks.data?.tasks.map((task) => (
-        <details key={task.id}>
-          <summary>
+        <Disclosure key={task.id}>
+          <DisclosureTrigger>
             {task.state}
             {task.pending_save ? " · Waiting to save" : ""}
-          </summary>
-          <pre className="whitespace-pre-wrap break-words">
-            {task.result ?? task.error ?? "No text result yet."}
-          </pre>
-          {task.pending_save && (
-            <div>
-              <Button onClick={() => void recoverTask("retry", task.id)}>
-                Retry saving
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      "Discard this unsaved AI result? This cannot be undone.",
-                    )
-                  )
-                    void recoverTask("discard", task.id);
-                }}
-              >
-                Discard unsaved result
-              </Button>
-            </div>
-          )}
-        </details>
+          </DisclosureTrigger>
+          <DisclosureContent>
+            <pre className="whitespace-pre-wrap break-words">
+              {task.result ?? task.error ?? "No text result yet."}
+            </pre>
+            {task.pending_save && (
+              <div>
+                <Button onClick={() => void recoverTask("retry", task.id)}>
+                  Retry saving
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={async () => {
+                    if (await ask({ title: "Discard unsaved result?", confirmLabel: "Discard result", destructive: true, description: "Discard this unsaved AI result? This cannot be undone." }))
+                      void recoverTask("discard", task.id);
+                  }}
+                >
+                  Discard unsaved result
+                </Button>
+              </div>
+            )}
+          </DisclosureContent>
+        </Disclosure>
       ))}
-      <label>
+      <div className="grid gap-2 text-sm">
         Restore an exported database
-        <input
-          type="file"
+        <FilePicker label="Restore an exported database" buttonLabel="Choose database"
           accept=".sqlite,.sqlite3,.db"
-          onChange={(event) => {
+          onChange={async (event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
             if (
               !file ||
-              !window.confirm(
-                "Replace this app copy's data with this exported database? Cove will back up the current data and clear optional permissions. Use the matching app version.",
-              )
+              !(await ask({ title: "Restore database?", confirmLabel: "Restore database", destructive: true, description: "Replace this app copy's data with this exported database? Cove will back up the current data and clear optional permissions. Use the matching app version." }))
             )
               return;
             void fetchLocalService(
@@ -760,7 +726,7 @@ function AppSettings({
               .catch((error) => setTaskError(String(error)));
           }}
         />
-      </label>
+      </div>
       <h3>Keep a copy</h3>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => download("database")}>
@@ -770,11 +736,15 @@ function AppSettings({
           Export app
         </Button>
         {app.previousReleaseId && (
-          <Button variant="outline" onClick={recover}>
+          <Button variant="outline" onClick={async () => {
+            if (await ask({ title: "Recover previous version?", confirmLabel: "Recover previous version", destructive: true, description: "Restore the previous app version and its pre-update data? Current data will be retained as a recovery file." })) recover();
+          }}>
             Recover previous version
           </Button>
         )}
-        <Button variant="outline" onClick={remove}>
+        <Button variant="outline" onClick={async () => {
+            if (await ask({ title: "Delete app copy?", confirmLabel: "Delete app copy", destructive: true, description: "Delete this app copy, its local database and backups? Export your data first." })) remove();
+          }}>
           Delete app copy
         </Button>
       </div>
@@ -831,15 +801,15 @@ export function BrowserAppPicker({
             {apps.data?.apps
               .filter((app) => app.enabled)
               .map((app) => (
-                <button
-                  className="browser-app-card"
+                <Button variant="plain" size="none"
+                  className="browser-app-card flex-col items-start"
                   key={app.id}
                   onClick={() => setCurrent(app)}
                 >
                   <AppIcon app={app} />
                   <h2>{app.name}</h2>
                   <p>{app.manifest.description}</p>
-                </button>
+                </Button>
               ))}
             {!apps.data?.apps.length && (
               <p>Install an app from My apps first.</p>
