@@ -72,8 +72,8 @@ Current source builds migrate the schema 16 database through schema 33. Schema 2
 
 Image attachments upgrade schema 32 to 33. Image-only turns have an empty user message body. The updated search triggers handle that case and preserve existing history. Reverting to a schema-32 service requires a pre-upgrade backup. See [screen captures](adr/0078-import-screen-regions-into-quick-panel.md).
 
-Mini Apps upgrades schema 29 directly to schema 32 in one additive migration.
-Schema-32 development databases remain readable without conversion. Unreleased
+Beta 15 upgraded schema 29 directly to schema 32 in one additive migration.
+Beta 16 then applies the image attachment migration to schema 33. Unreleased
 schema 30/31 databases are rejected: export with the earlier development build
 before resetting those development databases. The service never clears them
 automatically.
@@ -94,6 +94,7 @@ automatically.
 | 28 | Refreshed PDF source snapshots for Project search indexes | Existing indexes use the saved Project source snapshot until refreshed. Saved conversations and original files are retained. |
 | 29 | Interactive card definitions, saved values, and submission state | Existing chat history stays readable. Earlier Cove builds reject the upgraded database. |
 | 32 | Mini App packages, instances, scoped records, attachments, task/receipt history, conversation scopes, activity and per-instance cloud permission | One additive migration from schema 29 preserves existing Chat data. Cloud access starts off. Compact fingerprints retain write idempotency after detailed results expire; browser-task receipts use request metadata. Earlier services reject this schema. |
+| 33 | Image-only user messages and updated history search triggers | Existing conversations are retained. Returning to beta 15 requires a pre-upgrade backup. |
 
 Migrations run transactionally under persistence. An older service rejects a database with a newer schema. Quit Cove and retain a compatible backup before testing an upgrade if you need to return to the older build. See ADRs [0032](adr/0032-add-answer-tools-and-generation-measurements.md), [0033](adr/0033-separate-provider-reasoning-from-answer-text.md), and [0035](adr/0035-improve-model-selection-reading-and-edited-prompt-branches.md).
 
@@ -184,7 +185,7 @@ Integration fixtures configure temporary directories. Never point tests at perso
 
 ## Troubleshooting
 
-For installation, Provider setup, file chat, and comparison behavior, see the [user guide](user-guide.md). The current beta's compatibility and update notes are in [0.1.0-beta.15](releases/0.1.0-beta.15.md).
+For installation, Provider setup, file chat, and comparison behavior, see the [user guide](user-guide.md). The current beta's compatibility and update notes are in [0.1.0-beta.16](releases/0.1.0-beta.16.md).
 
 - **Expired browser session:** reopen with `make start-local` or the Launcher. Restarting the service invalidates sessions.
 - **Provider unavailable:** verify endpoint, authentication, model catalog, and availability. The NearAI preset uses the fixed production endpoint `https://cloud-api.near.ai`.

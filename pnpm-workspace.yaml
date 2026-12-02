@@ -6,6 +6,7 @@ onlyBuiltDependencies:
 # Refresh a vulnerable transitive patch without changing its major version.
 overrides:
   source-map-js: 1.2.2
+  ws@8: 8.23.0
 patchedDependencies:
   picomatch@4.0.7: patches/picomatch@4.0.7.patch
   rollup@4.63.1: patches/rollup@4.63.1.patch

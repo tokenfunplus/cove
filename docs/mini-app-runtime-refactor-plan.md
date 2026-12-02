@@ -4,7 +4,7 @@ Status: Browser author/install workflow shipped in beta.15; forward-compatible i
 
 Date: 2026-11-29
 
-Updated: 2026-11-30
+Updated: 2026-12-02
 
 ## Published baseline and compatibility
 
@@ -14,18 +14,20 @@ the `cove.browser-app/1` package format, SDK, App migration checksums in
 contracts. Preserve existing App data, installed copies and append-only
 migration steps. Do not rewrite the published 29-to-32 migrations, reset a
 database or lower its schema version. Removing legacy tables requires a tested
-forward migration from 32 to 33 or a later schema.
+forward migration. Beta.16 uses schema 33 for image-only Chat turns.
 
 The phases below record the original refactor; current runtime decisions are
 [ADR 0074](adr/0074-run-app-owned-mini-app-interfaces.md),
-[ADR 0075](adr/0075-pin-browser-app-update-signers.md), and
-[ADR 0076](adr/0076-open-app-workspaces-beside-chat.md). Add compatible SDK and
+[ADR 0075](adr/0075-pin-browser-app-update-signers.md),
+[ADR 0076](adr/0076-open-app-workspaces-beside-chat.md),
+[ADR 0077](adr/0077-version-app-author-kits-and-initialize-sdk-context.md), and
+[ADR 0079](adr/0079-add-user-mediated-app-host-tools.md). Add compatible SDK and
 manifest capabilities where possible; explicitly version and document any
 breaking change. Existing packages must continue to work in newer hosts.
 Packages using new manifest fields may require a newer host, so CoveWeb must
 identify the required build rather than promise beta.15 compatibility.
 
-Package signing and host hardening from PR #73 are post-beta.15 changes. The
+Package signature verification and signer pinning start with beta.16. The
 beta.15 installer does not verify package signatures; adding `signature.json`
 does not make new manifest fields compatible with it. Current official
 CoveWeb packages remain unsigned. Before advertising signed official updates,
@@ -195,12 +197,11 @@ Review Book or Reading Inbox business rules.
 - Porting every old official App. Withdraw legacy CoveWeb listings/downloads;
   the rewritten Japanese Review Book returns only after new-runtime acceptance.
 
-The following original requirements are explicitly deferred for this iteration,
-confirmed by the requirement owner on 2026-11-29. These do not count as
-completed when v1 passes. Browser folder/package import and manual Chat actions
-remain in.
+The following table records the scope agreed on 2026-11-29 for beta.15.
+Beta.16 subsequently added host-reviewed text file import/export and foreground
+device speech for Apps. See [ADR 0079](adr/0079-add-user-mediated-app-host-tools.md).
 
-| Original requirement | Current scope |
+| Original requirement | Beta.15 scope |
 | --- | --- |
 | `mac.selection.receive` | Mac Services selection import deferred; paste study text. |
 | `mac.files.pick` | Native App file picker deferred; browser package import is separate. |
