@@ -7,7 +7,7 @@ import { BrowserAppFrame } from "./BrowserAppFrame";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { useBrowserAppHostTools } from "./BrowserAppHostTools";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const app = {id:"tools", generation:1, releaseId:"release", name:"Study Notes", grants:["files.open","files.save","speech.speak"],manifest:{entry:"index.html",capabilities:["files.open","files.save","speech.speak"]}} as BrowserApp;
 function request(view: ReturnType<typeof render>, method: string, params: unknown = {}) {
   const frame = view.container.querySelector("iframe")!;
@@ -208,6 +208,62 @@ const readyModels = [
   {id: "vision", name: "Vision", role: "chat", projector: {}},
   {id: "text", name: "Text only", role: "chat"},
 ].map(model => ({...model, state: "installed", runtime_ready: true})) as LocalModelStatus[];
+
+async function openImageReviewFromAction(method: "images.generate" | "images.recognize") {
+  vi.useFakeTimers();
+  const action = {name: "illustrate", description: "Illustrate a note", inputSchema: {type: "object", properties: {}}} as const;
+  const copy = {...imageApp, manifest: {...imageApp.manifest, actions: [action]}};
+  const validate = vi.spyOn(browserApps, "action").mockResolvedValue({});
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  vi.spyOn(models, "getLocalModels").mockResolvedValue(readyModels);
+  const view = render(<BrowserAppFrame app={copy} actions attach={vi.fn()} />);
+  const frame = view.container.querySelector("iframe")!.contentWindow!;
+  const sent = vi.spyOn(frame, "postMessage");
+  const emit = (data: Record<string, unknown>) => act(async () => {
+    window.dispatchEvent(new MessageEvent("message", {source: frame, origin: window.location.origin,
+      data: {namespace: "cove-spike", documentId: "document", ...data}}));
+  });
+  await emit({type: "sdk-ready"});
+  await emit({type: "registered", names: [action.name]});
+  await act(async () => { fireEvent.click(view.getByRole("button", {name: "Run action"})); });
+  const invoke = sent.mock.calls.find(([message]) => message.type === "invoke")?.[0];
+  expect(invoke).toBeDefined();
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  await emit({type: "request", id: "image", method, params: {prompt: "A boat"}});
+  expect(view.getByRole("dialog")).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
+  expect(view.queryByText(/Action interrupted/)).toBeNull();
+  return {view, emit, sent, validate, invokeId: invoke.id};
+}
+
+test("an action can finish after sharing an image past its ordinary deadline", async () => {
+  vi.spyOn(browserApps, "generateImage").mockResolvedValue({png_base64: "test"});
+  const {view, emit, sent, validate, invokeId} = await openImageReviewFromAction("images.generate");
+  await act(async () => { fireEvent.click(view.getByRole("button", {name: "Generate preview"})); });
+  await act(async () => { fireEvent.click(view.getByRole("button", {name: "Use this image"})); });
+  expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: expect.objectContaining({width: 512})}), expect.anything());
+  await emit({type: "action-result", id: invokeId, value: {text: "Illustration saved"}});
+  expect(validate).toHaveBeenCalledWith(expect.anything(), "illustrate", {result: {text: "Illustration saved"}});
+});
+
+test("cancelling image review returns null and restores only the remaining action time", async () => {
+  const {view, sent} = await openImageReviewFromAction("images.recognize");
+  await act(async () => { fireEvent.click(view.getByRole("button", {name: "Cancel"})); });
+  expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: null}), expect.anything());
+  await act(async () => { await vi.advanceTimersByTimeAsync(9_999); });
+  expect(view.queryByText(/Action interrupted/)).toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(view.getByText(/Action interrupted/)).toBeTruthy();
+});
+
+test("closing the App document ends the pending action and image review together", async () => {
+  const {view, emit, validate, invokeId} = await openImageReviewFromAction("images.generate");
+  await emit({type: "sdk-pagehide"});
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.getByText(/App closed; inspect saved data/)).toBeTruthy();
+  await emit({type: "action-result", id: invokeId, value: {text: "Late result"}});
+  expect(validate).toHaveBeenCalledTimes(1);
+});
 
 test("an App receives the generated image only after the preview is approved and permission is rechecked", async () => {
   const access = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});

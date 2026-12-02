@@ -25,5 +25,8 @@ owns model and file selection. Recognition returns only the user-approved answer
 Generation returns the approved PNG. Both are transient. The Local Service
 checks the installed copy, release generation and settings revision before
 inference and before returning the result. Sharing checks authorization again.
-Closing the dialog cancels inference. See [ADR 0079](0079-add-user-mediated-app-host-tools.md)
+While the host displays an image review, it pauses the action deadlines in that
+App frame. After sharing, cancellation or review expiry, actions have the time
+remaining from their original 30-second budget. Closing the App document ends
+its pending actions and reviews. Closing the dialog cancels inference. See [ADR 0079](0079-add-user-mediated-app-host-tools.md)
 for the foreground host-tool lifecycle.

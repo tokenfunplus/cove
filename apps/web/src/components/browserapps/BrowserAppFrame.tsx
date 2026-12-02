@@ -18,6 +18,7 @@ import type { AppReferenceTarget } from "./AppWorkspaceContext";
 import { X } from "lucide-react";
 import { useBrowserAppHostTools } from "./BrowserAppHostTools";
 import { hostToolMethods, type HostToolMethod } from "@/lib/browser-app-host-tools";
+import { BrowserAppActions } from "@/lib/browser-app-actions";
 
 export function actionInputDefaults(
   action: Action | undefined,
@@ -91,16 +92,7 @@ export function BrowserAppFrame({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [actionToolsOpen, setActionToolsOpen] = useState(false);
-  const pending = useRef(
-    new Map<
-      string,
-      {
-        resolve: (result: unknown) => void;
-        reject: (error: Error) => void;
-        timer: ReturnType<typeof setTimeout>;
-      }
-    >(),
-  );
+  const [actionRequests] = useState(() => new BrowserAppActions());
   async function attachReference(text: string) {
     const epoch = lifetime.current;
     await browserApps.rpc(app, "chat.attach");
@@ -125,6 +117,7 @@ export function BrowserAppFrame({
     let hostDocumentEpoch = 0;
     function replaceHostDocument(next?: string) {
       hostDocumentEpoch++;
+      actionRequests.closeDocument();
       cancelApproval();
       hostDocument = next;
       currentHostTools.current.resetDocument();
@@ -235,14 +228,7 @@ export function BrowserAppFrame({
         return;
       }
       if (data.type === "action-result") {
-        const item = pending.current.get(data.id);
-        if (item) {
-          pending.current.delete(data.id);
-          clearTimeout(item.timer);
-          data.error
-            ? item.reject(new Error(data.error))
-            : item.resolve(data.value);
-        }
+        actionRequests.finish(data.id, data.value, data.error);
         return;
       }
       if (
@@ -293,7 +279,8 @@ export function BrowserAppFrame({
             "This saved App view is read-only. Open the App panel to use live data or AI.",
           );
         } else if (isHostTool) {
-          value = await currentHostTools.current.handle(data.method as HostToolMethod, params);
+          value = await currentHostTools.current.handle(data.method as HostToolMethod, params,
+            open => actionRequests.setImageReviewOpen(open));
         } else if (data.method === "chat.addToDraft") {
           if (!frozen.app.grants.includes("chat.attach"))
             throw new Error("Allow chat.attach in this app's settings");
@@ -404,15 +391,9 @@ ${String(params.prompt)}`,
       resize?.disconnect();
       window.removeEventListener("message", receive);
       for (const controller of controllers) controller.abort();
-      for (const item of pending.current.values()) {
-        clearTimeout(item.timer);
-        item.reject(
-          new Error("App closed; inspect saved data before retrying"),
-        );
-      }
-      pending.current.clear();
+      actionRequests.closeDocument();
     };
-  }, [app.id, app.generation, reload, send, ask, cancelApproval]);
+  }, [app.id, app.generation, reload, send, ask, cancelApproval, actionRequests]);
   const action = app.manifest.actions?.find((item) => item.name === actionName);
   async function invokeAction(
     name: string,
@@ -420,22 +401,15 @@ ${String(params.prompt)}`,
   ): Promise<ActionResult> {
     if (surface === "inline")
       throw new Error("Saved App views cannot run actions");
-    const epoch = lifetime.current;
+    const version = actionRequests.documentVersion;
     await browserApps.action(app, name, { input: values });
-    if (epoch !== lifetime.current || !frame.current)
+    if (version !== actionRequests.documentVersion || !frame.current)
       throw new Error("App closed before action dispatch");
     const id = crypto.randomUUID();
-    const value = await new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.current.delete(id);
-        reject(
-          new Error("Action interrupted; inspect the App before retrying"),
-        );
-      }, 30000);
-      pending.current.set(id, { resolve, reject, timer });
-      send({ type: "invoke", id, name, input: values });
-    });
-    if (epoch !== lifetime.current)
+    const result = actionRequests.waitForResult(id);
+    send({ type: "invoke", id, name, input: values });
+    const value = await result;
+    if (version !== actionRequests.documentVersion)
       throw new Error("App changed before action completion");
     return browserApps.action(app, name, { result: value });
   }

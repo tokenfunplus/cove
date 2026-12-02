@@ -11,6 +11,7 @@ type Pending = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  imageReviewChanged?: (open: boolean) => void;
   busy?: boolean;
   speech?: AbortController;
 };
@@ -35,6 +36,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (!item) return;
     pending.current = undefined;
     clearTimeout(item.timer);
+    item.imageReviewChanged?.(false);
     if (dialogOwner === owner.current) dialogOwner = undefined;
     setDialog(undefined); setError("");
     if (failure) {
@@ -56,6 +58,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     pending.current = undefined;
     if (item) {
       clearTimeout(item.timer);
+      item.imageReviewChanged?.(false);
       item.speech?.abort();
       item.reject(new Error("App closed; the host request was cancelled."));
     }
@@ -97,7 +100,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (!alive.current || version !== epoch.current || frozen.generation !== current.current.generation)
       throw new Error("App changed before the host request completed.");
   }
-  async function handle(method: HostToolMethod, params: unknown) {
+  async function handle(method: HostToolMethod, params: unknown, onImageReviewChange?: (open: boolean) => void) {
     if (surface === "inline") throw new Error("Saved App views cannot use host tools.");
     const request = parseHostTool(method, params);
     const version = epoch.current;
@@ -118,8 +121,11 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
     dialogOwner = owner.current;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), method.startsWith("images.") ? 600000 : 90000);
-      pending.current = {request, resolve, reject, timer};
+      const isImageReview = method.startsWith("images.");
+      const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), isImageReview ? 600000 : 90000);
+      const imageReviewChanged = isImageReview ? onImageReviewChange : undefined;
+      pending.current = {request, resolve, reject, timer, imageReviewChanged};
+      imageReviewChanged?.(true);
       setError(""); setDialog(request);
     });
   }

@@ -307,7 +307,9 @@ Both calls take one text prompt of up to 1,000 Unicode characters. The host
 opens Discover when the user asks to install a compatible model. Installation
 requires a separate user action. The recognition input stays in Cove and the
 inference exchange is transient. The App decides how to use the approved result.
-An image review expires after ten minutes. Closing the App cancels pending work.
+An image review expires after ten minutes. The frame's 30-second action timeout
+pauses while Cove displays the review and resumes with the remaining time when
+it closes. Closing the App cancels pending work.
 
 ```js
 await cove.ready;

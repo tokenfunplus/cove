@@ -62,12 +62,15 @@ type Request struct {
 // Kana disambiguates Japanese even when the passage starts with shared kanji.
 // An explicitly selected Japanese voice also covers kanji-only names or titles.
 func readingLanguage(text, selected string) string {
-	if selected == JapaneseModelID || strings.ContainsFunc(text, func(r rune) bool {
+	if strings.ContainsFunc(text, func(r rune) bool {
 		return unicode.In(r, unicode.Hiragana, unicode.Katakana)
 	}) {
 		return "ja"
 	}
 	if strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+		if selected == JapaneseModelID {
+			return "ja"
+		}
 		return "zh"
 	}
 	return "en"

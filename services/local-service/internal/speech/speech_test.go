@@ -96,6 +96,9 @@ func TestSpeechRequiresInstalledModelAndOwnsTemporaryAudio(t *testing.T) {
 	if !errors.As(err, &required) || required.Language != "en" {
 		t.Fatal("missing voice did not offer installation", err)
 	}
+	if _, err = manager.Start(context.Background(), "owner", Request{Text: "Read an answer.", ModelID: JapaneseModelID}); err == nil || !strings.Contains(err.Error(), "supports the language") {
+		t.Fatalf("English text with a Japanese voice should report a language mismatch: %v", err)
+	}
 	id := strings.Repeat("a", 32)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -194,6 +197,8 @@ func TestJapaneseReadingSelection(t *testing.T) {
 		{"\u6771\u4eac\u99c5", JapaneseModelID, "ja"},
 		{"\u4eca\u5929\u4e0b\u96e8", "", "zh"},
 		{"Hello", "", "en"},
+		{"Please read the attached report.", JapaneseModelID, "en"},
+		{"\u6771\u4eac\u99c5", "", "zh"},
 	} {
 		if got := readingLanguage(test.text, test.selected); got != test.language {
 			t.Errorf("readingLanguage(%q, %q) = %q, want %q", test.text, test.selected, got, test.language)
