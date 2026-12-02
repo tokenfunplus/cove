@@ -59,9 +59,9 @@ async function fixture() {
   context.window = context;
   vm.runInContext(await readFile(new URL("host-tools.js", assets), "utf8"), context);
   const factory = context.createCovePreviewTools;
-  const create = (onPlayback = () => {}) => factory({
+  const create = (onPlayback = () => {}, admit = async () => ({ok: true})) => factory({
     onPlayback,
-    api: async () => { admissions++; return {ok: true}; }, getConfig: () => config,
+    api: async (_path, request) => { admissions++; return admit(request); }, getConfig: () => config,
   });
   return {
     context, body, document, create, timers, utterances,
@@ -121,6 +121,7 @@ test("preview stops an utterance that times out before native start", async () =
     const obsoleteStart = f.utterances[0].onstart;
     [...f.timers.values()].find(timer => timer.ms === 10000).fn();
     await rejected;
+    assert.equal(tools.speechPlayback, "failed");
     assert.equal(f.cancellations(), 1);
 
     const second = requestSpeech(f, tools);
@@ -270,5 +271,53 @@ test("an App-owned playback button receives native start and end without a secon
     assert.equal(f.stop().hidden, true);
     f.utterances[0].onend();
     assert.deepEqual(states, ["playing", "idle"]);
+  } finally { tools.dispose(); }
+});
+
+test("the preview reports playback timeout as failure and cancels the utterance", async () => {
+  const f = await fixture(), states = [], tools = f.create(state => states.push(state));
+  try {
+    const {result, approve} = requestSpeech(f, tools, {controls: "app"});
+    await approve();
+    f.utterances[0].onstart();
+    assert.equal((await result).started, true);
+    [...f.timers.values()].find(timer => timer.ms === 180000).fn();
+    assert.deepEqual(states, ["playing", "failed"]);
+    assert.equal(f.cancellations(), 1);
+    assert.equal(f.timers.size, 0);
+  } finally { tools.dispose(); }
+});
+
+test("the preview reports a missing voice before playback starts", async () => {
+  const f = await fixture(), tools = f.create();
+  try {
+    f.setVoices([]);
+    const {result, approve} = requestSpeech(f, tools, {controls: "app"});
+    const rejected = assert.rejects(result, /No local voice/);
+    await approve();
+    [...f.timers.values()].find(timer => timer.ms === 3000).fn();
+    await rejected;
+    assert.equal(tools.speechPlayback, "failed");
+    assert.equal(f.utterances.length, 0);
+  } finally { tools.dispose(); }
+});
+
+test("preview stops locally while authorization is pending and preserves replacement speech", async () => {
+  const f = await fixture();
+  let approveStop;
+  const authorization = new Promise(resolve => { approveStop = resolve; });
+  const tools = f.create(undefined, async ({method}) => {
+    if (method === "speech.stop") await authorization;
+    return {ok: true};
+  });
+  try {
+    await startSpeech(f, tools);
+    const stopped = tools.handle("speech.stop");
+    assert.equal(f.cancellations(), 1);
+    await startSpeech(f, tools);
+    approveStop();
+    assert.equal((await stopped).stopped, true);
+    assert.equal(f.cancellations(), 1);
+    assert.equal(tools.speechPlayback, "playing");
   } finally { tools.dispose(); }
 });

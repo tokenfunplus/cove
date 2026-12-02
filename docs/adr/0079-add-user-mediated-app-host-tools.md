@@ -53,3 +53,9 @@ receives its own playback state through the existing UI context. The host still
 owns grant checks, voice selection, playback and document-lifetime cleanup.
 Earlier Apps receive a compact host Stop button. Both presentations leave the
 App frame at its original size while reading.
+
+Startup errors and playback timeouts report `failed`. Finishing playback,
+explicitly stopping it, and resetting the host's speech state report `idle`.
+A Stop request cancels the requesting frame's current utterance before awaiting
+authorization for the SDK response, so slow or failed authorization cannot
+leave that utterance playing or stop a newer one.

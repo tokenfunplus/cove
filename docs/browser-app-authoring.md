@@ -90,8 +90,10 @@ The App owns a responsive interface, not a separate version for every surface:
   Avoid fixed viewport widths, page-sized hero areas and nested scrolling boxes.
 - Use Cove theme tokens. Provide labelled controls, visible keyboard focus,
   loading/empty/error states, and explicit save feedback. Support long user text.
-- `cove.ui.getContext()` returns `{surface, width, height, readOnly, snapshot?}`.
+- `cove.ui.getContext()` returns `{surface, width, height, readOnly, snapshot?, speechPlayback?}`.
   `surface` is `panel`, `page` or the optional saved `inline` view; dimensions describe the available frame, not the browser window.
+  Hosts with App-controlled speech report `speechPlayback` as `idle`, `playing`
+  or `failed`.
   `cove.ui.onContextChange(listener)` observes changes and returns an unsubscribe
   function. The first event may arrive after App startup; layout must also work
   with ordinary CSS. `await cove.ui.requestExpand()` asks the host for more room
