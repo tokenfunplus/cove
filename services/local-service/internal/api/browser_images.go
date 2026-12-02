@@ -39,7 +39,7 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	check := func() error {
-		return rt.CheckImageAccess(r.PathValue("copy"), input.Generation, input.Revision, "images."+op)
+		return rt.CheckHostReview(r.PathValue("copy"), input.Generation, input.Revision, "images."+op)
 	}
 	if err := check(); err != nil {
 		browserReply(w, nil, err)

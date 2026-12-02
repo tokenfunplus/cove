@@ -201,6 +201,9 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 	if err != nil {
 		return Installed{}, err
 	}
+	if target != "" && s.Chat != nil {
+		s.Chat.RevokeBrowserAppSpeech(ctx, target)
+	}
 	s.mu.Lock()
 	delete(s.previews, preview)
 	s.mu.Unlock()
@@ -232,6 +235,9 @@ func (s *Service) Configure(id string, revision uint64, name string, enabled boo
 	row, err = s.Store.Configure(row, revision)
 	if err != nil {
 		return Installed{}, err
+	}
+	if s.Chat != nil {
+		s.Chat.RevokeBrowserAppSpeech(context.Background(), id)
 	}
 	return s.Describe(row)
 }
@@ -280,8 +286,8 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 	if _, err := s.Check(id, in.Generation, ""); err != nil {
 		return nil, err
 	}
-	if in.Method == "images.generate" || in.Method == "images.recognize" {
-		err := s.CheckImageAccess(id, in.Generation, in.Revision, in.Method)
+	if in.Method == "images.generate" || in.Method == "images.recognize" || in.Method == "speech.read" {
+		err := s.CheckHostReview(id, in.Generation, in.Revision, in.Method)
 		return map[string]bool{"ok": err == nil}, err
 	}
 	if capability, ok := hostToolCapability(in.Method); ok {
@@ -408,6 +414,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	owner := "browser:" + id
 	if s.Chat != nil {
 		s.Chat.StopAppTask(owner, "")
+		s.Chat.RevokeBrowserAppSpeech(ctx, id)
 	}
 	if err := s.Store.Delete(id); err != nil && !errors.Is(err, persistence.ErrBrowserAppMissing) {
 		return err

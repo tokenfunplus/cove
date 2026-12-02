@@ -171,7 +171,8 @@ new tabs use independent one-time session handoffs. See
 [ADR 0076](adr/0076-open-app-workspaces-beside-chat.md).
 
 Foreground App host tools use the same instance-bound RPC bridge. Go admits
-current enabled copies and grants; the trusted browser host owns confirmation,
-text file selection/download and local device speech. App frames receive neither
-filesystem paths nor browser speech objects. See
+current enabled copies and grants. The trusted browser host owns confirmation,
+text file selection/download and speech playback. For managed Japanese speech,
+Chat owns the model job and returns its temporary WAV to the trusted host.
+App frames only receive the playback state. See
 [ADR 0079](adr/0079-add-user-mediated-app-host-tools.md).

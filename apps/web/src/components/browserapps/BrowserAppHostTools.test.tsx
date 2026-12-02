@@ -74,6 +74,32 @@ function mockDeviceSpeech() {
   return synth;
 }
 
+test("managed reading requires approval and stops pending synthesis from the App button", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+  const resume = vi.fn().mockResolvedValue(undefined);
+  const close = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("AudioContext", class { resume = resume; close = close; });
+  let synthesis: AbortSignal | undefined;
+  const load = vi.spyOn(browserApps, "readJapanese").mockImplementation((_app, _text, _rate, signal) => {
+    synthesis = signal;
+    return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  });
+  const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+  const response = request(view, "speech.read", {text:"\u6771\u4eac", rate:0.8, controls:"app"});
+  const start = await view.findByRole("button", {name:"Start reading"});
+  expect(load).not.toHaveBeenCalled();
+  fireEvent.click(start);
+  expect(resume).toHaveBeenCalledOnce();
+  await waitFor(() => expect(response).toHaveBeenCalledWith(expect.objectContaining({value:{accepted:true}}), window.location.origin));
+  expect(load).toHaveBeenCalledWith(app, "\u6771\u4eac", 0.8, expect.any(AbortSignal));
+  expect(response).toHaveBeenCalledWith(expect.objectContaining({type:"host-context", value:{speechPlayback:"preparing"}}), window.location.origin);
+  expect(view.queryByRole("button", {name:"Stop reading"})).toBeNull();
+  request(view, "speech.stop");
+  await waitFor(() => expect(synthesis?.aborted).toBe(true));
+  expect(close).toHaveBeenCalledOnce();
+  expect(response).toHaveBeenCalledWith(expect.objectContaining({type:"host-context", value:{speechPlayback:"idle"}}), window.location.origin);
+});
+
 test.each([undefined, "app"] as const)("speech requires host approval and supports %s playback controls", async controls => {
   vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
   const synth = mockDeviceSpeech();

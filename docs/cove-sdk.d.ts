@@ -5,7 +5,8 @@ interface CoveContext {
   width: number;
   height: number;
   readOnly?: boolean;
-  speechPlayback?: "idle" | "playing" | "failed";
+  speechPlayback?: "idle" | "preparing" | "playing" | "failed";
+  speechError?: string;
   snapshot?: { text?: string; items?: {label: string; detail?: string; content: string}[] };
 }
 interface CoveSDK {
@@ -34,6 +35,8 @@ interface CoveSDK {
   speech: {
     /** Uses a local device voice after host review; resolves when started. */
     speak(options: {text: string; language: string; rate?: number; controls?: "app"}): Promise<{started: boolean}>;
+    /** Uses Cove's Supertonic 3 Japanese model. Resolves after approval, before synthesis finishes. */
+    read(options: {text: string; rate?: number; controls?: "app"}): Promise<{accepted: boolean}>;
     stop(): Promise<{stopped: boolean}>;
   };
   sql: {

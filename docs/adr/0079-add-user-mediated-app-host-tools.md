@@ -59,3 +59,20 @@ explicitly stopping it, and resetting the host's speech state report `idle`.
 A Stop request cancels the requesting frame's current utterance before awaiting
 authorization for the SDK response, so slow or failed authorization cannot
 leave that utterance playing or stop a newer one.
+
+## Managed Japanese speech, 2026-12-03
+
+Installed browser Apps may request Supertonic 3 with SDK 1.4's `speech.read`.
+This uses the existing `speech.speak` grant and requires review of the text in
+the trusted host. The older device-voice method keeps its contract.
+
+Local Service checks the enabled copy, generation, revision and grant at
+admission and before returning audio. Chat starts a session- and copy-owned
+synthesis job through the managed speech runtime. The authenticated host
+receives a WAV for playback. Aborting the request, changing the copy or
+removing its model cancels synthesis. The request removes its temporary audio
+after completion or cancellation. Inline views and standalone author preview
+do not advertise this method.
+
+The SDK returns approval immediately and reports `preparing` until audio plays.
+With App controls, `speech.stop` works during synthesis and playback.

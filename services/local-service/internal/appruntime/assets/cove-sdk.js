@@ -2,7 +2,7 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
-  const interactive = new Set(["ui.confirm", "files.open", "files.save", "speech.speak", "images.recognize", "images.generate"]);
+  const interactive = new Set(["ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "images.recognize", "images.generate"]);
   const hostTools = new Set([...interactive, "ui.toast", "speech.stop"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -29,6 +29,8 @@
   function rpc(method, params = {}) {
     if (method.startsWith("images.") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with local image tools."));
+    if (method === "speech.read" && !hostContext.methods?.includes(method))
+      return Promise.reject(new Error("Open this App in a Cove host with managed speech."));
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
@@ -42,7 +44,7 @@
     const data = event.data;
     if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
-      hostContext = Object.freeze({...hostContext, ...data.value});
+      hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined}), ...data.value});
       contextReceived = true; finishReady();
       document.documentElement.dataset.coveSurface = hostContext.surface;
       for (const listener of contextListeners) { try { listener(hostContext); } catch { /* One listener cannot block protocol responses. */ } }
@@ -65,7 +67,7 @@
   });
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.3.0",
+    sdkVersion: "1.4.0",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -82,7 +84,7 @@
     }),
     files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
     images: Object.freeze({recognize: options => rpc("images.recognize", options), generate: options => rpc("images.generate", options)}),
-    speech: Object.freeze({speak: options => rpc("speech.speak", options), stop: () => rpc("speech.stop")}),
+    speech: Object.freeze({speak: options => rpc("speech.speak", options), read: options => rpc("speech.read", options), stop: () => rpc("speech.stop")}),
     sql: Object.freeze({
       query: (sql, params = []) => rpc("sql.query", { statement: { sql, params } }).then(result => result.rows ?? []),
       execute: (sql, params = []) => rpc("sql.execute", { statement: { sql, params } }),

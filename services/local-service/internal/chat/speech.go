@@ -49,6 +49,7 @@ type localSpeech interface {
 	Status(string, string) (speech.JobStatus, error)
 	Audio(string, string, int) ([]byte, error)
 	Download(string, string) ([]byte, error)
+	WaitForAudio(context.Context, string, string) ([]byte, error)
 	Stop(context.Context, string, string) error
 	CancelConversation(context.Context, string) error
 	Install(string) error

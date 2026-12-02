@@ -43,7 +43,7 @@ const capabilityLabels: Record<string, string> = {
   "images.recognize": "Receive a local model’s answer about a PNG I choose",
   "images.generate": "Request a local image and use the PNG I approve",
   "files.save": "Offer text files for me to download",
-  "speech.speak": "Read text with a local device voice",
+  "speech.speak": "Read text aloud on this Mac",
 };
 
 export function BrowserAppsPage({

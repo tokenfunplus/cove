@@ -378,6 +378,19 @@ original parameters and provide their own Stop button. Closing, reloading or nav
 the App document stops its speech. Another App's speech cannot be stopped
 through this API. There are no background speech jobs or audio exports.
 
+SDK 1.4 development hosts that report `cove.supports("speech.read")` support
+`cove.speech.read({text, rate?, controls?})` with the existing `speech.speak`
+grant. The host confirms the selected Japanese text and synthesizes it with
+Supertonic 3. Install this model in Settings > On this Mac > Discover.
+This method accepts up to 2,400 characters, including kanji-only text. The rate
+multiplies the saved Supertonic 3 speed and is bounded to 0.5–2×. The saved
+voice and volume still apply. Cancel returns `{accepted:false}`.
+`{accepted:true}` means Cove accepted the request and is preparing audio.
+After approval, the UI context reports `preparing`, `playing`, then `idle`
+or `failed` with `speechError`. Call `speech.stop()` to cancel synthesis or
+playback. Cove supplies a Stop button unless `controls: "app"` is requested.
+The standalone author preview supports device speech.
+
 One host-tool dialog can await review per Chat Surface. Requests expire after
 90 seconds and cancel if the App closes, navigates, reloads or changes generation.
 Saved inline views cannot use host tools. Handle cancellation separately from
