@@ -9,7 +9,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const appDir = process.env.COVE_SPIKE_APP_DIR ?? path.resolve(root, "../coveweb/mini-apps/browser-examples/pocket-tarot");
+const appDir = process.env.COVE_SPIKE_APP_DIR ?? path.resolve(root, "../cove-apps/apps/examples/pocket-tarot/versions/0.1.0/package");
 const binary = path.join(root, ".artifacts/runtime-spike/coveapp-spike");
 const endpoint = process.env.COVE_SPIKE_MODEL_ENDPOINT;
 const evidence = path.join(root, ".artifacts/runtime-spike", endpoint ? "real-model" : "simulation");
