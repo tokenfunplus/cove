@@ -59,7 +59,8 @@ async function fixture() {
   context.window = context;
   vm.runInContext(await readFile(new URL("host-tools.js", assets), "utf8"), context);
   const factory = context.createCovePreviewTools;
-  const create = () => factory({
+  const create = (onPlayback = () => {}) => factory({
+    onPlayback,
     api: async () => { admissions++; return {ok: true}; }, getConfig: () => config,
   });
   return {
@@ -72,8 +73,8 @@ async function fixture() {
   };
 }
 
-function requestSpeech(f, tools) {
-  const result = tools.handle("speech.speak", {text: "Test speech", language: "en-US"});
+function requestSpeech(f, tools, options = {}) {
+  const result = tools.handle("speech.speak", {text: "Test speech", language: "en-US", ...options});
   return {
     result,
     async approve() {
@@ -257,4 +258,17 @@ test("preview page restoration recreates host tools without replaying a cancelle
   f.dialog().children.find(node => node.textContent === "Confirm").onclick();
   assert.equal((await result).confirmed, true);
   instances[1].dispose();
+});
+
+test("an App-owned playback button receives native start and end without a second Stop button", async () => {
+  const f = await fixture(), states = [], tools = f.create(state => states.push(state));
+  try {
+    const {result, approve} = requestSpeech(f, tools, {controls: "app"});
+    await approve();
+    f.utterances[0].onstart();
+    assert.equal((await result).started, true);
+    assert.equal(f.stop().hidden, true);
+    f.utterances[0].onend();
+    assert.deepEqual(states, ["playing", "idle"]);
+  } finally { tools.dispose(); }
 });

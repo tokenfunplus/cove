@@ -67,13 +67,13 @@ test("file selection does not disclose bytes if access is revoked during the rea
   expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({value:expect.objectContaining({text:"notes"})}),expect.anything());
 });
 
-test("speech starts only from the host button and is stopped when the App closes", async () => {
+test.each([undefined, "app"] as const)("speech requires host approval and supports %s playback controls", async controls => {
   vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
   const synth={getVoices:()=>[{lang:"ja-JP",localService:true}],speak:vi.fn<(utterance: SpeechSynthesisUtterance) => void>(),cancel:vi.fn()};
   vi.stubGlobal("speechSynthesis",synth);
   vi.stubGlobal("SpeechSynthesisUtterance",class {constructor(public text:string){}});
   const view=render(<BrowserAppFrame app={app} attach={vi.fn()} />);
-  const reply=request(view,"speech.speak",{text:"\u3053\u3093\u306b\u3061\u306f",language:"ja-JP"});
+  const reply=request(view,"speech.speak",{text:"\u3053\u3093\u306b\u3061\u306f",language:"ja-JP",controls});
   await view.findByText("Read aloud on this device");
   expect(synth.speak).not.toHaveBeenCalled();
   fireEvent.click(view.getByRole("button",{name:"Start reading"}));
@@ -83,7 +83,14 @@ test("speech starts only from the host button and is stopped when the App closes
   const [[utterance]] = synth.speak.mock.calls;
   await act(async () => utterance.onstart?.(new Event("start") as SpeechSynthesisEvent));
   await waitFor(()=>expect(reply).toHaveBeenCalledWith(expect.objectContaining({value:{started:true}}),window.location.origin));
-  expect(view.getByRole("button", {name: "Stop reading"})).toBeTruthy();
+  expect(reply).toHaveBeenCalledWith(expect.objectContaining({type:"host-context",value:{speechPlayback:"playing"}}),window.location.origin);
+  if (controls === "app") {
+    expect(view.queryByRole("button", {name: "Stop reading"})).toBeNull();
+    request(view,"speech.stop");
+    await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({type:"host-context",value:{speechPlayback:"idle"}}),window.location.origin));
+  } else {
+    expect(view.getByRole("button", {name: "Stop reading"})).toBeTruthy();
+  }
   view.unmount(); expect(synth.cancel).toHaveBeenCalledTimes(1);
 });
 

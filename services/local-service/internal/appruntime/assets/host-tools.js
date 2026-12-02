@@ -1,7 +1,9 @@
 "use strict";
 // Developer-preview presentation. Production uses the React host dialog.
-window.createCovePreviewTools = ({api, getConfig}) => {
+window.createCovePreviewTools = ({api, getConfig, onPlayback}) => {
   const methods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"];
+  let speechPlayback = "idle";
+  function publishPlayback(state) { speechPlayback = state; if (!disposed) onPlayback(state); }
   let pending, disposed = false, playback, toastTimer, lastToast = -Infinity;
   const dialog = document.createElement("dialog"); dialog.setAttribute("aria-label", "App host request");
   const status = document.createElement("p"); status.setAttribute("role", "status");
@@ -16,12 +18,13 @@ window.createCovePreviewTools = ({api, getConfig}) => {
     if (typeof value !== "string" || !value.trim() || value.includes("\0") || bytes(value) > limit) throw new Error("Text is empty, invalid or too large.");
     return value;
   };
-  function clearSpeech(current) {
+  function clearSpeech(current, state = "idle") {
     if (playback !== current) return false;
     playback = undefined;
     clearTimeout(current.timer);
     current.utterance.onstart = null; current.utterance.onend = null; current.utterance.onerror = null;
     stop.hidden = true;
+    publishPlayback(state);
     return true;
   }
   function stopSpeech(error = new Error("Device speech was stopped before playback started.")) {
@@ -79,13 +82,14 @@ window.createCovePreviewTools = ({api, getConfig}) => {
       current.timer = setTimeout(() => {
         if (playback === current) stopSpeech();
       }, 180000);
-      stop.hidden = false;
+      stop.hidden = params.controls === "app";
+      publishPlayback("playing");
       settle({started: true});
     };
     const finish = error => {
-      if (!clearSpeech(current)) return;
+      if (!clearSpeech(current, error && current.started ? "failed" : "idle")) return;
       if (!current.started) settle(undefined, new Error("Device speech could not start."));
-      else if (error) status.textContent = "Device speech could not finish.";
+      else if (error && params.controls !== "app") status.textContent = "Device speech could not finish.";
     };
     utterance.onend = () => finish(false); utterance.onerror = () => finish(true);
     current.timer = setTimeout(() => {
@@ -98,7 +102,7 @@ window.createCovePreviewTools = ({api, getConfig}) => {
   }
   async function handle(method, params = {}) {
     if (!params || typeof params !== "object" || Array.isArray(params)) throw new Error("Invalid host parameters.");
-    const keys = {"ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [], "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate"], "speech.stop": []}[method];
+    const keys = {"ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [], "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls"], "speech.stop": []}[method];
     if (!keys || Object.keys(params).some(key => !keys.includes(key))) throw new Error("Unexpected host parameter.");
     if (method === "ui.confirm") { text(params.title, 160); text(params.message, 4096); }
     if (method === "ui.toast") text(params.message, 512);
@@ -107,6 +111,7 @@ window.createCovePreviewTools = ({api, getConfig}) => {
       if (typeof params.text !== "string" || params.text.includes("\0") || bytes(params.text) > 1048576) throw new Error("Export UTF-8 text up to 1 MiB.");
     }
     if (method === "speech.speak") {
+      if (params.controls !== undefined && params.controls !== "app") throw new Error("Unknown speech controls.");
       text(params.text, 16384); text(params.language, 35);
       if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(params.language) || params.rate !== undefined && (typeof params.rate !== "number" || !Number.isFinite(params.rate) || params.rate < 0.5 || params.rate > 2)) throw new Error("Use a language tag and a rate between 0.5 and 2.");
     }
@@ -178,7 +183,7 @@ window.createCovePreviewTools = ({api, getConfig}) => {
       dialog.showModal(); cancelButton.focus();
     });
   }
-  return {methods, handle, dispose() {
+  return {methods, handle, get speechPlayback() { return speechPlayback; }, dispose() {
     disposed = true; settle(undefined, new Error("App preview closed; host request cancelled."));
     stopSpeech(); clearTimeout(toastTimer); dialog.remove(); status.remove(); stop.remove();
   }};

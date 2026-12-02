@@ -365,7 +365,12 @@ There is no remote voice fallback. A missing device voice produces an actionable
 error; do not claim every Mac has Japanese speech installed. This API uses device
 voices, not Cove's separately managed speech-model settings. `started:true` means
 the browser signaled that playback began. If the browser fails to start playback,
-the call rejects. Cove supplies a Stop control. Closing, reloading or navigating
+the call rejects. Cove supplies a compact Stop button by default. Development hosts that report
+`speechPlayback` in `cove.ui.getContext()` also accept `controls: "app"` in
+`speech.speak`. Use this option when the invoking button can stop the active
+reading with `speech.stop()`. Observe `ui.onContextChange` for `playing`,
+`idle` (including natural completion) and `failed`. Older hosts accept the
+original parameters and provide their own Stop button. Closing, reloading or navigating
 the App document stops its speech. Another App's speech cannot be stopped
 through this API. There are no background speech jobs or audio exports.
 
