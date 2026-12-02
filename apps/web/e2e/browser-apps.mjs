@@ -189,11 +189,14 @@ export async function runBrowserAppsAcceptance({
   await waitApp("window.hostReply?.confirmed===false");
   await app("cove.ui.toast('Host tools are ready').then(()=>true)");
   await until("document.body.textContent.includes('Host tools are ready')");
-  await app("window.hostReply=undefined; cove.speech.speak({text:'Local voice check',language:'zz-ZZ'}).then(value=>window.hostReply=value); true");
+  await app("window.hostError=undefined; cove.speech.speak({text:'Local voice check',language:'zz-ZZ'}).catch(error=>window.hostError=error.message); true");
   await until("document.querySelector('[role=dialog]')?.textContent.includes('Read aloud on this device')");
   await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Start reading').click()");
-  await until("document.querySelector('[role=dialog] [role=alert]')?.textContent.includes('No local voice')");
+  await until("[...document.querySelectorAll('[role=status]')].some(status=>status.textContent.includes('No local voice'))");
+  await waitApp("window.hostError?.includes('No local voice') && cove.ui.getContext().speechPlayback==='failed'");
   await snapshot("browser-app-local-voice-feedback");
+  await app("window.hostReply=undefined; cove.speech.speak({text:'Cancel this reading',language:'en-US'}).then(value=>window.hostReply=value); true");
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Read aloud on this device')");
   await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Cancel').click()");
   await waitApp("window.hostReply?.started===false");
   assert.deepEqual(await app("cove.speech.stop()"), {stopped:true});
