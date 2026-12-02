@@ -286,7 +286,7 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 	if _, err := s.Check(id, in.Generation, ""); err != nil {
 		return nil, err
 	}
-	if in.Method == "images.generate" || in.Method == "images.recognize" || in.Method == "speech.read" {
+	if isHostReview(in.Method) {
 		err := s.CheckHostReview(id, in.Generation, in.Revision, in.Method)
 		return map[string]bool{"ok": err == nil}, err
 	}

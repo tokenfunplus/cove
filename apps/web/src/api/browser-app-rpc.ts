@@ -14,6 +14,9 @@ const fields = {
   "speech.read": [],
   "images.recognize": [],
   "images.generate": [],
+  "speech.transcribe": [],
+  "images.extractText": [],
+  "images.removeBackground": [],
   "speech.stop": [],
 } as const;
 

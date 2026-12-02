@@ -330,6 +330,24 @@ if (cove.supports?.("images.generate")) {
 The [Local Images example](browser-app-examples/local-images/) can be imported
 as a folder or packed with `coveapp pack docs/browser-app-examples/local-images Local-Images.coveapp`.
 
+### Local file processing
+
+SDK 1.5 hosts advertise the following methods in a visible App workspace.
+Declare the corresponding manifest permission, ask the user to grant it in App
+settings, and check `cove.supports(method)` before offering the action.
+
+| Call | Permission | Approved result |
+| --- | --- | --- |
+| `cove.speech.transcribe()` | `speech.transcribe` | `{text}` from an audio file or recording |
+| `cove.images.extractText()` | `images.extractText` | `{text}` from a PDF or image |
+| `cove.images.removeBackground()` | `images.removeBackground` | `{mimeType: "image/png", dataUrl}` |
+
+The host chooses the input and uses the installed local model. The App receives
+the approved result after the user reviews it, or `null` if they cancel.
+Only show or save the result after checking for `null`. These calls take no
+arguments. They require the installed host and are unavailable in saved inline
+views and standalone author preview.
+
 ### Optional foreground host tools (SDK 1.2)
 
 These methods are available from Cove 0.1.0-beta.16. Check

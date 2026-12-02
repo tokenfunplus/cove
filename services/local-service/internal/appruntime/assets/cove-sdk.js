@@ -2,7 +2,7 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
-  const interactive = new Set(["ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "images.recognize", "images.generate"]);
+  const interactive = new Set(["ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.transcribe", "images.recognize", "images.generate", "images.extractText", "images.removeBackground"]);
   const hostTools = new Set([...interactive, "ui.toast", "speech.stop"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -29,13 +29,13 @@
   function rpc(method, params = {}) {
     if (method.startsWith("images.") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with local image tools."));
-    if (method === "speech.read" && !hostContext.methods?.includes(method))
+    if ((method === "speech.read" || method === "speech.transcribe") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with managed speech."));
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method);
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("images.") ? 630000 : method === "ai.generate" ? 180000 : interactive.has(method) ? 120000 : 10000);
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("images.") || method === "speech.transcribe" ? 630000 : method === "ai.generate" ? 180000 : interactive.has(method) ? 120000 : 10000);
       pending.set(id, { resolve, reject, timer, hostTool });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
@@ -67,7 +67,7 @@
   });
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.4.0",
+    sdkVersion: "1.5.0",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -83,8 +83,13 @@
       toast: message => rpc("ui.toast", {message}),
     }),
     files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
-    images: Object.freeze({recognize: options => rpc("images.recognize", options), generate: options => rpc("images.generate", options)}),
-    speech: Object.freeze({speak: options => rpc("speech.speak", options), read: options => rpc("speech.read", options), stop: () => rpc("speech.stop")}),
+    images: Object.freeze({
+      recognize: options => rpc("images.recognize", options),
+      generate: options => rpc("images.generate", options),
+      extractText: () => rpc("images.extractText"),
+      removeBackground: () => rpc("images.removeBackground")
+    }),
+    speech: Object.freeze({speak: options => rpc("speech.speak", options), read: options => rpc("speech.read", options), stop: () => rpc("speech.stop"), transcribe: () => rpc("speech.transcribe")}),
     sql: Object.freeze({
       query: (sql, params = []) => rpc("sql.query", { statement: { sql, params } }).then(result => result.rows ?? []),
       execute: (sql, params = []) => rpc("sql.execute", { statement: { sql, params } }),

@@ -121,13 +121,18 @@ WHERE s.project_id=? AND json_extract(s.snapshot,'$.id')=? AND s.usage='search'`
 // NeedsLocalReindex inspects selected material without loading its original bytes or vectors.
 func (library *ProjectLibrary) NeedsLocalReindex(ctx context.Context, id, hash, version string) (bool, error) {
 	var matchingIndex bool
+	var savedModel string
 	var snapshot documents.Snapshot
 	err := library.store.db.QueryRowContext(ctx, `SELECT
 COALESCE(i.model_hash=? AND i.index_version=? AND i.chunks NOT IN ('[]','null'),0),
+COALESCE(i.model_hash,''),
 COALESCE(json_extract(s.snapshot,'$.media_type'),''),
 COALESCE(json_extract(i.source_snapshot,'$.extraction_version'),json_extract(s.snapshot,'$.extraction_version'),'')
 FROM project_sources s LEFT JOIN project_source_indexes i ON i.source_id=s.id
-WHERE s.project_id=? AND json_extract(s.snapshot,'$.id')=? AND s.usage='search'`, hash, version, library.id, id).Scan(&matchingIndex, &snapshot.MediaType, &snapshot.ExtractionVersion)
+WHERE s.project_id=? AND json_extract(s.snapshot,'$.id')=? AND s.usage='search'`, hash, version, library.id, id).Scan(&matchingIndex, &savedModel, &snapshot.MediaType, &snapshot.ExtractionVersion)
+	if err == nil && savedModel != "" && savedModel != hash {
+		return false, errors.New("Index the selected project materials with this search model first.")
+	}
 	return err == nil && (!matchingIndex || documents.NeedsPDFReextraction(snapshot)), err
 }
 

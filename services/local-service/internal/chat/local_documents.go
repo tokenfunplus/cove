@@ -64,19 +64,36 @@ func (service *Service) RemoveLocalModel(ctx context.Context, id string) error {
 			return ErrGenerationInProgress
 		}
 	}
-	if id != localmodels.EmbeddingID {
+	model, err := localmodels.Lookup(id)
+	if err != nil || model.Role != "embedding" {
 		return service.localModels.Remove(ctx, id)
 	}
 	return service.retrieval.Exclusive(ctx, func() error {
 		if err := service.localModels.Remove(ctx, id); err != nil {
 			return err
 		}
-		if err := service.localDocuments.ClearLocalIndexes(ctx); err != nil {
+		store, ok := service.localDocuments.(interface {
+			ClearModelIndexes(context.Context, string) error
+		})
+		if !ok {
+			return service.localDocuments.ClearLocalIndexes(ctx)
+		}
+		if err := store.ClearModelIndexes(ctx, model.SHA256); err != nil {
 			return err
 		}
-		service.invalidateLocalSources("")
+		service.invalidateLocalModelSources(model.SHA256)
 		return nil
 	})
+}
+
+func (service *Service) invalidateLocalModelSources(hash string) {
+	service.webMu.Lock()
+	defer service.webMu.Unlock()
+	for token, item := range service.webSources {
+		if provenance := item.document.Retrieval; provenance != nil && provenance.ModelSHA256 == hash {
+			delete(service.webSources, token)
+		}
+	}
 }
 func (service *Service) ListLocalDocuments(ctx context.Context) ([]persistence.LocalDocument, error) {
 	if service.localDocuments == nil {
@@ -85,22 +102,39 @@ func (service *Service) ListLocalDocuments(ctx context.Context) ([]persistence.L
 	return service.localDocuments.ListLocalDocuments(ctx)
 }
 func (service *Service) ImportLocalDocument(ctx context.Context, input documents.Input) error {
+	return service.ImportLocalDocumentWithModel(ctx, input, "", false)
+}
+func (service *Service) ImportLocalDocumentWithModel(ctx context.Context, input documents.Input, model string, scan bool) error {
 	if service.retrieval == nil {
 		return errors.New("Local documents are unavailable.")
 	}
+	engine, err := service.retrieval.WithModel(model)
+	if err != nil {
+		return err
+	}
 	epoch := service.libraryEpoch.Load()
-	return service.retrieval.ImportWith(ctx, func() (documents.Prepared, error) {
+	return engine.ImportWith(ctx, func() (documents.Prepared, error) {
 		if epoch != service.libraryEpoch.Load() {
 			return documents.Prepared{}, errors.New("The library was cleared. Add the document again.")
+		}
+		if scan {
+			return service.scanPDF(ctx, input)
 		}
 		return service.parseAttachment(ctx, input)
 	})
 }
 func (service *Service) ReindexLocalDocument(ctx context.Context, id string) error {
+	return service.ReindexLocalDocumentWithModel(ctx, id, "")
+}
+func (service *Service) ReindexLocalDocumentWithModel(ctx context.Context, id, model string) error {
 	if service.retrieval == nil {
 		return errors.New("Local documents are unavailable.")
 	}
-	return service.retrieval.Reindex(ctx, id, service.parseAttachment)
+	engine, err := service.retrieval.WithModel(model)
+	if err != nil {
+		return err
+	}
+	return engine.Reindex(ctx, id, service.parseAttachment)
 }
 func (service *Service) DeleteLocalDocument(ctx context.Context, id string) error {
 	if service.retrieval == nil {
@@ -115,17 +149,34 @@ func (service *Service) DeleteLocalDocument(ctx context.Context, id string) erro
 	})
 }
 func (service *Service) SearchLocalDocuments(ctx context.Context, ids []string, query string, minimum ...float64) (retrieval.Results, error) {
-	if service.retrieval == nil {
-		return retrieval.Results{}, errors.New("Local documents are unavailable.")
-	}
 	cutoff := 0.0
 	if len(minimum) > 0 {
 		cutoff = minimum[0]
 	}
-	return service.retrieval.SearchAbove(ctx, ids, query, cutoff)
+	return service.SearchLocalDocumentsWithModel(ctx, ids, query, cutoff, "")
+}
+func (service *Service) SearchLocalDocumentsWithModel(ctx context.Context, ids []string, query string, minimum float64, model string) (retrieval.Results, error) {
+	if service.retrieval == nil {
+		return retrieval.Results{}, errors.New("Local documents are unavailable.")
+	}
+	engine, err := service.retrieval.WithModel(model)
+	if err != nil {
+		return retrieval.Results{}, err
+	}
+	return engine.SearchAbove(ctx, ids, query, minimum)
 }
 func (service *Service) PrepareLocalSources(ctx context.Context, owner string, selections []retrieval.Selection) ([]PreparedWebSource, error) {
-	return service.prepareRetrievalSources(ctx, owner, selections, service.retrieval, "")
+	return service.PrepareLocalSourcesWithModel(ctx, owner, selections, "")
+}
+func (service *Service) PrepareLocalSourcesWithModel(ctx context.Context, owner string, selections []retrieval.Selection, model string) ([]PreparedWebSource, error) {
+	if service.retrieval == nil {
+		return nil, errors.New("Local documents are unavailable.")
+	}
+	engine, err := service.retrieval.WithModel(model)
+	if err != nil {
+		return nil, err
+	}
+	return service.prepareRetrievalSources(ctx, owner, selections, engine, "")
 }
 
 func (service *Service) prepareRetrievalSources(ctx context.Context, owner string, selections []retrieval.Selection, search *retrieval.Service, projectID string) ([]PreparedWebSource, error) {

@@ -1,14 +1,16 @@
 import { TextLink } from "@/components/ui/text-link";
 import { useEffect, useRef, useState } from "react";
-import { generateLocalImage } from "@/api/local-models";
+import { generateLocalImage, processLocalFile } from "@/api/local-models";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 
-export function LocalImageDialog({ model, onClose }: { model: { id: string; name: string }; onClose: () => void }) {
+export function LocalImageDialog({ model, onClose, backgroundReady }: { model: { id: string; name: string }; onClose: () => void; backgroundReady?: boolean }) {
   const [prompt, setPrompt] = useState("");
   const [result, setResult] = useState<{ src: string; description: string }>();
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [foreground, setForeground] = useState<string>();
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
@@ -17,6 +19,7 @@ export function LocalImageDialog({ model, onClose }: { model: { id: string; name
     pending.current?.abort();
     pending.current = null;
     setBusy(false);
+    setRemoving(false);
   }
 
   async function generate() {
@@ -28,13 +31,37 @@ export function LocalImageDialog({ model, onClose }: { model: { id: string; name
     setError("");
     try {
       const { png_base64 } = await generateLocalImage(model.id, description, controller.signal);
-      if (!controller.signal.aborted) setResult({ src: `data:image/png;base64,${png_base64}`, description });
+      if (!controller.signal.aborted) {
+        setForeground(undefined);
+        setResult({ src: `data:image/png;base64,${png_base64}`, description });
+      }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Image generation failed.");
     } finally {
       if (pending.current === controller) {
         pending.current = null;
         setBusy(false);
+      }
+    }
+  }
+
+  async function cutout() {
+    if (!result || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setRemoving(true);
+    setError("");
+    try {
+      const output = await processLocalFile("birefnet-lite", { name: "generated.png", data: result.src.split(",", 2)[1] }, controller.signal);
+      if (!controller.signal.aborted && output.png_base64) setForeground(`data:image/png;base64,${output.png_base64}`);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Background removal failed.");
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(false);
+        setRemoving(false);
       }
     }
   }
@@ -54,11 +81,16 @@ export function LocalImageDialog({ model, onClose }: { model: { id: string; name
         <Button disabled={busy || !prompt.trim()} onClick={() => void generate()}>Generate image</Button>
         {busy && <Button variant="outline" onClick={stop}>Stop</Button>}
       </div>
-      {busy && <p role="status" className="text-sm text-muted-foreground">Generating on this Mac…</p>}
+      {busy && <p role="status" className="text-sm text-muted-foreground">{removing ? "Removing background on this Mac…" : "Generating on this Mac…"}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {result && <figure className="grid gap-2">
-        <img src={result.src} alt={result.description} width={512} height={512} className="h-auto w-full rounded-xl" />
-        <figcaption><TextLink className="text-sm font-medium text-primary underline" href={result.src} download={`${model.id}.png`}>Save PNG</TextLink></figcaption>
+        <img src={foreground ?? result.src} alt={result.description} width={512} height={512} className="h-auto w-full rounded-xl" />
+        <figcaption className="flex flex-wrap items-center gap-3">
+          <TextLink className="text-sm font-medium text-primary underline" href={foreground ?? result.src} download={`${model.id}${foreground ? "-foreground" : ""}.png`}>Save PNG</TextLink>
+          {backgroundReady && (foreground
+            ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForeground(undefined)}>Show original</Button>
+            : <Button variant="outline" size="sm" disabled={busy} onClick={() => void cutout()}>Remove background</Button>)}
+        </figcaption>
       </figure>}
     </DialogContent>
   </Dialog>;

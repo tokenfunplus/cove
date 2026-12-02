@@ -112,6 +112,8 @@ Managed vision chat verifies and loads a matched model/projector pair with the e
 
 Chat exposes explicit library import, search, source selection, and deletion operations. `internal/retrieval` indexes only selected documents with versioned embeddings and resolves hits back to original source sections. Persistence owns library originals, vectors, and weight files. Selected results enter the existing immutable source-snapshot and citation path; library deletion does not mutate saved history. See [managed local inference and retrieval](adr/0048-add-managed-local-inference-and-document-retrieval.md).
 
+The authenticated local file tools run one-shot transcription, OCR and foreground extraction workers. Chat owns the requests and OCR source preparation. Library search uses a selected embedding model and its index hash. Scanned PDF originals and their recognized pages follow the ordinary library snapshot path. See [offline file processing and multilingual retrieval](adr/0081-add-offline-file-processing-and-multilingual-retrieval.md).
+
 [Schema compatibility](adr/0052-combine-projects-and-local-model-storage-migrations.md) preserves both mainline Project databases and earlier local-model preview data. Model removal shares Generation admission, and library clearing serializes with parsing and indexing. Browser dialog cancellation rejects late source responses, while clearing removes library cache entries. See [local lifecycle consistency](adr/0050-serialize-local-model-and-document-lifecycle-changes.md).
 
 ## Continuous debates

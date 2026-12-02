@@ -119,6 +119,131 @@ export const curatedLocalModels = [
     "revision": "ae3fa73e105d5f848a4ef122e2ce14c92123bf1a"
   },
   {
+    "id": "whisper-small-int8",
+    "name": "Whisper Small INT8",
+    "publisher": "OpenAI / sherpa-onnx",
+    "purpose": "voice",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Transcribe speech on this Mac",
+    "example": "Convert a recording into editable text for chat.",
+    "limitation": "Works best with clear audio. Recordings can be up to five minutes.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual",
+    "weightMB": 375.5,
+    "format": "ONNX \u00b7 INT8",
+    "runtime": "sherpa-onnx",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/openai/whisper",
+    "files": [
+      "small-encoder.int8.onnx",
+      "small-decoder.int8.onnx",
+      "small-tokens.txt"
+    ],
+    "setup": "Open Transcribe audio in Chat tools or use this model here.",
+    "modelUrl": "https://huggingface.co/openai/whisper-small",
+    "filesUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/tree/8f3c18b358db4d1f2fc1eae49d75cd20989e4309",
+    "source": "Community conversion",
+    "revision": "8f3c18b358db4d1f2fc1eae49d75cd20989e4309"
+  },
+  {
+    "id": "pp-ocrv6-small",
+    "name": "PP-OCRv6 Small",
+    "publisher": "PaddlePaddle",
+    "purpose": "ocr",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Extract text from an image or PDF",
+    "example": "Read screenshots or index a scanned PDF in the local library.",
+    "limitation": "Review reading order and characters on complex layouts.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual",
+    "weightMB": 31.2,
+    "format": "ONNX \u00b7 detector and recognizer",
+    "runtime": "ONNX Runtime",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx",
+    "files": [
+      "detector.onnx",
+      "recognizer.onnx",
+      "recognizer.yml"
+    ],
+    "setup": "Use Extract text or select Run OCR on imported PDFs in the local library.",
+    "modelUrl": "https://paddlepaddle.github.io/PaddleX/latest/en/pipeline_usage/tutorials/ocr_pipelines/OCR.html",
+    "filesUrl": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/tree/b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+    "source": "Publisher",
+    "revision": "b8f84f0b80c529de40b4fbb3544b84fa7233a513"
+  },
+  {
+    "id": "qwen3-embedding-06b",
+    "name": "Qwen3 Embedding 0.6B",
+    "publisher": "Qwen",
+    "purpose": "search",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Find documents across languages",
+    "example": "Search a Japanese or English document using a Chinese query.",
+    "limitation": "Index the selected documents with this model before searching.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual",
+    "weightMB": 639.2,
+    "format": "GGUF \u00b7 Q8_0",
+    "runtime": "llama.cpp",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF",
+    "files": [
+      "Qwen3-Embedding-0.6B-Q8_0.gguf"
+    ],
+    "setup": "Choose it in document search and index the documents you want to use.",
+    "modelUrl": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF",
+    "filesUrl": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/tree/370f27d7550e0def9b39c1f16d3fbaa13aa67728",
+    "source": "Publisher",
+    "revision": "370f27d7550e0def9b39c1f16d3fbaa13aa67728"
+  },
+  {
+    "id": "birefnet-lite",
+    "name": "BiRefNet Lite",
+    "publisher": "Zheng Peng / ONNX Community",
+    "purpose": "background_removal",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Export a subject with a transparent background",
+    "example": "Remove the background of a photo or a generated image.",
+    "limitation": "Complex edges can need review. Output fits within 2,048 pixels per side.",
+    "languages": [
+      "independent"
+    ],
+    "languageLabel": "Language-independent",
+    "weightMB": 224,
+    "format": "ONNX \u00b7 FP32",
+    "runtime": "ONNX Runtime",
+    "license": "MIT",
+    "licenseUrl": "https://huggingface.co/ZhengPeng7/BiRefNet_lite",
+    "files": [
+      "onnx/model.onnx"
+    ],
+    "setup": "Open Remove background in Chat tools or use this model here.",
+    "modelUrl": "https://huggingface.co/ZhengPeng7/BiRefNet_lite",
+    "filesUrl": "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/tree/de15b22ba131738a16dff04aab8bdf8dc32e3ac1",
+    "source": "Community conversion",
+    "revision": "de15b22ba131738a16dff04aab8bdf8dc32e3ac1"
+  },
+  {
     "id": "bge-small-zh",
     "name": "BGE Small Chinese v1.5",
     "publisher": "BAAI",

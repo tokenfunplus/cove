@@ -33,6 +33,7 @@ type Service struct {
 	store  Store
 	engine Embedder
 	gate   chan struct{}
+	model  localmodels.Model
 }
 type Selection struct {
 	DocumentID        string `json:"document_id"`
@@ -53,12 +54,45 @@ type Results struct {
 }
 
 func New(store Store, engine Embedder) *Service {
-	return &Service{store: store, engine: engine, gate: make(chan struct{}, 1)}
+	model, _ := localmodels.Lookup(localmodels.EmbeddingID)
+	return &Service{store: store, engine: engine, gate: make(chan struct{}, 1), model: model}
 }
 
 // WithStore reuses the embedding engine for an explicitly scoped document store.
 // Callers serialize the scoped operation with the parent library lease.
-func (service *Service) WithStore(store Store) *Service { return New(store, service.engine) }
+func (service *Service) WithStore(store Store) *Service {
+	scoped := New(store, service.engine)
+	scoped.model = service.model
+	return scoped
+}
+
+func (service *Service) WithModel(id string) (*Service, error) {
+	if id == "" || id == service.model.ID {
+		return service, nil
+	}
+	model, err := localmodels.Lookup(id)
+	if err != nil || model.Role != "embedding" {
+		return nil, errors.New("Choose a local document search model.")
+	}
+	scoped := *service
+	scoped.model = model
+	return &scoped, nil
+}
+
+func (service *Service) ModelHash() string { return service.model.SHA256 }
+
+func (service *Service) embed(ctx context.Context, texts []string) ([][]float32, error) {
+	if service.model.ID == localmodels.EmbeddingID {
+		return service.engine.Embed(ctx, texts)
+	}
+	engine, ok := service.engine.(interface {
+		EmbedModel(context.Context, string, []string) ([][]float32, error)
+	})
+	if !ok {
+		return nil, errors.New("Multilingual embedding inference is unavailable.")
+	}
+	return engine.EmbedModel(ctx, service.model.ID, texts)
+}
 
 func (service *Service) Exclusive(ctx context.Context, work func() error) error {
 	if err := ctx.Err(); err != nil {
@@ -75,8 +109,6 @@ func (service *Service) Exclusive(ctx context.Context, work func() error) error 
 		return ctx.Err()
 	}
 }
-func hash() string { m, _ := localmodels.Lookup(localmodels.EmbeddingID); return m.SHA256 }
-
 func Chunks(source documents.Snapshot) []persistence.LocalChunk {
 	result := []persistence.LocalChunk{}
 	current := persistence.LocalChunk{DocumentID: source.ID}
@@ -158,7 +190,7 @@ func (service *Service) Reindex(ctx context.Context, id string, parser documents
 }
 
 func (service *Service) importSource(ctx context.Context, source documents.Prepared) error {
-	if !service.engine.Installed(localmodels.EmbeddingID) {
+	if !service.engine.Installed(service.model.ID) {
 		return errors.New("Install the local document search model first.")
 	}
 	chunks := Chunks(source.Snapshot)
@@ -171,7 +203,7 @@ func (service *Service) importSource(ctx context.Context, source documents.Prepa
 		for i := start; i < end; i++ {
 			texts[i-start] = chunks[i].Text
 		}
-		vectors, err := service.engine.Embed(ctx, texts)
+		vectors, err := service.embed(ctx, texts)
 		if err != nil {
 			return err
 		}
@@ -182,7 +214,7 @@ func (service *Service) importSource(ctx context.Context, source documents.Prepa
 			chunks[i].Vector = vectors[i-start]
 		}
 	}
-	return service.store.SaveLocalDocument(ctx, source, hash(), IndexVersion, chunks)
+	return service.store.SaveLocalDocument(ctx, source, service.ModelHash(), IndexVersion, chunks)
 }
 
 func (service *Service) Search(ctx context.Context, ids []string, query string) (Results, error) {
@@ -192,7 +224,7 @@ func (service *Service) Search(ctx context.Context, ids []string, query string) 
 // SearchAbove applies a user-selected ranking cutoff, never a confidence estimate.
 func (service *Service) SearchAbove(ctx context.Context, ids []string, query string, minimum float64) (Results, error) {
 	started := time.Now()
-	result := Results{Hits: []Hit{}, ModelSHA256: hash(), IndexVersion: IndexVersion}
+	result := Results{Hits: []Hit{}, ModelSHA256: service.ModelHash(), IndexVersion: IndexVersion}
 	err := service.Exclusive(ctx, func() error {
 		if math.IsNaN(minimum) || math.IsInf(minimum, 0) || minimum < 0 || minimum > 1 {
 			return errors.New("Choose a minimum similarity between zero and one.")
@@ -201,7 +233,7 @@ func (service *Service) SearchAbove(ctx context.Context, ids []string, query str
 		if len(ids) == 0 || len(ids) > 4 || utf8.RuneCountInString(query) == 0 || utf8.RuneCountInString(query) > 400 {
 			return errors.New("Select one to four documents and enter a query of up to 400 characters.")
 		}
-		if !service.engine.Installed(localmodels.EmbeddingID) {
+		if !service.engine.Installed(service.model.ID) {
 			return errors.New("Install the local document search model first.")
 		}
 		seen := map[string]bool{}
@@ -217,16 +249,20 @@ func (service *Service) SearchAbove(ctx context.Context, ids []string, query str
 				return err
 			}
 			sources[id] = source
-			chunks, err := service.store.ReadLocalChunks(ctx, id, hash(), IndexVersion)
+			chunks, err := service.store.ReadLocalChunks(ctx, id, service.ModelHash(), IndexVersion)
 			if err != nil {
 				return err
 			}
 			if len(chunks) == 0 {
-				return errors.New("A selected document needs to be indexed again.")
+				return errors.New("Index the selected documents with this search model first.")
 			}
 			candidates = append(candidates, chunks...)
 		}
-		vectors, err := service.engine.Embed(ctx, []string{"\u4e3a\u8fd9\u4e2a\u53e5\u5b50\u751f\u6210\u8868\u793a\u4ee5\u7528\u4e8e\u68c0\u7d22\u76f8\u5173\u6587\u7ae0\uff1a" + query})
+		prefix := "\u4e3a\u8fd9\u4e2a\u53e5\u5b50\u751f\u6210\u8868\u793a\u4ee5\u7528\u4e8e\u68c0\u7d22\u76f8\u5173\u6587\u7ae0\uff1a"
+		if service.model.ID == localmodels.MultilingualEmbeddingID {
+			prefix = "Instruct: Given a search query, retrieve relevant passages that answer the query\nQuery: "
+		}
+		vectors, err := service.embed(ctx, []string{prefix + query})
 		if err != nil {
 			return err
 		}
@@ -270,7 +306,7 @@ func (service *Service) SearchAbove(ctx context.Context, ids []string, query str
 				covered[item.chunk.DocumentID+":"+section] = true
 			}
 
-			source := selectSections(sources[item.chunk.DocumentID], []persistence.LocalChunk{item.chunk})
+			source := service.selectSections(sources[item.chunk.DocumentID], []persistence.LocalChunk{item.chunk})
 			result.Hits = append(result.Hits, Hit{Selection: Selection{DocumentID: item.chunk.DocumentID, Ordinal: item.chunk.Ordinal}, Score: item.score, Text: item.chunk.Text, Source: source.Snapshot})
 		}
 		return nil
@@ -303,10 +339,10 @@ func (service *Service) Selected(ctx context.Context, selections []Selection, co
 				order = append(order, selection.DocumentID)
 			}
 			if selection.ExtractionVersion != source.ExtractionVersion &&
-				(selection.ExtractionVersion != "" || source.ExtractionVersion == documents.PDFExtractionVersion) {
+				(selection.ExtractionVersion != "" || source.ExtractionVersion == documents.PDFExtractionVersion || source.ExtractionVersion == documents.OCRExtractionVersion) {
 				return errors.New("The selected result belongs to a different extraction. Search again.")
 			}
-			chunks, err := service.store.ReadLocalChunks(ctx, selection.DocumentID, hash(), IndexVersion)
+			chunks, err := service.store.ReadLocalChunks(ctx, selection.DocumentID, service.ModelHash(), IndexVersion)
 			if err != nil {
 				return err
 			}
@@ -317,13 +353,13 @@ func (service *Service) Selected(ctx context.Context, selections []Selection, co
 		}
 		prepared := make([]documents.Prepared, 0, len(order))
 		for _, id := range order {
-			prepared = append(prepared, selectSections(sources[id], grouped[id]))
+			prepared = append(prepared, service.selectSections(sources[id], grouped[id]))
 		}
 		return consume(prepared)
 	})
 }
 
-func selectSections(source documents.Prepared, chunks []persistence.LocalChunk) documents.Prepared {
+func (service *Service) selectSections(source documents.Prepared, chunks []persistence.LocalChunk) documents.Prepared {
 	selected := map[string]bool{}
 	for _, chunk := range chunks {
 		for _, id := range chunk.Sections {
@@ -340,6 +376,6 @@ func selectSections(source documents.Prepared, chunks []persistence.LocalChunk) 
 	}
 	source.Sections = sections
 	source.Characters = characters
-	source.Retrieval = &documents.Retrieval{ModelID: localmodels.EmbeddingID, ModelSHA256: hash(), IndexVersion: IndexVersion}
+	source.Retrieval = &documents.Retrieval{ModelID: service.model.ID, ModelSHA256: service.ModelHash(), IndexVersion: IndexVersion}
 	return source
 }

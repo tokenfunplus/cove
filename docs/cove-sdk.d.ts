@@ -31,6 +31,8 @@ interface CoveSDK {
   images: {
     recognize(options: {prompt: string}): Promise<{text: string} | null>;
     generate(options: {prompt: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;
+    extractText(): Promise<{text: string} | null>;
+    removeBackground(): Promise<{mimeType: "image/png"; dataUrl: string} | null>;
   };
   speech: {
     /** Uses a local device voice after host review; resolves when started. */
@@ -38,6 +40,7 @@ interface CoveSDK {
     /** Uses Cove's Supertonic 3 Japanese model. Resolves after approval, before synthesis finishes. */
     read(options: {text: string; rate?: number; controls?: "app"}): Promise<{accepted: boolean}>;
     stop(): Promise<{stopped: boolean}>;
+    transcribe(): Promise<{text: string} | null>;
   };
   sql: {
     query(sql: string, params?: CoveStatement["params"]): Promise<Record<string, unknown>[]>;

@@ -1,8 +1,11 @@
+import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
+
 // Host-only validation and playback. App windows do not receive audio objects.
-export const hostToolMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "images.recognize", "images.generate"] as const;
+export const hostToolMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "images.recognize", "images.generate", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
 export type HostToolMethod = typeof hostToolMethods[number];
 export type HostToolRequest =
   | { method: "images.recognize" | "images.generate"; prompt: string }
+  | { method: BrowserFileTool }
   | { method: "ui.confirm"; title: string; message: string }
   | { method: "ui.toast"; message: string }
   | { method: "files.open" }
@@ -29,6 +32,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
   const params = value as Record<string, unknown>;
   const allowed: Record<HostToolMethod, string[]> = {
     "images.generate": ["prompt"], "images.recognize": ["prompt"],
+    "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
     "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
     "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls"],
     "speech.read": ["text", "rate", "controls"], "speech.stop": [],
@@ -42,7 +46,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
     }
     case "ui.confirm": return {method, title: text(params.title, "Title", 160), message: text(params.message, "Message", 4096)};
     case "ui.toast": return {method, message: text(params.message, "Message", 512)};
-    case "files.open": case "speech.stop": return {method};
+    case "files.open": case "speech.stop": case "speech.transcribe": case "images.extractText": case "images.removeBackground": return {method};
     case "files.save": {
       if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");
       return {method, name: textFileName(params.name), text: params.text};

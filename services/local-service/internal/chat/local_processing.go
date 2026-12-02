@@ -1,0 +1,29 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"path"
+	"strings"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
+)
+
+func (service *Service) ProcessLocalFile(ctx context.Context, modelID string, input documents.Input, language string) (localmodels.Processed, error) {
+	if service.localModels == nil {
+		return localmodels.Processed{}, errors.New("Local file processing is unavailable.")
+	}
+	return service.localModels.Process(ctx, modelID, input, language)
+}
+
+func (service *Service) scanPDF(ctx context.Context, input documents.Input) (documents.Prepared, error) {
+	if !strings.EqualFold(path.Ext(input.Name), ".pdf") {
+		return service.parseAttachment(ctx, input)
+	}
+	output, err := service.ProcessLocalFile(ctx, localmodels.OCRModelID, input, "")
+	if err != nil {
+		return documents.Prepared{}, err
+	}
+	return documents.FromOCR(ctx, input, output.Pages)
+}

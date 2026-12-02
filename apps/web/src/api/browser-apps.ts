@@ -1,4 +1,5 @@
-import type { AppReference } from "@cove/api-contract";
+import type { AppReference, AttachmentInput, LocalProcessingResult } from "@cove/api-contract";
+import type { BrowserFileTool } from "@/lib/local-file-tools";
 import { browserAppRequest } from "./browser-app-rpc";
 import { request, fetchLocalService, LocalServiceError } from "./client";
 export interface Property {
@@ -130,7 +131,7 @@ export const browserApps = {
   ) =>
     request<T>(base + "/instances/" + app.id + "/rpc", {
       method: "POST",
-      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method.startsWith("images.") || method === "speech.read") && {revision: app.revision}) }),
+      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe") && {revision: app.revision}) }),
     }),
   async readJapanese(app: BrowserApp, text: string, rate: number, signal: AbortSignal) {
     const response = await fetchLocalService(base + "/instances/" + encodeURIComponent(app.id) + "/speech", {
@@ -152,6 +153,10 @@ export const browserApps = {
   generateImage: (app: BrowserApp, model: string, prompt: string, signal: AbortSignal) =>
     request<{png_base64: string}>(base + "/instances/" + app.id + "/images/generate", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt}),
+    }),
+  processLocalFile: (app: BrowserApp, method: BrowserFileTool, file: AttachmentInput, language: string, signal: AbortSignal) =>
+    request<LocalProcessingResult>(base + "/instances/" + encodeURIComponent(app.id) + "/local-processing/" + encodeURIComponent(method), {
+      method: "POST", signal, body: JSON.stringify({ ...file, language, generation: app.generation, revision: app.revision }),
     }),
   action: (
     app: BrowserApp,

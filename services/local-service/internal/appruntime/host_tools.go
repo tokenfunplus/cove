@@ -8,7 +8,8 @@ func hostToolCapability(method string) (string, bool) {
 	switch method {
 	case "ui.confirm", "ui.toast":
 		return "", true
-	case "files.open", "files.save", "speech.speak", "images.recognize", "images.generate":
+	case "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
+		"speech.transcribe", "images.extractText", "images.removeBackground":
 		return method, true
 	case "speech.read", "speech.stop":
 		return "speech.speak", true
@@ -17,9 +18,18 @@ func hostToolCapability(method string) (string, bool) {
 	}
 }
 
+func isHostReview(method string) bool {
+	switch method {
+	case "images.recognize", "images.generate", "speech.read", "speech.transcribe", "images.extractText", "images.removeBackground":
+		return true
+	default:
+		return false
+	}
+}
+
 // CheckHostReview binds a reviewed request to the settings active at approval.
 func (s *Service) CheckHostReview(id string, generation, revision uint64, method string) error {
-	if method != "images.recognize" && method != "images.generate" && method != "speech.read" {
+	if !isHostReview(method) {
 		return errors.New("Unsupported host operation.")
 	}
 	capability, _ := hostToolCapability(method)

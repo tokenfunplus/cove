@@ -1,5 +1,7 @@
 import { FilePicker } from "@/components/ui/file-input";
 import { BrowserAppImageReview } from "./BrowserAppImageReview";
+import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
+import { browserFileTools, isBrowserFileTool } from "@/lib/local-file-tools";
 import { useEffect, useRef, useState } from "react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
@@ -138,7 +140,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
     dialogOwner = owner.current;
     return new Promise((resolve, reject) => {
-      const isImageReview = method.startsWith("images.");
+      const isImageReview = method.startsWith("images.") || isBrowserFileTool(method);
       const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), isImageReview ? 600000 : 90000);
       const imageReviewChanged = isImageReview ? onImageReviewChange : undefined;
       pending.current = {request, app: frozen, resolve, reject, timer, imageReviewChanged};
@@ -174,7 +176,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   }
   function cancel() {
     pending.current?.speech?.abort();
-    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : (dialog?.method === "files.open" || dialog?.method.startsWith("images.")) ? null : dialog?.method === "files.save" ? {downloaded: false} : dialog?.method === "speech.read" ? {accepted: false} : {started: false});
+    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : (dialog?.method === "files.open" || dialog?.method.startsWith("images.") || dialog?.method === "speech.transcribe") ? null : dialog?.method === "files.save" ? {downloaded: false} : dialog?.method === "speech.read" ? {accepted: false} : {started: false});
   }
   async function startReading(request: HostToolRequest, item: Pending) {
     const version = epoch.current;
@@ -216,10 +218,28 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     return {started: true};
   }
   const title = dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
+  const fileMethod = dialog && isBrowserFileTool(dialog.method) ? dialog.method : undefined;
   const view = <>
     {notice && <div role="status" className="rounded-lg border border-border bg-muted p-3 text-sm"><strong>{app.name}</strong><p className="whitespace-pre-wrap">{notice}</p></div>}
     {showHostStop && <Button className="absolute right-3 top-3 z-10" variant="outline" size="sm" onClick={() => stopAppSpeech(owner.current)}>Stop reading</Button>}
-    <Dialog open={!!dialog} onClose={cancel} layer="confirmation" className="fixed inset-0">
+    {fileMethod && <LocalFileToolsDialog tool={browserFileTools[fileMethod]} onClose={cancel} app={{
+      name: app.name,
+      async run(file, signal, language) {
+        const item = pending.current;
+        if (!item || item.request.method !== fileMethod) throw new Error("App request changed.");
+        return browserApps.processLocalFile(item.app, fileMethod, file, language, signal);
+      },
+      async share(result) {
+        const item = pending.current;
+        if (!item || item.request.method !== fileMethod) throw new Error("App request changed.");
+        await authorize(fileMethod);
+        if (pending.current !== item) throw new Error("App request changed.");
+        settle(result.png_base64
+          ? {mimeType: "image/png", dataUrl: "data:image/png;base64," + result.png_base64}
+          : {text: result.text});
+      },
+    }} />}
+    <Dialog open={!!dialog && !fileMethod} onClose={cancel} layer="confirmation" className="fixed inset-0">
       <DialogOverlay />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogContent className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6">
