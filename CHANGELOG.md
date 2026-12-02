@@ -2,19 +2,29 @@
 
 ## Unreleased
 
+## 0.1.0-beta.16 - 2026-12-02
+
 ### Added
 
 - Capture a screen area from the Mac menu bar and review its screenshot and editable, locally recognized text in the Quick Panel. Send the image to a vision-capable model or remove it to send only the text.
 - Open installed Apps beside Chat in a resizable panel or in a separate tab. Search up to five installed copies with `@`, and find, pin and reopen Apps from the compact local library.
 - Review packaged App guidance and select records before adding a removable context source to a Chat draft. Optional saved App views in answers render only the submitted snapshot; inline views cannot read live databases, run actions, call AI or write to Chat.
-- Extend the App SDK, manifest, author guide and starter for panel/page/inline surfaces and explicit host controls. Packages using the new manifest fields require a matching App workspace build; beta.15 does not support those fields.
+- Add the TrustedRouter Provider preset. Refresh a saved profile's model list to replace an unavailable model. For routing pools, the model picker and suggested Debate rates show published upper prices for input and output.
+- Let foreground Mini Apps request confirmation, show notices, import or export UTF-8 text files, and read text aloud with a local device voice. File and speech requests require a grant and a user action in Cove.
+- Extend the App SDK, manifest, author guide and starter for panel, page and inline views. Authors can declare a minimum host version and check which SDK methods a surface offers. The new manifest fields require beta 16 or later.
 
 ### Changed
 
 - Upgrade the local database from schema 32 to 33 for image-only turns. To return to beta.15, restore a backup made before upgrading.
 
+### Fixed
+
+- Apply theme colors immediately when Reduce Motion is on.
+- Discard a Provider connection test result if its settings changed while the test was running.
+
 ### Security
 
+- Update the NearAI SDK's transitive WebSocket dependency to `ws` 8.23.0, which fixes unbounded buffering of automatic pong responses. [Upstream advisory](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)
 - Support optional Ed25519 App package signatures with `coveapp keygen/sign`, and require the same signing key when updating a signed copy. Signatures prove package integrity and key continuity, not an author's official identity.
 - Deny optional device, capture and clipboard permissions in App documents and containers, disable DNS prefetch, and bound host RPC request rates. These measures retain the trusted-code model and do not promise complete network or process isolation.
 - Bind App-to-Chat handoffs to their opening conversation, reject stale destinations, and exclude local App view-routing metadata from both ordinary and Project provider prompts.

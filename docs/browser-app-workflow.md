@@ -1,7 +1,8 @@
 # Browser App author workflow
 
 The primary acceptance is a new personal App authored from CoveWeb's public
-prompt, without changes to Cove business logic. Cove 0.1.0-beta.15 introduces browser App support.
+prompt, without changes to Cove business logic. Cove 0.1.0-beta.15 introduced
+browser Apps. The beta.16 kit adds Chat workspaces and SDK 1.2 host tools.
 For a self-contained example, follow the [author guide](browser-app-authoring.md)
 and import the resulting folder in Cove.
 
@@ -41,6 +42,10 @@ export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
    matching App version. Restore clears optional permissions and advances the
    generation. Deleting a copy removes its database and backups, not another
    copy's data.
+
+To update a Tiny Notes copy installed from beta.15, import the starter folder
+from beta.16 and choose **Back up & update** for the existing copy. Tiny Notes
+1.1.0 keeps the notes saved with 1.0.0. File and speech permissions are optional.
 
 ## Independent experiment, 2026-11-29
 
@@ -103,9 +108,10 @@ Chrome is exercised by this author/install experiment. Safari WebDriver session
 creation was attempted but blocked because Allow remote automation is disabled
 in Safari settings; Safari acceptance remains open. Native deferred capabilities
 and live cloud-model acceptance are not implied.
-The separate runtime Spike has its own real loopback-model evidence, which does
-not establish this App's model quality. The five deferred capabilities in the
-refactor plan remain deferred.
+The separate runtime Spike has its own real loopback-model evidence. Beta.16
+adds user-reviewed text file import/export and foreground speech with a local
+device voice. See the [author guide](browser-app-authoring.md) for grants,
+supported formats and availability checks.
 
 The normal Local Service retires the declarative endpoints. Legacy fixture
 source/tests and old unpublished schema tables remain for a separate removal
@@ -174,9 +180,10 @@ Launcher recovery link before querying the runtime inventory.
 
 ## Versioned-kit acceptance, 2026-12-01
 
-Stable CoveWeb guides and starter files come from the exact beta.15 release tag;
-workspace guides live in a separate preview kit with file digests and a source
-revision. The default official downloads are 2.0.0; 2.1.0 is explicitly preview.
+At the time of this check, stable CoveWeb guides and starter files came from
+the exact beta.15 release tag. Workspace guides used a separate preview kit
+with file digests and a source revision. The default official downloads were
+2.0.0, with 2.1.0 available as a preview.
 The website checks stable manifest fields against its stable kit schema, and
 checks both kit aliases against their immutable snapshots before building.
 

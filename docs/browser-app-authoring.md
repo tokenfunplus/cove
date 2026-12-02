@@ -5,12 +5,11 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.15 introduces the base `cove.browser-app/1` format. The App
-workspace starter and the optional `assistant`/`views` fields in this guide
-require the newer Cove App workspace preview build, as do `cove.ui` surface
-context and controls. Beta.15 rejects these new manifest fields. For beta.15,
-omit them and use the base SDK and manual App actions; do not promise the new
-Chat panel or saved answer views.
+Cove 0.1.0-beta.15 introduced the base `cove.browser-app/1` format. The starter
+in this guide targets 0.1.0-beta.16, which adds the Chat panel, saved inline
+views and SDK 1.2. For beta.15 users, distribute a package built with the
+beta.15 kit. Its validator rejects `assistant`, `views`, `min_host_version`
+and capability declarations beyond `ai.generate` and `chat.attach`.
 
 ## Host and author kit compatibility
 
@@ -27,11 +26,10 @@ features. It reflects the current surface, not model configuration or permission
 An inline snapshot cannot gain SQL or AI access with feature detection.
 `ready` rejects if initialization times out; show an error and a reopen hint.
 
-An optional `min_host_version` manifest field accepts a Cove release version
-including alpha/beta/rc. New hosts check it before unknown-field validation and
-show an upgrade instruction. Already-released hosts cannot recognize this field;
-use their matching kit and older compatible package instead. Future minimum
-versions require the actual matching host, not a locally edited version string.
+For an App that requires beta.16 features, set
+`"min_host_version": "0.1.0-beta.16"` in the manifest. Starting with beta.16,
+Cove checks this field before validating other manifest fields and shows an
+upgrade instruction if the required release is newer than the installed one.
 
 Known Finder metadata (`.DS_Store`, `__MACOSX/`, `._*`) is ignored consistently
 by import and packaging. Other hidden paths, traversal, duplicate paths and
@@ -134,10 +132,11 @@ point, not the required appearance for every App.
 {
   "format": "cove.browser-app/1",
   "publisher": "my-tools",
-  "app": "tiny-notes",
+  "app": "tiny-notes-basic",
   "name": "Tiny Notes",
   "description": "A quiet place for short notes.",
   "version": "1.0.0",
+  "min_host_version": "0.1.0-beta.16",
   "entry": "index.html",
   "capabilities": ["chat.attach", "files.open", "files.save", "speech.speak"],
   "actions": [
@@ -294,11 +293,11 @@ not the App's persistence contract in this opaque-origin sandbox.
 
 ### Optional foreground host tools (SDK 1.2)
 
-These methods are development-preview additions. Released beta.15 does not have
-them. Check `cove.supports?.(method)` after `await cove.ready` and offer an in-App
-fallback or an update notice. The optional call also handles hosts that lack
-`supports`. Capability availability is not permission. Declare only what the App
-uses; new grants remain off until the user enables them.
+These methods are available from Cove 0.1.0-beta.16. Check
+`cove.supports?.(method)` after `await cove.ready` and offer an in-App fallback
+or an update notice when it returns a falsy value. The optional call also
+handles hosts that lack `supports`. File access and speech each require a
+declared capability and a grant from the user.
 
 | Method | Manifest capability | Result |
 | --- | --- | --- |
@@ -420,10 +419,9 @@ its own database and backups.
 
 ## Signing updates
 
-Signature verification and signer pinning were added after beta.15. Use a host
-build that supports them when relying on signed updates. Beta.15 can import a
-signed package only if its manifest otherwise matches that host, and treats the
-signature as an ordinary resource without verifying it or pinning its key.
+Cove verifies package signatures and pins the signing key for updates starting
+with 0.1.0-beta.16. Beta.15 can import a signed package if its manifest is
+otherwise compatible, but treats the signature as an ordinary resource.
 
 Keep a signing key outside your App source directory:
 
