@@ -160,14 +160,17 @@ package files, instance SQLite databases and pre-update backups. Chat owns model
 lifecycles and credentials. A trusted container scopes frame navigation to one
 release; the App document has its own CSP sandbox and an opaque origin.
 Manual Chat actions run in the visible frame, returning bounded text/items.
-`cove-apps` owns first-party browser App sources, scenarios, public metadata,
-immutable `.coveapp` packages and its release index. CoveWeb commits a verified
-snapshot from `cove-apps` for public discovery, details and downloads; its copies
-are presentation artifacts. Cove imports folders/packages and opens local copies.
+`cove-apps` owns first-party browser App sources, scenarios, release and media
+metadata, immutable package identities and its publication index. Generated
+`.coveapp` packages and storefront images are stored at immutable, content-hashed
+object paths. CoveWeb commits a verified metadata snapshot from `cove-apps` for
+public discovery, details and stable download links; it does not own package
+bytes. Cove imports folders/packages and opens local copies.
 The browser runtime has no remote catalog installation contract. Previous
 declarative routes are retired in the normal service; legacy source fixtures
 remain during cleanup. See [ADR 0074](adr/0074-run-app-owned-mini-app-interfaces.md),
-[ADR 0081](adr/0081-centralize-browser-app-releases-in-cove-apps.md), and the
+[ADR 0081](adr/0081-centralize-browser-app-releases-in-cove-apps.md),
+[ADR 0082](adr/0082-publish-browser-app-artifacts-to-blob.md), and the
 [browser author guide](browser-app-authoring.md).
 
 Installed copies also open beside Chat through a shared, resizable App workspace.
