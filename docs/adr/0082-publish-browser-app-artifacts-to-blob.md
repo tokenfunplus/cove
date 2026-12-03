@@ -65,6 +65,25 @@ those of ADR 0075. The Cove Local Service continues to import a downloaded
 file only after the user's local review. This decision adds no remote install,
 automatic update or `cove://install` contract.
 
+## Rollout order
+
+Merge CoveWeb's catalog sync workflow and authenticated Blob download route to
+its default branch before enabling the `cove-apps` publication workflow or
+publishing a new Blob-backed App release. Configure the release bot in both
+repositories and private package-store access for the publisher, CoveWeb sync
+and CoveWeb runtime before that first publication. GitHub delivers a repository
+dispatch only to a workflow already present on the destination's default
+branch.
+
+After the CoveWeb changes are live, enable the `cove-apps` publication workflow.
+For a signed release, a trusted key holder uploads the signed package before
+merging its source PR; the protected job then verifies it and dispatches the
+exact published source commit to CoveWeb. Review and merge the generated website
+snapshot PR, then verify the deployed listing and authenticated download. If
+`cove-apps` publication was enabled first, run CoveWeb's sync workflow manually
+with that published source commit as `source_sha` after the website workflow is
+on its default branch.
+
 ## Consequences
 
 The publication metadata and object bytes form one immutable release record.
