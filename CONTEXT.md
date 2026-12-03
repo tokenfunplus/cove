@@ -95,7 +95,7 @@ A Batch-owned record of the exact rendered Project Instructions, Project Backgro
 _Avoid_: Live project state, augmented user message, project history transcript
 
 **Local Document Library**:
-An explicitly populated local collection of original documents and versioned embedding indexes. Users select the documents to search and the result sections to attach to Chat. Deleting a library item does not remove copies already saved in Conversation History.
+An explicitly populated local collection of original documents and versioned embedding indexes. A document can use OCR-extracted PDF pages and the user's chosen embedding model. Users select the documents to search and the result sections to attach to Chat. Deleting a library item does not remove copies already saved in Conversation History.
 _Avoid_: Automatic history search, cloud knowledge base
 
 **Attachment Snapshot**:

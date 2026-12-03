@@ -1,13 +1,16 @@
 import { FilePicker } from "@/components/ui/file-input";
 import { BrowserAppImageReview } from "./BrowserAppImageReview";
+import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
+import { browserFileTools, isBrowserFileTool } from "@/lib/local-file-tools";
 import { useEffect, useRef, useState } from "react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
-import { parseHostTool, prepareLocalVoice, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
+import { parseHostTool, prepareLocalVoice, readAppSpeech, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
 
 type Pending = {
   request: HostToolRequest;
+  app: BrowserApp;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -17,7 +20,9 @@ type Pending = {
 };
 let dialogOwner: symbol | undefined;
 
-export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface: string) {
+export type SpeechPlayback = "idle" | "preparing" | "playing" | "failed";
+
+export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface: string, onPlayback?: (state: SpeechPlayback, failure?: string) => void) {
   const owner = useRef(Symbol("App host tools"));
   const current = useRef(app); current.current = app;
   const pending = useRef<Pending | undefined>(undefined);
@@ -28,7 +33,15 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [dialog, setDialog] = useState<HostToolRequest>();
   const [notice, setNotice] = useState("");
-  const [reading, setReading] = useState(false);
+  const playback = useRef<SpeechPlayback>("idle");
+  const playbackError = useRef<string | undefined>(undefined);
+  const [showHostStop, setShowHostStop] = useState(false);
+  function setPlayback(state: SpeechPlayback, hostControls = false, failure?: string) {
+    playback.current = state;
+    playbackError.current = failure;
+    setShowHostStop((state === "preparing" || state === "playing") && hostControls);
+    onPlayback?.(state, failure);
+  }
   const [error, setError] = useState("");
 
   function settle(value: unknown, failure?: Error) {
@@ -45,7 +58,8 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     } else item.resolve(value);
   }
   function clearView() {
-    setDialog(undefined); setNotice(""); setReading(false); setError("");
+    setDialog(undefined); setNotice(""); setError("");
+    if (playback.current !== "idle") setPlayback("idle");
   }
   function start() {
     if (pageHidden.current) return;
@@ -93,7 +107,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   async function authorize(method: HostToolMethod) {
     const version = epoch.current;
     const frozen = current.current;
-    const capability = method === "speech.stop" ? "speech.speak" : method;
+    const capability = method === "speech.stop" || method === "speech.read" ? "speech.speak" : method;
     if (!method.startsWith("ui.") && !frozen.grants.includes(capability))
       throw new Error(`Allow ${capability} in App settings first.`);
     await browserApps.rpc(frozen, method);
@@ -105,6 +119,16 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     const request = parseHostTool(method, params);
     const version = epoch.current;
     if (!alive.current) throw new Error("App closed.");
+    if (request.method === "speech.stop") {
+      // Stop this frame's speech before yielding to the authorization request.
+      if (pending.current?.request.method === "speech.read") settle({accepted: false});
+      else if (pending.current?.speech)
+        settle(undefined, new Error("Device speech was stopped before it started."));
+      stopAppSpeech(owner.current);
+      await authorize(method);
+      return {stopped: true};
+    }
+    const frozen = current.current;
     await authorize(method);
     if (request.method === "ui.toast") {
       if (performance.now() - lastToast.current < 2000) throw new Error("Wait before showing another App notice.");
@@ -113,18 +137,13 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       noticeTimer.current = setTimeout(() => { if (alive.current && version === epoch.current) setNotice(""); }, 5000);
       return {ok: true};
     }
-    if (request.method === "speech.stop") {
-      if (pending.current?.speech)
-        settle(undefined, new Error("Device speech was stopped before it started."));
-      stopAppSpeech(owner.current); setReading(false); return {stopped: true};
-    }
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
     dialogOwner = owner.current;
     return new Promise((resolve, reject) => {
-      const isImageReview = method.startsWith("images.");
+      const isImageReview = method.startsWith("images.") || isBrowserFileTool(method);
       const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), isImageReview ? 600000 : 90000);
       const imageReviewChanged = isImageReview ? onImageReviewChange : undefined;
-      pending.current = {request, resolve, reject, timer, imageReviewChanged};
+      pending.current = {request, app: frozen, resolve, reject, timer, imageReviewChanged};
       imageReviewChanged?.(true);
       setError(""); setDialog(request);
     });
@@ -139,7 +158,9 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
         await prepareLocalVoice(item.request.language, item.speech.signal);
       }
       if (pending.current !== item) return;
-      await authorize(item.request.method);
+      // Managed speech performs its final check when admitting the WAV request.
+      // Creating the audio context here retains the Start reading click.
+      if (item.request.method !== "speech.read") await authorize(item.request.method);
       if (pending.current !== item) return;
       const value = await action(item.request, item);
       if (pending.current !== item) return;
@@ -155,38 +176,70 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   }
   function cancel() {
     pending.current?.speech?.abort();
-    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : (dialog?.method === "files.open" || dialog?.method.startsWith("images.")) ? null : dialog?.method === "files.save" ? {downloaded: false} : {started: false});
+    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : (dialog?.method === "files.open" || dialog?.method.startsWith("images.") || dialog?.method === "speech.transcribe") ? null : dialog?.method === "files.save" ? {downloaded: false} : dialog?.method === "speech.read" ? {accepted: false} : {started: false});
   }
   async function startReading(request: HostToolRequest, item: Pending) {
-    if (request.method !== "speech.speak") throw new Error("Speech request changed.");
     const version = epoch.current;
-    let finished = false;
     clearTimeout(noticeTimer.current);
     setNotice("");
-    const started = speakAppText(owner.current, request, failure => {
-      finished = true;
-      if (!alive.current || version !== epoch.current) return;
-      setReading(false);
-      if (failure) setNotice(failure);
-    }, item.speech?.signal);
+    if (request.method === "speech.read") {
+      const hostControls = request.controls !== "app";
+      readAppSpeech(owner.current,
+        signal => browserApps.readJapanese(item.app, request.text, request.rate, signal),
+        () => { if (alive.current && version === epoch.current) setPlayback("playing", hostControls); },
+        failure => {
+          if (!alive.current || version !== epoch.current) return;
+          setPlayback(failure ? "failed" : "idle", false, failure);
+          if (failure && hostControls) setNotice(failure);
+        });
+      setPlayback("preparing", hostControls);
+      return {accepted: true};
+    }
+    if (request.method !== "speech.speak") throw new Error("Speech request changed.");
+    let finished = false;
     try {
-      await started;
+      await speakAppText(owner.current, request, failure => {
+        finished = true;
+        if (!alive.current || version !== epoch.current) return;
+        setPlayback(failure ? "failed" : "idle");
+        if (failure && request.controls !== "app") setNotice(failure);
+      }, item.speech?.signal);
     } catch (failure) {
       if (pending.current === item) {
         const error = failure instanceof Error ? failure : new Error("Device speech could not start.");
+        // A second request can fail while the current utterance continues playing.
+        if (playback.current !== "playing") setPlayback("failed");
         settle(undefined, error);
-        setNotice(error.message);
+        if (request.controls !== "app") setNotice(error.message);
       }
       return;
     }
-    if (pending.current === item && !finished) setReading(true);
+    if (pending.current === item && !finished) setPlayback("playing", request.controls !== "app");
     return {started: true};
   }
   const title = dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
+  const fileMethod = dialog && isBrowserFileTool(dialog.method) ? dialog.method : undefined;
   const view = <>
     {notice && <div role="status" className="rounded-lg border border-border bg-muted p-3 text-sm"><strong>{app.name}</strong><p className="whitespace-pre-wrap">{notice}</p></div>}
-    {reading && <div role="status" className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"><span>{app.name} · Reading with a local device voice</span><Button variant="outline" size="sm" onClick={() => { stopAppSpeech(owner.current); setReading(false); }}>Stop reading</Button></div>}
-    <Dialog open={!!dialog} onClose={cancel} layer="confirmation" className="fixed inset-0">
+    {showHostStop && <Button className="absolute right-3 top-3 z-10" variant="outline" size="sm" onClick={() => stopAppSpeech(owner.current)}>Stop reading</Button>}
+    {fileMethod && <LocalFileToolsDialog tool={browserFileTools[fileMethod]} onClose={cancel} app={{
+      name: app.name,
+      async run(file, signal, language) {
+        const item = pending.current;
+        if (!item || item.request.method !== fileMethod) throw new Error("App request changed.");
+        return browserApps.processLocalFile(item.app, fileMethod, file, language, signal);
+      },
+      async share(result) {
+        const item = pending.current;
+        if (!item || item.request.method !== fileMethod) throw new Error("App request changed.");
+        await authorize(fileMethod);
+        if (pending.current !== item) throw new Error("App request changed.");
+        settle(result.png_base64
+          ? {mimeType: "image/png", dataUrl: "data:image/png;base64," + result.png_base64}
+          : {text: result.text});
+      },
+    }} />}
+    <Dialog open={!!dialog && !fileMethod} onClose={cancel} layer="confirmation" className="fixed inset-0">
       <DialogOverlay />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogContent className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6">
@@ -203,6 +256,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
           </div>}
           {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
+          {dialog?.method === "speech.read" && <><p className="my-3 text-sm">Japanese audio is generated on this Mac with Supertonic 3.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang="ja">{dialog.text}</pre></>}
           {error && <p role="alert" className="my-3 text-sm text-destructive">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
             <Button autoFocus variant="ghost" onClick={cancel}>Cancel</Button>
@@ -215,11 +269,11 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
               try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
               return {downloaded: true};
             })}>Download file</Button>}
-            {dialog?.method === "speech.speak" && <Button onClick={() => void act(startReading)}>Start reading</Button>}
+            {(dialog?.method === "speech.speak" || dialog?.method === "speech.read") && <Button onClick={() => void act(startReading)}>Start reading</Button>}
           </div>
         </DialogContent>
       </div>
     </Dialog>
   </>;
-  return {handle, resetDocument, view};
+  return {handle, resetDocument, playback, playbackError, view};
 }

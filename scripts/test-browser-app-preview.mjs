@@ -246,8 +246,20 @@ try {
   pass("SDK cancellation closes pending review without admitting AI work");
   await app("document.getElementById('ai').click()");
   await until(()=>evaluate("document.getElementById('review').open"),"second simulation review");
-  await evaluate("document.querySelector('#review button[value=approve]').click()");
-  await until(()=>app("document.getElementById('status').textContent.includes('SIMULATED RESPONSE')"),"simulation completion");
+  const approvalPoint = await evaluate(`(() => {
+    const button = document.querySelector("#review[open] button[value=approve]");
+    const {x, y, width, height} = button.getBoundingClientRect();
+    return {x: x + width / 2, y: y + height / 2};
+  })()`);
+  await cdp("Input.dispatchMouseEvent", {type: "mousePressed", ...approvalPoint, button: "left", clickCount: 1});
+  await cdp("Input.dispatchMouseEvent", {type: "mouseReleased", ...approvalPoint, button: "left", clickCount: 1});
+  await until(()=>evaluate("!review.open && review.returnValue === 'approve'"),"simulation approval");
+  await until(async () => {
+    const appStatus = await app("document.getElementById('status').textContent");
+    if (appStatus.includes("SIMULATED RESPONSE")) return true;
+    const taskStatus = await evaluate("document.getElementById('taskState').textContent");
+    throw new Error(JSON.stringify({appStatus, taskStatus}));
+  }, "simulation completion");
   pass("Explicit simulation still executes the model task lifecycle");
   await mkdir(".artifacts/browser-preview-review",{recursive:true});
   const screenshot = await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});

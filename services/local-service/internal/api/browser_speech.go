@@ -1,0 +1,66 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
+	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
+)
+
+// Only the trusted host can request WAV data after the user approves reading.
+func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	rt := s.browserAppsRuntime
+	host, ok := s.chat.(interface {
+		StartBrowserAppSpeech(context.Context, string, string, string, float64) (speech.JobStatus, error)
+		FinishBrowserAppSpeech(context.Context, string, string, string) ([]byte, error)
+	})
+	session, signedIn := localsecurity.SessionFromRequest(r)
+	if rt == nil || !ok || !signedIn {
+		writeError(w, 503, "unavailable", "Local speech is unavailable.")
+		return
+	}
+	var input struct {
+		Generation uint64  `json:"generation"`
+		Revision   uint64  `json:"revision"`
+		Text       string  `json:"text"`
+		Rate       float64 `json:"rate"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	if !appInput(w, r, &input) {
+		return
+	}
+	ctx, copyID := r.Context(), r.PathValue("copy")
+	check := func() error {
+		return rt.CheckHostReview(copyID, input.Generation, input.Revision, "speech.read")
+	}
+	rt.Store.Changes.Lock()
+	err := check()
+	if err != nil {
+		rt.Store.Changes.Unlock()
+		browserReply(w, nil, err)
+		return
+	}
+	job, err := host.StartBrowserAppSpeech(ctx, copyID, session.ID, input.Text, input.Rate)
+	rt.Store.Changes.Unlock()
+	if err != nil {
+		writeSpeechError(w, err)
+		return
+	}
+	audio, err := host.FinishBrowserAppSpeech(ctx, copyID, session.ID, job.ID)
+	if err != nil {
+		writeSpeechError(w, err)
+		return
+	}
+	if err = check(); err != nil {
+		browserReply(w, nil, err)
+		return
+	}
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("Content-Length", strconv.Itoa(len(audio)))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Cove-Speech-Volume", strconv.FormatFloat(job.Volume, 'f', -1, 64))
+	_, _ = w.Write(audio)
+}

@@ -1,4 +1,4 @@
-export type LocalModelPurpose = "search" | "rerank" | "voice" | "speak" | "write" | "code" | "translate" | "ocr" | "image_generation" | "vision" | "classify" | "audio";
+export type LocalModelPurpose = "search" | "rerank" | "voice" | "speak" | "write" | "code" | "translate" | "ocr" | "image_generation" | "background_removal" | "vision" | "classify" | "audio";
 export type LocalModelLanguage = "en" | "zh" | "ja" | "multilingual" | "independent";
 export type LocalModelAvailability = "ready" | "explore";
 

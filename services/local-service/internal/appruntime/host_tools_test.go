@@ -16,7 +16,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 	defer store.Close()
 	service := New(store, nil, nil, nil)
 	ctx := context.Background()
-	caps := []string{"files.open", "files.save", "speech.speak", "images.generate", "images.recognize"}
+	caps := []string{"files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.transcribe", "images.extractText", "images.removeBackground"}
 	raw, _ := json.Marshal(Manifest{Format: Format, Publisher: "personal", App: "tools", Name: "Tools", Version: "1.0.0", Entry: "index.html", Capabilities: caps})
 	pkg, err := FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<!doctype html><title>Tools</title>")})
 	if err != nil {
@@ -35,7 +35,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		return copy
 	}
 	denied, allowed := install(nil), install(caps)
-	for _, method := range []string{"ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.stop"} {
+	for _, method := range append([]string{"ui.confirm", "ui.toast", "speech.read", "speech.stop"}, caps...) {
 		_, err := service.RPC(ctx, "owner", allowed.ID, Request{Generation: allowed.Generation, Revision: allowed.Revision, Method: method})
 		if err != nil {
 			t.Fatalf("%s rejected: %v", method, err)
@@ -49,11 +49,13 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 			t.Fatalf("stale generation admitted for %s", method)
 		}
 	}
-	for _, grant := range []string{"images.generate", "images.recognize"} {
+	reviews := map[string]string{"images.generate": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
+		"speech.transcribe": "speech.transcribe", "images.extractText": "images.extractText", "images.removeBackground": "images.removeBackground"}
+	for reviewed, grant := range reviews {
 		copy := install([]string{grant})
-		for _, tool := range []string{"images.generate", "images.recognize"} {
-			err := service.CheckImageAccess(copy.ID, copy.Generation, copy.Revision, tool)
-			if (err == nil) != (grant == tool) {
+		for tool := range reviews {
+			err := service.CheckHostReview(copy.ID, copy.Generation, copy.Revision, tool)
+			if (err == nil) != (reviewed == tool) {
 				t.Fatalf("grant %s admitted %s: %v", grant, tool, err)
 			}
 		}
@@ -61,7 +63,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = service.CheckImageAccess(copy.ID, updated.Generation, copy.Revision, grant); err == nil {
+		if err = service.CheckHostReview(copy.ID, updated.Generation, copy.Revision, reviewed); err == nil {
 			t.Fatal("accepted stale settings")
 		}
 	}

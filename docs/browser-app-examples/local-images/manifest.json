@@ -5,6 +5,7 @@
   "name": "Local Images",
   "description": "Ask about a PNG or create an illustration on this Mac.",
   "version": "1.0.0",
+  "min_host_version": "0.1.0-beta.17",
   "entry": "index.html",
   "capabilities": ["images.recognize", "images.generate"]
 }

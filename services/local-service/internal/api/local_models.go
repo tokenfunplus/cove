@@ -16,9 +16,9 @@ import (
 
 type projectLocalChat interface {
 	ListProjectDocuments(context.Context, string) ([]persistence.LocalDocument, error)
-	ReindexProjectDocument(context.Context, string, string) error
-	SearchProjectDocuments(context.Context, string, []string, string, ...float64) (retrieval.Results, error)
-	PrepareProjectSources(context.Context, string, string, []retrieval.Selection) ([]chat.PreparedWebSource, error)
+	ReindexProjectDocumentWithModel(context.Context, string, string, string) error
+	SearchProjectDocumentsWithModel(context.Context, string, []string, string, float64, string) (retrieval.Results, error)
+	PrepareProjectSourcesWithModel(context.Context, string, string, []retrieval.Selection, string) ([]chat.PreparedWebSource, error)
 	SetProjectSourceUsage(context.Context, string, string, int64, string) (persistence.Project, error)
 }
 
@@ -28,11 +28,11 @@ type localChat interface {
 	CancelLocalModel(context.Context, string) error
 	RemoveLocalModel(context.Context, string) error
 	ListLocalDocuments(context.Context) ([]persistence.LocalDocument, error)
-	ImportLocalDocument(context.Context, documents.Input) error
-	ReindexLocalDocument(context.Context, string) error
+	ImportLocalDocumentWithModel(context.Context, documents.Input, string, bool) error
+	ReindexLocalDocumentWithModel(context.Context, string, string) error
 	DeleteLocalDocument(context.Context, string) error
-	SearchLocalDocuments(context.Context, []string, string, ...float64) (retrieval.Results, error)
-	PrepareLocalSources(context.Context, string, []retrieval.Selection) ([]chat.PreparedWebSource, error)
+	SearchLocalDocumentsWithModel(context.Context, []string, string, float64, string) (retrieval.Results, error)
+	PrepareLocalSourcesWithModel(context.Context, string, []retrieval.Selection, string) ([]chat.PreparedWebSource, error)
 }
 
 func (server *Server) localModelCommand(writer http.ResponseWriter, request *http.Request) {
@@ -75,6 +75,7 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 	writer.Header().Set("Cache-Control", "no-store")
 	var err error
 	project := request.URL.Query().Get("project_id")
+	model := request.URL.Query().Get("embedding_model")
 	projectService, projectSupported := server.chat.(projectLocalChat)
 	if project != "" && !projectSupported {
 		writeError(writer, 503, "unavailable", "Project document search is unavailable.")
@@ -100,9 +101,9 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 		err = service.DeleteLocalDocument(request.Context(), request.PathValue("document"))
 	case request.PathValue("action") == "index":
 		if project != "" {
-			err = projectService.ReindexProjectDocument(request.Context(), project, request.PathValue("document"))
+			err = projectService.ReindexProjectDocumentWithModel(request.Context(), project, request.PathValue("document"), model)
 		} else {
-			err = service.ReindexLocalDocument(request.Context(), request.PathValue("document"))
+			err = service.ReindexLocalDocumentWithModel(request.Context(), request.PathValue("document"), model)
 		}
 	case request.URL.Path == "/api/local-documents":
 		if project != "" {
@@ -115,7 +116,7 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 			writeError(writer, 400, "invalid_attachment", "Choose a document of up to 4 MiB.")
 			return
 		}
-		err = service.ImportLocalDocument(request.Context(), input)
+		err = service.ImportLocalDocumentWithModel(request.Context(), input, model, request.URL.Query().Get("scan_pdf") == "true")
 	case request.URL.Path == "/api/local-documents/search":
 		request.Body = http.MaxBytesReader(writer, request.Body, 16<<10)
 		var input struct {
@@ -129,9 +130,9 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 		}
 		var result retrieval.Results
 		if project != "" {
-			result, err = projectService.SearchProjectDocuments(request.Context(), project, input.Documents, input.Query, input.Minimum)
+			result, err = projectService.SearchProjectDocumentsWithModel(request.Context(), project, input.Documents, input.Query, input.Minimum, model)
 		} else {
-			result, err = service.SearchLocalDocuments(request.Context(), input.Documents, input.Query, input.Minimum)
+			result, err = service.SearchLocalDocumentsWithModel(request.Context(), input.Documents, input.Query, input.Minimum, model)
 		}
 		if err == nil {
 			writeJSON(writer, 200, result)
@@ -149,9 +150,9 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 		session, _ := localsecurity.SessionFromRequest(request)
 		var sources []chat.PreparedWebSource
 		if project != "" {
-			sources, err = projectService.PrepareProjectSources(request.Context(), project, session.ID, input.Selections)
+			sources, err = projectService.PrepareProjectSourcesWithModel(request.Context(), project, session.ID, input.Selections, model)
 		} else {
-			sources, err = service.PrepareLocalSources(request.Context(), session.ID, input.Selections)
+			sources, err = service.PrepareLocalSourcesWithModel(request.Context(), session.ID, input.Selections, model)
 		}
 		if err == nil {
 			writeJSON(writer, 200, sources)

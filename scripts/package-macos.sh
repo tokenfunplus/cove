@@ -153,7 +153,7 @@ mkdir -p "$cove_app/Contents/Resources/diffusion"
 cp "$cove_root/.artifacts/diffusion/cove-image-worker" "$cove_root/.artifacts/diffusion/libstable-diffusion.dylib" "$cove_root/.artifacts/diffusion/"*.txt "$cove_app/Contents/Resources/diffusion/"
 node "$cove_root/scripts/prepare-speech-runtime.mjs"
 mkdir -p "$cove_app/Contents/Resources/speech/kitten" "$cove_app/Contents/Resources/speech/source"
-cp "$cove_root/.artifacts/speech/cove-speech-worker" "$cove_root/.artifacts/speech/pocket-tts" "$cove_root/.artifacts/speech/"*.dylib "$cove_root/.artifacts/speech/SPEECH_NOTICES.md" "$cove_root/.artifacts/speech/runtime-version.json" "$cove_app/Contents/Resources/speech/"
+cp "$cove_root/.artifacts/speech/cove-speech-worker" "$cove_root/.artifacts/speech/cove-processing-worker" "$cove_root/.artifacts/speech/pocket-tts" "$cove_root/.artifacts/speech/"*.dylib "$cove_root/.artifacts/speech/SPEECH_NOTICES.md" "$cove_root/.artifacts/speech/runtime-version.json" "$cove_app/Contents/Resources/speech/"
 cp "$cove_root/.artifacts/speech/kitten/cove-speech-worker" "$cove_root/.artifacts/speech/kitten/"*.dylib "$cove_app/Contents/Resources/speech/kitten/"
 cp -R "$cove_root/.artifacts/speech/source/." "$cove_app/Contents/Resources/speech/source/"
 cp "$cove_root/.artifacts/speech/"*.txt "$cove_app/Contents/Resources/speech/"
@@ -207,7 +207,7 @@ if [ -n "$cove_signing_identity" ]; then
   require_command codesign
   find "$cove_app/Contents/Resources/diffusion" -type f ! -name "*.txt" -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
   find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
-  find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
+  find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name cove-processing-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
   codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Resources/cove-local-service"
   codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/MacOS/coveapp"
   codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app"
@@ -216,7 +216,7 @@ else
   require_command codesign
   find "$cove_app/Contents/Resources/diffusion" -type f ! -name "*.txt" -exec codesign --force --sign - --timestamp=none {} \;
   find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --sign - --timestamp=none {} \;
-  find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name pocket-tts \) -exec codesign --force --sign - --timestamp=none {} \;
+  find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name cove-processing-worker -o -name pocket-tts \) -exec codesign --force --sign - --timestamp=none {} \;
   codesign --force --sign - --timestamp=none \
     --identifier io.github.tokenfunplus.cove.local-service \
     "$cove_app/Contents/Resources/cove-local-service"

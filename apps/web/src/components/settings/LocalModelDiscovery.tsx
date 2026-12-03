@@ -11,6 +11,8 @@ import { localModelsCopy as copy } from "@/messages/local-models";
 import { localModelsStyles as styles } from "@/styles/local-models";
 import { LocalDocumentsDialog } from "./LocalDocumentsDialog";
 import { LocalModelDiscoveryCard } from "./LocalModelDiscoveryCard";
+import { LocalFileToolsDialog } from "./LocalFileToolsDialog";
+import type { LocalFileTool } from "@/lib/local-file-tools";
 
 const languages = ["all", "zh", "en", "ja", "multilingual", "independent"] as const;
 const availabilities = ["all", "ready", "explore"] as const;
@@ -25,7 +27,8 @@ export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, o
   onUseSpeech?: (modelId:string)=>void;
   request?: {purpose?:LocalModelPurpose};
 }) {
-  const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [documentModel, setDocumentModel] = useState<string>();
+  const [fileTool, setFileTool] = useState<LocalFileTool>();
   const [filters, setFilters] = useState(initialFilters);
   useEffect(()=>{if(request?.purpose){setFilters({...initialFilters,purpose:request.purpose});setExploreLimit(pageSize);}},[request]);
   const [sort, setSort] = useState("featured");
@@ -87,7 +90,7 @@ export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, o
       </div>
       {ready.length > 0 && <section aria-labelledby="local-ready-title" className={styles.collection}>
         <div className={styles.collectionHeader}><h4 id="local-ready-title">{copy.readyTitle}<span>{ready.length}</span></h4><p>{copy.readyDescription}</p></div>
-        <div className={styles.grid}>{ready.map(model => <LocalModelDiscoveryCard key={model.id} model={model} manage={manage} onUseChat={onUseChat} onUseSpeech={onUseSpeech} onUseSearch={() => setDocumentsOpen(true)} />)}</div>
+        <div className={styles.grid}>{ready.map(model => <LocalModelDiscoveryCard key={model.id} model={model} manage={manage} onUseChat={onUseChat} onUseSpeech={onUseSpeech} onUseSearch={setDocumentModel} onUseFile={setFileTool} />)}</div>
       </section>}
       {explore.length > 0 && <section aria-labelledby="local-explore-title" className={styles.collection}>
         <div className={styles.collectionHeader}><h4 id="local-explore-title">{copy.exploreTitle}<span>{explore.length}</span></h4><p>{copy.discoveryNotice}</p></div>
@@ -102,7 +105,8 @@ export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, o
         <p>{copy.sizeNotice}</p><p>{copy.privacyNotice}</p>
         <p>{copy.reviewed}: <time dateTime={localModelCatalogReviewed}>{localModelCatalogReviewed}</time>. Performance varies by task, context, and hardware. Explore-only entries have not been tested in Cove.</p>
       </DisclosureContent></Disclosure>
-      {documentsOpen && <LocalDocumentsDialog onClose={() => setDocumentsOpen(false)} onUseSources={onUseSources} />}
+      {documentModel && <LocalDocumentsDialog initialModel={documentModel} onClose={() => setDocumentModel(undefined)} onUseSources={onUseSources} />}
+      {fileTool && <LocalFileToolsDialog tool={fileTool} onClose={() => setFileTool(undefined)} />}
     </section>
   );
 }

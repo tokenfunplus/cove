@@ -42,8 +42,11 @@ const capabilityLabels: Record<string, string> = {
   "files.open": "Read a text file I choose",
   "images.recognize": "Receive a local model’s answer about a PNG I choose",
   "images.generate": "Request a local image and use the PNG I approve",
+  "speech.transcribe": "Receive text from a recording I review",
+  "images.extractText": "Receive text I approve from an image or PDF",
+  "images.removeBackground": "Receive a transparent PNG I approve",
   "files.save": "Offer text files for me to download",
-  "speech.speak": "Read text with a local device voice",
+  "speech.speak": "Read text aloud on this Mac",
 };
 
 export function BrowserAppsPage({

@@ -2,6 +2,7 @@ import { readFileBase64 as readFile } from "@/lib/read-file-base64";
 import { Slider } from "@/components/ui/slider";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FileInput } from "@/components/ui/file-input";
+import { FrontSelect } from "@/components/ui/front-select";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AttachmentSnapshot, LocalSearchResults, PreparedWebSource } from "@cove/api-contract";
@@ -42,18 +43,23 @@ function resultExcerpt(text: string, mediaType: AttachmentSnapshot["media_type"]
   return excerpt.join("\n");
 }
 
-export function LocalDocumentsDialog({onClose,onUseSources,projectId}:{onClose:()=>void;onUseSources?:(sources:PreparedWebSource[])=>boolean;projectId?:string}) {
+export function LocalDocumentsDialog({onClose,onUseSources,projectId,initialModel}:{onClose:()=>void;onUseSources?:(sources:PreparedWebSource[])=>boolean;projectId?:string;initialModel?:string}) {
   const library=useLocalDocuments(projectId);const models=useLocalModels();const cache=useQueryClient();
   const [selected,setSelected]=useState<string[]>([]);const [query,setQuery]=useState("");const [results,setResults]=useState<LocalSearchResults>();
   const [minimum,setMinimum]=useState(0);
   const [chosen,setChosen]=useState<number[]>([]);const [preview,setPreview]=useState<AttachmentSnapshot>();
   const [copied,setCopied]=useState(false);const [busy,setBusy]=useState("");const [error,setError]=useState("");const [remove,setRemove]=useState<string>();
   const [options, setOptions] = useState<SearchOptions | undefined>("documents");
+  const [preferredModel, setPreferredModel] = useState(initialModel);
+  const [scanPDF, setScanPDF] = useState(false);
   const documentOptionsId = useId();
   const filterOptionsId = useId();
   const searchBody = useRef<HTMLDivElement>(null);
   const upload=useRef<HTMLInputElement>(null);const active=useRef<AbortController | undefined>(undefined);const epoch=useRef(0);
-  const installed=models.data?.some(model=>model.id==="bge-small-zh" && model.state==="installed" && model.runtime_ready);
+  const searchModels = models.data?.filter(model => (model.role === "embedding" || model.id === "bge-small-zh") && model.state === "installed" && model.runtime_ready) ?? [];
+  const currentModel = searchModels.find(model => model.id === preferredModel) ?? searchModels[0];
+  const installed = Boolean(currentModel);
+  const ocrReady = models.data?.some(model => model.id === "pp-ocrv6-small" && model.state === "installed" && model.runtime_ready);
   const title = projectId ? "Search project materials" : "Search local documents";
   const canSearch = !busy && installed && selected.length > 0 && Boolean(query.trim());
   const canUseSelection = !busy && chosen.length > 0;
@@ -96,14 +102,14 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId}:{onClose:(
       if(file.size<1 || file.size>4*1024*1024)throw new Error("Each document must contain between 1 byte and 4 MiB.");
       const data=await readFile(file,signal);
       if(!isCurrent())return;
-      await importLocalDocument({name:file.name,data},signal);
+      await importLocalDocument({name:file.name,data},signal,currentModel?.id,scanPDF && ocrReady);
     }});
   }
   function reindex(id: string) {
     clearResults();
     void work(indexingLabel, ({signal}) => projectId
-      ? reindexProjectDocument(projectId, id, signal)
-      : reindexLocalDocument(id, signal));
+      ? reindexProjectDocument(projectId, id, signal, currentModel?.id)
+      : reindexLocalDocument(id, signal, currentModel?.id));
   }
   async function search() {
     const current = ++epoch.current;
@@ -117,8 +123,8 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId}:{onClose:(
     if (searchBody.current) searchBody.current.scrollTop = 0;
     try {
       const value = await (projectId
-        ? searchProjectDocuments(projectId, selected, query, controller.signal, minimum)
-        : searchLocalDocuments(selected, query, controller.signal, minimum));
+        ? searchProjectDocuments(projectId, selected, query, controller.signal, minimum, currentModel?.id)
+        : searchLocalDocuments(selected, query, controller.signal, minimum, currentModel?.id));
       if (current === epoch.current) setResults(value);
     } catch (error) {
       if (current === epoch.current && !controller.signal.aborted) {
@@ -139,7 +145,8 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId}:{onClose:(
         const { document_id, ordinal, source } = results.hits[index];
         return { document_id, ordinal, extraction_version: source.extraction_version || undefined };
       });
-      const sources=await (projectId?prepareProjectSources(projectId,selections,signal):prepareLocalSources(selections,signal));
+      const resultModel = models.data?.find(model => model.sha256 === results.model_sha256)?.id ?? currentModel?.id;
+      const sources=await (projectId?prepareProjectSources(projectId,selections,signal,resultModel):prepareLocalSources(selections,signal,resultModel));
       if(!isCurrent()){
         for(const source of sources)void releaseWebSource(source.source_token).catch(()=>undefined);
         return;
@@ -187,6 +194,9 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId}:{onClose:(
               <Button type="button" variant="outline" size="xs" aria-expanded={options === "filters"} aria-controls={filterOptionsId} onClick={() => showOptions("filters")}>
                 {minimum > 0 ? `Filters · ${minimum.toFixed(2)}` : "Filters"}
               </Button>
+              {searchModels.length > 1 && <FrontSelect ariaLabel="Document search model" value={currentModel?.id ?? ""}
+                options={searchModels.map(model => ({ value: model.id, label: model.name }))}
+                onValueChange={value => { reset(); setPreferredModel(value); }} disabled={!!busy} />}
             </div>
             {busy && (
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -220,7 +230,11 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId}:{onClose:(
               </div>
               <p className="text-xs text-muted-foreground">{projectId
                 ? "Select materials marked Search when needed. Cove builds their indexes on this Mac as you search."
-                : "Text, code, or text-based PDF. Files can be up to 4 MiB each, with up to 32 in the library."}</p>
+                : "Text, code, or PDF. Files can be up to 4 MiB each, with up to 32 in the library."}</p>
+              {!projectId && ocrReady && <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={scanPDF} onCheckedChange={value => setScanPDF(value === true)} disabled={!!busy} />
+                Run OCR on imported PDFs
+              </label>}
               {library.isError && <p role="alert" className="text-sm text-destructive">The local library could not be loaded.</p>}
               {library.isLoading && <p role="status">Loading local documents…</p>}
               {!library.isLoading && library.data?.length === 0 && (
@@ -229,20 +243,22 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId}:{onClose:(
                 </p>
               )}
               <ul className="grid gap-2">
-                {library.data?.map(item => (
+                {library.data?.map(item => {
+                  const mismatch = Boolean(item.model_sha256 && currentModel?.sha256 && item.model_sha256 !== currentModel.sha256);
+                  return (
                   <li key={item.id} className="flex min-w-0 flex-wrap items-start gap-2 rounded-xl border border-border p-3">
                     <label className="flex min-w-24 flex-1 items-start gap-2">
                       <Checkbox className="mt-0.5 shrink-0" checked={selected.includes(item.id)} disabled={!!busy || (selected.length >= 4 && !selected.includes(item.id))} onCheckedChange={() => scope(item.id)} />
                       <span className="min-w-0">
                         <strong className="block truncate text-sm font-medium" title={item.name}>{item.name}</strong>
                         <span className="text-xs text-muted-foreground">
-                          {item.characters.toLocaleString()} characters · {item.needs_reindex
+                          {item.characters.toLocaleString()} characters · {mismatch ? "Indexed with another model" : item.needs_reindex
                             ? "PDF text update available"
                             : item.chunks ? `${item.chunks} indexed chunks` : "Needs indexing"}
                         </span>
                       </span>
                     </label>
-                    {(!item.chunks || item.needs_reindex) && <Button type="button" variant="outline" size="sm" disabled={!!busy || !installed} onClick={() => reindex(item.id)}>Index again</Button>}
+                    {(!item.chunks || item.needs_reindex || mismatch) && <Button type="button" variant="outline" size="sm" disabled={!!busy || !installed} onClick={() => reindex(item.id)}>{mismatch ? "Index with selected model" : "Index again"}</Button>}
                     {!projectId && <Button type="button" variant="ghost" size="sm" disabled={!!busy} aria-label={`Delete document: ${item.name}`} onClick={() => setRemove(item.id)}>Delete</Button>}
                     {remove === item.id && (
                       <div className="basis-full rounded-lg bg-muted p-3 text-sm">
@@ -260,7 +276,7 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId}:{onClose:(
                       </div>
                     )}
                   </li>
-                ))}
+                ); })}
               </ul>
             </section>
             <section id={filterOptionsId} aria-label="Filters" hidden={options !== "filters"} className="rounded-xl border border-border p-3">

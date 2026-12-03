@@ -3,6 +3,7 @@ node_modules/
 apps/macos/.build/
 apps/macos/.swiftpm/
 .artifacts/
+/output/
 coverage/
 services/local-service/cove-local-service
 services/local-service/internal/webassets/content/dist/

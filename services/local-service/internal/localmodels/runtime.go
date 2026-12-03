@@ -97,7 +97,12 @@ func (manager *Manager) startWorker(ctx context.Context, id string) (*worker, er
 	}
 	args := []string{"--model", path, "--alias", id, "--host", socketPath, "--api-key-file", keyPath, "--parallel", "1", "--no-webui", "--no-warmup", "--ctx-size", "512", "--batch-size", "512", "--ubatch-size", "512", "--gpu-layers", "0"}
 	if m.Role == "embedding" {
-		args = append(args, "--embeddings", "--pooling", "cls")
+		pooling := "cls"
+		if id == MultilingualEmbeddingID {
+			pooling = "last"
+			args = append(args, "--ctx-size", "2048", "--batch-size", "2048", "--ubatch-size", "2048", "--gpu-layers", "99")
+		}
+		args = append(args, "--embeddings", "--pooling", pooling)
 	} else {
 		args = append(args, "--ctx-size", "4096", "--gpu-layers", "99", "--jinja", "--no-context-shift")
 		if id == Qwen3AbliteratedID {
@@ -151,6 +156,18 @@ func (manager *Manager) startWorker(ctx context.Context, id string) (*worker, er
 }
 
 func (manager *Manager) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	return manager.EmbedModel(ctx, EmbeddingID, texts)
+}
+
+func (manager *Manager) EmbedModel(ctx context.Context, id string, texts []string) ([][]float32, error) {
+	model, err := Lookup(id)
+	if err != nil || model.Role != "embedding" {
+		return nil, errors.New("Choose a local document search model.")
+	}
+	dimension := 512
+	if id == MultilingualEmbeddingID {
+		dimension = 1024
+	}
 	ctx, cancel := context.WithTimeout(ctx, manager.embeddingTimeout)
 	defer cancel()
 	if len(texts) == 0 || len(texts) > 16 {
@@ -162,14 +179,14 @@ func (manager *Manager) Embed(ctx context.Context, texts []string) ([][]float32,
 	defer manager.release()
 	defer func() {
 		if ctx.Err() != nil {
-			manager.stopWorker(EmbeddingID)
+			manager.stopWorker(id)
 		}
 	}()
-	w, err := manager.startWorker(ctx, EmbeddingID)
+	w, err := manager.startWorker(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	payload, _ := json.Marshal(map[string]any{"model": EmbeddingID, "input": texts, "encoding_format": "float"})
+	payload, _ := json.Marshal(map[string]any{"model": id, "input": texts, "encoding_format": "float"})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, w.endpoint+"/v1/embeddings", bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
@@ -195,10 +212,12 @@ func (manager *Manager) Embed(ctx context.Context, texts []string) ([][]float32,
 	}
 	vectors := make([][]float32, len(texts))
 	for _, row := range result.Data {
-		if row.Index < 0 || row.Index >= len(texts) || vectors[row.Index] != nil || len(row.Embedding) != 512 {
+		if row.Index < 0 || row.Index >= len(texts) || vectors[row.Index] != nil || len(row.Embedding) != dimension {
 			return nil, errors.New("The local embedding dimension or response order is invalid.")
 		}
 		var norm float64
+		// Qwen's Matryoshka embeddings retain the first 512 dimensions for the library.
+		row.Embedding = row.Embedding[:512]
 		for _, v := range row.Embedding {
 			if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
 				return nil, errors.New("Local inference returned a non-finite vector.")

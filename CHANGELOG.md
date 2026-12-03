@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.1.0-beta.17 - 2026-12-02
+
+### Added
+
+- Generate a 512 × 512 PNG on this Mac with SD-Turbo or LCM DreamShaper v7. Install either model in Discover on macOS 15 or later.
+- Ask about PNG attachments in local Chat with SmolVLM2 500M or InternVL3 1B on macOS 13.3 or later.
+- Let installed Mini Apps request local image recognition or generation with user approval. Cove displays the review and shares only the approved answer or PNG.
+- Read Japanese aloud with Supertonic 3, a 398.9 MB model with ten preset voices.
+
+### Changed
+
+- Give standalone Mini Apps more room with a single-row toolbar. Use shared controls throughout the Chat Surface.
+- Let Mini Apps show their own speech playback controls after a Cove confirmation. Cove supplies a compact Stop button for existing Apps.
+
+### Fixed
+
+- Pause a Mini App action's timeout during image review so the App can receive the result after approval.
+- Sign the image worker and its library when preparing an existing Mac package for notarization.
+
 ## 0.1.0-beta.16 - 2026-12-02
 
 ### Added

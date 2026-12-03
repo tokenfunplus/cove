@@ -46,9 +46,9 @@ test("task, language, size, and search filters combine and can be reset", async 
   expect(screen.getAllByRole("article")).toHaveLength(localModelCatalog.filter(model=>model.availability==="ready").length+6);
   expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
   await user.type(screen.getByRole("searchbox"), "QWEN gguf");
-  expect(screen.getAllByRole("article")).toHaveLength(6);
+  expect(screen.getAllByRole("article")).toHaveLength(7);
   await user.click(screen.getByRole("button", { name: "Available in Cove" }));
-  expect(screen.getAllByRole("article")).toHaveLength(4);
+  expect(screen.getAllByRole("article")).toHaveLength(5);
   expect(screen.getByText("Qwen2.5 0.5B Instruct")).toBeTruthy();
   await user.clear(screen.getByRole("searchbox"));
   await user.click(screen.getByRole("button", { name: "All models" }));
@@ -134,6 +134,8 @@ test("discovery separates integrated models and reveals more candidates without 
   expect(within(explore).getAllByRole("article")).toHaveLength(6);
   expect(within(explore).getAllByRole("article")[0].getAttribute("aria-labelledby")).toBe("local-model-fasttext-language");
   await chooseOption(user, screen.getByRole("combobox", { name: "Task" }), "Transcribe speech");
+  expect(within(ready).getByText("Whisper Small INT8")).toBeTruthy();
+  await chooseOption(user, screen.getByRole("combobox", { name: "Task" }), "Improve search");
   expect(screen.queryByRole("region", { name: /Ready to use in Cove/ })).toBeNull();
   expect(screen.getByText("No integrated model matches these filters yet.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "See available models" }));

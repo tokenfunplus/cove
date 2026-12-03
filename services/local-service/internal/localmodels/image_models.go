@@ -57,6 +57,15 @@ func (m Model) visionBundle() persistence.ModelBundle {
 }
 
 func (manager *Manager) downloadWeights(ctx context.Context, m Model, client *http.Client, progress func(int64)) error {
+	if len(m.processing) > 0 {
+		sources := make(map[string]string, len(m.processing))
+		for _, asset := range m.processing {
+			sources[asset.Filename] = asset.url
+		}
+		return manager.bundles.InstallResumable(ctx, m.processingBundle(), func(asset persistence.BundleArtifact, offset int64) (io.ReadCloser, bool, error) {
+			return FetchArtifact(ctx, client, sources[asset.Filename], asset.Bytes, offset)
+		}, progress)
+	}
 	if m.Projector != nil {
 		base := strings.TrimSuffix(m.URL, m.Filename)
 		return manager.bundles.InstallResumable(ctx, m.visionBundle(), func(asset persistence.BundleArtifact, offset int64) (io.ReadCloser, bool, error) {

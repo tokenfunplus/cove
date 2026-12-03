@@ -52,8 +52,11 @@
           "files.open",
           "files.save",
           "speech.speak",
+          "speech.transcribe",
           "images.recognize",
-          "images.generate"
+          "images.generate",
+          "images.extractText",
+          "images.removeBackground"
         ]
       }
     },

@@ -475,13 +475,14 @@ export interface PreparedWebSource {
 }
 
 export interface LocalModelStatus {
-  id: string; name: string; role: "embedding" | "chat" | "tts" | "text_to_image";
+  id: string; name: string; role: "embedding" | "chat" | "tts" | "text_to_image" | "transcription" | "ocr" | "background_removal";
   projector?: { filename: string; sha256: string; bytes: number };
   revision: string; sha256: string;
   bytes: number; filename: string; source_url: string; state: "not_installed" | "downloading" | "installed" | "failed";
   downloaded_bytes: number; error?: string; runtime_ready: boolean; runtime_version: string;
 }
 export interface LocalImageResult { png_base64: string }
+export interface LocalProcessingResult { text?: string; pages?: string[]; png_base64?: string }
 export interface SpeechProfile { voice_id: string; speed: number; noise_scale: number; temperature: number }
 export interface SpeechSettings {
   mode: "auto" | "manual"; model_id: string; english_model_id: string; chinese_model_id: string;

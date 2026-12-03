@@ -1,25 +1,28 @@
 import { TextLink } from "@/components/ui/text-link";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
 import { useState } from "react";
-import { ArrowUpRight, AudioLines, Code2, FileSearch, Image as ImageIcon, Languages, ListFilter, ScanText, Sparkles, Tags, Volume2, Waves } from "lucide-react";
+import { ArrowUpRight, AudioLines, Code2, FileSearch, Image as ImageIcon, Languages, ListFilter, ScanText, Scissors, Sparkles, Tags, Volume2, Waves } from "lucide-react";
 import type { LocalModel } from "@/lib/local-model-catalog";
 import { localModelsCopy as copy } from "@/messages/local-models";
 import { localModelsStyles as styles } from "@/styles/local-models";
+import { isLocalFileTool, localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
 import { LocalModelControl } from "./LocalModelControl";
 
-const purposeIcons = { search: FileSearch, rerank: ListFilter, voice: AudioLines, speak: Volume2, write: Sparkles, code: Code2, translate: Languages, ocr: ScanText, vision: ImageIcon, image_generation: Sparkles, classify: Tags, audio: Waves };
+const purposeIcons = { search: FileSearch, rerank: ListFilter, voice: AudioLines, speak: Volume2, write: Sparkles, code: Code2, translate: Languages, ocr: ScanText, vision: ImageIcon, image_generation: Sparkles, background_removal: Scissors, classify: Tags, audio: Waves };
 
-export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch, onUseSpeech }: {
+export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch, onUseSpeech, onUseFile }: {
   model: LocalModel;
   manage: boolean;
   onUseChat?: (modelId: string) => Promise<boolean | undefined>;
-  onUseSearch?: () => void;
+  onUseSearch?: (id: string) => void;
   onUseSpeech?: (modelId:string)=>void;
+  onUseFile?: (id: LocalFileTool) => void;
 }) {
   const [useError, setUseError] = useState("");
   const [using, setUsing] = useState(false);
   const Icon = purposeIcons[model.purpose];
   const ready = model.availability === "ready";
+  const fileTool = isLocalFileTool(model.id) ? model.id : undefined;
   const size = model.weightMB < 1 ? Math.round(model.weightMB * 1000) + " KB" : model.weightMB + " MB";
 
   async function useChat() {
@@ -53,7 +56,7 @@ export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch,
     <div className={styles.metadata}><span>{model.languageLabel}</span><span>{ready ? model.format : copy.availabilities.explore}</span></div>
     {ready && <p className={styles.limitation}>{model.limitation}</p>}
     {useError && <p role="alert" className="mt-3 text-sm text-destructive">{useError}</p>}
-    {manage && ready && <div className="mt-auto"><LocalModelControl id={model.id} compact onUse={model.purpose==="speak"?()=>onUseSpeech?.(model.id):model.id === "bge-small-zh" ? onUseSearch : onUseChat ? () => void useChat() : undefined} useLabel={model.purpose==="speak"?"Speech settings":model.id === "bge-small-zh" ? "Open document search" : "Use in this chat"} useDisabled={using} /></div>}
+    {manage && ready && <div className="mt-auto"><LocalModelControl id={model.id} compact onUse={fileTool ? () => onUseFile?.(fileTool) : model.purpose==="speak"?()=>onUseSpeech?.(model.id):model.purpose === "search" ? () => onUseSearch?.(model.id) : model.role === "Chat model" && onUseChat ? () => void useChat() : undefined} useLabel={fileTool ? localFileTools[fileTool].title : model.purpose==="speak"?"Speech settings":model.purpose === "search" ? "Open document search" : "Use in this chat"} useDisabled={using} /></div>}
     <Disclosure className={styles.details}>
       <DisclosureTrigger>{copy.details}</DisclosureTrigger><DisclosureContent>
       {!ready && <p className="mt-3"><strong className="font-medium text-foreground">{copy.limitation}: </strong>{model.limitation}</p>}

@@ -74,7 +74,17 @@ export function BrowserAppFrame({
   const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
   useEffect(() => cancelApproval, [app.revision, cancelApproval]);
   const [reload, setReload] = useState(0);
-  const hostTools = useBrowserAppHostTools(app, reload, surface);
+  const send = useCallback(
+    (data: Record<string, unknown>) =>
+      frame.current?.contentWindow?.postMessage(
+        { namespace: "cove-spike", ...data },
+        window.location.origin,
+      ),
+    [],
+  );
+  const hostTools = useBrowserAppHostTools(app, reload, surface, (speechPlayback, speechError) =>
+    send({type: "host-context", value: {speechPlayback, ...(speechError && {speechError})}}),
+  );
   const currentHostTools = useRef(hostTools);
   currentHostTools.current = hostTools;
   const [startup, setStartup] = useState<"loading" | "ready" | "failed">("loading");
@@ -100,14 +110,6 @@ export function BrowserAppFrame({
       throw new Error("App closed before reference handoff");
     await attach(referenceText(app, text));
   }
-  const send = useCallback(
-    (data: Record<string, unknown>) =>
-      frame.current?.contentWindow?.postMessage(
-        { namespace: "cove-spike", ...data },
-        window.location.origin,
-      ),
-    [],
-  );
   useEffect(() => {
     const epoch = ++lifetime.current;
     let active = true;
@@ -134,13 +136,26 @@ export function BrowserAppFrame({
       const dark = document.documentElement.dataset.theme === "dark";
       const methods = ["ui.getContext", "ui.onContextChange"];
       if (hostSurface.current !== "inline") methods.push("sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.cancel", "chat.addToDraft", "actions.register");
-      if (hostSurface.current !== "inline") methods.push(...hostToolMethods.filter(method => !method.startsWith("speech.") || "speechSynthesis" in window));
+      if (hostSurface.current !== "inline") {
+        const deviceSpeech = typeof window.speechSynthesis !== "undefined";
+        const managedSpeech = typeof window.AudioContext === "function";
+        methods.push(...hostToolMethods.filter(method => {
+          if (method === "speech.speak") return deviceSpeech;
+          if (method === "speech.read") return managedSpeech;
+          if (method === "speech.stop") return deviceSpeech || managedSpeech;
+          return true;
+        }));
+      }
       if (latest.current.requestExpand && hostSurface.current !== "inline") methods.push("ui.requestExpand");
       if (latest.current.openPanel) methods.push("ui.openPanel");
       send({
         type: "host-context",
         value: {
           methods,
+          ...(methods.includes("speech.stop") ? {
+            speechPlayback: currentHostTools.current.playback.current,
+            speechError: currentHostTools.current.playbackError.current,
+          } : {}),
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
           snapshot: latest.current.snapshot?.result,

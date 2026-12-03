@@ -100,7 +100,7 @@ test("local notarization signs workers, the service and the Mini App CLI before 
     await copyFile("/usr/bin/true", path.join(app, "Contents/MacOS/coveapp"));
     await copyFile("/usr/bin/true", path.join(resources, "cove-local-service"));
     await writeFile(path.join(resources, "THIRD_PARTY_LICENSES.txt"), "Fixture notices\n");
-    const workers = ["diffusion/cove-image-worker", "diffusion/libstable-diffusion.dylib", "inference/llama-server", "inference/libggml.dylib", "speech/cove-speech-worker", "speech/pocket-tts", "speech/libonnxruntime.dylib", "speech/kitten/cove-speech-worker", "speech/kitten/libespeak-ng.dylib"];
+    const workers = ["diffusion/cove-image-worker", "diffusion/libstable-diffusion.dylib", "inference/llama-server", "inference/libggml.dylib", "speech/cove-speech-worker", "speech/cove-processing-worker", "speech/pocket-tts", "speech/libonnxruntime.dylib", "speech/kitten/cove-speech-worker", "speech/kitten/libespeak-ng.dylib"];
     for (const file of [...workers, "diffusion/ggml.txt", "inference/LICENSE", "speech/SPEECH_NOTICES.md"]) {
       await writeFile(path.join(resources, file), "Fixture native file\n");
     }
