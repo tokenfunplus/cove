@@ -18,7 +18,8 @@ to a private Blob store; storefront covers and screenshots are published to a
 separate public Blob store. These generated files are not committed to either
 Git repository. `apps:build` computes the release catalog before upload. New
 entries retain the stable website `download_url` and add an immutable, relative
-`package_blob_path`. Release metadata records each object's immutable pathname,
+`package_blob_path` with the full digest as a directory and the version as the
+download filename. Release metadata records each object's immutable pathname,
 full SHA-256 digest and byte size. Media metadata also records dimensions and
 accessible text. App runtime resources remain inside the self-contained
 `.coveapp` package. Any runtime resource obtained outside Git during a build
@@ -27,11 +28,14 @@ must be pinned by digest and verified before packing.
 Building and publishing are separate operations. An offline build validates the
 source and package with the author CLI for the intended Cove host and exercises
 fresh installs and relevant upgrades. A protected publication job uploads only
-new, content-addressed objects without overwriting existing paths. On each
+new, content-addressed objects without overwriting existing paths. A signing
+key holder uploads a new signed package to the private store before the source
+PR is merged. The protected job verifies its exact bytes, source resources and
+signature with the pinned Cove CLI, without receiving the signing key. On each
 main-branch publication it reconciles the catalog with private storage, so a
-later push can complete any package upload left by an earlier push. It verifies
-new or missing bytes against the release metadata before making a release
-eligible for website synchronization. Published objects stay available for old
+later push can complete an unsigned package upload left by an earlier push.
+A missing signed package requires a key holder to repair it and cannot advance
+the website snapshot. Published objects stay available for old
 deployments, download links and rollbacks. Incomplete uploads do not advance
 the CoveWeb snapshot; unreferenced staging objects may be collected only after
 a retention period and a reference check. Public storefront image URLs are
@@ -52,7 +56,7 @@ a newer website snapshot. The reviewed website snapshot and deployment remain
 the point at which a release becomes publicly discoverable.
 
 Publication checks the package's identity, digest, size, host compatibility
-and signature where applicable, and checks image type, dimensions, digest and
+and signature where applicable, and checks image decoding, dimensions, digest and
 references. CoveWeb checks snapshot structure and immutable mappings before
 building; it need not download every historical package on every build.
 Independent periodic audits can recheck published objects. Neither an object
@@ -69,8 +73,9 @@ a new content-addressed object and a reviewed metadata update. If upload or
 verification fails, CoveWeb keeps its prior snapshot. Rolling back the site
 restores a prior metadata snapshot while its referenced objects remain
 available. Package-store credentials belong only to the protected publication
-job and authenticated CoveWeb server route. Media-store write credentials belong
-only to trusted upload jobs. No storage credential belongs in App source,
+job, trusted key-holding publisher and authenticated CoveWeb server route.
+Media-store write credentials belong only to trusted upload jobs. No storage
+credential belongs in App source,
 packages, client pages or untrusted pull-request jobs.
 
 The historical packages already committed in `cove-apps/releases/` and copied
