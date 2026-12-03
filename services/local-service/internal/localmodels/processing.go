@@ -36,10 +36,11 @@ func (manager *Manager) Process(ctx context.Context, id string, input documents.
 	if err != nil || len(model.processing) == 0 {
 		return Processed{}, errors.New("Choose an installed local processing model.")
 	}
-	ext := strings.ToLower(filepath.Ext(input.Name))
-	if err := validateProcessingInput(model.Role, input.Data, ext, language); err != nil {
+	filename, err := processingInputFilename(model.Role, input, language)
+	if err != nil {
 		return Processed{}, err
 	}
+	isPDF := filename == "input.pdf"
 	if ready, _ := manager.runtimeFor(model); !ready {
 		return Processed{}, errors.New("Local processing requires Cove's bundled runtime on Apple Silicon with macOS 13.3 or later.")
 	}
@@ -63,7 +64,7 @@ func (manager *Manager) Process(ctx context.Context, id string, input documents.
 		return Processed{}, errors.New("A temporary local processing file could not be created.")
 	}
 	defer os.RemoveAll(scratch)
-	source := filepath.Join(scratch, "input"+ext)
+	source := filepath.Join(scratch, filename)
 	if err := os.WriteFile(source, input.Data, 0600); err != nil {
 		return Processed{}, errors.New("The local processing input could not be readied.")
 	}
@@ -79,7 +80,7 @@ func (manager *Manager) Process(ctx context.Context, id string, input documents.
 			return Processed{}, errors.New("The OCR model dictionary is invalid. Remove the model and download it again.")
 		}
 		kind := "image"
-		if ext == ".pdf" {
+		if isPDF {
 			kind = "pdf"
 		}
 		args = append(args, dictionary, kind)
@@ -99,7 +100,7 @@ func (manager *Manager) Process(ctx context.Context, id string, input documents.
 		return Processed{Text: strings.TrimSpace(string(output))}, nil
 	case "ocr":
 		var pages []string
-		if json.Unmarshal(output, &pages) != nil || len(pages) < 1 || len(pages) > documents.MaxPDFPages || (ext != ".pdf" && len(pages) != 1) {
+		if json.Unmarshal(output, &pages) != nil || len(pages) < 1 || len(pages) > documents.MaxPDFPages || (!isPDF && len(pages) != 1) {
 			return Processed{}, errors.New("The model returned an invalid OCR result.")
 		}
 		text := strings.TrimSpace(strings.Join(pages, "\n\n"))
@@ -116,31 +117,52 @@ func (manager *Manager) Process(ctx context.Context, id string, input documents.
 	}
 }
 
-func validateProcessingInput(role string, data []byte, ext, language string) error {
+// Select a fixed worker filename after validating the input format.
+func processingInputFilename(role string, input documents.Input, language string) (string, error) {
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(input.Name)))
+	data := input.Data
 	if role == "transcription" {
 		if !slices.Contains([]string{"", "en", "zh", "ja"}, language) {
-			return errors.New("Choose automatic language detection, English, Chinese, or Japanese.")
+			return "", errors.New("Choose automatic language detection, English, Chinese, or Japanese.")
 		}
-		if len(data) == 0 || len(data) > MaxProcessingAudioBytes || !slices.Contains([]string{".wav", ".m4a", ".mp3", ".aac", ".aiff", ".caf", ".flac"}, ext) {
-			return errors.New("Choose a supported audio file of up to 16 MiB and five minutes.")
+		if len(data) > 0 && len(data) <= MaxProcessingAudioBytes {
+			switch ext {
+			case ".wav":
+				return "input.wav", nil
+			case ".m4a":
+				return "input.m4a", nil
+			case ".mp3":
+				return "input.mp3", nil
+			case ".aac":
+				return "input.aac", nil
+			case ".aiff":
+				return "input.aiff", nil
+			case ".caf":
+				return "input.caf", nil
+			case ".flac":
+				return "input.flac", nil
+			}
 		}
-		return nil
+		return "", errors.New("Choose a supported audio file of up to 16 MiB and five minutes.")
 	}
 	if language != "" || len(data) == 0 || len(data) > documents.MaxFileBytes {
-		return errors.New("Choose an image or PDF of up to 4 MiB.")
+		return "", errors.New("Choose an image or PDF of up to 4 MiB.")
 	}
 	if role == "ocr" && ext == ".pdf" && bytes.HasPrefix(data, []byte("%PDF-")) {
-		return nil
+		return "input.pdf", nil
 	}
 	if !slices.Contains([]string{".png", ".jpg", ".jpeg"}, ext) {
-		return errors.New("Choose a PNG or JPEG image, or a PDF for text recognition.")
+		return "", errors.New("Choose a PNG or JPEG image, or a PDF for text recognition.")
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (ext == ".png") != (format == "png") || config.Width < 1 || config.Height < 1 ||
 		config.Width > 8192 || config.Height > 8192 || int64(config.Width)*int64(config.Height) > 16<<20 {
-		return errors.New("Choose a valid PNG or JPEG image of up to 16 megapixels.")
+		return "", errors.New("Choose a valid PNG or JPEG image of up to 16 megapixels.")
 	}
-	return nil
+	if format == "png" {
+		return "input.png", nil
+	}
+	return "input.jpg", nil
 }
 
 func prepareOCRDictionary(modelDirectory, target string) error {

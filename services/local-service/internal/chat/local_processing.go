@@ -18,6 +18,7 @@ func (service *Service) ProcessLocalFile(ctx context.Context, modelID string, in
 }
 
 func (service *Service) scanPDF(ctx context.Context, input documents.Input) (documents.Prepared, error) {
+	input.Name = strings.TrimSpace(input.Name)
 	if !strings.EqualFold(path.Ext(input.Name), ".pdf") {
 		return service.parseAttachment(ctx, input)
 	}
