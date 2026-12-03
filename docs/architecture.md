@@ -162,10 +162,12 @@ release; the App document has its own CSP sandbox and an opaque origin.
 Manual Chat actions run in the visible frame, returning bounded text/items.
 `cove-apps` owns first-party browser App sources, scenarios, release and media
 metadata, immutable package identities and its publication index. Generated
-`.coveapp` packages and storefront images are stored at immutable, content-hashed
-object paths. CoveWeb commits a verified metadata snapshot from `cove-apps` for
-public discovery, details and stable download links; it does not own package
-bytes. Cove imports folders/packages and opens local copies.
+`.coveapp` packages use immutable paths in a private Blob store, while
+storefront images use a public Blob store. CoveWeb commits a verified metadata
+snapshot from `cove-apps` for public discovery and details. Its stable download
+route requires website sign-in before issuing short-lived access to a private
+package; it does not own new package bytes. Cove imports folders/packages and
+opens local copies.
 The browser runtime has no remote catalog installation contract. Previous
 declarative routes are retired in the normal service; legacy source fixtures
 remain during cleanup. See [ADR 0074](adr/0074-run-app-owned-mini-app-interfaces.md),

@@ -3,25 +3,28 @@
 `cove-apps` is the publication source for first-party browser Apps. It owns each
 App's source, build and scenario checks, public details, release and media
 metadata, and the release index at `catalog/browser-app-index.json`. New
-`.coveapp` packages, covers and screenshots live at immutable, content-hashed
-paths in public object storage associated with CoveWeb. Git records each
-published object's path, SHA-256 digest and byte size, plus image dimensions
-and accessible descriptions. Existing packages in `releases/` remain available
-during migration. New catalog entries keep the website `download_url` and add
-an immutable `package_url` for the Blob object. The index uses
-`format: "cove.browser-app/1"`; it describes browser App releases and is not the
-retired declarative Mini App catalog.
+`.coveapp` packages live at immutable, content-hashed paths in a private Blob
+store associated with CoveWeb. Covers and screenshots use a separate public
+Blob store. Git records each new object's path, SHA-256 digest and byte size,
+plus image dimensions and accessible descriptions. Migrated media retain their
+existing paths without full digests. Existing packages in `releases/` remain
+available during migration. New catalog entries keep the
+website `download_url` and add an immutable relative `package_blob_path`.
+The index uses `format: "cove.browser-app/1"`; it describes browser App
+releases and is not the retired declarative Mini App catalog.
 
 CoveWeb owns the public presentation at `https://www.hicove.io/apps`. Its
 `apps:sync` step consumes an exact `cove-apps` snapshot and commits only the
 verified catalog and media metadata. CoveWeb renders listings, details and
 version downloads from this snapshot, without reading the source repository or
-enumerating object storage at request time. Existing public
-`/apps/<publisher>/<app>/<version>.coveapp` URLs remain stable; for new
-Blob-backed releases, a website route redirects an indexed identity to its
-allowlisted immutable object. Legacy static packages retain their URLs during
-migration. CoveWeb does not edit, repack or sign App releases. It still owns its
-public authoring page and consumes versioned Cove author kits as described in
+enumerating object storage at request time. Existing
+`/apps/<publisher>/<app>/<version>.coveapp` URLs remain stable. The website
+checks the user's Clerk session before serving a download. For a new
+Blob-backed release, the authenticated route issues a short-lived signed GET
+URL scoped to that package path. Legacy packages still stream through the
+authenticated route during migration. CoveWeb does not edit, repack or sign
+App releases. It still owns its public authoring page and consumes versioned
+Cove author kits as described in
 [ADR 0077](adr/0077-version-app-author-kits-and-initialize-sdk-context.md).
 
 Local Cove owns **My apps**, file and folder import, installation review,
@@ -49,10 +52,11 @@ own host contract and review boundary.
    publication credentials.
 3. `apps:build` computes the catalog entry and expected digests before upload.
    After review and successful validation, publish one immutable package per
-   `publisher`, `app` and `version` and the approved WebP images. The protected
-   publish job uploads files under content-hashed paths without overwriting an
-   existing object, then verifies each uploaded object against its recorded
-   digest and size. Failed or partial uploads do not advance the CoveWeb snapshot.
+   `publisher`, `app` and `version` to the private package store. Approved WebP
+   images go to the public media store. Trusted upload jobs use content-hashed
+   paths without overwriting an existing object, then verify each object
+   against its recorded digest and size. Failed or partial uploads do not
+   advance the CoveWeb snapshot.
    Never replace the bytes of an existing version. A signed installed copy
    accepts updates only from the same signing key; key rotation needs a
    separate host contract. Check package identity and signature, when present,
@@ -60,13 +64,16 @@ own host contract and review boundary.
    archives are unsigned. Cove Beta 16 lists 2.1.0 as stable and retains the
    2.0.0 downloads for Beta 15. Adding a signature to one of those versions
    would change its published bytes; use a new version instead.
-4. Run CoveWeb's sync and build checks against the exact published `cove-apps`
-   snapshot, then review and commit the website metadata snapshot. Confirm the
-   public pages show the intended version, image order and download link. The
-   publish job validates new object bytes; website builds validate the snapshot
-   without re-downloading every historical package. Publish the site only after
-   these checks pass. Revert the website snapshot to roll back discovery while
-   retaining the objects needed by old deployments and links.
+4. After `cove-apps/main` passes CI and publishes new objects, its job triggers
+   CoveWeb to sync and verify that published source commit and open a website
+   pull request. Review and merge that metadata snapshot after its checks pass.
+   CoveWeb records the source commit and refuses to replace a newer snapshot
+   with an older delayed publication job.
+   Confirm the preview shows the intended version, image order and download
+   link. The publish job validates new object bytes; website builds validate
+   the snapshot without re-downloading every historical package. Revert the
+   website snapshot to roll back discovery while retaining the objects needed
+   by old deployments and links.
 
 Keep stable, previous, and preview releases distinct. A manifest's optional
 `min_host_version` is checked by newer hosts, but already released parsers cannot

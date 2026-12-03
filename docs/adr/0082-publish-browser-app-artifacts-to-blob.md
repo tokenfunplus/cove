@@ -13,39 +13,43 @@ package, compatibility, signer, local-import and author-kit boundaries in
 ## Decision
 
 `cove-apps` retains App source, build recipes, tests, release and media metadata,
-and the release index in Git. New generated `.coveapp` packages and storefront
-cover and screenshot files are published to public, CoveWeb-associated object
-storage instead of being committed to either Git repository. `apps:build`
-computes the release catalog before upload. New entries retain the stable
-website `download_url` and add an immutable `package_url` for the Blob object.
-Release metadata records each object's immutable pathname, full SHA-256 digest
-and byte size. Media metadata also records dimensions and accessible text. App
-runtime resources remain inside the self-contained `.coveapp` package. Any runtime
-resource obtained outside Git during a build must be pinned by digest and
-verified before packing.
+and the release index in Git. New generated `.coveapp` packages are published
+to a private Blob store; storefront covers and screenshots are published to a
+separate public Blob store. These generated files are not committed to either
+Git repository. `apps:build` computes the release catalog before upload. New
+entries retain the stable website `download_url` and add an immutable, relative
+`package_blob_path`. Release metadata records each object's immutable pathname,
+full SHA-256 digest and byte size. Media metadata also records dimensions and
+accessible text. App runtime resources remain inside the self-contained
+`.coveapp` package. Any runtime resource obtained outside Git during a build
+must be pinned by digest and verified before packing.
 
 Building and publishing are separate operations. An offline build validates the
 source and package with the author CLI for the intended Cove host and exercises
 fresh installs and relevant upgrades. A protected publication job uploads only
-new, content-addressed objects without overwriting existing paths. It verifies
-the uploaded bytes against the release metadata before making a release
+new, content-addressed objects without overwriting existing paths. On each
+main-branch publication it reconciles the catalog with private storage, so a
+later push can complete any package upload left by an earlier push. It verifies
+new or missing bytes against the release metadata before making a release
 eligible for website synchronization. Published objects stay available for old
 deployments, download links and rollbacks. Incomplete uploads do not advance
 the CoveWeb snapshot; unreferenced staging objects may be collected only after
-a retention period and a reference check. Public object URLs are accessible to
-anyone who knows them, including before a website change makes a release
-discoverable.
+a retention period and a reference check. Public storefront image URLs are
+accessible to anyone who knows them. Package objects require private-store
+authentication even when their path is known.
 
 CoveWeb's `apps:sync` consumes an exact `cove-apps` publication snapshot and
 commits only the verified catalog and media metadata. The site does not copy
-package or image bytes into `public/apps/`, query the source repository at
-runtime, or enumerate object storage to discover releases. Its existing
-`/apps/<publisher>/<app>/<version>.coveapp` links remain stable: an allowlisted
-website download route resolves each indexed identity to its immutable object
-URL. Existing static packages continue to serve their historical paths during
-migration. An automated synchronization may propose a CoveWeb change, but the
-reviewed website snapshot and deployment remain the point at which a release
-becomes publicly discoverable.
+new package or image bytes into Git, query the source repository at runtime,
+or enumerate object storage to discover releases. Its existing
+`/apps/<publisher>/<app>/<version>.coveapp` links remain stable. The download
+route requires a Clerk session and, for a new Blob-backed release, issues a
+short-lived signed GET URL scoped to that package path. Existing packages
+continue to stream from `app-packages/` through the same authenticated route
+during migration. An automated synchronization may propose a CoveWeb change,
+and records the exact source commit so an older publication job cannot replace
+a newer website snapshot. The reviewed website snapshot and deployment remain
+the point at which a release becomes publicly discoverable.
 
 Publication checks the package's identity, digest, size, host compatibility
 and signature where applicable, and checks image type, dimensions, digest and
@@ -64,11 +68,13 @@ Changing a package requires a new App version; changing a media file requires
 a new content-addressed object and a reviewed metadata update. If upload or
 verification fails, CoveWeb keeps its prior snapshot. Rolling back the site
 restores a prior metadata snapshot while its referenced objects remain
-available. Storage credentials belong only to the protected publication job,
-not App source, packages, website pages or untrusted pull-request jobs.
+available. Package-store credentials belong only to the protected publication
+job and authenticated CoveWeb server route. Media-store write credentials belong
+only to trusted upload jobs. No storage credential belongs in App source,
+packages, client pages or untrusted pull-request jobs.
 
 The historical packages already committed in `cove-apps/releases/` and copied
-to CoveWeb remain valid during migration. New releases use object storage and
-the stable website download route. The former requirement in ADR 0081 to keep
-new package bytes in `cove-apps/releases/` and copy them to
-`coveweb/public/apps/` is superseded.
+to CoveWeb's private `app-packages/` directory remain valid during migration.
+New releases use object storage and the same authenticated website download
+route. The former requirement in ADR 0081 to keep new package bytes in
+`cove-apps/releases/` and copy them into CoveWeb is superseded.
