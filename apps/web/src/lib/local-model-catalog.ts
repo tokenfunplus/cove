@@ -3,10 +3,10 @@ import type { LocalModel, LocalModelAvailability, LocalModelLanguage, LocalModel
 
 export type { LocalModel, LocalModelAvailability, LocalModelLanguage, LocalModelPurpose } from "./local-model-types";
 
-export const localModelCatalogReviewed = "2026-12-02";
+export const localModelCatalogReviewed = "2026-12-03";
 export const localModelCatalogMaxWeightMB = 2500;
 export const localModelCatalog: LocalModel[] = curatedLocalModels;
-export const localModelPurposes: LocalModelPurpose[] = ["search", "rerank", "write", "code", "translate", "ocr", "voice", "speak", "audio", "vision", "image_generation", "classify"];
+export const localModelPurposes: LocalModelPurpose[] = ["search", "rerank", "write", "code", "translate", "ocr", "voice", "speak", "audio", "vision", "image_generation", "background_removal", "classify"];
 
 export function filterLocalModels(filters: {
   query: string;

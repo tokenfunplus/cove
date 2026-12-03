@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -55,6 +56,7 @@ type Request struct {
 	ConversationID        string
 	ModelID               string
 	Profile               *persistence.SpeechProfile
+	SpeedMultiplier       float64
 	RenderedText          bool
 	PreserveOtherReadings bool
 }
@@ -176,6 +178,9 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 			if err = ValidateSettings(&settings); err != nil {
 				return JobStatus{}, err
 			}
+		}
+		if input.SpeedMultiplier != 0 {
+			profile.Speed = math.Max(0.5, math.Min(2, profile.Speed*input.SpeedMultiplier))
 		}
 		voice, _ = model.Voice(profile.VoiceID)
 	}
@@ -307,6 +312,34 @@ func (manager *Manager) Download(owner, id string) ([]byte, error) {
 		waves = append(waves, wave)
 	}
 	return joinWaves(waves)
+}
+
+func (manager *Manager) WaitForAudio(ctx context.Context, owner, id string) ([]byte, error) {
+	manager.mu.Lock()
+	job := manager.jobs[id]
+	manager.mu.Unlock()
+	if job == nil || job.owner != owner {
+		return nil, ErrNotFound
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-job.done:
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	status, err := manager.Status(owner, id)
+	if err != nil {
+		return nil, err
+	}
+	if status.State == "stopped" {
+		return nil, context.Canceled
+	}
+	if status.State == "failed" {
+		return nil, errors.New(status.Error)
+	}
+	return manager.Download(owner, id)
 }
 func (manager *Manager) Stop(ctx context.Context, owner, id string) error {
 	manager.operations.Lock()

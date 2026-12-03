@@ -330,6 +330,24 @@ if (cove.supports?.("images.generate")) {
 The [Local Images example](browser-app-examples/local-images/) can be imported
 as a folder or packed with `coveapp pack docs/browser-app-examples/local-images Local-Images.coveapp`.
 
+### Local file processing
+
+SDK 1.5 hosts advertise the following methods in a visible App workspace.
+Declare the corresponding manifest permission, ask the user to grant it in App
+settings, and check `cove.supports(method)` before offering the action.
+
+| Call | Permission | Approved result |
+| --- | --- | --- |
+| `cove.speech.transcribe()` | `speech.transcribe` | `{text}` from an audio file or recording |
+| `cove.images.extractText()` | `images.extractText` | `{text}` from a PDF or image |
+| `cove.images.removeBackground()` | `images.removeBackground` | `{mimeType: "image/png", dataUrl}` |
+
+The host chooses the input and uses the installed local model. The App receives
+the approved result after the user reviews it, or `null` if they cancel.
+Only show or save the result after checking for `null`. These calls take no
+arguments. They require the installed host and are unavailable in saved inline
+views and standalone author preview.
+
 ### Optional foreground host tools (SDK 1.2)
 
 These methods are available from Cove 0.1.0-beta.16. Check
@@ -377,6 +395,19 @@ reading with `speech.stop()`. Observe `ui.onContextChange` for `playing`,
 original parameters and provide their own Stop button. Closing, reloading or navigating
 the App document stops its speech. Another App's speech cannot be stopped
 through this API. There are no background speech jobs or audio exports.
+
+SDK 1.4 development hosts that report `cove.supports("speech.read")` support
+`cove.speech.read({text, rate?, controls?})` with the existing `speech.speak`
+grant. The host confirms the selected Japanese text and synthesizes it with
+Supertonic 3. Install this model in Settings > On this Mac > Discover.
+This method accepts up to 2,400 characters, including kanji-only text. The rate
+multiplies the saved Supertonic 3 speed and is bounded to 0.5–2×. The saved
+voice and volume still apply. Cancel returns `{accepted:false}`.
+`{accepted:true}` means Cove accepted the request and is preparing audio.
+After approval, the UI context reports `preparing`, `playing`, then `idle`
+or `failed` with `speechError`. Call `speech.stop()` to cancel synthesis or
+playback. Cove supplies a Stop button unless `controls: "app"` is requested.
+The standalone author preview supports device speech.
 
 One host-tool dialog can await review per Chat Surface. Requests expire after
 90 seconds and cancel if the App closes, navigates, reloads or changes generation.

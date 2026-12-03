@@ -18,6 +18,7 @@ import (
 )
 
 const EmbeddingID = "bge-small-zh"
+const MultilingualEmbeddingID = "qwen3-embedding-06b"
 const ChatID = "qwen-small-chat"
 const Qwen3AbliteratedID = "qwen3-abliterated-chat"
 const Qwen15BID = "qwen25-1-5b-chat"
@@ -35,16 +36,19 @@ type Model struct {
 	Bytes     int64                       `json:"bytes"`
 	URL       string                      `json:"source_url"`
 	Filename  string                      `json:"filename"`
+
+	processing []processingAsset
 }
 
 var Registry = []Model{
 	{ID: EmbeddingID, Name: "BGE Small Chinese v1.5", Role: "embedding", Revision: "5bf683e6a1bd454bbb60ba051088c50731d63fcb", SHA256: "5a88d266870fbd27c6f329df60de80e2d4cf3bbd5e6f080bd5c1b2e5abb12039", Bytes: 26472640, Filename: "bge-small-zh-v1.5-q8_0.gguf", URL: "https://huggingface.co/CompendiumLabs/bge-small-zh-v1.5-gguf/resolve/5bf683e6a1bd454bbb60ba051088c50731d63fcb/bge-small-zh-v1.5-q8_0.gguf"},
+	{ID: MultilingualEmbeddingID, Name: "Qwen3 Embedding 0.6B", Role: "embedding", Revision: "370f27d7550e0def9b39c1f16d3fbaa13aa67728", SHA256: "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439", Bytes: 639150592, Filename: "Qwen3-Embedding-0.6B-Q8_0.gguf", URL: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf"},
 	{ID: ChatID, Name: "Qwen2.5 0.5B Instruct", Role: "chat", Revision: "9217f5db79a29953eb74d5343926648285ec7e67", SHA256: "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db", Bytes: 491400032, Filename: "qwen2.5-0.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"},
 	{ID: Qwen3AbliteratedID, Name: "Qwen3 0.6B Abliterated Q5_K_M", Role: "chat", Revision: "92351f431cfdd36f71149aaf072a6490a68e144e", SHA256: "5f850d7369a02a318da85cf9b5deac9ab3f2f1cfe01f4ba48b68f6f7a72db87b", Bytes: 444415104, Filename: "qwen3-0.6b-abliterated.q5_k_m.gguf", URL: "https://huggingface.co/mlabonne/Qwen3-0.6B-abliterated-GGUF/resolve/92351f431cfdd36f71149aaf072a6490a68e144e/qwen3-0.6b-abliterated.q5_k_m.gguf"},
 	{ID: Qwen15BID, Name: "Qwen2.5 1.5B Instruct", Role: "chat", Revision: "91cad51170dc346986eccefdc2dd33a9da36ead9", SHA256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", Bytes: 1117320736, Filename: "qwen2.5-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf"},
 	{ID: QwenCoder15BID, Name: "Qwen2.5 Coder 1.5B Instruct", Role: "chat", Revision: "f86cb2c1fa58255f8052cc32aeede1b7482d4361", SHA256: "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046", Bytes: 1117320768, Filename: "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c1fa58255f8052cc32aeede1b7482d4361/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"},
 	{ID: Gemma3ID, Name: "Gemma 3 1B IT", Role: "chat", Revision: "116f76234503685a98f572982177b11d44ec8ff1", SHA256: "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d", Bytes: 806058496, Filename: "google_gemma-3-1b-it-Q4_K_M.gguf", URL: "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/116f76234503685a98f572982177b11d44ec8ff1/google_gemma-3-1b-it-Q4_K_M.gguf"},
-	smolVLM, internVL, sdTurbo, dreamShaper,
+	smolVLM, internVL, sdTurbo, dreamShaper, whisperSmall, paddleOCR, biRefNet,
 }
 
 func IsChatModel(id string) bool {
@@ -66,21 +70,22 @@ type download struct {
 	status Status
 }
 type Manager struct {
-	bundles          persistence.ModelBundles
-	imageExecutable  string
-	files            persistence.ModelFiles
-	executable       string
-	client           *http.Client
-	network          *downloadnetwork.Service
-	embeddingTimeout time.Duration
-	mu               sync.Mutex
-	mutations        sync.Mutex
-	jobs             map[string]*download
-	gate             chan struct{}
-	workers          map[string]*worker
-	lifetime         context.Context
-	cancel           context.CancelFunc
-	metrics          map[string]Measurement
+	bundles              persistence.ModelBundles
+	imageExecutable      string
+	processingExecutable string
+	files                persistence.ModelFiles
+	executable           string
+	client               *http.Client
+	network              *downloadnetwork.Service
+	embeddingTimeout     time.Duration
+	mu                   sync.Mutex
+	mutations            sync.Mutex
+	jobs                 map[string]*download
+	gate                 chan struct{}
+	workers              map[string]*worker
+	lifetime             context.Context
+	cancel               context.CancelFunc
+	metrics              map[string]Measurement
 }
 
 func Lookup(id string) (Model, error) {
@@ -107,6 +112,11 @@ func New(root, executable string) *Manager {
 		imageExecutable = filepath.Join(filepath.Dir(executable), "..", "diffusion", "cove-image-worker")
 	}
 	manager := &Manager{imageExecutable: imageExecutable, bundles: persistence.ModelBundles{Root: filepath.Join(root, "models")}, files: persistence.ModelFiles{Root: filepath.Join(root, "models")}, executable: executable, client: client, jobs: map[string]*download{}, gate: make(chan struct{}, 1), workers: map[string]*worker{}, lifetime: ctx, cancel: cancel, metrics: map[string]Measurement{}}
+	speechDirectory := os.Getenv("COVE_SPEECH_RUNTIME")
+	if speechDirectory == "" {
+		speechDirectory = filepath.Join(filepath.Dir(executable), "..", "speech")
+	}
+	manager.processingExecutable = filepath.Join(speechDirectory, "cove-processing-worker")
 	manager.embeddingTimeout = 2 * time.Minute
 	go manager.reapIdle()
 	return manager
@@ -117,6 +127,11 @@ func DefaultRuntime(executable string) string {
 		return override
 	}
 	return filepath.Join(filepath.Dir(executable), "inference", "llama-server")
+}
+
+// SetProcessingRuntime uses the same signed directory as the speech worker.
+func (manager *Manager) SetProcessingRuntime(directory string) {
+	manager.processingExecutable = filepath.Join(directory, "cove-processing-worker")
 }
 
 // PlatformSupported reports whether the host meets the bundled runtime minimum.
@@ -133,6 +148,9 @@ func executableReady(path string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0
 }
 func (manager *Manager) runtimeFor(m Model) (bool, string) {
+	if len(m.processing) > 0 {
+		return platformSupported() && executableReady(manager.processingExecutable), "ONNX Runtime 1.28.2"
+	}
 	if m.Role == "text_to_image" {
 		return imagePlatformSupported() && executableReady(manager.imageExecutable), imageRuntimeVersion
 	}
@@ -167,6 +185,9 @@ func (manager *Manager) Installed(id string) bool {
 }
 
 func (manager *Manager) installed(m Model) bool {
+	if len(m.processing) > 0 {
+		return manager.bundles.Installed(m.processingBundle())
+	}
 	if m.Projector != nil {
 		return manager.bundles.Installed(m.visionBundle())
 	}
@@ -271,7 +292,9 @@ func (manager *Manager) Remove(ctx context.Context, id string) error {
 	}
 	defer manager.release()
 	manager.stopWorker(id)
-	if m.Projector != nil {
+	if len(m.processing) > 0 {
+		err = manager.bundles.Remove(m.processingBundle())
+	} else if m.Projector != nil {
 		err = manager.bundles.Remove(m.visionBundle())
 	} else {
 		err = manager.files.Remove(id, m.SHA256)

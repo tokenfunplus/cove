@@ -31,7 +31,8 @@ func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
 	}
 	defer store.Close()
 	rt := appruntime.New(store, nil, nil, nil)
-	raw, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "images", Name: "Images", Version: "1.0.0", Entry: "index.html", Capabilities: []string{"images.generate", "images.recognize"}})
+	grants := []string{"images.generate", "images.extractText", "images.removeBackground"}
+	raw, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "images", Name: "Images", Version: "1.0.0", Entry: "index.html", Capabilities: append(grants, "images.recognize")})
 	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Images</title>")})
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +41,7 @@ func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := rt.Install(context.Background(), "test", preview.ID, "", "Images", []string{"images.generate"})
+	app, err := rt.Install(context.Background(), "test", preview.ID, "", "Images", grants)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,13 +59,25 @@ func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
 	if reply := call("recognize"); reply.Code != 400 || !strings.Contains(reply.Body.String(), "allow images.recognize") {
 		t.Fatalf("recognition without grant: %d %s", reply.Code, reply.Body)
 	}
+	for _, op := range []string{"extractText", "removeBackground", "other"} {
+		if reply := call(op); reply.Code != 400 || !strings.Contains(reply.Body.String(), "Unsupported image operation.") {
+			t.Errorf("unsupported image operation %s: %d %s", op, reply.Code, reply.Body)
+		}
+	}
 	calls := 0
+	host.generate = func() ([]byte, error) {
+		calls++
+		return []byte("reviewed result"), nil
+	}
+	if reply := call("generate"); calls != 1 || reply.Code != 200 || !strings.Contains(reply.Body.String(), "png_base64") {
+		t.Fatalf("valid generation: %d %s", reply.Code, reply.Body)
+	}
 	host.generate = func() ([]byte, error) {
 		calls++
 		_, err := rt.Configure(app.ID, app.Revision, app.Name, true, nil, false, "", "")
 		return []byte("private result"), err
 	}
-	if reply := call("generate"); calls != 1 || reply.Code != 400 || strings.Contains(reply.Body.String(), "png_base64") {
+	if reply := call("generate"); calls != 2 || reply.Code != 400 || strings.Contains(reply.Body.String(), "png_base64") {
 		t.Fatalf("unexpected result after revocation: %d %s", reply.Code, reply.Body)
 	}
 }

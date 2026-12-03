@@ -139,6 +139,7 @@ func run() error {
 	if speechDirectory == "" {
 		speechDirectory = speech.RuntimeDirectory(executable)
 	}
+	localModels.SetProcessingRuntime(speechDirectory)
 	localSpeech := speech.New(applicationDataDirectory, speechDirectory, store)
 	defer localSpeech.Close()
 	localSpeech.SetDownloadNetwork(network)

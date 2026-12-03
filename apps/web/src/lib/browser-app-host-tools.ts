@@ -1,13 +1,17 @@
-// Host-only validation and device speech. No App window receives browser objects.
-export const hostToolMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop", "images.recognize", "images.generate"] as const;
+import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
+
+// Host-only validation and playback. App windows do not receive audio objects.
+export const hostToolMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "images.recognize", "images.generate", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
 export type HostToolMethod = typeof hostToolMethods[number];
 export type HostToolRequest =
   | { method: "images.recognize" | "images.generate"; prompt: string }
+  | { method: BrowserFileTool }
   | { method: "ui.confirm"; title: string; message: string }
   | { method: "ui.toast"; message: string }
   | { method: "files.open" }
   | { method: "files.save"; name: string; text: string }
   | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app" }
+  | { method: "speech.read"; text: string; rate: number; controls?: "app" }
   | { method: "speech.stop" };
 export const maxTextFileBytes = 1024 * 1024;
 export const textFileAccept = ".txt,.md,.csv,.tsv,.json";
@@ -28,8 +32,10 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
   const params = value as Record<string, unknown>;
   const allowed: Record<HostToolMethod, string[]> = {
     "images.generate": ["prompt"], "images.recognize": ["prompt"],
+    "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
     "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
-    "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls"], "speech.stop": [],
+    "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls"],
+    "speech.read": ["text", "rate", "controls"], "speech.stop": [],
   };
   if (Object.keys(params).some(key => !allowed[method].includes(key))) throw new Error("Unexpected host tool parameter.");
   switch (method) {
@@ -40,18 +46,24 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
     }
     case "ui.confirm": return {method, title: text(params.title, "Title", 160), message: text(params.message, "Message", 4096)};
     case "ui.toast": return {method, message: text(params.message, "Message", 512)};
-    case "files.open": case "speech.stop": return {method};
+    case "files.open": case "speech.stop": case "speech.transcribe": case "images.extractText": case "images.removeBackground": return {method};
     case "files.save": {
       if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");
       return {method, name: textFileName(params.name), text: params.text};
     }
-    case "speech.speak": {
-      const language = text(params.language, "Language", 35);
-      if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(language)) throw new Error("Use a language tag such as ja-JP.");
+    case "speech.speak": case "speech.read": {
       const rate = params.rate === undefined ? 1 : params.rate;
       if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0.5 || rate > 2) throw new Error("Speech rate must be between 0.5 and 2.");
       if (params.controls !== undefined && params.controls !== "app") throw new Error("Unknown speech controls.");
-      return {method, text: text(params.text, "Speech text", 16384), language, rate, ...(params.controls === "app" ? {controls: "app" as const} : {})};
+      const value = text(params.text, "Speech text", 16384);
+      const options = {text: value, rate, ...(params.controls === "app" ? {controls: "app" as const} : {})};
+      if (method === "speech.read") {
+        if ([...value].length > 2400) throw new Error("Choose up to 2,400 characters to read aloud.");
+        return {method, ...options};
+      }
+      const language = text(params.language, "Language", 35);
+      if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(language)) throw new Error("Use a language tag such as ja-JP.");
+      return {method, language, ...options};
     }
   }
 }
@@ -91,10 +103,51 @@ export async function prepareLocalVoice(language: string, signal?: AbortSignal):
     check();
   });
 }
-// A frame may stop its own speech, never another App's speech.
+// A frame may stop its own reading, including synthesis, through the same handle.
 let speechOwner: {owner: symbol; stop: () => void} | undefined;
 export function stopAppSpeech(owner: symbol): void {
   if (speechOwner?.owner === owner) speechOwner.stop();
+}
+export function readAppSpeech(
+  owner: symbol,
+  load: (signal: AbortSignal) => Promise<{bytes: ArrayBuffer; volume: number}>,
+  playing: () => void,
+  ended: (error?: string) => void,
+): void {
+  if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
+  // Resume in the trusted Start reading click, before the asynchronous synthesis.
+  const audio = new AudioContext();
+  const controller = new AbortController();
+  const finish = (error?: string) => {
+    if (speechOwner !== playback) return;
+    speechOwner = undefined;
+    controller.abort();
+    void audio.close().catch(() => {});
+    ended(error);
+  };
+  const playback = {owner, stop: () => finish()};
+  speechOwner = playback;
+  void (async () => {
+    try {
+      await audio.resume();
+      if (controller.signal.aborted) return;
+      const {bytes, volume} = await load(controller.signal);
+      if (controller.signal.aborted) return;
+      const buffer = await audio.decodeAudioData(bytes);
+      if (controller.signal.aborted) return;
+      const source = audio.createBufferSource();
+      const gain = audio.createGain();
+      source.buffer = buffer;
+      gain.gain.value = volume;
+      source.connect(gain);
+      gain.connect(audio.destination);
+      source.onended = () => finish();
+      source.start();
+      playing();
+    } catch (error) {
+      finish(error instanceof Error ? error.message : "Local speech could not play.");
+    }
+  })();
 }
 export function speakAppText(
   owner: symbol,

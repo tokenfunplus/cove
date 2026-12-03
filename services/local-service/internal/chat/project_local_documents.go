@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/retrieval"
 )
@@ -28,17 +27,21 @@ func (service *Service) ListProjectDocuments(ctx context.Context, id string) ([]
 	return library.ListLocalDocuments(ctx)
 }
 
-func (service *Service) ReindexProjectDocument(ctx context.Context, project, id string) error {
+func (service *Service) ReindexProjectDocumentWithModel(ctx context.Context, project, id, model string) error {
 	library, err := service.projectLibrary(project)
 	if err != nil {
 		return err
 	}
 	return service.retrieval.Exclusive(ctx, func() error {
-		return service.retrieval.WithStore(library).Reindex(ctx, id, service.parseAttachment)
+		engine, err := service.retrieval.WithStore(library).WithModel(model)
+		if err != nil {
+			return err
+		}
+		return engine.Reindex(ctx, id, service.parseAttachment)
 	})
 }
 
-func (service *Service) SearchProjectDocuments(ctx context.Context, project string, ids []string, query string, minimum ...float64) (retrieval.Results, error) {
+func (service *Service) SearchProjectDocumentsWithModel(ctx context.Context, project string, ids []string, query string, minimum float64, model string) (retrieval.Results, error) {
 	library, err := service.projectLibrary(project)
 	if err != nil {
 		return retrieval.Results{}, err
@@ -48,10 +51,12 @@ func (service *Service) SearchProjectDocuments(ctx context.Context, project stri
 		if len(ids) == 0 || len(ids) > 4 {
 			return errors.New("Select one to four project materials.")
 		}
-		engine := service.retrieval.WithStore(library)
-		model, _ := localmodels.Lookup(localmodels.EmbeddingID)
+		engine, err := service.retrieval.WithStore(library).WithModel(model)
+		if err != nil {
+			return err
+		}
 		for _, id := range ids {
-			needsReindex, e := library.NeedsLocalReindex(ctx, id, model.SHA256, retrieval.IndexVersion)
+			needsReindex, e := library.NeedsLocalReindex(ctx, id, engine.ModelHash(), retrieval.IndexVersion)
 			if e != nil {
 				return e
 			}
@@ -62,25 +67,37 @@ func (service *Service) SearchProjectDocuments(ctx context.Context, project stri
 			}
 		}
 		var e error
-		cutoff := 0.0
-		if len(minimum) > 0 {
-			cutoff = minimum[0]
-		}
-		result, e = engine.SearchAbove(ctx, ids, query, cutoff)
+		result, e = engine.SearchAbove(ctx, ids, query, minimum)
 		return e
 	})
 	return result, err
 }
 
+func (service *Service) SearchProjectDocuments(ctx context.Context, project string, ids []string, query string, minimum ...float64) (retrieval.Results, error) {
+	cutoff := 0.0
+	if len(minimum) > 0 {
+		cutoff = minimum[0]
+	}
+	return service.SearchProjectDocumentsWithModel(ctx, project, ids, query, cutoff, "")
+}
+
 func (service *Service) PrepareProjectSources(ctx context.Context, project, owner string, selections []retrieval.Selection) ([]PreparedWebSource, error) {
+	return service.PrepareProjectSourcesWithModel(ctx, project, owner, selections, "")
+}
+
+func (service *Service) PrepareProjectSourcesWithModel(ctx context.Context, project, owner string, selections []retrieval.Selection, model string) ([]PreparedWebSource, error) {
 	library, err := service.projectLibrary(project)
 	if err != nil {
 		return nil, err
 	}
 	var result []PreparedWebSource
 	err = service.retrieval.Exclusive(ctx, func() error {
+		engine, err := service.retrieval.WithStore(library).WithModel(model)
+		if err != nil {
+			return err
+		}
 		var e error
-		result, e = service.prepareRetrievalSources(ctx, owner, selections, service.retrieval.WithStore(library), project)
+		result, e = service.prepareRetrievalSources(ctx, owner, selections, engine, project)
 		return e
 	})
 	return result, err

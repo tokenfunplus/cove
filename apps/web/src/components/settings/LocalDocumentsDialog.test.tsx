@@ -96,9 +96,9 @@ test("search sends only selected documents and prepares selected original source
   await user.click(await screen.findByRole("checkbox",{name:/guide.txt/}));
   await user.type(screen.getByRole("textbox",{name:"What are you looking for?"}),"How long is the recovery copy kept?");
   await user.click(screen.getByRole("button",{name:"Search selected documents"}));
-  const hit=await screen.findByRole("article");expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"How long is the recovery copy kept?",expect.any(AbortSignal),0);
+  const hit=await screen.findByRole("article");expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"How long is the recovery copy kept?",expect.any(AbortSignal),0,"bge-small-zh");
   await user.click(within(hit).getByRole("checkbox"));await user.click(screen.getByRole("button",{name:"Use selected results in chat"}));
-  expect(api.prepareLocalSources).toHaveBeenCalledWith([{document_id:source.id,ordinal:1,extraction_version:source.extraction_version}],expect.any(AbortSignal));
+  expect(api.prepareLocalSources).toHaveBeenCalledWith([{document_id:source.id,ordinal:1,extraction_version:source.extraction_version}],expect.any(AbortSignal),"bge-small-zh");
   expect(useSources).toHaveBeenCalledWith([prepared]);expect(close).toHaveBeenCalled();cache.clear();
 });
 
@@ -123,7 +123,7 @@ test("a similarity cutoff is sent and empty results explain how to recover",asyn
  const slider=screen.getByRole("slider",{name:"Minimum similarity"});slider.focus();await user.keyboard("{End}");
  await user.click(screen.getByRole("button",{name:"Search selected documents"}));
  await screen.findByText(/No passages meet the current similarity filter/);
- expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"unrelated question",expect.any(AbortSignal),1);
+ expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"unrelated question",expect.any(AbortSignal),1,"bge-small-zh");
 });
 
 test("the compact PDF card keeps the original page available for preview and copying", async () => {
@@ -174,7 +174,7 @@ test("re-indexing an indexed PDF clears results while retaining search scope and
   await user.click(screen.getByRole("button", { name: "Documents" }));
   await user.click(screen.getByRole("button", { name: "Index again" }));
 
-  expect(api.reindexLocalDocument).toHaveBeenCalledWith(source.id, expect.any(AbortSignal));
+  expect(api.reindexLocalDocument).toHaveBeenCalledWith(source.id, expect.any(AbortSignal), "bge-small-zh");
   expect(screen.queryByRole("article")).toBeNull();
   expect(screen.queryByRole("button", { name: "Copy selected text" })).toBeNull();
   expect(query.value).toBe("recovery");

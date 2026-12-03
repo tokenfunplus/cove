@@ -20,6 +20,10 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op := r.PathValue("operation")
+	if op != "recognize" && op != "generate" {
+		writeError(w, 400, "validation", "Unsupported image operation.")
+		return
+	}
 	limit := int64(16 << 10)
 	if op == "recognize" {
 		limit = 6 << 20
@@ -39,7 +43,7 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	check := func() error {
-		return rt.CheckImageAccess(r.PathValue("copy"), input.Generation, input.Revision, "images."+op)
+		return rt.CheckHostReview(r.PathValue("copy"), input.Generation, input.Revision, "images."+op)
 	}
 	if err := check(); err != nil {
 		browserReply(w, nil, err)

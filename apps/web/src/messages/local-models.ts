@@ -14,7 +14,7 @@ export const localModelsCopy = {
   search: "Search local model catalog",
   searchPlaceholder: "Search models or tasks",
   purpose: "Task",
-  purposes: { all: "All uses", search: "Find documents", rerank: "Improve search", voice: "Transcribe speech", speak: "Speak text", write: "Write offline", code: "Work with code", translate: "Translate", ocr: "Read image text", vision: "Work with images", image_generation: "Generate images", classify: "Classify text", audio: "Prepare audio" },
+  purposes: { all: "All uses", search: "Find documents", rerank: "Improve search", voice: "Transcribe speech", speak: "Speak text", write: "Write offline", code: "Work with code", translate: "Translate", ocr: "Read image text", vision: "Work with images", image_generation: "Generate images", background_removal: "Remove backgrounds", classify: "Classify text", audio: "Prepare audio" },
   size: "Model file size",
   sizes: { all: "Up to 2.5 GB", largeChat: "Up to 1.5 GB", tiny: "Up to 10 MB", small: "Up to 50 MB", medium: "Up to 100 MB", large: "Up to 250 MB", compact: "Up to 500 MB", larger: "Up to 1 GB" },
   language: "Language",

@@ -7,7 +7,7 @@ test("the catalog covers each advertised task and reserves Cove installation for
   for (const purpose of localModelPurposes) {
     expect(filterLocalModels({query:"",purpose,language:"all",maxWeightMB:localModelCatalogMaxWeightMB}).length).toBeGreaterThan(0);
   }
-  expect(localModelCatalog.filter(model => model.availability === "ready").map(model => model.id).sort()).toEqual(["bge-small-zh", "gemma3-1b-chat", "internvl3-1b", "kitten-nano-en", "kokoro-en", "kokoro-zh", "lcm-dreamshaper-v7", "melo-zh-en", "pocket-tts-en", "qwen-small-chat", "qwen25-1-5b-chat", "qwen25-coder-1-5b-chat", "qwen3-abliterated-chat", "sd-turbo", "smolvlm2-500m", "supertonic-3-ja"]);
+  expect(localModelCatalog.filter(model => model.availability === "ready").map(model => model.id).sort()).toEqual(["bge-small-zh", "birefnet-lite", "gemma3-1b-chat", "internvl3-1b", "kitten-nano-en", "kokoro-en", "kokoro-zh", "lcm-dreamshaper-v7", "melo-zh-en", "pocket-tts-en", "pp-ocrv6-small", "qwen-small-chat", "qwen25-1-5b-chat", "qwen25-coder-1-5b-chat", "qwen3-abliterated-chat", "qwen3-embedding-06b", "sd-turbo", "smolvlm2-500m", "supertonic-3-ja", "whisper-small-int8"]);
   expect(filterLocalModels({query:"",purpose:"all",language:"all",maxWeightMB:localModelCatalogMaxWeightMB})).toHaveLength(localModelCatalog.length);
 });
 

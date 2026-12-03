@@ -15,6 +15,11 @@ Sizes include the selected compressed package, supporting data, and voice states
 
 Automatic mode detects Japanese when a passage contains hiragana or katakana, including text beginning with kanji. Japanese readings use Supertonic 3. Select it manually for kanji-only text, which otherwise uses the Chinese setting. English and Chinese retain independent model overrides. Each model retains its own voice and speed. Melo exposes voice variation; Pocket exposes sampling temperature. Volume, CPU threads, and code inclusion are shared preferences. Use Preview voice to try unsaved voice options; save preferences before reading an answer. Selecting a speech model does not change the chat model.
 
+In SDK 1.4 development hosts, a browser Mini App with speech permission can
+request Japanese reading with Supertonic 3, including kanji-only text. Cove
+shows the requested text for approval and uses the saved Supertonic 3 voice
+and volume. See the [browser App author guide](browser-app-authoring.md).
+
 The sound icon below each saved assistant answer reads its visible body. Selecting text also offers a reading action. Code is skipped unless enabled; reasoning, citation markers, formatting, images, and link addresses are not read. Missing models open a prompt linking directly to speech models in Discover and preserve the unsent draft. Unsupported language, excessive length, failed downloads, and runtime problems are reported in the interface.
 
 Playback supports Pause, Resume, Stop, and Download audio. Starting another reading replaces the current one. Closing its player, changing conversation, removing its model, or deleting its chat stops the reading. A pause holds playback while bounded synthesis may continue. Export becomes available when all audio is ready. Pocket's playback speed does not change the exported WAV. Long readings are limited to 6,000 normalized characters, 128 passages, five minutes of synthesis, and 32 MiB of audio; select a shorter passage if a limit is reached.

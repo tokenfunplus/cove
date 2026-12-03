@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -24,6 +25,67 @@ func (fixtureEngine) Embed(_ context.Context, texts []string) ([][]float32, erro
 		}
 	}
 	return result, nil
+}
+
+type multilingualFixtureEngine struct{ fixtureEngine }
+
+func (engine multilingualFixtureEngine) EmbedModel(ctx context.Context, id string, texts []string) ([][]float32, error) {
+	if id != localmodels.MultilingualEmbeddingID {
+		return nil, errors.New("unexpected embedding target")
+	}
+	return engine.Embed(ctx, texts)
+}
+
+func TestEmbeddingModelsKeepIndependentIndexProvenance(t *testing.T) {
+	ctx := context.Background()
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	bge := New(store, multilingualFixtureEngine{})
+	qwen, err := bge.WithModel(localmodels.MultilingualEmbeddingID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := documents.Parse(ctx, documents.Input{Name: "first.txt", Data: []byte("orchard apples")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := documents.Parse(ctx, documents.Input{Name: "second.txt", Data: []byte("orchard oranges")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bge.Import(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := qwen.Import(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := qwen.Search(ctx, []string{first.ID, second.ID}, "orchard"); err == nil {
+		t.Fatal("mixed indexes in one query")
+	}
+	result, err := qwen.Search(ctx, []string{second.ID}, "orchard")
+	if err != nil || len(result.Hits) != 1 || result.ModelSHA256 != qwen.ModelHash() {
+		t.Fatalf("unexpected scoped search result: %#v, %v", result, err)
+	}
+	if err := qwen.Selected(ctx, []Selection{result.Hits[0].Selection}, func(prepared []documents.Prepared) error {
+		if len(prepared) != 1 || prepared[0].Retrieval.ModelID != localmodels.MultilingualEmbeddingID {
+			t.Fatal("attachment lost its embedding model provenance")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ClearModelIndexes(ctx, qwen.ModelHash()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bge.Search(ctx, []string{first.ID}, "orchard"); err != nil {
+		t.Fatal("removing Qwen indexes broke BGE search:", err)
+	}
+	if original, err := store.ReadLocalDocument(ctx, second.ID); err != nil || string(original.Data) != string(second.Data) {
+		t.Fatal("removing an index changed its original document")
+	}
 }
 
 func TestCanceledLibraryOperationNeverRuns(t *testing.T) {

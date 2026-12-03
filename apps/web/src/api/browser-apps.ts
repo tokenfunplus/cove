@@ -1,6 +1,7 @@
-import type { AppReference } from "@cove/api-contract";
+import type { AppReference, AttachmentInput, LocalProcessingResult } from "@cove/api-contract";
+import type { BrowserFileTool } from "@/lib/local-file-tools";
 import { browserAppRequest } from "./browser-app-rpc";
-import { request, fetchLocalService } from "./client";
+import { request, fetchLocalService, LocalServiceError } from "./client";
 export interface Property {
   type: "string" | "number" | "integer" | "boolean";
   description?: string;
@@ -130,8 +131,21 @@ export const browserApps = {
   ) =>
     request<T>(base + "/instances/" + app.id + "/rpc", {
       method: "POST",
-      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...(method.startsWith("images.") && {revision: app.revision}) }),
+      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe") && {revision: app.revision}) }),
     }),
+  async readJapanese(app: BrowserApp, text: string, rate: number, signal: AbortSignal) {
+    const response = await fetchLocalService(base + "/instances/" + encodeURIComponent(app.id) + "/speech", {
+      method: "POST", signal, headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate}),
+    });
+    if (!response.ok) {
+      const error = new LocalServiceError(await response.json());
+      if (error.envelope.error.code === "speech_model_required")
+        throw new Error("Install Supertonic 3 in Settings > On this Mac > Discover, then retry.");
+      throw error;
+    }
+    return {bytes: await response.arrayBuffer(), volume: Number(response.headers.get("X-Cove-Speech-Volume") ?? 0.9)};
+  },
   recognizeImage: (app: BrowserApp, model: string, prompt: string, png: string, signal: AbortSignal) =>
     request<{text: string}>(base + "/instances/" + app.id + "/images/recognize", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt, png_base64: png}),
@@ -139,6 +153,10 @@ export const browserApps = {
   generateImage: (app: BrowserApp, model: string, prompt: string, signal: AbortSignal) =>
     request<{png_base64: string}>(base + "/instances/" + app.id + "/images/generate", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt}),
+    }),
+  processLocalFile: (app: BrowserApp, method: BrowserFileTool, file: AttachmentInput, language: string, signal: AbortSignal) =>
+    request<LocalProcessingResult>(base + "/instances/" + encodeURIComponent(app.id) + "/local-processing/" + encodeURIComponent(method), {
+      method: "POST", signal, body: JSON.stringify({ ...file, language, generation: app.generation, revision: app.revision }),
     }),
   action: (
     app: BrowserApp,

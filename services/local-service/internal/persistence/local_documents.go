@@ -148,3 +148,21 @@ func (store *SQLiteStore) ClearLocalIndexes(ctx context.Context) error {
 	_, err := store.db.ExecContext(ctx, `DELETE FROM project_source_indexes; DELETE FROM local_document_chunks; UPDATE local_documents SET model_hash='',index_version='';`)
 	return err
 }
+
+func (store *SQLiteStore) ClearModelIndexes(ctx context.Context, hash string) error {
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `DELETE FROM project_source_indexes WHERE model_hash=?`, hash); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM local_document_chunks WHERE document_id IN (SELECT id FROM local_documents WHERE model_hash=?)`, hash); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE local_documents SET model_hash='',index_version='' WHERE model_hash=?`, hash); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

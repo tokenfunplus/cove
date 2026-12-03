@@ -8,26 +8,37 @@ func hostToolCapability(method string) (string, bool) {
 	switch method {
 	case "ui.confirm", "ui.toast":
 		return "", true
-	case "files.open", "files.save", "speech.speak", "images.recognize", "images.generate":
+	case "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
+		"speech.transcribe", "images.extractText", "images.removeBackground":
 		return method, true
-	case "speech.stop":
+	case "speech.read", "speech.stop":
 		return "speech.speak", true
 	default:
 		return "", false
 	}
 }
 
-// CheckImageAccess binds recognition and generation to the settings the user reviewed.
-func (s *Service) CheckImageAccess(id string, generation, revision uint64, method string) error {
-	if method != "images.recognize" && method != "images.generate" {
-		return errors.New("Unsupported image operation.")
+func isHostReview(method string) bool {
+	switch method {
+	case "images.recognize", "images.generate", "speech.read", "speech.transcribe", "images.extractText", "images.removeBackground":
+		return true
+	default:
+		return false
 	}
-	app, err := s.Check(id, generation, method)
+}
+
+// CheckHostReview binds a reviewed request to the settings active at approval.
+func (s *Service) CheckHostReview(id string, generation, revision uint64, method string) error {
+	if !isHostReview(method) {
+		return errors.New("Unsupported host operation.")
+	}
+	capability, _ := hostToolCapability(method)
+	app, err := s.Check(id, generation, capability)
 	if err != nil {
 		return err
 	}
 	if app.Revision != revision {
-		return errors.New("App settings changed. Reopen the image request.")
+		return errors.New("App settings changed. Reopen the request.")
 	}
 	return nil
 }
