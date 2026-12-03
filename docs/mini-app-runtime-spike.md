@@ -30,7 +30,7 @@ of an existing preview:
 ```sh
 export COVE_DATA_DIR="$(mktemp -d -t cove-browser-runtime)"
 .artifacts/runtime-spike/coveapp-spike \
-  --app-dir ../coveweb/mini-apps/browser-examples/pocket-tarot \
+  --app-dir ../cove-apps/apps/examples/pocket-tarot/versions/0.1.0/package \
   --data-dir "$COVE_DATA_DIR" \
   --model-endpoint http://127.0.0.1:8080/v1
 ```

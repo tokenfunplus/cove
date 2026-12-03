@@ -1,9 +1,10 @@
-# Develop a Cove Mini App
+# Historical Declarative Mini App Guide
 
-> Authoring transition: this guide describes the current declarative runtime.
-> An App-owned HTML runtime is in developer validation. Pause new App projects
-> until its public author kit is ready; experimental packages do not install in
-> the current release. Existing declarative Apps continue to use this guide.
+> This page documents the retired format 1 JSON Mini App runtime in older Cove
+> builds. Its commands and UI descriptions apply to those builds and historical
+> fixtures. For current browser Apps, use the [browser App author guide](browser-app-authoring.md)
+> and [browser App distribution guide](mini-app-catalog.md). First-party browser
+> App source and releases now live in `cove-apps`.
 
 A Mini App is an installable package with its own data, actions and views.
 The Japanese Review Book uses the same due-date query in the app and in Chat.
@@ -160,8 +161,10 @@ does not add new records by itself.
 
 ## Test an app
 
-The installed author kit contains a minimal notes app. Business apps and their
-release tests are maintained independently in [CoveWeb's app sources](https://github.com/tokenfunplus/coveweb/tree/feat-mini-app-market/mini-apps).
+The historical installed author kit contains a minimal notes app. The
+declarative business apps and release tests were maintained in
+[CoveWeb's former app sources](https://github.com/tokenfunplus/coveweb/tree/feat-mini-app-market/mini-apps).
+Current browser App source and release checks live in `cove-apps`.
 
 ```sh
 kit=/Applications/Cove.app/Contents/Resources/mini-apps
@@ -185,7 +188,8 @@ check. Run each scenario against a fresh instance.
   expressions implement these rules in the same host used for Review Book.
   Run the [Reading Inbox upgrade fixture](https://github.com/tokenfunplus/coveweb/blob/feat-mini-app-market/mini-apps/scenarios/reading-inbox-upgrade.json)
   from its CoveWeb source checkout with the installed `coveapp` CLI. The
-  website's `apps:build` command runs those app-owned checks before publication.
+  In that historical workflow, CoveWeb's `apps:build` command ran those
+  app-owned checks before publication.
 
 ### Review Book 1.1 and compatible action options
 
