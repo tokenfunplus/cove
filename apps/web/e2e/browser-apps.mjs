@@ -143,17 +143,18 @@ export async function runBrowserAppsAcceptance({
     );
   const first = await install("1.0.0");
   await loadPage("Page.navigate", { url: origin + "/apps" });
-  await until("!!document.querySelector('.browser-app-search input')");
-  const searchFocus = await callBrowserFunction(cdp, () => {
-    const search = document.querySelector(".browser-app-search input");
+  const librarySearch = 'input[type="search"][aria-label="Find an installed app"]';
+  await until(`!!document.querySelector(${JSON.stringify(librarySearch)})`);
+  const searchFocus = await callBrowserFunction(cdp, (selector) => {
+    const search = document.querySelector(selector);
     search.focus();
-    const outline = getComputedStyle(search.closest(".browser-app-search"));
+    const outline = getComputedStyle(search);
     return {
       focused: document.activeElement === search,
       width: parseFloat(outline.outlineWidth),
       style: outline.outlineStyle,
     };
-  });
+  }, [librarySearch]);
   assert(
     searchFocus.focused &&
       searchFocus.width >= 2 &&

@@ -324,6 +324,10 @@
   height: 36px;
   padding-left: 36px;
 }
+.browser-library-search input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .browser-library-filters {
   display: flex;
   gap: 5px;

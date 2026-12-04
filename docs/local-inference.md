@@ -108,9 +108,17 @@ Each gate also completed a Chat-owned local-only Generation and verified the sav
 
 ## Pixel sprite acceptance
 
-Build the Apple Silicon worker with `make build-pixel-runtime`. To exercise the installer, native worker, PNG decoder and removal offline, stage the files listed in `internal/localmodels/pixel_models.go` under a temporary directory as `<model ID>/<bundle filename>`. From `services/local-service` run:
+From the repository root, build the Apple Silicon worker and create a temporary directory for the model files.
 
 ```sh
+make build-pixel-runtime
+sprite_fixture_dir="$(mktemp -d /private/tmp/cove-pixel-assets.XXXXXX)"
+```
+
+Stage each file listed in [the pixel model catalog](../services/local-service/internal/localmodels/pixel_models.go) at `$sprite_fixture_dir/<model ID>/<bundle filename>`. Use the local bundle filename from the catalog when it differs from the upstream name. In the same shell, run the offline acceptance test.
+
+```sh
+cd services/local-service
 COVE_SPEECH_RUNTIME="$PWD/../../.artifacts/speech" \
 COVE_TEST_PIXEL_ASSETS="$sprite_fixture_dir" \
 ../../scripts/go test ./internal/localmodels -run '^TestPixelModelAcceptance$' -count=1
