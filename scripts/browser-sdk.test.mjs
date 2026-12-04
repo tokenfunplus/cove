@@ -108,3 +108,17 @@ test("role calls use the configured IDs for each speaker", async () => {
   }
   await assert.rejects(f.cove.ai.generate("Hello.", {role:"missing"}), /Unknown model role/);
 });
+test("webpage reading uses the foreground host and passes its result to the App", async () => {
+  const f = await fixture();
+  const url = "https://example.org/article";
+  await assert.rejects(f.cove.web.readPage({url}), /webpage reading/);
+  await f.emit({type:"host-context", value:{methods:["web.readPage"]}});
+  const promise = f.cove.web.readPage({url});
+  const request = f.sent.at(-1);
+  assert.equal(request.method, "web.readPage");
+  assert.equal(request.params.url, url);
+  assert.equal(request.documentId, f.sent[0].documentId);
+  const page = {url, title:"Article", text:"Readable text"};
+  await f.emit({type:"response", id:request.id, value:page});
+  assert.deepEqual(await promise, page);
+});

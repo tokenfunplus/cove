@@ -24,6 +24,7 @@ interface CoveSDK {
     confirm(options: {title: string; message: string}): Promise<{confirmed: boolean}>;
     toast(message: string): Promise<{ok: boolean}>;
   };
+  web: { readPage(options: {url: string}): Promise<{url: string; title: string; text: string} | null> };
   files: {
     open(): Promise<{name: string; text: string} | null>;
     /** Acknowledges initiating a browser download, not durable disk saving. */

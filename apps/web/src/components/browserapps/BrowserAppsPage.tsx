@@ -41,6 +41,7 @@ import "./browser-apps.css";
 const capabilityLabels: Record<string, string> = {
   "chat.attach": "Add reference text to my Chat draft",
   "ai.generate": "Use Cove's selected AI model",
+  "web.readPage": "Read public webpages I approve",
   "files.open": "Read a text file I choose",
   "images.recognize": "Receive a local model’s answer about a PNG I choose",
   "images.generate": "Request a local image and use the PNG I approve",

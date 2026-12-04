@@ -8,6 +8,7 @@ const fields = {
   "ai.generate": ["prompt", "id", "approved", "destination", "expectedTarget", "role"],
   "ui.confirm": [],
   "ui.toast": [],
+  "web.readPage": [],
   "files.open": [],
   "files.save": [],
   "speech.speak": [],

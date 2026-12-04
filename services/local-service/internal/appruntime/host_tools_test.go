@@ -16,7 +16,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 	defer store.Close()
 	service := New(store, nil, nil, nil)
 	ctx := context.Background()
-	caps := []string{"files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.transcribe", "images.extractText", "images.removeBackground"}
+	caps := []string{"web.readPage", "files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.transcribe", "images.extractText", "images.removeBackground"}
 	raw, _ := json.Marshal(Manifest{Format: Format, Publisher: "personal", App: "tools", Name: "Tools", Version: "1.0.0", Entry: "index.html", Capabilities: caps})
 	pkg, err := FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<!doctype html><title>Tools</title>")})
 	if err != nil {
@@ -49,7 +49,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 			t.Fatalf("stale generation admitted for %s", method)
 		}
 	}
-	reviews := map[string]string{"images.generate": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
+	reviews := map[string]string{"web.readPage": "web.readPage", "images.generate": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
 		"speech.transcribe": "speech.transcribe", "images.extractText": "images.extractText", "images.removeBackground": "images.removeBackground"}
 	for reviewed, grant := range reviews {
 		copy := install([]string{grant})

@@ -146,7 +146,7 @@ export const browserApps = {
   ) =>
     request<T>(base + "/instances/" + app.id + "/rpc", {
       method: "POST",
-      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe" || (method === "ai.generate" && params.role !== undefined)) && {revision: app.revision}) }),
+      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method === "web.readPage" || method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe" || (method === "ai.generate" && params.role !== undefined)) && {revision: app.revision}) }),
     }),
   async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string) {
     const response = await fetchLocalService(base + "/instances/" + encodeURIComponent(app.id) + "/speech", {
@@ -161,6 +161,10 @@ export const browserApps = {
     }
     return {bytes: await response.arrayBuffer(), volume: Number(response.headers.get("X-Cove-Speech-Volume") ?? 0.9)};
   },
+  readWebpage: (app: BrowserApp, url: string, signal: AbortSignal) =>
+    request<{url: string; title: string; text: string}>(base + "/instances/" + app.id + "/web/read", {
+      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, url}),
+    }),
   recognizeImage: (app: BrowserApp, model: string, prompt: string, png: string, signal: AbortSignal) =>
     request<{text: string}>(base + "/instances/" + app.id + "/images/recognize", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt, png_base64: png}),

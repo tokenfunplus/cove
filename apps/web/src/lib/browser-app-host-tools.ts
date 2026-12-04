@@ -1,13 +1,14 @@
 import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
 
 // Host-only validation and playback. App windows do not receive audio objects.
-export const hostToolMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "images.recognize", "images.generate", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
+export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "images.recognize", "images.generate", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
 export type HostToolMethod = typeof hostToolMethods[number];
 export type HostToolRequest =
   | { method: "images.recognize" | "images.generate"; prompt: string }
   | { method: BrowserFileTool }
   | { method: "ui.confirm"; title: string; message: string }
   | { method: "ui.toast"; message: string }
+  | { method: "web.readPage"; url: string }
   | { method: "files.open" }
   | { method: "files.save"; name: string; text: string }
   | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app" }
@@ -31,6 +32,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid host tool parameters.");
   const params = value as Record<string, unknown>;
   const allowed: Record<HostToolMethod, string[]> = {
+    "web.readPage": ["url"],
     "images.generate": ["prompt"], "images.recognize": ["prompt"],
     "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
     "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
@@ -39,6 +41,17 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
   };
   if (Object.keys(params).some(key => !allowed[method].includes(key))) throw new Error("Unexpected host tool parameter.");
   switch (method) {
+    case "web.readPage": {
+      const raw = text(params.url, "Webpage URL", 8192);
+      let url: URL;
+      try { url = new URL(raw); }
+      catch { throw new Error("Enter a public HTTP or HTTPS webpage URL."); }
+      if (!["https:", "http:"].includes(url.protocol) || url.username || url.password)
+        throw new Error("Enter a public HTTP or HTTPS webpage URL without credentials.");
+      url.hash = "";
+      if (bytes(url.href) > 8192) throw new Error("The webpage URL is too long.");
+      return {method, url: url.href};
+    }
     case "images.generate": case "images.recognize": {
       const prompt = text(params.prompt, "Image prompt", 4000).trim();
       if ([...prompt].length > 1000) throw new Error("Enter an image prompt of up to 1,000 characters.");

@@ -45,7 +45,7 @@ test("closed frames cancel dialogs and inline snapshots cannot invoke host tools
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   const inline=render(<BrowserAppFrame app={app} attach={vi.fn()} surface="inline" />);
   const before=authorize.mock.calls.length;
-  for(const method of ["ui.confirm","ui.toast","files.open","files.save","speech.speak","speech.stop","images.generate","images.recognize"]) {
+  for(const method of ["web.readPage","ui.confirm","ui.toast","files.open","files.save","speech.speak","speech.stop","images.generate","images.recognize"]) {
     const reply=request(inline,method);
     await waitFor(()=>expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:method,error:expect.stringContaining("read-only")}),window.location.origin));
   }
@@ -418,4 +418,28 @@ test("closing a review aborts inference and ignores a late result", async () => 
   expect(generate.mock.calls[0]![3].aborted).toBe(true);
   await act(async () => finish({png_base64: "late"}));
   expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({value: expect.objectContaining({dataUrl: expect.any(String)})}), expect.anything());
+});
+
+test.each(["approve", "cancel", "cancel during fetch"])("webpage review handles %s", async choice => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+  const result = {url:"https://example.org/article", title:"Article", text:"Page body"};
+  const load = vi.spyOn(browserApps, "readWebpage").mockResolvedValue(result);
+  let signal: AbortSignal | undefined;
+  if (choice === "cancel during fetch") load.mockImplementation((_app, _url, abort) => {
+    signal = abort;
+    return new Promise((_resolve, reject) => abort.addEventListener("abort", () => reject(abort.reason)));
+  });
+  const reader = {...app, grants:["web.readPage"], manifest:{...app.manifest, capabilities:["web.readPage"]}};
+  const view = render(<BrowserAppFrame app={reader} attach={vi.fn()} />);
+  const reply = request(view, "web.readPage", {url:result.url});
+  await view.findByText(result.url);
+  expect(load).not.toHaveBeenCalled();
+  if (choice !== "cancel") fireEvent.click(view.getByRole("button", {name:"Read and share"}));
+  if (choice === "cancel during fetch") await waitFor(() => expect(signal).toBeDefined());
+  if (choice !== "approve") fireEvent.click(view.getByRole("button", {name:"Cancel"}));
+  await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+    id:"web.readPage", value:choice === "approve" ? result : null,
+  }), window.location.origin));
+  expect(load).toHaveBeenCalledTimes(choice === "cancel" ? 0 : 1);
+  if (signal) expect(signal.aborted).toBe(true);
 });

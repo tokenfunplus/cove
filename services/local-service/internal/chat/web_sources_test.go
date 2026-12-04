@@ -115,3 +115,19 @@ func TestWebSourcePreviewOwnershipExpiryAndImmutableGeneration(t *testing.T) {
 		t.Fatal("expired preview was accepted")
 	}
 }
+
+func TestReadAppWebpageReturnsTextWithoutPreparingAChatSource(t *testing.T) {
+	ctx := t.Context()
+	page, err := documents.Parse(ctx, documents.Input{Name: "article.txt", Data: []byte("Line one\nLine two")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page.Name = "Article.html"
+	page.Web = &documents.WebSource{OriginalURL: "https://example.org/start", FinalURL: "https://example.org/article"}
+	service := NewService(nil, nil, nil)
+	service.webReader = fixtureWebReader{page}
+	got, err := service.ReadAppWebpage(ctx, page.Web.OriginalURL)
+	if err != nil || got != (AppWebpage{URL: page.Web.FinalURL, Title: "Article", Text: "Line one\nLine two"}) || len(service.webSources) != 0 {
+		t.Fatalf("unexpected App webpage: %+v, %v", got, err)
+	}
+}

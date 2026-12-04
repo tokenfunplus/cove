@@ -8,7 +8,7 @@ func hostToolCapability(method string) (string, bool) {
 	switch method {
 	case "ui.confirm", "ui.toast":
 		return "", true
-	case "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
+	case "web.readPage", "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
 		"speech.transcribe", "images.extractText", "images.removeBackground":
 		return method, true
 	case "speech.read", "speech.stop":
@@ -20,7 +20,7 @@ func hostToolCapability(method string) (string, bool) {
 
 func isHostReview(method string) bool {
 	switch method {
-	case "images.recognize", "images.generate", "speech.read", "speech.transcribe", "images.extractText", "images.removeBackground":
+	case "web.readPage", "images.recognize", "images.generate", "speech.read", "speech.transcribe", "images.extractText", "images.removeBackground":
 		return true
 	default:
 		return false

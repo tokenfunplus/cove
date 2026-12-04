@@ -49,6 +49,7 @@
         "enum": [
           "ai.generate",
           "chat.attach",
+          "web.readPage",
           "files.open",
           "files.save",
           "speech.speak",

@@ -613,3 +613,25 @@ Run each speaker's generation in sequence. An accepted reading can still be
 preparing or playing. Use the playback context to wait for it to finish before
 starting the next reading. An unknown role fails the request. Omitting the role
 preserves the existing AI target and the Supertonic 3 Japanese reading contract.
+
+### Read a public webpage
+
+Installed Apps can declare the optional `web.readPage` capability to read a known
+public HTTP or HTTPS URL from a page or panel. SDK 1.7 adds this method. Check
+availability before offering it. Cove shows the full destination and asks the
+user to **Read and share** before fetching it.
+
+```js
+await cove.ready;
+if (cove.supports("web.readPage")) {
+  const page = await cove.web.readPage({url: articleUrl});
+  if (page) article.textContent = page.text;
+}
+```
+
+The result contains `title`, `url` (the final address after redirects), and
+`text` (extracted plain text). Cancel returns `null`. Handle rejected promises
+for unavailable or revoked access. The request uses the same public webpage
+reader as Chat, with a 15-second fetch timeout, up to three redirects, a 4 MiB
+download limit, and a 60,000-character text limit. It supports static HTML and
+plain text. The website receives a credential-free request from the Mac.

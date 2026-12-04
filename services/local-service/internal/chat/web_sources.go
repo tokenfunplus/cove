@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
@@ -15,6 +16,28 @@ const maxPreparedWebSources = 16
 
 type webSourceReader interface {
 	Fetch(context.Context, string) (documents.Prepared, error)
+}
+
+// AppWebpage contains only the readable content shared with an installed App.
+type AppWebpage struct {
+	URL   string `json:"url"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
+}
+
+func (service *Service) ReadAppWebpage(ctx context.Context, url string) (AppWebpage, error) {
+	if len(url) > 8192 {
+		return AppWebpage{}, fmt.Errorf("%w: The webpage URL is too long.", documents.ErrInvalidDocument)
+	}
+	page, err := service.webReader.Fetch(ctx, url)
+	if err != nil {
+		return AppWebpage{}, err
+	}
+	lines := make([]string, len(page.Sections))
+	for i, section := range page.Sections {
+		lines[i] = section.Text
+	}
+	return AppWebpage{URL: page.Web.FinalURL, Title: strings.TrimSuffix(page.Name, ".html"), Text: strings.Join(lines, "\n")}, nil
 }
 
 type PreparedWebSource struct {
