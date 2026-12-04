@@ -21,6 +21,7 @@
   <h1>Tiny Notes</h1><p>Keep a thought, then bring it to Chat when needed.</p>
   <label for="text">Your note</label><textarea id="text" maxlength="2000"></textarea>
   <button id="save" disabled>Save note</button>
+  <button id="refresh" hidden>Refresh notes</button>
   <button id="import" hidden>Import text</button>
   <button id="export" hidden>Export notes</button>
   <button id="stop-reading" hidden>Stop reading</button>
@@ -28,12 +29,14 @@
 </main><script>
   const input = document.getElementById('text');
   const status = document.getElementById('status');
+  const refreshButton = document.getElementById('refresh');
   async function listNotes() {
     return cove.sql.query('SELECT id,text FROM notes ORDER BY id DESC LIMIT 16');
   }
   async function render() {
+    const notes = await listNotes();
     const list = document.getElementById('notes'); list.replaceChildren();
-    for (const note of await listNotes()) {
+    for (const note of notes) {
       const item = document.createElement('li');
       const text = document.createElement('span'); text.textContent = note.text;
       const attach = document.createElement('button'); attach.textContent = 'Add to Chat';
@@ -56,15 +59,40 @@
     }
   }
   function showError(error) { status.textContent = error.message; }
-  async function addNote({text}) {
-    text = text.trim();
-    if (!text || [...text].length > 2000) throw new Error('Enter a note of 1 to 2000 characters.');
-    await cove.sql.execute('INSERT INTO notes(text) VALUES (?)', [text]);
-    await render(); return {text: 'Note saved.'};
+  async function refreshSavedNotes(message = 'Saved.') {
+    try {
+      await render();
+      refreshButton.hidden = true;
+      status.textContent = message;
+    } catch {
+      refreshButton.hidden = false;
+      status.textContent = 'Note saved. Refresh the list to see the latest notes.';
+    }
+  }
+  refreshButton.onclick = () => refreshSavedNotes('Notes refreshed.');
+  // The editor and the manual Chat action each own their unfinished submission.
+  function createNoteSaver() {
+    let pending;
+    return async ({text}) => {
+      text = text.trim();
+      if (!text || [...text].length > 2000) throw new Error('Enter a note of 1 to 2000 characters.');
+      if (pending?.text !== text) pending = {text, id:crypto.randomUUID()};
+      const submission = pending;
+      await cove.sql.execute(
+        'INSERT INTO notes(text,save_id) VALUES (?,?) ON CONFLICT(save_id) DO NOTHING',
+        [text, submission.id]
+      );
+      if (pending === submission) pending = undefined;
+      await refreshSavedNotes();
+      return {text: 'Note saved.'};
+    };
   }
   (async () => {
     await cove.ready;
-    await cove.sql.migrate([[{sql:'CREATE TABLE notes(id INTEGER PRIMARY KEY,text TEXT NOT NULL)'}]]);
+    await cove.sql.migrate([
+      [{sql:'CREATE TABLE notes(id INTEGER PRIMARY KEY,text TEXT NOT NULL)'}],
+      [{sql:'ALTER TABLE notes ADD COLUMN save_id TEXT'}, {sql:'CREATE UNIQUE INDEX notes_save_id ON notes(save_id)'}]
+    ]);
     cove.actions.register('notes.list', async () => {
       const items = [];
       for (const note of await listNotes()) {
@@ -74,18 +102,19 @@
       }
       return {items};
     });
-    cove.actions.register('notes.add', addNote);
+    cove.actions.register('notes.add', createNoteSaver());
     await render(); document.getElementById('save').disabled = false;
     for (const [id, method] of [['import','files.open'], ['export','files.save'], ['stop-reading','speech.stop']])
       document.getElementById(id).hidden = !cove.supports?.(method);
     status.textContent = 'Ready.';
   })().catch(showError);
   const saveButton = document.getElementById('save');
+  const saveEditorNote = createNoteSaver();
   saveButton.onclick = async () => {
     if (saveButton.disabled || !input.value.trim()) return;
     saveButton.disabled = true;
     const submitted = input.value;
-    try { await addNote({text:submitted}); if (input.value === submitted) input.value=''; status.textContent='Saved.'; }
+    try { await saveEditorNote({text:submitted}); if (input.value === submitted) input.value=''; }
     catch(error) { showError(error); }
     finally { saveButton.disabled = false; }
   };
