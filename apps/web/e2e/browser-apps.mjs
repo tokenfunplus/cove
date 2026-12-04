@@ -145,9 +145,14 @@ export async function runBrowserAppsAcceptance({
   await loadPage("Page.navigate", { url: origin + "/apps" });
   const librarySearch = 'input[type="search"][aria-label="Find an installed app"]';
   await until(`!!document.querySelector(${JSON.stringify(librarySearch)})`);
+  const tabKey = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
+  for (let step = 0; step < 20; step++) {
+    await cdp("Input.dispatchKeyEvent", { type: "keyDown", ...tabKey });
+    await cdp("Input.dispatchKeyEvent", { type: "keyUp", ...tabKey });
+    if (await evaluate(`document.activeElement.matches(${JSON.stringify(librarySearch)})`)) break;
+  }
   const searchFocus = await callBrowserFunction(cdp, (selector) => {
     const search = document.querySelector(selector);
-    search.focus();
     const outline = getComputedStyle(search);
     return {
       focused: document.activeElement === search,
