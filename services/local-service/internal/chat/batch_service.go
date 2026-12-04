@@ -559,6 +559,15 @@ func (service *Service) SkipGenerationBatchContext(ctx context.Context, batchID 
 	return service.store.SkipGenerationBatchContext(ctx, batchID)
 }
 
+// FirstActiveModel selects one target for an App task from Chat's ordered selection.
+func (service *Service) FirstActiveModel(ctx context.Context) (persistence.ActiveModelTarget, error) {
+	targets, _, _, err := service.activeModelSet(ctx, SendInput{})
+	if err != nil {
+		return persistence.ActiveModelTarget{}, err
+	}
+	return targets[0], nil
+}
+
 func (service *Service) activeModelSet(ctx context.Context, fallback SendInput) ([]persistence.ActiveModelTarget, string, persistence.GenerationParameters, error) {
 	if service.settings != nil {
 		settings, err := service.settings.GetSettings(ctx)

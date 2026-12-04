@@ -258,52 +258,150 @@
 .browser-apps-detail > .browser-app-frame > iframe {
   min-height: 0;
 }
+.browser-apps-page:not(.browser-apps-detail) {
+  max-width: 1180px;
+}
 .browser-apps-library-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 34px 0 26px;
+  margin: 14px 0 32px;
+  padding: clamp(24px, 4vw, 46px);
+  border-radius: 22px;
+  background: linear-gradient(90deg, #102c30f5, #102c30cf 36%, #102c3033 78%),
+    #163b40 url("../../assets/cove-coast.webp") center 55% / cover no-repeat;
+  color: white;
 }
 .browser-apps-library-header h1 {
-  margin: 8px 0;
-  font-size: 30px;
+  font-size: clamp(32px, 4vw, 46px);
   font-weight: 600;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.045em;
+  line-height: 1.12;
 }
 .browser-apps-library-header p {
-  color: var(--muted-foreground);
+  margin: 8px 0 20px;
 }
-.browser-apps-library-header a {
+.browser-library-links,
+.browser-library-links a {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.browser-library-links {
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.browser-library-links > a:last-child {
+  color: white;
   font-size: 13px;
-  color: var(--primary);
-  white-space: nowrap;
+  font-weight: 600;
 }
-.browser-app-search {
+.browser-library-links > a:last-child:hover {
+  text-decoration: underline;
+}
+.browser-library-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+.browser-library-toolbar h2 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.browser-library-search {
+  width: min(100%, 270px);
+  position: relative;
+}
+.browser-library-search svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.browser-library-search input {
+  height: 36px;
+  padding-left: 36px;
+}
+.browser-library-filters {
+  display: flex;
+  gap: 5px;
+  margin: 14px 0;
+}
+.browser-library-filters button[aria-pressed="true"] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--background));
+}
+.browser-library-filters span {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.browser-library .browser-app-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+  align-items: stretch;
+  gap: 14px;
+  padding: 0;
+}
+.browser-library .browser-app-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.browser-library-card-header,
+.browser-library-card-actions {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 24px;
-  max-width: 480px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--card);
 }
-.browser-app-search input {
-  flex: 1;
-  min-width: 0;
-  outline: none;
-  background: transparent;
+.browser-library-card-header .browser-app-icon {
+  margin: 0;
 }
-.browser-app-search:focus-within {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+.browser-library-card-header h3 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
-.browser-app-search span {
-  font-size: 11px;
+.browser-library-publisher {
+  font-size: 12px;
   color: var(--muted-foreground);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.browser-library-card-header button[aria-pressed="true"] {
+  color: var(--primary);
+  background: var(--secondary);
+}
+.browser-library .browser-app-card p {
+  margin-block: 14px;
+}
+.browser-library-card-actions {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  gap: 4px;
+}
+.browser-library-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 32px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+  text-align: center;
+}
+.browser-library-empty > svg {
+  color: var(--muted-foreground);
+}
+.browser-library-empty h3 {
+  font-weight: 600;
+  font-size: 17px;
+}
+.browser-library-empty p {
+  max-width: 46ch;
+  margin-bottom: 4px;
+  color: var(--muted-foreground);
 }
 .browser-app-grid {
   grid-template-columns: repeat(auto-fill, minmax(260px, 320px));
@@ -468,10 +566,11 @@
 }
 @media (max-width: 760px) {
   .browser-apps-library-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 14px;
-    padding-top: 24px;
+    background-position: 65% center;
+  }
+  .browser-library-search {
+    flex: 1 1 240px;
+    max-width: 100%;
   }
   .browser-app-grid {
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));

@@ -29,16 +29,21 @@ func isHostReview(method string) bool {
 
 // CheckHostReview binds a reviewed request to the settings active at approval.
 func (s *Service) CheckHostReview(id string, generation, revision uint64, method string) error {
+	_, err := s.ReviewedHostApp(id, generation, revision, method)
+	return err
+}
+
+func (s *Service) ReviewedHostApp(id string, generation, revision uint64, method string) (Installed, error) {
 	if !isHostReview(method) {
-		return errors.New("Unsupported host operation.")
+		return Installed{}, errors.New("Unsupported host operation.")
 	}
 	capability, _ := hostToolCapability(method)
 	app, err := s.Check(id, generation, capability)
 	if err != nil {
-		return err
+		return Installed{}, err
 	}
 	if app.Revision != revision {
-		return errors.New("App settings changed. Reopen the request.")
+		return Installed{}, errors.New("App settings changed. Reopen the request.")
 	}
-	return nil
+	return app, nil
 }

@@ -40,7 +40,7 @@ func TestSignedPackageIntegrityAndUpdateContinuity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	installed, err := service.Install(ctx, "owner", preview.ID, "", "Signed", nil)
+	installed, err := service.Install(ctx, "owner", preview.ID, "", "Signed", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestSignedPackageIntegrityAndUpdateContinuity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = service.Install(ctx, "owner", preview.ID, installed.ID, "", nil); err == nil {
+		if _, err = service.Install(ctx, "owner", preview.ID, installed.ID, "", nil, nil); err == nil {
 			t.Fatal("unauthenticated replacement accepted")
 		}
 	}
@@ -67,7 +67,7 @@ func TestSignedPackageIntegrityAndUpdateContinuity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := service.Install(ctx, "owner", preview.ID, installed.ID, "", nil)
+	updated, err := service.Install(ctx, "owner", preview.ID, installed.ID, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

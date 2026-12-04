@@ -5,7 +5,7 @@ const fields = {
   "sql.migrate": ["steps"],
   "chat.attach": [],
   "ai.cancel": [],
-  "ai.generate": ["prompt", "id", "approved", "destination"],
+  "ai.generate": ["prompt", "id", "approved", "destination", "expectedTarget", "role"],
   "ui.confirm": [],
   "ui.toast": [],
   "files.open": [],

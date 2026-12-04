@@ -2,6 +2,7 @@ import { FilePicker } from "@/components/ui/file-input";
 import { useEffect, useRef, useState } from "react";
 import type { LocalModelStatus } from "@cove/api-contract";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { getSettings } from "@/api/settings";
 import { getLocalModels } from "@/api/local-models";
 import { Button } from "@/components/ui/button";
 import { FrontSelect } from "@/components/ui/front-select";
@@ -25,12 +26,16 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
   const running = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     const controller = new AbortController();
-    getLocalModels(controller.signal).then(list => {
+    Promise.all([
+      getLocalModels(controller.signal),
+      recognize ? getSettings().then(settings => settings.active_model_set[0]).catch(() => undefined) : undefined,
+    ]).then(([list, chat]) => {
       if (controller.signal.aborted) return;
       const ready = list.filter(row => row.runtime_ready && row.state === "installed" &&
         (recognize ? row.role === "chat" && row.projector : row.role === "text_to_image"));
       setModels(ready);
-      setModel(ready[0]?.id ?? "");
+      const preferred = chat?.provider_id === "cove-local" && ready.find(row => row.id === chat.model_id);
+      setModel((preferred || ready[0])?.id ?? "");
     }).catch(cause => {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load local models.");
     });

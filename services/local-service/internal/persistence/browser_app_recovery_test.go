@@ -16,7 +16,7 @@ func recoveryCopy(t *testing.T, store *BrowserApps) BrowserInstance {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, err := store.Create(release.ID, "Notes", []string{"chat.attach"})
+	row, err := store.Create(release.ID, "Notes", []string{"chat.attach"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestInstalledCopyExportAndRecoveryDoNotRetainConsumedBackups(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := store.Upgrade(t.Context(), row.ID, release.ID, nil)
+	updated, err := store.Upgrade(t.Context(), row.ID, release.ID, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

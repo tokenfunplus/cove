@@ -975,7 +975,7 @@ function detailHTML(releases) {
 <details>
 <summary>Access this app can request</summary>
 <ul class="access-list">${access}</ul>
-<p class="caption">Access starts off. Choose permissions when installing, then change them at any time in Cove.</p>
+<p class="caption">Review the preselected permissions when installing. You can change them later in Cove.</p>
 </details>${
       history.length
         ? `<details class="version-history">

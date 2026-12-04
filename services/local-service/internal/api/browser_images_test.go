@@ -41,7 +41,7 @@ func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := rt.Install(context.Background(), "test", preview.ID, "", "Images", grants)
+	app, err := rt.Install(context.Background(), "test", preview.ID, "", "Images", grants, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
 	}
 	host.generate = func() ([]byte, error) {
 		calls++
-		_, err := rt.Configure(app.ID, app.Revision, app.Name, true, nil, false, "", "")
+		_, err := rt.Configure(app.ID, app.Revision, app.Name, true, nil, false, "", "", nil)
 		return []byte("private result"), err
 	}
 	if reply := call("generate"); calls != 2 || reply.Code != 400 || strings.Contains(reply.Body.String(), "png_base64") {

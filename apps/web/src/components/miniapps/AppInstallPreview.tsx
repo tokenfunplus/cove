@@ -1,3 +1,4 @@
+import { installGrants } from "@/lib/mini-app-grants";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -125,6 +126,7 @@ export function PackagePreview({
   open,
   targetInstance,
   versions = {},
+  capabilitiesByRelease = {},
   dialog = false,
   createNewCopy = false,
 }: {
@@ -135,6 +137,7 @@ export function PackagePreview({
   open: OpenApp;
   targetInstance?: MiniAppInstance;
   versions?: Record<string, string>;
+  capabilitiesByRelease?: Record<string, string[]>;
   dialog?: boolean;
   createNewCopy?: boolean;
 }) {
@@ -167,13 +170,13 @@ export function PackagePreview({
       (currentTarget?.id !== upgrade.id ||
         currentTarget.revision !== upgrade.revision ||
         currentTarget.release_id !== upgrade.release_id));
-  const [grants, setGrants] = useState<string[]>(
-    () =>
-      firstTarget?.grants.filter((cap) => pkg.capabilities.includes(cap)) ?? [],
-  );
-  const [cloudEnabled, setCloudEnabled] = useState(
-    firstTarget?.cloud_enabled === true,
-  );
+  function grantsFor(target?: MiniAppInstance) {
+    return installGrants(pkg.capabilities, target && {
+      declared: capabilitiesByRelease[target.release_id], grants: target.grants,
+    });
+  }
+  const [grants, setGrants] = useState(() => grantsFor(firstTarget));
+  const [cloudEnabled, setCloudEnabled] = useState(firstTarget ? !!firstTarget.cloud_enabled : true);
   const submitting = useRef(false);
   const install = useMutation({
     retry: false,
@@ -222,12 +225,8 @@ export function PackagePreview({
   ) {
     setUpgrade(id);
     setReviewedTarget(snapshotTarget(target));
-    setCloudEnabled(target?.cloud_enabled === true);
-    setGrants(
-      target?.grants.filter((capability) =>
-        pkg.capabilities.includes(capability),
-      ) ?? [],
-    );
+    setCloudEnabled(target ? !!target.cloud_enabled : true);
+    setGrants(grantsFor(target));
     install.reset();
   }
   function submit(create: boolean) {
@@ -412,8 +411,8 @@ export function PackagePreview({
               <h3 className="text-sm font-semibold">Choose access</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {upgrade
-                  ? "Your current choices are kept. Additional access stays off until you allow it."
-                  : "Access starts off. Choose what this app can do; you can change this later in settings."}
+                  ? "Your current choices are kept. Review any newly requested access."
+                  : "Requested access is selected. Clear any permissions you prefer to keep off."}
               </p>
             </div>
             {core.length > 0 && (

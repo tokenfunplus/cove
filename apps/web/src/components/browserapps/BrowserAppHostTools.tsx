@@ -3,7 +3,7 @@ import { BrowserAppImageReview } from "./BrowserAppImageReview";
 import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
 import { browserFileTools, isBrowserFileTool } from "@/lib/local-file-tools";
 import { useEffect, useRef, useState } from "react";
-import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { browserApps, resolveModelRole, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { parseHostTool, prepareLocalVoice, readAppSpeech, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
@@ -129,6 +129,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       return {stopped: true};
     }
     const frozen = current.current;
+    if (request.method === "speech.read") resolveModelRole(frozen, request.role);
     await authorize(method);
     if (request.method === "ui.toast") {
       if (performance.now() - lastToast.current < 2000) throw new Error("Wait before showing another App notice.");
@@ -185,7 +186,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (request.method === "speech.read") {
       const hostControls = request.controls !== "app";
       readAppSpeech(owner.current,
-        signal => browserApps.readJapanese(item.app, request.text, request.rate, signal),
+        signal => browserApps.readSpeech(item.app, request.text, request.rate, signal, request.role),
         () => { if (alive.current && version === epoch.current) setPlayback("playing", hostControls); },
         failure => {
           if (!alive.current || version !== epoch.current) return;
@@ -256,7 +257,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
           </div>}
           {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
-          {dialog?.method === "speech.read" && <><p className="my-3 text-sm">Japanese audio is generated on this Mac with Supertonic 3.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang="ja">{dialog.text}</pre></>}
+          {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.role ? undefined : "ja"}>{dialog.text}</pre></>}
           {error && <p role="alert" className="my-3 text-sm text-destructive">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
             <Button autoFocus variant="ghost" onClick={cancel}>Cancel</Button>

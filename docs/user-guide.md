@@ -18,7 +18,7 @@ Troubleshooting contains Restart Local Service, Open Data Folder, and Copy Diagn
 
 ## Use a Mini App
 
-Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. External AI starts off.
+Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. Requested access is preselected, including optional permissions. Clear any you do not want. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
 
 When an app is open, its toolbar has **My apps**, **Use in Chat**, and **App settings**. Open **More app options** (•••) to see the version, open the app in another tab, or import another app.
 

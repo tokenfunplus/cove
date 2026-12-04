@@ -80,7 +80,7 @@ test("managed reading requires approval and stops pending synthesis from the App
   const close = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("AudioContext", class { resume = resume; close = close; });
   let synthesis: AbortSignal | undefined;
-  const load = vi.spyOn(browserApps, "readJapanese").mockImplementation((_app, _text, _rate, signal) => {
+  const load = vi.spyOn(browserApps, "readSpeech").mockImplementation((_app, _text, _rate, signal) => {
     synthesis = signal;
     return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
   });
@@ -91,7 +91,7 @@ test("managed reading requires approval and stops pending synthesis from the App
   fireEvent.click(start);
   expect(resume).toHaveBeenCalledOnce();
   await waitFor(() => expect(response).toHaveBeenCalledWith(expect.objectContaining({value:{accepted:true}}), window.location.origin));
-  expect(load).toHaveBeenCalledWith(app, "\u6771\u4eac", 0.8, expect.any(AbortSignal));
+  expect(load).toHaveBeenCalledWith(app, "\u6771\u4eac", 0.8, expect.any(AbortSignal), undefined);
   expect(response).toHaveBeenCalledWith(expect.objectContaining({type:"host-context", value:{speechPlayback:"preparing"}}), window.location.origin);
   expect(view.queryByRole("button", {name:"Stop reading"})).toBeNull();
   request(view, "speech.stop");

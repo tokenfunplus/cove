@@ -43,7 +43,7 @@ func TestBrowserAppPathsRejectUntrustedCopyAndBackupNames(t *testing.T) {
 		corrupt := row
 		corrupt.PreviousBackup = name
 		store.index.Instances[row.ID] = corrupt
-		if _, err := store.Upgrade(t.Context(), row.ID, row.ReleaseID, nil); err == nil {
+		if _, err := store.Upgrade(t.Context(), row.ID, row.ReleaseID, nil, nil); err == nil {
 			t.Fatalf("unsafe upgrade backup accepted: %q", name)
 		}
 	}

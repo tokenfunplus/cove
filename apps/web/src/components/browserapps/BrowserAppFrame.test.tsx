@@ -38,7 +38,7 @@ test("reference handoff rejects overflow without truncating Unicode text", () =>
 });
 
 test("AI without a model reports an actionable error before fetching a provider", async () => {
-  const fetchProfile = vi.spyOn(client, "request");
+  const fetchProfile = vi.spyOn(client, "request").mockResolvedValue({active_model_set: []});
   const app = {
     id: "test",
     generation: 1,
@@ -69,12 +69,12 @@ test("AI without a model reports an actionable error before fetching a provider"
     expect(response).toHaveBeenCalledWith(
       expect.objectContaining({
         id: "model-check",
-        error: "Choose a model in App settings before using AI",
+        error: "Choose a model in Chat or App settings before using AI",
       }),
       window.location.origin,
     ),
   );
-  expect(fetchProfile).not.toHaveBeenCalled();
+  expect(fetchProfile.mock.calls.map(([path]) => path)).toEqual(["/api/settings"]);
   cleanup();
   vi.restoreAllMocks();
 });
@@ -264,13 +264,17 @@ test("resource failures appear after SDK readiness without exposing the App URL"
   cleanup();vi.restoreAllMocks();
 });
 
-test("external model approval belongs to the document that requested it", async () => {
+test.each([true, false])("external model approval belongs to the requesting document (follow Chat: %s)", async followChat => {
   const { browserApps } = await import("@/api/browser-apps");
-  vi.spyOn(client, "request").mockResolvedValue({ name: "Test provider", endpoint: "https://model.example" });
+  const expectedTarget = {provider_id: "external", model_id: "m1"};
+  vi.spyOn(client, "request").mockImplementation(async path => path === "/api/settings"
+    ? {active_model_set: [expectedTarget, {provider_id: "second", model_id: "m2"}]}
+    : {name: "Test provider", endpoint: "https://model.example"});
   const rpc = vi.spyOn(browserApps, "rpc").mockResolvedValue({ state: "completed", result: "Done" });
   const app = {
     id: "copy", generation: 1, revision: 1, releaseId: "release", name: "Notes",
-    grants: ["ai.generate"], providerId: "external", modelId: "m1", cloudEnabled: true,
+    grants: ["ai.generate"], cloudEnabled: true,
+    ...(!followChat && {providerId: "external", modelId: "m1"}),
     manifest: { entry: "index.html", capabilities: ["ai.generate"] },
   } as BrowserApp;
   const view = render(createElement(BrowserAppFrame, { app, attach: vi.fn() }));
@@ -293,7 +297,7 @@ test("external model approval belongs to the document that requested it", async 
     ask("second");
     fireEvent.click(await view.findByRole("button", { name: "Send prompt" }));
     await waitFor(() => expect(rpc).toHaveBeenCalledExactlyOnceWith(app, "ai.generate",
-      expect.objectContaining({ approved: true, destination: "https://model.example", prompt: "Review this prompt." })));
+      expect.objectContaining({ approved: true, expectedTarget, destination: "https://model.example", prompt: "Review this prompt." })));
   } finally {
     cleanup();
     vi.restoreAllMocks();

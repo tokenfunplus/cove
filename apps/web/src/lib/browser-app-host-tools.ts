@@ -11,7 +11,7 @@ export type HostToolRequest =
   | { method: "files.open" }
   | { method: "files.save"; name: string; text: string }
   | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app" }
-  | { method: "speech.read"; text: string; rate: number; controls?: "app" }
+  | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app" }
   | { method: "speech.stop" };
 export const maxTextFileBytes = 1024 * 1024;
 export const textFileAccept = ".txt,.md,.csv,.tsv,.json";
@@ -35,7 +35,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
     "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
     "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
     "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls"],
-    "speech.read": ["text", "rate", "controls"], "speech.stop": [],
+    "speech.read": ["text", "rate", "controls", "role"], "speech.stop": [],
   };
   if (Object.keys(params).some(key => !allowed[method].includes(key))) throw new Error("Unexpected host tool parameter.");
   switch (method) {
@@ -59,7 +59,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       const options = {text: value, rate, ...(params.controls === "app" ? {controls: "app" as const} : {})};
       if (method === "speech.read") {
         if ([...value].length > 2400) throw new Error("Choose up to 2,400 characters to read aloud.");
-        return {method, ...options};
+        return {method, ...options, ...(params.role !== undefined && {role: text(params.role, "Model role", 64)})};
       }
       const language = text(params.language, "Language", 35);
       if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(language)) throw new Error("Use a language tag such as ja-JP.");

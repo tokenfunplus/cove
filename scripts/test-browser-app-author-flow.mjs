@@ -265,7 +265,7 @@ try {
   await until(
     () =>
       evaluate(
-        `document.body.textContent.includes('Tools that work your way.')`,
+        `document.body.textContent.includes('My apps')`,
       ),
     "My apps",
   );
@@ -278,12 +278,11 @@ try {
     "install review",
   );
   assert.equal(
-    await evaluate(`document.querySelector('input[type=checkbox]').checked`),
-    false,
+    await evaluate(`document.querySelector('.browser-import-dialog [role=checkbox]')?.getAttribute("aria-checked")`),
+    "true",
   );
   await screenshot("02-review-install");
-  pass("Package import and default-denied optional permissions");
-  await evaluate(`document.querySelector('input[type=checkbox]').click()`);
+  pass("Package import and preselected optional permissions");
   await click("Install app");
   await until(
     () => app(`document.getElementById('title')?.disabled===false`),
@@ -606,9 +605,6 @@ try {
       () => evaluate("document.body.textContent.includes('Optional access')"),
       "book install review",
     );
-    await evaluate(
-      "document.querySelectorAll('.browser-import-dialog input[type=checkbox]').forEach(input=>input.click())",
-    );
     await click("Install app");
     await until(
       () =>
@@ -627,15 +623,7 @@ try {
         ),
       "manual study question",
     );
-    await click("App settings");
-    await call(id => { const select=document.querySelector('.browser-app-settings select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,id);select.dispatchEvent(new Event('change',{bubbles:true})); }, profile.id);
-    await until(
-      () =>
-        call(id => document.querySelectorAll('.browser-app-settings select')[1]?.textContent.includes(id), modelID),
-      "book model catalog",
-    );
-    await call(id => {const select=document.querySelectorAll('.browser-app-settings select')[1];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,id);select.dispatchEvent(new Event('change',{bubbles:true}));const label=[...document.querySelectorAll('.browser-app-settings label')].find(label=>label.textContent.includes('Allow external'));label.querySelector('input').click();}, modelID);
-    await click("Save settings");
+
     await until(
       () =>
         app(
@@ -881,9 +869,6 @@ try {
       () => evaluate("!!document.querySelector('.browser-import-dialog')"),
       "Tarot review",
     );
-    await evaluate(
-      "document.querySelector('.browser-import-dialog input[type=checkbox]').click()",
-    );
     await screenshot("14-tarot-install-review");
     await click("Install app");
     await until(
@@ -896,15 +881,7 @@ try {
     pass(
       "Tarot installs as an ordinary packaged browser App without host changes",
     );
-    await click("App settings");
-    await call(id => { const select=document.querySelector('.browser-app-settings select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,id);select.dispatchEvent(new Event('change',{bubbles:true})); }, profile.id);
-    await until(
-      () =>
-        call(id => document.querySelectorAll('.browser-app-settings select')[1]?.textContent.includes(id), modelID),
-      "Tarot model catalog",
-    );
-    await call(id => {const select=document.querySelectorAll('.browser-app-settings select')[1];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,id);select.dispatchEvent(new Event('change',{bubbles:true}));const label=[...document.querySelectorAll('.browser-app-settings label')].find(label=>label.textContent.includes('Allow external'));label.querySelector('input').click();}, modelID);
-    await click("Save settings");
+
     await until(
       () =>
         app(

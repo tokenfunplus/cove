@@ -89,10 +89,10 @@ test("reviews the latest catalog update and applies it only to the chosen instan
   await user.click(screen.getByText("More access"));
   expect(
     (screen.getByRole("checkbox", { name: "Use AI tools" })).getAttribute("aria-checked"),
-  ).toBe("false");
+  ).toBe("true");
   await user.click(apply);
   await waitFor(() =>
-    expect(upgrade).toHaveBeenCalledWith(book, "new", ["records.query"], false),
+    expect(upgrade).toHaveBeenCalledWith(book, "new", candidate.capabilities, false),
   );
   expect(install).toHaveBeenCalledWith(entry);
 });

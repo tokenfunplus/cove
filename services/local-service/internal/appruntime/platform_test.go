@@ -36,7 +36,7 @@ func TestInstallUpdateRecoverAndIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		row, err := service.Install(ctx, "owner", preview.ID, target, "Notes", nil)
+		row, err := service.Install(ctx, "owner", preview.ID, target, "Notes", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,10 +79,10 @@ func TestInstallUpdateRecoverAndIsolation(t *testing.T) {
 		t.Fatal("update lost data or crossed instance boundary")
 	}
 	preview, _ := service.Preview("owner", fixturePackage(t, "1.0.0"))
-	if _, err = service.Install(ctx, "owner", preview.ID, first.ID, "Notes", nil); err == nil {
+	if _, err = service.Install(ctx, "owner", preview.ID, first.ID, "Notes", nil, nil); err == nil {
 		t.Fatal("downgrade accepted")
 	}
-	if _, err = service.Install(ctx, "other", preview.ID, "", "Notes", nil); err == nil {
+	if _, err = service.Install(ctx, "other", preview.ID, "", "Notes", nil, nil); err == nil {
 		t.Fatal("preview owner mismatch accepted")
 	}
 	recovered, err := store.RecoverUpgrade(ctx, first.ID)
@@ -180,7 +180,7 @@ func TestDatabaseExportImportInvalidatesPagesAndPreservesOtherCopy(t *testing.T)
 	service := New(store, nil, nil, nil)
 	ctx := context.Background()
 	preview, _ := service.Preview("owner", fixturePackage(t, "1.0.0"))
-	app, err := service.Install(ctx, "owner", preview.ID, "", "Notes", []string{"chat.attach"})
+	app, err := service.Install(ctx, "owner", preview.ID, "", "Notes", []string{"chat.attach"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestConsecutiveFailedUpdatesKeepLastWorkingRecoveryAcrossRestart(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		app, err := service.Install(ctx, "owner", p.ID, target, "Notes", nil)
+		app, err := service.Install(ctx, "owner", p.ID, target, "Notes", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -314,7 +314,7 @@ func TestDeletingAppAlsoDeletesItsHostModelHistory(t *testing.T) {
 	defer tasks.CloseTasks()
 	service := New(store, tasks, nil, nil)
 	preview, _ := service.Preview("owner", fixturePackage(t, "1.0.0"))
-	app, err := service.Install(ctx, "owner", preview.ID, "", "Notes", nil)
+	app, err := service.Install(ctx, "owner", preview.ID, "", "Notes", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +341,7 @@ func TestCancelBeforeDatabaseStartupAndStaleGeneration(t *testing.T) {
 	defer store.Close()
 	service := New(store, nil, nil, nil)
 	preview, _ := service.Preview("owner", fixturePackage(t, "1.0.0"))
-	app, err := service.Install(t.Context(), "owner", preview.ID, "", "Notes", nil)
+	app, err := service.Install(t.Context(), "owner", preview.ID, "", "Notes", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestFailedCopyDeletionPreservesHostHistory(t *testing.T) {
 	defer tasks.CloseTasks()
 	service := New(store, tasks, nil, nil)
 	preview, _ := service.Preview("owner", fixturePackage(t, "1.0.0"))
-	app, err := service.Install(t.Context(), "owner", preview.ID, "", "Notes", nil)
+	app, err := service.Install(t.Context(), "owner", preview.ID, "", "Notes", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,5 +402,51 @@ func TestFailedCopyDeletionPreservesHostHistory(t *testing.T) {
 	}
 	if err := service.Delete(t.Context(), app.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNamedRolesStayWithCopyAndResolveAtAdmission(t *testing.T) {
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(store, nil, nil, nil)
+	preview, err := s.Preview("owner", fixturePackage(t, "1.0.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := s.Install(t.Context(), "owner", preview.ID, "", "Notes", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := []persistence.BrowserModelRole{
+		{ID: "pro", ProviderID: "first", ModelID: "alpha", SpeechModelID: "kitten-nano-en", VoiceID: "expr-voice-2-f"},
+		{ID: "con", ProviderID: "second", ModelID: "beta", SpeechModelID: "melo-zh-en"},
+	}
+	app, err = s.Configure(app.ID, app.Revision, app.Name, true, nil, false, "default", "chat", roles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range roles {
+		target, err := s.modelTarget(t.Context(), app, role.ID)
+		if err != nil || target.ProviderID != role.ProviderID || target.ModelID != role.ModelID {
+			t.Fatalf("role %s target %v, error %v", role.ID, target, err)
+		}
+	}
+	if _, err := s.modelTarget(t.Context(), app, "missing"); err == nil {
+		t.Fatal("unknown role used the default model")
+	}
+	if err := validateModelRoles([]persistence.BrowserModelRole{roles[0], roles[0]}); err == nil {
+		t.Fatal("duplicate role accepted")
+	}
+	invalid := roles[0]
+	invalid.VoiceID = "missing"
+	if err := validateModelRoles([]persistence.BrowserModelRole{invalid}); err == nil {
+		t.Fatal("unknown voice accepted")
+	}
+	roles[0].ModelID = "changed"
+	row, err := store.Instance(app.ID)
+	if err != nil || row.ModelRoles[0].ModelID != "alpha" {
+		t.Fatal("role mutation leaked into stored copy")
 	}
 }

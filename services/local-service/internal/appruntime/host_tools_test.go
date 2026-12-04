@@ -28,7 +28,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		copy, err := service.Install(ctx, "owner", preview.ID, "", "Tools", grants)
+		copy, err := service.Install(ctx, "owner", preview.ID, "", "Tools", grants, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +59,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 				t.Fatalf("grant %s admitted %s: %v", grant, tool, err)
 			}
 		}
-		updated, err := service.Configure(copy.ID, copy.Revision, copy.Name, true, []string{grant}, false, "", "")
+		updated, err := service.Configure(copy.ID, copy.Revision, copy.Name, true, []string{grant}, false, "", "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +67,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 			t.Fatal("accepted stale settings")
 		}
 	}
-	disabled, err := service.Configure(allowed.ID, allowed.Revision, allowed.Name, false, caps, false, "", "")
+	disabled, err := service.Configure(allowed.ID, allowed.Revision, allowed.Name, false, caps, false, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

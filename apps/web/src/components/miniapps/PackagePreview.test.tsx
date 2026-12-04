@@ -48,6 +48,7 @@ function show(previous: MiniAppInstance[], targetInstance?: MiniAppInstance) {
         previous={copies}
         targetInstance={target}
         versions={{ old: "1.0.0" }}
+        capabilitiesByRelease={{ old: pkg.capabilities }}
         source={{
           kind: "local",
           raw: "fixture",
@@ -122,11 +123,11 @@ test("multiple copies require a choice and changing target resets permission sel
   expect(
     screen
       .getAllByRole("checkbox")
-      .every((box) => box.getAttribute("aria-checked") === "false"),
+      .every((box) => box.getAttribute("aria-checked") === "true"),
   ).toBe(true);
 });
 
-test("new installs make core access clear and keep optional access off until selected", async () => {
+test("new installs preselect declared and optional access and honor deselection", async () => {
   vi.spyOn(miniApps, "localPackage").mockResolvedValue({
     id: "new",
     digest: "fixture",
@@ -145,47 +146,48 @@ test("new installs make core access clear and keep optional access off until sel
         name: "Read saved items",
       })
     ).getAttribute("aria-checked"),
-  ).toBe("false");
+  ).toBe("true");
   expect(screen.queryByRole("checkbox", { name: "Use AI tools" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Install package only" })).toBeNull();
   await user.click(screen.getByText("More access"));
   expect(
     (screen.getByRole("checkbox", { name: "Use AI tools" })).getAttribute("aria-checked"),
-  ).toBe("false");
+  ).toBe("true");
   const cloud = screen.getByRole("checkbox", {
     name: "Allow cloud models",
   }) as HTMLInputElement;
-  expect(cloud.getAttribute("aria-checked")).toBe("false");
+  expect(cloud.getAttribute("aria-checked")).toBe("true");
   await user.click(screen.getByRole("checkbox", { name: "Use AI tools" }));
-  expect(cloud.getAttribute("aria-checked")).toBe("false");
+  expect(cloud.getAttribute("aria-checked")).toBe("true");
+  await user.click(cloud);
   await user.click(screen.getByRole("button", { name: "Install app" }));
   await waitFor(() =>
     expect(create).toHaveBeenCalledWith(
       "new",
       pkg.name,
-      ["ai.generate"],
+      ["records.query"],
       false,
     ),
   );
 });
 
 test("switching from an updated copy to a new copy resets cloud permission", async () => {
-  show([{ ...first, cloud_enabled: true }]);
+  show([{ ...first, cloud_enabled: false }]);
   const user = userEvent.setup();
   await user.click(screen.getByText("More access"));
   const cloud = screen.getByRole("checkbox", {
     name: "Allow cloud models",
   }) as HTMLInputElement;
-  expect(cloud.getAttribute("aria-checked")).toBe("true");
-  await chooseOption(user, screen.getByRole("combobox"), "Create a separate copy");
   expect(cloud.getAttribute("aria-checked")).toBe("false");
+  await chooseOption(user, screen.getByRole("combobox"), "Create a separate copy");
+  expect(cloud.getAttribute("aria-checked")).toBe("true");
   expect(
     (
       screen.getByRole("checkbox", {
         name: "Read saved items",
       })
     ).getAttribute("aria-checked"),
-  ).toBe("false");
+  ).toBe("true");
 });
 
 test.each(["directory", "settings"])(
@@ -262,7 +264,7 @@ test("removing the reviewed target blocks an update and a separate copy resets a
   await chooseOption(user, screen.getByRole("combobox"), "Create a separate copy");
   await user.click(screen.getByRole("button", { name: "Install app" }));
   await waitFor(() =>
-    expect(create).toHaveBeenCalledWith("new", pkg.name, [], false),
+    expect(create).toHaveBeenCalledWith("new", pkg.name, pkg.capabilities, true),
   );
   expect(update).not.toHaveBeenCalled();
 });
