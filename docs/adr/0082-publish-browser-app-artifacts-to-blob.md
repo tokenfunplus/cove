@@ -70,10 +70,11 @@ automatic update or `cove://install` contract.
 Merge CoveWeb's catalog sync workflow and authenticated Blob download route to
 its default branch before enabling the `cove-apps` publication workflow or
 publishing a new Blob-backed App release. Configure the release bot in both
-repositories and private package-store access for the publisher, CoveWeb sync
-and CoveWeb runtime before that first publication. GitHub delivers a repository
-dispatch only to a workflow already present on the destination's default
-branch.
+repositories and private package-store credentials for the protected `cove-apps`
+publication job, trusted key-holding publisher, protected CoveWeb sync workflow
+and authenticated CoveWeb server download route before that first publication.
+GitHub delivers a repository dispatch only to a workflow already present on
+the destination's default branch.
 
 After the CoveWeb changes are live, enable the `cove-apps` publication workflow.
 For a signed release, a trusted key holder uploads the signed package before
@@ -91,10 +92,10 @@ Changing a package requires a new App version; changing a media file requires
 a new content-addressed object and a reviewed metadata update. If upload or
 verification fails, CoveWeb keeps its prior snapshot. Rolling back the site
 restores a prior metadata snapshot while its referenced objects remain
-available. Package-store credentials belong only to the protected publication
-job, trusted key-holding publisher and authenticated CoveWeb server route.
-Media-store write credentials belong only to trusted upload jobs. No storage
-credential belongs in App source,
+available. Package-store credentials belong only to the protected `cove-apps`
+publication job, trusted key-holding publisher, protected CoveWeb sync workflow
+and authenticated CoveWeb server download route. Media-store write credentials
+belong only to trusted upload jobs. No storage credential belongs in App source,
 packages, client pages or untrusted pull-request jobs.
 
 The historical packages already committed in `cove-apps/releases/` and copied
