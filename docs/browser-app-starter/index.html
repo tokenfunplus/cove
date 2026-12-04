@@ -80,11 +80,14 @@
       document.getElementById(id).hidden = !cove.supports?.(method);
     status.textContent = 'Ready.';
   })().catch(showError);
-  document.getElementById('save').onclick = async () => {
-    if (!input.value.trim()) return;
+  const saveButton = document.getElementById('save');
+  saveButton.onclick = async () => {
+    if (saveButton.disabled || !input.value.trim()) return;
+    saveButton.disabled = true;
     const submitted = input.value;
     try { await addNote({text:submitted}); if (input.value === submitted) input.value=''; status.textContent='Saved.'; }
     catch(error) { showError(error); }
+    finally { saveButton.disabled = false; }
   };
   document.getElementById('import').onclick = async () => {
     try {

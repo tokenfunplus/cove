@@ -35,7 +35,11 @@ test("starter validates whitespace, bounds Chat results and preserves edits duri
  document.getElementById("text").value="Note A";
  const saving=document.getElementById("save").onclick();
  await new Promise(resolve=>setTimeout(resolve,0));
+ assert.equal(document.getElementById("save").disabled,true);
+ await document.getElementById("save").onclick();
+ assert.equal(writeCount,1,"A second click while saving must not insert a duplicate");
  document.getElementById("text").value="Note B";
  finishWrite();await saving;
+ assert.equal(document.getElementById("save").disabled,false);
  assert.equal(document.getElementById("text").value,"Note B");
 });
