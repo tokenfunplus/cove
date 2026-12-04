@@ -623,7 +623,7 @@ user to **Read and share** before fetching it.
 
 ```js
 await cove.ready;
-if (cove.supports("web.readPage")) {
+if (cove.supports?.("web.readPage")) {
   const page = await cove.web.readPage({url: articleUrl});
   if (page) article.textContent = page.text;
 }
