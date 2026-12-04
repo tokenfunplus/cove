@@ -2,7 +2,19 @@
 
 ## Unreleased
 
+## 0.1.0-beta.18 - 2026-12-04
+
+### Added
+
+- Generate transparent pixel sprites locally with mini-pixel-art M-P1 (16 × 16), UbaNova-32 or Pixel32 Bilingual (32 × 32).
+- Transcribe audio, extract text from images and PDFs, remove image backgrounds, and index multilingual documents with optional local models.
 - Install Whisper Tiny INT8, Whisper Base INT8, Whisper Medium Q5_0, or SenseVoice Small in Discover. Choose a model in **Transcribe audio** for recordings and microphone input.
+- Configure separate text models, speech models and voices for named Mini App roles. Foreground Apps can also request local file processing and read public webpages with user approval.
+
+### Changed
+
+- Search installed Apps by name or publisher, filter pinned copies, and open the public catalog from My apps.
+- New App installations preselect requested permissions, including optional ones. Existing permissions survive updates. Apps without a text-model override follow the first active Chat model.
 
 ## 0.1.0-beta.17 - 2026-12-02
 
