@@ -49,7 +49,8 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
         value = await browserApps.recognizeImage(app, model, request.prompt, png, controller.signal);
       } else {
         const {png_base64} = await browserApps.generateImage(app, model, request.prompt, controller.signal);
-        value = {mimeType: "image/png", dataUrl: "data:image/png;base64," + png_base64, width: 512, height: 512};
+        const size = models?.find(row => row.id === model)?.sprite_size ?? 512;
+        value = {mimeType: "image/png", dataUrl: "data:image/png;base64," + png_base64, width: size, height: size};
       }
       if (!controller.signal.aborted) setResult(value);
     } catch (cause) {
@@ -92,7 +93,7 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
       </Button>
       {busy && <p role="status">{recognize ? "Recognizing the image on this Mac…" : "Generating the image on this Mac…"}</p>}
       {result && ("text" in result ? <p className="whitespace-pre-wrap rounded-lg bg-muted p-3">{result.text}</p>
-        : <img src={result.dataUrl} alt={request.prompt} width={512} height={512} className="h-auto max-h-72 max-w-full rounded-lg object-contain" />)}
+        : <img src={result.dataUrl} alt={request.prompt} width={result.width} height={result.height} className={`h-auto max-h-72 max-w-full rounded-lg object-contain ${result.width < 512 ? "w-72 [image-rendering:pixelated]" : ""}`} />)}
       {result && <Button onClick={() => onShare(result)}>{recognize ? "Share answer" : "Use this image"}</Button>}
     </>}
   </div>;

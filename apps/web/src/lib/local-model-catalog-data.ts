@@ -3,6 +3,99 @@ import type { LocalModel } from "./local-model-types";
 // Curated discovery metadata. Only entries marked ready have Cove installers.
 export const curatedLocalModels = [
   {
+    "id": "mini-pixel-art-m-p1",
+    "name": "mini-pixel-art M-P1",
+    "publisher": "AnticPan",
+    "purpose": "image_generation",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Generate a small item or creature",
+    "example": "A red potion bottle or a green slime.",
+    "limitation": "Uses a fixed English vocabulary and a 16 by 16 canvas.",
+    "languages": [
+      "en"
+    ],
+    "languageLabel": "English",
+    "weightMB": 17.9,
+    "format": "ONNX FP32",
+    "runtime": "Cove pixel worker on Apple Silicon",
+    "license": "MIT",
+    "licenseUrl": "https://huggingface.co/AnticPan/mini-pixel-art",
+    "files": [
+      "m-p1/model.onnx",
+      "vocab.json",
+      "palette.bin"
+    ],
+    "setup": "Install the verified bundle, then choose Generate an image. Requires Apple Silicon and macOS 13.3 or later.",
+    "modelUrl": "https://huggingface.co/AnticPan/mini-pixel-art",
+    "filesUrl": "https://huggingface.co/AnticPan/mini-pixel-art/tree/bd954d7888f863e37a6af8846bb523bf6aec214f",
+    "source": "Publisher",
+    "revision": "bd954d7888f863e37a6af8846bb523bf6aec214f"
+  },
+  {
+    "id": "ubanova-32",
+    "name": "UbaNova-32",
+    "publisher": "Muhammad Fahril Irkham",
+    "purpose": "image_generation",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Draw a building or character sprite",
+    "example": "A wooden house with a red roof.",
+    "limitation": "One 32 by 32 sprite. Spatial relationships and some colors may vary.",
+    "languages": [
+      "en"
+    ],
+    "languageLabel": "English",
+    "weightMB": 152.0,
+    "format": "FP16 decoder and INT8 CLIP",
+    "runtime": "Cove pixel worker on Apple Silicon",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/ubanova/UbaNova-32",
+    "files": [
+      "model32_v11.pt",
+      "palette.npy",
+      "onnx/text_model_int8.onnx",
+      "tokenizer.json"
+    ],
+    "setup": "Install the verified bundle, then choose Generate an image. Requires Apple Silicon and macOS 13.3 or later.",
+    "modelUrl": "https://huggingface.co/ubanova/UbaNova-32",
+    "filesUrl": "https://huggingface.co/ubanova/UbaNova-32/tree/71bb467922753a80f30306d45de370b01c7fa23c",
+    "source": "Publisher",
+    "revision": "71bb467922753a80f30306d45de370b01c7fa23c"
+  },
+  {
+    "id": "pixel32-bilingual",
+    "name": "Pixel32 Bilingual v3 Reflow",
+    "publisher": "dlwj",
+    "purpose": "image_generation",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Draw a sprite from English or Chinese",
+    "example": "Describe a small character, item, or building.",
+    "limitation": "One 32 by 32 sprite with a limited palette.",
+    "languages": [
+      "en",
+      "zh"
+    ],
+    "languageLabel": "English and Chinese",
+    "weightMB": 227.6,
+    "format": "INT8 ONNX and SigLIP 2",
+    "runtime": "Cove pixel worker on Apple Silicon",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/dlwj/pixel32-bilingual",
+    "files": [
+      "v3_reflow/pixflow32_student_int8.onnx",
+      "onnx/siglip2_enzh/text_model_enzh_int8.onnx",
+      "onnx/siglip2_enzh/vocab_remap.bin",
+      "tokenizer.json"
+    ],
+    "setup": "Install the verified bundle, then choose Generate an image. Requires Apple Silicon and macOS 13.3 or later.",
+    "modelUrl": "https://huggingface.co/dlwj/pixel32-bilingual",
+    "filesUrl": "https://huggingface.co/dlwj/pixel32-bilingual/tree/c6ea60e8664ca28dd7deeda366a69d10f0e6296a",
+    "source": "Publisher",
+    "revision": "c6ea60e8664ca28dd7deeda366a69d10f0e6296a"
+  },
+  {
     "id": "smolvlm2-500m",
     "name": "SmolVLM2 500M",
     "publisher": "Hugging Face",

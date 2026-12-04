@@ -311,13 +311,13 @@ const readyModels = [
   {id: "text", name: "Text only", role: "chat"},
 ].map(model => ({...model, state: "installed", runtime_ready: true})) as LocalModelStatus[];
 
-async function openImageReviewFromAction(method: "images.generate" | "images.recognize") {
+async function openImageReviewFromAction(method: "images.generate" | "images.recognize", installed = readyModels) {
   vi.useFakeTimers();
   const action = {name: "illustrate", description: "Illustrate a note", inputSchema: {type: "object", properties: {}}} as const;
   const copy = {...imageApp, manifest: {...imageApp.manifest, actions: [action]}};
   const validate = vi.spyOn(browserApps, "action").mockResolvedValue({});
   vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
-  vi.spyOn(models, "getLocalModels").mockResolvedValue(readyModels);
+  vi.spyOn(models, "getLocalModels").mockResolvedValue(installed);
   const view = render(<BrowserAppFrame app={copy} actions attach={vi.fn()} />);
   const frame = view.container.querySelector("iframe")!.contentWindow!;
   const sent = vi.spyOn(frame, "postMessage");
@@ -338,12 +338,12 @@ async function openImageReviewFromAction(method: "images.generate" | "images.rec
   return {view, emit, sent, validate, invokeId: invoke.id};
 }
 
-test("an action can finish after sharing an image past its ordinary deadline", async () => {
+test.each([undefined, 16, 32])("an action shares the native image size (%s) past its ordinary deadline", async sprite_size => {
   vi.spyOn(browserApps, "generateImage").mockResolvedValue({png_base64: "test"});
-  const {view, emit, sent, validate, invokeId} = await openImageReviewFromAction("images.generate");
+  const {view, emit, sent, validate, invokeId} = await openImageReviewFromAction("images.generate", readyModels.map(model => ({...model, sprite_size})));
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Generate preview"})); });
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Use this image"})); });
-  expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: expect.objectContaining({width: 512})}), expect.anything());
+  expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: expect.objectContaining({width: sprite_size ?? 512, height: sprite_size ?? 512})}), expect.anything());
   await emit({type: "action-result", id: invokeId, value: {text: "Illustration saved"}});
   expect(validate).toHaveBeenCalledWith(expect.anything(), "illustrate", {result: {text: "Illustration saved"}});
 });

@@ -144,7 +144,7 @@ test("discovery separates integrated models and reveals more candidates without 
 });
 
 
-test("both image generators appear in Discover and respect the existing size tiers", async () => {
+test("Discover keeps all three sprite generators in the smaller image download tier", async () => {
   const user = userEvent.setup();
   render(<LocalModelsPanel />);
   await chooseOption(user, screen.getByRole("combobox", {name:"Task"}), "Generate images");
@@ -152,7 +152,12 @@ test("both image generators appear in Discover and respect the existing size tie
   expect(screen.getByText("LCM DreamShaper v7")).toBeTruthy();
   await user.click(screen.getByRole("button", {name:"Filters"}));
   await chooseOption(user, screen.getByRole("combobox", {name:"Model file size"}), "Up to 1.5 GB");
-  expect(screen.queryAllByRole("article")).toHaveLength(0);
+  expect(screen.queryAllByRole("article")).toHaveLength(3);
+  for (const name of ["mini-pixel-art M-P1", "UbaNova-32", "Pixel32 Bilingual v3 Reflow"]) {
+    expect(screen.getByText(name)).toBeTruthy();
+  }
+  expect(screen.queryByText("SD-Turbo")).toBeNull();
+  expect(screen.queryByText("LCM DreamShaper v7")).toBeNull();
   await chooseOption(user, screen.getByRole("combobox", {name:"Task"}), "Work with images");
   expect(screen.getByText("InternVL3 1B")).toBeTruthy();
   expect(screen.getByText("SmolVLM2 500M")).toBeTruthy();

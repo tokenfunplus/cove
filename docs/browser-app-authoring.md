@@ -305,7 +305,7 @@ do not provide the Mac model runtime. Use an installed copy to test inference.
 | SDK call | What the user reviews | Result |
 | --- | --- | --- |
 | `cove.images.recognize({prompt})` | A local vision model, a PNG they choose (up to 4 MiB), and the answer | `{text}` after **Share answer**, or `null` on cancel |
-| `cove.images.generate({prompt})` | A local text-to-image model and its preview | `{mimeType:"image/png", dataUrl, width:512, height:512}` after **Use this image**, or `null` on cancel |
+| `cove.images.generate({prompt})` | A local text-to-image model and its preview | `{mimeType:"image/png", dataUrl, width, height}` with native PNG dimensions after **Use this image**, or `null` on cancel |
 
 Both calls take one text prompt of up to 1,000 Unicode characters. The host
 opens Discover when the user asks to install a compatible model. Installation
