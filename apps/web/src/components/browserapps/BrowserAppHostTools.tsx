@@ -224,10 +224,10 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     {showHostStop && <Button className="absolute right-3 top-3 z-10" variant="outline" size="sm" onClick={() => stopAppSpeech(owner.current)}>Stop reading</Button>}
     {fileMethod && <LocalFileToolsDialog tool={browserFileTools[fileMethod]} onClose={cancel} app={{
       name: app.name,
-      async run(file, signal, language) {
+      async run(file, signal, language, model) {
         const item = pending.current;
         if (!item || item.request.method !== fileMethod) throw new Error("App request changed.");
-        return browserApps.processLocalFile(item.app, fileMethod, file, language, signal);
+        return browserApps.processLocalFile(item.app, fileMethod, file, language, signal, model);
       },
       async share(result) {
         const item = pending.current;

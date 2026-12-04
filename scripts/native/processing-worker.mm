@@ -3,6 +3,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
 #include "c-api.h"
+#include "whisper.h"
 #include "onnxruntime_cxx_api.h"
 
 #include <algorithm>
@@ -291,7 +292,7 @@ static void ocr(Ort::Env &env, const std::string &model, NSURL *url, NSURL *dict
   writeData([NSJSONSerialization dataWithJSONObject:pages options:0 error:nullptr]);
 }
 
-static void transcribe(const std::string &model, NSURL *url, const char *language) {
+static void transcribeBlocks(NSURL *url, auto decode) {
   ExtAudioFileRef file = nullptr;
   require(ExtAudioFileOpenURL((__bridge CFURLRef)url, &file) == noErr);
   Owned<ExtAudioFileRef, ExtAudioFileDispose> audio(file);
@@ -299,21 +300,6 @@ static void transcribe(const std::string &model, NSURL *url, const char *languag
                                     4, 1, 4, 1, 32, 0};
   require(ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, sizeof(format), &format) == noErr);
   constexpr UInt32 maxSamples = 16000 * 300, block = 16000 * 25;
-  auto encoder = model + "/small-encoder.int8.onnx", decoder = model + "/small-decoder.int8.onnx", tokens = model + "/small-tokens.txt";
-  SherpaOnnxOfflineRecognizerConfig config{};
-  config.feat_config.sample_rate = 16000;
-  config.feat_config.feature_dim = 80;
-  config.model_config.whisper.encoder = encoder.c_str();
-  config.model_config.whisper.decoder = decoder.c_str();
-  config.model_config.whisper.language = language;
-  config.model_config.whisper.task = "transcribe";
-  config.model_config.tokens = tokens.c_str();
-  config.model_config.provider = "cpu";
-  config.model_config.num_threads = 4;
-  config.decoding_method = "greedy_search";
-  Owned<const SherpaOnnxOfflineRecognizer *, SherpaOnnxDestroyOfflineRecognizer> recognizer(
-      SherpaOnnxCreateOfflineRecognizer(&config));
-  require(bool(recognizer));
   std::vector<float> samples(block);
   std::string transcript;
   for (UInt32 total = 0;;) {
@@ -324,20 +310,57 @@ static void transcribe(const std::string &model, NSURL *url, const char *languag
     total += frames;
     require(total <= maxSamples);
     if (frames < 1600 || std::none_of(samples.begin(), samples.begin() + frames, [](float v) { return std::abs(v) > .003f; })) continue;
+    auto text = decode(samples.data(), frames);
+    if (!text.empty()) {
+      if (!transcript.empty()) transcript += '\n';
+      transcript += text;
+    }
+  }
+  require(std::fwrite(transcript.data(), 1, transcript.size(), stdout) == transcript.size());
+}
+
+static void transcribe(NSURL *url, const SherpaOnnxOfflineModelConfig &modelConfig) {
+  SherpaOnnxOfflineRecognizerConfig config{};
+  config.feat_config.sample_rate = 16000;
+  config.feat_config.feature_dim = 80;
+  config.model_config = modelConfig;
+  config.model_config.provider = "cpu";
+  config.model_config.num_threads = 4;
+  config.decoding_method = "greedy_search";
+  Owned<const SherpaOnnxOfflineRecognizer *, SherpaOnnxDestroyOfflineRecognizer> recognizer(
+      SherpaOnnxCreateOfflineRecognizer(&config));
+  require(bool(recognizer));
+  transcribeBlocks(url, [&](const float *samples, int frames) {
     Owned<const SherpaOnnxOfflineStream *, SherpaOnnxDestroyOfflineStream> stream(
         SherpaOnnxCreateOfflineStream(recognizer.get()));
     require(bool(stream));
-    SherpaOnnxAcceptWaveformOffline(stream.get(), 16000, samples.data(), frames);
+    SherpaOnnxAcceptWaveformOffline(stream.get(), 16000, samples, frames);
     SherpaOnnxDecodeOfflineStream(recognizer.get(), stream.get());
     Owned<const SherpaOnnxOfflineRecognizerResult *, SherpaOnnxDestroyOfflineRecognizerResult> result(
         SherpaOnnxGetOfflineStreamResult(stream.get()));
     require(bool(result) && result->text != nullptr);
-    if (*result->text) {
-      if (!transcript.empty()) transcript += '\n';
-      transcript += result->text;
+    return std::string(result->text);
+  });
+}
+
+static void transcribeWhisperCpp(NSURL *url, const char *model, const char *language) {
+  auto options = whisper_context_default_params();
+  options.use_gpu = false;
+  Owned<whisper_context *, whisper_free> context(whisper_init_from_file_with_params(model, options));
+  require(bool(context));
+  auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+  params.language = *language ? language : "auto";
+  params.n_threads = 4;
+  params.no_context = true;
+  params.print_realtime = params.print_progress = params.print_timestamps = false;
+  transcribeBlocks(url, [&](const float *samples, int frames) {
+    require(whisper_full(context.get(), params, samples, frames) == 0);
+    std::string text;
+    for (int i = 0; i < whisper_full_n_segments(context.get()); ++i) {
+      text += whisper_full_get_segment_text(context.get(), i);
     }
-  }
-  require(std::fwrite(transcript.data(), 1, transcript.size(), stdout) == transcript.size());
+    return text;
+  });
 }
 
 int main(int argc, const char *argv[]) {
@@ -346,8 +369,25 @@ int main(int argc, const char *argv[]) {
       require(argc >= 4);
       std::string task = argv[1], model = argv[2];
       NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[3]]];
-      if (task == "transcription" && argc == 5) {
-        transcribe(model, url, argv[4]);
+      if (task == "whisper.cpp" && argc == 6) {
+        transcribeWhisperCpp(url, argv[5], argv[4]);
+      } else if (task == "whisper" || task == "sensevoice") {
+        SherpaOnnxOfflineModelConfig asr{};
+        if (task == "whisper") {
+          require(argc == 8);
+          asr.whisper.encoder = argv[5];
+          asr.whisper.decoder = argv[6];
+          asr.whisper.language = argv[4];
+          asr.whisper.task = "transcribe";
+          asr.tokens = argv[7];
+        } else {
+          require(argc == 7);
+          asr.sense_voice.model = argv[5];
+          asr.sense_voice.language = *argv[4] ? argv[4] : "auto";
+          asr.sense_voice.use_itn = 1;
+          asr.tokens = argv[6];
+        }
+        transcribe(url, asr);
       } else {
         Ort::Env env(ORT_LOGGING_LEVEL_ERROR, "cove-processing");
         if (task == "ocr" && argc == 6) {

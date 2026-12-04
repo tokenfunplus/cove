@@ -12,7 +12,7 @@ import { localModelsStyles as styles } from "@/styles/local-models";
 import { LocalDocumentsDialog } from "./LocalDocumentsDialog";
 import { LocalModelDiscoveryCard } from "./LocalModelDiscoveryCard";
 import { LocalFileToolsDialog } from "./LocalFileToolsDialog";
-import type { LocalFileTool } from "@/lib/local-file-tools";
+import type { LocalFileSelection } from "@/lib/local-file-tools";
 
 const languages = ["all", "zh", "en", "ja", "multilingual", "independent"] as const;
 const availabilities = ["all", "ready", "explore"] as const;
@@ -28,7 +28,7 @@ export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, o
   request?: {purpose?:LocalModelPurpose};
 }) {
   const [documentModel, setDocumentModel] = useState<string>();
-  const [fileTool, setFileTool] = useState<LocalFileTool>();
+  const [fileTool, setFileTool] = useState<LocalFileSelection>();
   const [filters, setFilters] = useState(initialFilters);
   useEffect(()=>{if(request?.purpose){setFilters({...initialFilters,purpose:request.purpose});setExploreLimit(pageSize);}},[request]);
   const [sort, setSort] = useState("featured");
@@ -106,7 +106,7 @@ export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, o
         <p>{copy.reviewed}: <time dateTime={localModelCatalogReviewed}>{localModelCatalogReviewed}</time>. Performance varies by task, context, and hardware. Explore-only entries have not been tested in Cove.</p>
       </DisclosureContent></Disclosure>
       {documentModel && <LocalDocumentsDialog initialModel={documentModel} onClose={() => setDocumentModel(undefined)} onUseSources={onUseSources} />}
-      {fileTool && <LocalFileToolsDialog tool={fileTool} onClose={() => setFileTool(undefined)} />}
+      {fileTool && <LocalFileToolsDialog {...fileTool} onClose={() => setFileTool(undefined)} />}
     </section>
   );
 }

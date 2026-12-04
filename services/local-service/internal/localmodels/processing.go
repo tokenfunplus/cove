@@ -73,7 +73,11 @@ func (manager *Manager) Process(ctx context.Context, id string, input documents.
 	outputLimit := int64(1 << 20)
 	switch model.Role {
 	case "transcription":
+		args[0] = model.transcriptionEngine
 		args = append(args, language)
+		for _, file := range model.processing {
+			args = append(args, filepath.Join(dir, file.Filename))
+		}
 	case "ocr":
 		dictionary := filepath.Join(scratch, "dictionary.json")
 		if err := prepareOCRDictionary(dir, dictionary); err != nil {

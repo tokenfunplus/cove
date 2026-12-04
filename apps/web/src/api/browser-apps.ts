@@ -154,9 +154,9 @@ export const browserApps = {
     request<{png_base64: string}>(base + "/instances/" + app.id + "/images/generate", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt}),
     }),
-  processLocalFile: (app: BrowserApp, method: BrowserFileTool, file: AttachmentInput, language: string, signal: AbortSignal) =>
+  processLocalFile: (app: BrowserApp, method: BrowserFileTool, file: AttachmentInput, language: string, signal: AbortSignal, model: string) =>
     request<LocalProcessingResult>(base + "/instances/" + encodeURIComponent(app.id) + "/local-processing/" + encodeURIComponent(method), {
-      method: "POST", signal, body: JSON.stringify({ ...file, language, generation: app.generation, revision: app.revision }),
+      method: "POST", signal, body: JSON.stringify({ ...file, language, model, generation: app.generation, revision: app.revision }),
     }),
   action: (
     app: BrowserApp,

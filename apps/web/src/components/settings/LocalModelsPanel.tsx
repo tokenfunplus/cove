@@ -5,7 +5,7 @@ import { useLocalModels } from "@/api/hooks/useLocalModels";
 import { LocalModelControl } from "./LocalModelControl";
 import { LocalDocumentsDialog } from "./LocalDocumentsDialog";
 import { LocalFileToolsDialog } from "./LocalFileToolsDialog";
-import { isLocalFileTool, localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
+import { isLocalFileTool, localFileTools, type LocalFileSelection } from "@/lib/local-file-tools";
 import { LocalModelDiscovery } from "./LocalModelDiscovery";
 import { SpeechSettingsPanel } from "./SpeechSettingsPanel";
 import { localModelCatalog } from "@/lib/local-model-catalog";
@@ -36,7 +36,7 @@ export function LocalModelsPanel(props:PanelProps){
 }
 function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech}:PanelProps&{onDiscover:()=>void;onUseSpeech:(id:string)=>void}){
  const models=useLocalModels();const [documents,setDocuments]=useState<string>();const [using,setUsing]=useState(false);const [error,setError]=useState("");
- const [fileTool, setFileTool] = useState<LocalFileTool>();
+ const [fileTool, setFileTool] = useState<LocalFileSelection>();
  async function useChat(modelId:string){setUsing(true);setError("");try{if(!await onUseChat?.(modelId))setError("The local chat target is not ready yet. Try again after its catalog loads.");}catch{setError("The local chat model could not be selected. Try again.");}finally{setUsing(false);}}
  const installed=models.data?.filter(model=>model.state==="installed" || model.state==="downloading" || model.state==="failed")??[];
  return <>
@@ -45,19 +45,19 @@ function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech}:P
   {!models.isLoading&&!models.isError&&!installed.length&&<div className="grid justify-items-start gap-3 rounded-xl border border-dashed border-border p-5"><h4 className="font-medium">Start with something useful</h4><p className="text-sm text-muted-foreground">Download a model to create images, ask about a picture, read aloud, or chat offline.</p><Button onClick={onDiscover}>Discover local capabilities</Button></div>}
   {installed.map(model => {
     const search = model.role === "embedding" || model.id === "bge-small-zh";
-    const tool = isLocalFileTool(model.id) ? model.id : undefined;
+    const tool = isLocalFileTool(model.role) ? model.role : undefined;
     return <article key={model.id} className="rounded-xl border border-border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-semibold">{model.id === "bge-small-zh" ? "Search your documents" : model.name}</h4>
         <span className="text-xs text-muted-foreground">{model.role === "chat" ? "Chat model" : model.role === "tts" ? "Speech tool" : model.role === "text_to_image" ? "Image generator" : "Tool"} · On this Mac</span>
       </div>
       <p className="mt-2 text-sm text-muted-foreground">{model.id === "bge-small-zh" ? "Find and preview original passages in selected documents. Search uses BGE Small Chinese." : localModelCatalog.find(item => item.id === model.id)?.limitation ?? "Experimental local model. Verify all outputs."}</p>
-      <LocalModelControl id={model.id} onUse={tool ? () => setFileTool(tool) : model.role === "tts" ? () => onUseSpeech(model.id) : search ? () => setDocuments(model.id) : model.role === "chat" && onUseChat ? () => void useChat(model.id) : undefined}
+      <LocalModelControl id={model.id} onUse={tool ? () => setFileTool({ tool, initialModel: model.id }) : model.role === "tts" ? () => onUseSpeech(model.id) : search ? () => setDocuments(model.id) : model.role === "chat" && onUseChat ? () => void useChat(model.id) : undefined}
         useLabel={tool ? localFileTools[tool].title : model.role === "tts" ? "Speech settings" : search ? "Open document search" : "Use in this chat"} useDisabled={using} />
     </article>;
   })}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   {documents&&<LocalDocumentsDialog initialModel={documents} onClose={()=>setDocuments(undefined)} onUseSources={onUseSources}/>}
-  {fileTool && <LocalFileToolsDialog tool={fileTool} onClose={() => setFileTool(undefined)} />}
+  {fileTool && <LocalFileToolsDialog {...fileTool} onClose={() => setFileTool(undefined)} />}
  </>;
 }

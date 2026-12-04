@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Install Whisper Tiny INT8, Whisper Base INT8, Whisper Medium Q5_0, or SenseVoice Small in Discover. Choose a model in **Transcribe audio** for recordings and microphone input.
+
 ## 0.1.0-beta.17 - 2026-12-02
 
 ### Added

@@ -32,6 +32,15 @@ decodes to mono 16 kHz and transcribes bounded segments. Language can be inferre
 or explicitly set to Chinese, Japanese or English. BiRefNet returns PNG with
 alpha and keeps the original aspect ratio within 2,048 pixels per side.
 
+On 2026-12-04, Whisper Tiny INT8, Whisper Base INT8 and SenseVoice Small
+became optional transcription bundles. The user can select a model in the
+transcription dialog, including during Mini App review. Opening a model from
+Discover or Installed selects that model. Existing Mini App host requests
+without a model ID still use Whisper Small. The existing audio limits and
+review steps apply to all models. Whisper Medium Q5_0 adds a single
+539,212,467-byte multilingual GGML file with its tokenizer. The same processing
+worker uses a statically linked whisper.cpp 1.9.6 CPU backend for this format.
+
 OCR processes PNG, JPEG and PDFs up to 4 MiB. PDFs can have up to 50 pages.
 From the library, **Run OCR on imported PDFs** explicitly chooses raster
 extraction. The stored source keeps the original bytes, page IDs and
