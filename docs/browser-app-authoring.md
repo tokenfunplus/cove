@@ -230,19 +230,26 @@ point, not the required appearance for every App.
     }
   }
   refreshButton.onclick = () => refreshSavedNotes('Notes refreshed.');
-  // The editor and the manual Chat action each own their unfinished submission.
+  // Each entry point remembers only writes whose outcome is still unknown.
   function createNoteSaver() {
-    let pending;
+    const unconfirmed = [];
     return async ({text}) => {
       text = text.trim();
       if (!text || [...text].length > 2000) throw new Error('Enter a note of 1 to 2000 characters.');
-      if (pending?.text !== text) pending = {text, id:crypto.randomUUID()};
-      const submission = pending;
-      await cove.sql.execute(
-        'INSERT INTO notes(text,save_id) VALUES (?,?) ON CONFLICT(save_id) DO NOTHING',
-        [text, submission.id]
-      );
-      if (pending === submission) pending = undefined;
+      // Claim a retry before awaiting SQL so concurrent calls get separate IDs.
+      const retry = unconfirmed.findIndex(note => note.text === text);
+      const submission = retry === -1
+        ? {text, id:crypto.randomUUID()}
+        : unconfirmed.splice(retry, 1)[0];
+      try {
+        await cove.sql.execute(
+          'INSERT INTO notes(text,save_id) VALUES (?,?) ON CONFLICT(save_id) DO NOTHING',
+          [text, submission.id]
+        );
+      } catch (error) {
+        unconfirmed.push(submission);
+        throw error;
+      }
       await refreshSavedNotes();
       return {text: 'Note saved.'};
     };
@@ -270,12 +277,20 @@ point, not the required appearance for every App.
   })().catch(showError);
   const saveButton = document.getElementById('save');
   const saveEditorNote = createNoteSaver();
+  let draftRevision = 0;
+  input.oninput = () => { draftRevision++; };
+  function replaceDraft(text) {
+    input.value = text;
+    draftRevision++;
+  }
   saveButton.onclick = async () => {
     if (saveButton.disabled || !input.value.trim()) return;
     saveButton.disabled = true;
-    const submitted = input.value;
-    try { await saveEditorNote({text:submitted}); if (input.value === submitted) input.value=''; }
-    catch(error) { showError(error); }
+    const submittedRevision = draftRevision;
+    try {
+      await saveEditorNote({text:input.value});
+      if (draftRevision === submittedRevision) replaceDraft('');
+    } catch(error) { showError(error); }
     finally { saveButton.disabled = false; }
   };
   document.getElementById('import').onclick = async () => {
@@ -283,7 +298,7 @@ point, not the required appearance for every App.
       const file = await cove.files.open();
       if (!file) return;
       if ([...file.text].length > 2000) throw new Error('This note supports up to 2000 characters. Shorten the file first.');
-      input.value = file.text; status.textContent = 'Imported into the editor. Review it, then save.';
+      replaceDraft(file.text); status.textContent = 'Imported into the editor. Review it, then save.';
     } catch(error) { showError(error); }
   };
   document.getElementById('export').onclick = async () => {
@@ -294,7 +309,9 @@ point, not the required appearance for every App.
 </script></body></html>
 ```
 
-Each submission keeps its save ID if the write acknowledgement is lost. Retrying the same submission reuses that ID. After a confirmed write, **Refresh notes** only reloads the list. A new save can use the same note text. The second migration leaves earlier notes intact.
+While the view is open, the editor and the manual Chat action each remember their own unacknowledged writes. To retry one, submit the same trimmed text through the same entry point, even after saving other notes. Once confirmed, saving that text again creates another note. Concurrent submissions each claim their own save ID. If you reopen the view after an uncertain write, check the saved list before submitting again.
+
+Typing or importing a new draft during a save keeps it in the editor, even when its text matches the submitted note. **Refresh notes** reloads the list after a confirmed write. The second migration leaves earlier notes intact.
 
 ## SDK essentials
 
