@@ -36,7 +36,7 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview, _ := runtime.Preview("owner", pkg)
-	app, err := runtime.Install(context.Background(), "owner", preview.ID, "", "Notes", nil)
+	app, err := runtime.Install(context.Background(), "owner", preview.ID, "", "Notes", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if contextDenied := call("POST", "/api/browser-apps/instances/"+app.ID+"/context", "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`); contextDenied.Code != 400 {
 		t.Fatal("context without chat.attach grant admitted")
 	}
-	if _, err := runtime.Configure(app.ID, app.Revision, "Notes", true, []string{"chat.attach"}, false, "", ""); err != nil {
+	if _, err := runtime.Configure(app.ID, app.Revision, "Notes", true, []string{"chat.attach"}, false, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if allowed := call("POST", "/api/browser-apps/instances/"+app.ID+"/rpc", "http://127.0.0.1:47123", `{"generation":1,"method":"chat.attach"}`); allowed.Code != 200 {
@@ -195,7 +195,7 @@ func TestAppDatabaseDownloadDoesNotHoldLifecycleLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview, _ := runtime.Preview("owner", pkg)
-	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "Notes", nil)
+	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "Notes", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestBrowserEntryEscapingAndPrivateExports(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview, _ := runtime.Preview("owner", pkg)
-	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "Escaped", nil)
+	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "Escaped", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestBrowserTaskHistoryHEADCannotDiscard(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview, _ := runtime.Preview("owner", pkg)
-	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "Notes", nil)
+	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "Notes", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

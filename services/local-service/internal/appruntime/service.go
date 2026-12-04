@@ -136,7 +136,7 @@ func validGrants(manifest Manifest, grants []string) error {
 	}
 	return nil
 }
-func (s *Service) Install(ctx context.Context, owner, preview, target, name string, grants []string) (Installed, error) {
+func (s *Service) Install(ctx context.Context, owner, preview, target, name string, grants []string, cloud *bool) (Installed, error) {
 	s.Store.Changes.Lock()
 	defer s.Store.Changes.Unlock()
 	s.mu.Lock()
@@ -194,9 +194,9 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 	}
 	var row persistence.BrowserInstance
 	if target == "" {
-		row, err = s.Store.Create(release.ID, name, grants)
+		row, err = s.Store.Create(release.ID, name, grants, cloud != nil && *cloud)
 	} else {
-		row, err = s.Store.Upgrade(ctx, target, release.ID, grants)
+		row, err = s.Store.Upgrade(ctx, target, release.ID, grants, cloud)
 	}
 	if err != nil {
 		return Installed{}, err
@@ -209,7 +209,7 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 	s.mu.Unlock()
 	return s.Describe(row)
 }
-func (s *Service) Configure(id string, revision uint64, name string, enabled bool, grants []string, cloud bool, providerID, modelID string) (Installed, error) {
+func (s *Service) Configure(id string, revision uint64, name string, enabled bool, grants []string, cloud bool, providerID, modelID string, roles []persistence.BrowserModelRole) (Installed, error) {
 	s.Store.Changes.Lock()
 	defer s.Store.Changes.Unlock()
 	row, err := s.Store.Instance(id)
@@ -225,6 +225,12 @@ func (s *Service) Configure(id string, revision uint64, name string, enabled boo
 	}
 	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 120 {
 		return Installed{}, errors.New("choose a name up to 120 characters")
+	}
+	if roles != nil {
+		if err := validateModelRoles(roles); err != nil {
+			return Installed{}, err
+		}
+		row.ModelRoles = roles
 	}
 	row.Name = name
 	row.Enabled = enabled
@@ -263,16 +269,18 @@ func (s *Service) Check(id string, generation uint64, capability string) (Instal
 }
 
 type Request struct {
-	Revision    uint64                          `json:"revision,omitempty"`
-	Generation  uint64                          `json:"generation"`
-	Method      string                          `json:"method"`
-	Statement   persistence.AppSQLStatement     `json:"statement,omitempty"`
-	Statements  []persistence.AppSQLStatement   `json:"statements,omitempty"`
-	Steps       [][]persistence.AppSQLStatement `json:"steps,omitempty"`
-	Prompt      string                          `json:"prompt,omitempty"`
-	ID          string                          `json:"id,omitempty"`
-	Approved    bool                            `json:"approved,omitempty"`
-	Destination string                          `json:"destination,omitempty"`
+	Role           string                          `json:"role,omitempty"`
+	ExpectedTarget *persistence.ActiveModelTarget  `json:"expectedTarget,omitempty"`
+	Revision       uint64                          `json:"revision,omitempty"`
+	Generation     uint64                          `json:"generation"`
+	Method         string                          `json:"method"`
+	Statement      persistence.AppSQLStatement     `json:"statement,omitempty"`
+	Statements     []persistence.AppSQLStatement   `json:"statements,omitempty"`
+	Steps          [][]persistence.AppSQLStatement `json:"steps,omitempty"`
+	Prompt         string                          `json:"prompt,omitempty"`
+	ID             string                          `json:"id,omitempty"`
+	Approved       bool                            `json:"approved,omitempty"`
+	Destination    string                          `json:"destination,omitempty"`
 }
 
 func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, error) {
@@ -324,13 +332,39 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 		return nil, errors.New("unsupported app operation")
 	}
 }
+func (s *Service) modelTarget(ctx context.Context, app Installed, roleID string) (persistence.ActiveModelTarget, error) {
+	if roleID != "" {
+		role, err := app.ModelRole(roleID)
+		if err != nil {
+			return persistence.ActiveModelTarget{}, err
+		}
+		if role.ProviderID != "" {
+			return persistence.ActiveModelTarget{ProviderID: role.ProviderID, ModelID: role.ModelID}, nil
+		}
+	}
+	if app.ProviderID == "" && app.ModelID == "" && s.Chat != nil {
+		return s.Chat.FirstActiveModel(ctx)
+	}
+	if app.ProviderID == "" || app.ModelID == "" {
+		return persistence.ActiveModelTarget{}, errors.New("choose a Chat model or a complete model override in App settings")
+	}
+	return persistence.ActiveModelTarget{ProviderID: app.ProviderID, ModelID: app.ModelID}, nil
+}
+
 func (s *Service) generate(ctx context.Context, owner, id string, in Request) (any, error) {
 	app, err := s.Check(id, in.Generation, "ai.generate")
 	if err != nil {
 		return nil, err
 	}
-	if app.ProviderID == "" || app.ModelID == "" {
-		return nil, errors.New("choose a model in App settings before using AI")
+	if in.Role != "" && app.Revision != in.Revision {
+		return nil, errors.New("App roles changed; reopen the request")
+	}
+	target, err := s.modelTarget(ctx, app, in.Role)
+	if err != nil {
+		return nil, err
+	}
+	if (in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "")) || (in.ExpectedTarget != nil && *in.ExpectedTarget != target) {
+		return nil, errors.New("model selection changed; request generation again")
 	}
 	if s.Chat == nil || s.Providers == nil || s.Tasks == nil {
 		return nil, errors.New("model execution unavailable")
@@ -338,7 +372,7 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	if len(in.Prompt) == 0 || len(in.Prompt) > 32<<10 || len(in.ID) < 16 || len(in.ID) > 80 {
 		return nil, errors.New("invalid model request")
 	}
-	profile, _, err := s.Providers.Resolve(ctx, app.ProviderID)
+	profile, _, err := s.Providers.Resolve(ctx, target.ProviderID)
 	if err != nil {
 		return nil, err
 	}
@@ -346,14 +380,18 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	if !local && (!app.CloudEnabled || !in.Approved || in.Destination != profile.Endpoint) {
 		return nil, errors.New("review and approve this model destination in Cove")
 	}
-	frozen, _ := json.Marshal(map[string]any{"prompt": in.Prompt, "provider": profile.ID, "model": app.ModelID, "destination": profile.Endpoint})
+	frozen, _ := json.Marshal(map[string]any{"prompt": in.Prompt, "provider": profile.ID, "model": target.ModelID, "destination": profile.Endpoint})
 	fingerprint := sha256.Sum256(frozen)
-	return s.Chat.StartAppTask(ctx, chat.AppTaskInput{InstanceChanges: &s.Store.Changes, BrowserOwner: owner, Instance: "browser:" + id, ID: in.ID, Fingerprint: hex.EncodeToString(fingerprint[:]), Request: string(frozen), Prompt: in.Prompt, ProviderID: profile.ID, ModelID: app.ModelID, Destination: profile.Endpoint, LocalOnly: local}, func() error {
+	return s.Chat.StartAppTask(ctx, chat.AppTaskInput{InstanceChanges: &s.Store.Changes, BrowserOwner: owner, Instance: "browser:" + id, ID: in.ID, Fingerprint: hex.EncodeToString(fingerprint[:]), Request: string(frozen), Prompt: in.Prompt, ProviderID: profile.ID, ModelID: target.ModelID, Destination: profile.Endpoint, LocalOnly: local}, func() error {
 		current, err := s.Check(id, in.Generation, "ai.generate")
 		if err != nil {
 			return err
 		}
-		if current.ProviderID != app.ProviderID || current.ModelID != app.ModelID || (!local && !current.CloudEnabled) {
+		currentTarget, err := s.modelTarget(ctx, current, in.Role)
+		if err != nil {
+			return err
+		}
+		if currentTarget != target || (in.Role != "" && current.Revision != in.Revision) || (!local && !current.CloudEnabled) {
 			return errors.New("model access changed; review the destination again")
 		}
 		return nil

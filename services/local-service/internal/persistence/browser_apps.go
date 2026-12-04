@@ -30,21 +30,40 @@ type BrowserRelease struct {
 	Digest       string          `json:"digest"`
 	Manifest     json.RawMessage `json:"manifest"`
 }
-type BrowserInstance struct {
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
-	ReleaseID         string   `json:"releaseId"`
-	PendingUpgrade    bool     `json:"pendingUpgrade,omitempty"`
-	PreviousBackup    string   `json:"previousBackup,omitempty"`
-	PreviousReleaseID string   `json:"previousReleaseId,omitempty"`
-	Generation        uint64   `json:"generation"`
-	Revision          uint64   `json:"revision"`
-	Enabled           bool     `json:"enabled"`
-	Grants            []string `json:"grants"`
-	CloudEnabled      bool     `json:"cloudEnabled"`
-	ProviderID        string   `json:"providerId,omitempty"`
-	ModelID           string   `json:"modelId,omitempty"`
+type BrowserModelRole struct {
+	ID            string `json:"id"`
+	ProviderID    string `json:"providerId,omitempty"`
+	ModelID       string `json:"modelId,omitempty"`
+	SpeechModelID string `json:"speechModelId,omitempty"`
+	VoiceID       string `json:"voiceId,omitempty"`
 }
+
+type BrowserInstance struct {
+	ModelRoles        []BrowserModelRole `json:"modelRoles,omitempty"`
+	ID                string             `json:"id"`
+	Name              string             `json:"name"`
+	ReleaseID         string             `json:"releaseId"`
+	PendingUpgrade    bool               `json:"pendingUpgrade,omitempty"`
+	PreviousBackup    string             `json:"previousBackup,omitempty"`
+	PreviousReleaseID string             `json:"previousReleaseId,omitempty"`
+	Generation        uint64             `json:"generation"`
+	Revision          uint64             `json:"revision"`
+	Enabled           bool               `json:"enabled"`
+	Grants            []string           `json:"grants"`
+	CloudEnabled      bool               `json:"cloudEnabled"`
+	ProviderID        string             `json:"providerId,omitempty"`
+	ModelID           string             `json:"modelId,omitempty"`
+}
+
+func (row BrowserInstance) ModelRole(id string) (BrowserModelRole, error) {
+	for _, role := range row.ModelRoles {
+		if role.ID == id {
+			return role, nil
+		}
+	}
+	return BrowserModelRole{}, errors.New("unknown model role; review the roles in App settings")
+}
+
 type browserIndex struct {
 	Version      int                           `json:"version"`
 	Releases     map[string]BrowserRelease     `json:"releases"`
@@ -157,6 +176,7 @@ func (store *BrowserApps) saveLocked() error {
 	return os.Rename(file.Name(), filepath.Join(store.root, "registry.json"))
 }
 func cloneBrowserInstance(in BrowserInstance) BrowserInstance {
+	in.ModelRoles = append([]BrowserModelRole(nil), in.ModelRoles...)
 	in.Grants = append([]string{}, in.Grants...)
 	return in
 }
@@ -260,13 +280,13 @@ func (store *BrowserApps) SaveRelease(release BrowserRelease, files map[string][
 	}
 	return release, nil
 }
-func (store *BrowserApps) Create(releaseID, name string, grants []string) (BrowserInstance, error) {
+func (store *BrowserApps) Create(releaseID, name string, grants []string, cloud bool) (BrowserInstance, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if _, ok := store.index.Releases[releaseID]; !ok {
 		return BrowserInstance{}, ErrBrowserAppMissing
 	}
-	row := BrowserInstance{ID: uuid.NewString(), Name: name, ReleaseID: releaseID, Generation: 1, Revision: 1, Enabled: true, Grants: append([]string{}, grants...)}
+	row := BrowserInstance{ID: uuid.NewString(), Name: name, ReleaseID: releaseID, Generation: 1, Revision: 1, Enabled: true, CloudEnabled: cloud, Grants: append([]string{}, grants...)}
 	store.index.Instances[row.ID] = row
 	if err := store.saveLocked(); err != nil {
 		delete(store.index.Instances, row.ID)
@@ -293,7 +313,7 @@ func (store *BrowserApps) Configure(row BrowserInstance, revision uint64) (Brows
 	row.PendingUpgrade = old.PendingUpgrade
 	row.Generation = old.Generation
 	row.Revision = old.Revision + 1
-	row.Grants = append([]string{}, row.Grants...)
+	row = cloneBrowserInstance(row)
 	store.index.Instances[row.ID] = row
 	if err := store.saveLocked(); err != nil {
 		store.index.Instances[row.ID] = old
@@ -366,7 +386,7 @@ func (store *BrowserApps) MarkReady(id string, generation uint64) error {
 
 // Upgrade backs up while all database operations are fenced, then switches code
 // and generation atomically in the registry. App startup performs migrations.
-func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, grants []string) (BrowserInstance, error) {
+func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, grants []string, cloud *bool) (BrowserInstance, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	row, ok := store.index.Instances[id]
@@ -409,6 +429,9 @@ func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, gra
 		row.PreviousBackup = backupName
 	}
 	row.PendingUpgrade = true
+	if cloud != nil {
+		row.CloudEnabled = *cloud
+	}
 	row.ReleaseID = releaseID
 	row.Generation++
 	row.Revision++

@@ -16,6 +16,14 @@ test("host tools reject authority fields, active downloads and oversized or bina
   await expect(readTextFile(file([0]))).rejects.toThrow("Binary");
 });
 
+test("webpage review shows the URL to fetch and rejects unsupported request options", () => {
+  expect(parseHostTool("web.readPage", {url: "https://EXAMPLE.ORG:443/article?q=one#section"}))
+    .toEqual({method: "web.readPage", url: "https://example.org/article?q=one"});
+  for (const url of ["file:///article", "/article", "https://user@example.org/article"])
+    expect(() => parseHostTool("web.readPage", {url})).toThrow("HTTP or HTTPS");
+  expect(() => parseHostTool("web.readPage", {url: "https://example.org", headers: {}})).toThrow("Unexpected");
+});
+
 test("UTF-8 import preserves a leading byte order mark", async () => {
   const bytes = Uint8Array.from([0xef, 0xbb, 0xbf, 0x61, 0x2c, 0x62]);
   const file = {name: "table.csv", size: bytes.length, arrayBuffer: async () => bytes.buffer} as File;

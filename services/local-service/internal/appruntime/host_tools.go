@@ -8,7 +8,7 @@ func hostToolCapability(method string) (string, bool) {
 	switch method {
 	case "ui.confirm", "ui.toast":
 		return "", true
-	case "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
+	case "web.readPage", "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
 		"speech.transcribe", "images.extractText", "images.removeBackground":
 		return method, true
 	case "speech.read", "speech.stop":
@@ -20,7 +20,7 @@ func hostToolCapability(method string) (string, bool) {
 
 func isHostReview(method string) bool {
 	switch method {
-	case "images.recognize", "images.generate", "speech.read", "speech.transcribe", "images.extractText", "images.removeBackground":
+	case "web.readPage", "images.recognize", "images.generate", "speech.read", "speech.transcribe", "images.extractText", "images.removeBackground":
 		return true
 	default:
 		return false
@@ -29,16 +29,21 @@ func isHostReview(method string) bool {
 
 // CheckHostReview binds a reviewed request to the settings active at approval.
 func (s *Service) CheckHostReview(id string, generation, revision uint64, method string) error {
+	_, err := s.ReviewedHostApp(id, generation, revision, method)
+	return err
+}
+
+func (s *Service) ReviewedHostApp(id string, generation, revision uint64, method string) (Installed, error) {
 	if !isHostReview(method) {
-		return errors.New("Unsupported host operation.")
+		return Installed{}, errors.New("Unsupported host operation.")
 	}
 	capability, _ := hostToolCapability(method)
 	app, err := s.Check(id, generation, capability)
 	if err != nil {
-		return err
+		return Installed{}, err
 	}
 	if app.Revision != revision {
-		return errors.New("App settings changed. Reopen the request.")
+		return Installed{}, errors.New("App settings changed. Reopen the request.")
 	}
-	return nil
+	return app, nil
 }

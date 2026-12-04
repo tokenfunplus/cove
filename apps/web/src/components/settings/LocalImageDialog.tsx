@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 
-export function LocalImageDialog({ model, onClose, backgroundReady }: { model: { id: string; name: string }; onClose: () => void; backgroundReady?: boolean }) {
+export function LocalImageDialog({ model, onClose, backgroundReady }: { model: { id: string; name: string; sprite_size?: number }; onClose: () => void; backgroundReady?: boolean }) {
+  const size = model.sprite_size ?? 512;
   const [prompt, setPrompt] = useState("");
   const [result, setResult] = useState<{ src: string; description: string }>();
   const [busy, setBusy] = useState(false);
@@ -70,12 +71,12 @@ export function LocalImageDialog({ model, onClose, backgroundReady }: { model: {
     <DialogOverlay />
     <DialogContent className="grid max-h-full w-full max-w-lg gap-4 overflow-y-auto rounded-2xl p-5">
       <header className="flex items-center justify-between gap-3">
-        <div><h3 className="text-lg font-semibold">Generate an image</h3><p className="text-sm text-muted-foreground">{model.name} · On this Mac · 512 × 512</p></div>
+        <div><h3 className="text-lg font-semibold">Generate an image</h3><p className="text-sm text-muted-foreground">{model.name} · On this Mac · {size} × {size}</p></div>
         <Button variant="ghost" onClick={onClose}>Close</Button>
       </header>
       <label className="grid gap-2 text-sm font-medium">Image description
         <Textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1000}
-          placeholder="Describe a scene in English" rows={3} />
+          placeholder={model.id === "pixel32-bilingual" ? "Describe a sprite in English or Chinese" : model.sprite_size ? "Describe a sprite in English" : "Describe a scene in English"} rows={3} />
       </label>
       <div className="flex items-center gap-3">
         <Button disabled={busy || !prompt.trim()} onClick={() => void generate()}>Generate image</Button>
@@ -84,7 +85,7 @@ export function LocalImageDialog({ model, onClose, backgroundReady }: { model: {
       {busy && <p role="status" className="text-sm text-muted-foreground">{removing ? "Removing background on this Mac…" : "Generating on this Mac…"}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {result && <figure className="grid gap-2">
-        <img src={foreground ?? result.src} alt={result.description} width={512} height={512} className="h-auto w-full rounded-xl" />
+        <img src={foreground ?? result.src} alt={result.description} width={size} height={size} className={`h-auto w-full rounded-xl ${model.sprite_size ? "[image-rendering:pixelated]" : ""}`} />
         <figcaption className="flex flex-wrap items-center gap-3">
           <TextLink className="text-sm font-medium text-primary underline" href={foreground ?? result.src} download={`${model.id}${foreground ? "-foreground" : ""}.png`}>Save PNG</TextLink>
           {backgroundReady && (foreground

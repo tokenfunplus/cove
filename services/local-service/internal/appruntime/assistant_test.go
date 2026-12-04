@@ -32,7 +32,7 @@ func TestMissingGuideDoesNotBlockCopyManagement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		app, err := service.Install(context.Background(), "owner", preview.ID, target, "Notes", nil)
+		app, err := service.Install(context.Background(), "owner", preview.ID, target, "Notes", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func TestMissingGuideDoesNotBlockCopyManagement(t *testing.T) {
 	if err != nil || len(apps) != 2 {
 		t.Fatalf("inventory unavailable after optional guide loss: %v", err)
 	}
-	if _, err = service.Configure(first.ID, first.Revision, first.Name, false, nil, false, "", ""); err != nil {
+	if _, err = service.Configure(first.ID, first.Revision, first.Name, false, nil, false, "", "", nil); err != nil {
 		t.Fatal("cannot disable affected copy:", err)
 	}
 	updated := install("1.1.0", first.ID)

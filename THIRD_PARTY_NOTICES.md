@@ -32,3 +32,5 @@ The separately invoked speech adapters and runtimes include sherpa-onnx (Apache-
 The Mac package includes the MIT-licensed stable-diffusion.cpp library and ggml notices in `Contents/Resources/diffusion`. The archive and matching C header are pinned in `scripts/prepare-image-runtime.mjs`. [Upstream runtime release](https://github.com/leejet/stable-diffusion.cpp/releases/tag/master-694-276025e)
 
 SD-Turbo is powered by Stability AI. Downloads are optional and link to their model terms in Discover. The pinned model sources, quantizations, projector files, and publisher licenses are listed in the [model catalog](docs/local-model-catalog.md).
+
+The pixel worker uses Candle, ONNX Runtime and Hugging Face Tokenizers. Its packaging step collects the locked Rust dependency notices. UbaNova-32 is by Muhammad Fahril Irkham. The model publishers' terms and data provenance are linked in the [local model catalog](docs/local-model-catalog.md).

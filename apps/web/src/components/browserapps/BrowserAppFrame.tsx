@@ -5,10 +5,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   browserApps,
+  resolveModelRole,
   type BrowserApp,
   type ActionResult,
   type Action,
 } from "@/api/browser-apps";
+import { getSettings } from "@/api/settings";
 import { request } from "@/api/client";
 import { startVerifiedAppTask } from "@/lib/inference/mini-app-task";
 import { Button } from "@/components/ui/button";
@@ -88,6 +90,10 @@ export function BrowserAppFrame({
   const currentHostTools = useRef(hostTools);
   currentHostTools.current = hostTools;
   const [startup, setStartup] = useState<"loading" | "ready" | "failed">("loading");
+  useEffect(() => {
+    if (startup === "ready" && surface !== "inline")
+      send({type: "host-context", value: {modelRoles: (app.modelRoles ?? []).map(role => role.id)}});
+  }, [app.modelRoles, send, startup, surface]);
   const [runtimeIssue, setRuntimeIssue] = useState("");
   const hostSurface = useRef(surface);
   hostSurface.current = surface;
@@ -156,6 +162,7 @@ export function BrowserAppFrame({
             speechPlayback: currentHostTools.current.playback.current,
             speechError: currentHostTools.current.playbackError.current,
           } : {}),
+          ...(hostSurface.current !== "inline" && {modelRoles: (latest.current.app.modelRoles ?? []).map(role => role.id)}),
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
           snapshot: latest.current.snapshot?.result,
@@ -311,13 +318,18 @@ export function BrowserAppFrame({
             );
           if (!frozen.app.grants.includes("ai.generate"))
             throw new Error("Allow ai.generate in App settings");
-          if (!frozen.app.providerId || !frozen.app.modelId)
-            throw new Error("Choose a model in App settings before using AI");
+          const role = resolveModelRole(frozen.app, params.role);
+          const selection = role?.providerId ? role : frozen.app;
+          const target = selection.providerId || selection.modelId
+            ? { provider_id: selection.providerId, model_id: selection.modelId }
+            : (await getSettings()).active_model_set[0];
+          if (!target?.provider_id || !target.model_id)
+            throw new Error("Choose a model in Chat or App settings before using AI");
           let approved = false,
             destination = "";
-          if (frozen.app.providerId !== "cove-local") {
+          if (target.provider_id !== "cove-local") {
             const profile = await request<{ endpoint: string; name: string }>(
-              "/api/models/" + encodeURIComponent(frozen.app.providerId ?? ""),
+              "/api/models/" + encodeURIComponent(target.provider_id),
             );
             destination = profile.endpoint;
             if (!frozen.app.cloudEnabled)
@@ -328,13 +340,15 @@ export function BrowserAppFrame({
             approved = await ask({
               title: "Send prompt to " + profile.name + "?",
               confirmLabel: "Send prompt",
-              description: `${frozen.app.name} will send this prompt to ${destination}.
+              description: `${frozen.app.name}${role ? " (" + role.id + ")" : ""} will send this prompt to ${target.model_id} at ${destination}.
 
 ${String(params.prompt)}`,
             });
             if (!isCurrent()) throw new Error("App changed before prompt approval");
             if (!approved) throw new Error("Model request declined");
           }
+          if (!active || requestDocumentEpoch !== hostDocumentEpoch || frozen.app.revision !== latest.current.app.revision)
+            throw new Error("App changed before model execution");
           const id = crypto.randomUUID();
           let task = await browserApps.rpc<{
             state: string;
@@ -347,6 +361,8 @@ ${String(params.prompt)}`,
             id,
             approved,
             destination,
+            expectedTarget: target,
+            ...(role && {role: role.id}),
           });
           if (task.browser)
             void startVerifiedAppTask("browser:" + frozen.app.id, id).catch(

@@ -178,9 +178,9 @@ test("creating another copy from installed files never upgrades an older copy", 
   await user.click(within(document.querySelector('[data-release="current"]') as HTMLElement).getByRole("button", { name: "New instance" }));
   const dialog = await screen.findByRole("dialog", { name: "Review installation" });
   expect(within(dialog).getByRole("combobox", { name: "Update an existing copy" }).textContent).toBe("Create a separate copy");
-  expect(within(dialog).getAllByRole("checkbox").every(box => box.getAttribute("aria-checked") === "false")).toBe(true);
+  expect(within(dialog).getAllByRole("checkbox").every(box => box.getAttribute("aria-checked") === "true")).toBe(true);
   await user.click(within(dialog).getByRole("button", { name: "Create copy" }));
-  await waitFor(() => expect(create).toHaveBeenCalledExactlyOnceWith(current.id, review.name, [], false));
+  await waitFor(() => expect(create).toHaveBeenCalledExactlyOnceWith(current.id, review.name, review.capabilities, true));
   expect(upgrade).not.toHaveBeenCalled();
   expect(open).toHaveBeenCalledWith("new-copy");
 });
@@ -430,7 +430,7 @@ test.each([
   expect(chooser.textContent).toContain(action === "Review update" ? (count === 1 ? saved.name : "Choose a copy") : "Create a separate copy");
   if (action === "New instance") {
     expect((within(dialog).getByRole("textbox", { name: "App name" }) as HTMLInputElement).value).toBe(review.name);
-    expect(within(dialog).getAllByRole("checkbox").every(box => box.getAttribute("aria-checked") === "false")).toBe(true);
+    expect(within(dialog).getAllByRole("checkbox").every(box => box.getAttribute("aria-checked") === "true")).toBe(true);
   }
   expect(upgrade).not.toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();

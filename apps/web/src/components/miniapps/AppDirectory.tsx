@@ -312,6 +312,7 @@ export function AppDirectory({
           preview.pkg.version
         }
         {...preview}
+        capabilitiesByRelease={Object.fromEntries(installed.map(release => [release.id, release.package.capabilities]))}
         versions={Object.fromEntries(
           installed.map((release) => [release.id, release.package.version]),
         )}

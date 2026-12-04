@@ -21,19 +21,25 @@ const languages = [
 // An MP4 container alone also permits Opus, which the macOS file decoder does not accept here.
 const microphoneFormat = "audio/mp4;codecs=mp4a.40.2";
 
-type Run = (file: { name: string; data: string }, signal: AbortSignal, language: string) => Promise<LocalProcessingResult>;
+type Run = (file: { name: string; data: string }, signal: AbortSignal, language: string, model: string) => Promise<LocalProcessingResult>;
 type Recording = { recorder: MediaRecorder; stream: MediaStream; timer: number };
 const stopTracks = (stream: MediaStream) => stream.getTracks().forEach(track => track.stop());
 
-export function LocalFileToolsDialog({ tool, onClose, onUseText, app }: {
+export function LocalFileToolsDialog({ tool, initialModel, onClose, onUseText, app }: {
   tool: LocalFileTool;
+  initialModel?: string;
   onClose: () => void;
   onUseText?: (text: string) => void;
   app?: { name: string; run: Run; share: (result: LocalProcessingResult) => Promise<void> };
 }) {
   const config = localFileTools[tool];
   const models = useLocalModels();
-  const model = models.data?.find(item => item.id === tool);
+  const [selection, setSelection] = useState(initialModel);
+  const candidates = models.data?.filter(item => item.role === tool) ?? [];
+  const preferred = candidates.find(item => item.id === config.defaultModel && item.state === "installed")
+    ?? candidates.find(item => item.state === "installed");
+  const modelId = selection ?? preferred?.id ?? config.defaultModel;
+  const model = candidates.find(item => item.id === modelId);
   const [file, setFile] = useState<File>();
   const [language, setLanguage] = useState("");
   const [result, setResult] = useState<LocalProcessingResult>();
@@ -48,7 +54,7 @@ export function LocalFileToolsDialog({ tool, onClose, onUseText, app }: {
   const record = useRef<Recording | null>(null);
   const lifetime = useRef(0);
   const ready = model?.state === "installed" && model.runtime_ready;
-  const audio = tool === "whisper-small-int8";
+  const audio = tool === "transcription";
   const canRecord = audio && Boolean(navigator.mediaDevices?.getUserMedia) &&
     typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(microphoneFormat);
   const png = result?.png_base64 ? `data:image/png;base64,${result.png_base64}` : undefined;
@@ -132,6 +138,7 @@ export function LocalFileToolsDialog({ tool, onClose, onUseText, app }: {
       return;
     }
     const controller = new AbortController();
+    setSelection(modelId);
     active.current = controller;
     setBusy(true);
     setError("");
@@ -141,7 +148,7 @@ export function LocalFileToolsDialog({ tool, onClose, onUseText, app }: {
     try {
       const data = await readFileBase64(file, controller.signal);
       const attachment = { name: file.name, data };
-      const output = await (app ? app.run(attachment, controller.signal, language) : processLocalFile(tool, attachment, controller.signal, language));
+      const output = await (app ? app.run(attachment, controller.signal, language, modelId) : processLocalFile(modelId, attachment, controller.signal, language));
       if (!controller.signal.aborted) {
         setResult(output);
         setText(output.text ?? "");
@@ -188,7 +195,10 @@ export function LocalFileToolsDialog({ tool, onClose, onUseText, app }: {
         <Button variant="ghost" onClick={onClose}>Close</Button>
       </header>
       <p className="text-sm text-muted-foreground">{config.hint}</p>
-      {!ready ? <LocalModelControl id={tool} /> : <>
+      {audio && candidates.length > 1 && <FrontSelect label="Transcription model" value={modelId}
+        options={candidates.map(item => ({ value: item.id, label: item.name }))}
+        disabled={busy || recording || sharing} onValueChange={id => { setSelection(id); choose(file); }} />}
+      {!ready ? <LocalModelControl id={modelId} /> : <>
         <FileInput ref={input} aria-label={audio ? "Choose an audio file" : "Choose a file"} accept={config.accept}
           className="sr-only" tabIndex={-1} disabled={busy || recording}
           onChange={event => { choose(event.target.files?.[0]); event.target.value = ""; }} />

@@ -25,7 +25,7 @@ func (server *Server) processLocalFile(writer http.ResponseWriter, request *http
 	}
 	model := request.PathValue("model")
 	limit := int64(6 << 20)
-	if model == localmodels.WhisperSmallID {
+	if entry, err := localmodels.Lookup(model); err == nil && entry.Role == "transcription" {
 		limit = 22 << 20
 	}
 	request.Body = http.MaxBytesReader(writer, request.Body, limit)
@@ -67,12 +67,21 @@ func (server *Server) browserProcessing(writer http.ResponseWriter, request *htt
 	request.Body = http.MaxBytesReader(writer, request.Body, limit)
 	var input struct {
 		localProcessingInput
+		Model      string `json:"model,omitempty"`
 		Generation uint64 `json:"generation"`
 		Revision   uint64 `json:"revision"`
 	}
 	if decodeJSON(request, &input) != nil {
 		writeError(writer, http.StatusBadRequest, "validation", "Invalid local file request.")
 		return
+	}
+	if input.Model != "" && input.Model != model {
+		entry, err := localmodels.Lookup(input.Model)
+		if method != "speech.transcribe" || err != nil || entry.Role != "transcription" {
+			writeError(writer, http.StatusBadRequest, "validation", "Choose a model for this local tool.")
+			return
+		}
+		model = entry.ID
 	}
 	check := func() error {
 		return runtime.CheckHostReview(request.PathValue("copy"), input.Generation, input.Revision, method)

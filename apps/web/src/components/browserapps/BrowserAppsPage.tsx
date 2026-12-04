@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { TextLink } from "@/components/ui/text-link";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { installGrants } from "@/lib/mini-app-grants";
+import { AppModelRoles } from "./AppModelRoles";
 import { AppIcon } from "./AppIcon";
 import {
   appPath,
@@ -17,7 +19,7 @@ import {
   saveAppPreferences,
   rememberApp,
 } from "@/lib/browser-app-workspace";
-import { ArrowLeft, ChevronRight, Ellipsis, ExternalLink, MessageSquare, Pin, Plus, Search, Settings2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronRight, Ellipsis, ExternalLink, FolderOpen, LayoutGrid, MessageSquare, Pin, Plus, Search, Settings2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   browserApps,
@@ -39,6 +41,7 @@ import "./browser-apps.css";
 const capabilityLabels: Record<string, string> = {
   "chat.attach": "Add reference text to my Chat draft",
   "ai.generate": "Use Cove's selected AI model",
+  "web.readPage": "Read public webpages I approve",
   "files.open": "Read a text file I choose",
   "images.recognize": "Receive a local model’s answer about a PNG I choose",
   "images.generate": "Request a local image and use the PNG I approve",
@@ -58,6 +61,7 @@ export function BrowserAppsPage({
   const client = useQueryClient();
   const [settings, setSettings] = useState(false),
     [preview, setPreview] = useState<ImportPreview>(),
+    [cloudEnabled, setCloudEnabled] = useState(false),
     [target, setTarget] = useState(""),
     [name, setName] = useState(""),
     [grants, setGrants] = useState<string[]>([]),
@@ -80,6 +84,7 @@ export function BrowserAppsPage({
   }
   const [menuOpen, setMenuOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [pinnedOnly, setPinnedOnly] = useState(false);
   const [preferences, setPreferences] = useState(readAppPreferences);
   const archive = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null);
@@ -109,12 +114,14 @@ export function BrowserAppsPage({
     saveAppPreferences(next);
     setPreferences(next);
   }
-  const listed = [...(apps.data?.apps ?? [])]
-    .filter((app) =>
-      [app.name, app.manifest.name, app.manifest.description ?? ""].some(
-        (value) =>
-          value.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
-      ),
+  const installed = apps.data?.apps ?? [];
+  const pinnedCount = installed.filter(app => preferences.pinned.includes(app.id)).length;
+  const query = search.trim().toLocaleLowerCase();
+  const listed = installed
+    .filter(app => !pinnedOnly || preferences.pinned.includes(app.id))
+    .filter(app =>
+      [app.name, app.manifest.name, app.manifest.description, app.manifest.publisher]
+        .some(value => value?.toLocaleLowerCase().includes(query)),
     )
     .sort(
       (a, b) =>
@@ -131,6 +138,13 @@ export function BrowserAppsPage({
   const reload = async () => {
     await client.invalidateQueries({ queryKey: ["browser-apps"] });
   };
+  function chooseInstallTarget(preview: ImportPreview, copy?: BrowserApp) {
+    setTarget(copy?.id ?? "");
+    setGrants(installGrants(preview.manifest.capabilities, copy && {
+      declared: copy.manifest.capabilities, grants: copy.grants,
+    }));
+    setCloudEnabled(copy?.manifest.capabilities.includes("ai.generate") ? copy.cloudEnabled : preview.manifest.capabilities.includes("ai.generate"));
+  }
   async function importFiles(files: FileList | null, isFolder: boolean) {
     if (!files?.length) return;
     setBusy(true);
@@ -139,13 +153,8 @@ export function BrowserAppsPage({
       const preview = await browserApps.preview(files, isFolder);
       if (!onThisPage()) return;
       setPreview(preview);
-      setTarget(preview.matches[0]?.id ?? "");
+      chooseInstallTarget(preview, preview.matches[0]);
       setName(preview.manifest.name);
-      setGrants(
-        preview.matches[0]?.grants.filter((grant) =>
-          preview.manifest.capabilities.includes(grant),
-        ) ?? [],
-      );
     } catch (e) {
       if (onThisPage()) setError(String(e));
     } finally {
@@ -158,7 +167,7 @@ export function BrowserAppsPage({
     if (!preview) return;
     setBusy(true);
     try {
-      const app = await browserApps.install(preview.id, target, name, grants);
+      const app = await browserApps.install(preview.id, target, name, grants, grants.includes("ai.generate") && cloudEnabled);
       await reload();
       if (!onThisPage()) return;
       setPreview(undefined);
@@ -323,37 +332,70 @@ export function BrowserAppsPage({
         </>
       ) : (
         <>
-          <section className="browser-apps-library-header">
-            <div>
-              <h1>My apps</h1>
-              <p>Open a workspace, or use it beside your conversation.</p>
+          <section className="browser-apps-library-header" aria-labelledby="app-library-title">
+            <h1 id="app-library-title">My apps</h1>
+            <p>Open an app on its own or use it alongside Chat.</p>
+            <div className="browser-library-links">
+              <Button asChild size="sm" variant="secondary">
+                <TextLink href="https://www.hicove.io/apps" target="_blank" rel="noreferrer">
+                  Browse app catalog <ArrowUpRight aria-hidden="true" />
+                </TextLink>
+              </Button>
+              <TextLink href="https://www.hicove.io/build" target="_blank" rel="noreferrer">
+                Build an app <ArrowUpRight size={14} aria-hidden="true" />
+              </TextLink>
             </div>
-            <TextLink
-              href="https://www.hicove.io/build"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Build your first app ↗
-            </TextLink>
           </section>
-          {!!apps.data?.apps.length && (
-            <label className="browser-app-search">
-              <Search size={17} aria-hidden="true" />
-              <Input
-                type="search"
-                aria-label="Find an installed app"
-                placeholder="Find an app…"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <span>{apps.data.apps.length} installed</span>
-            </label>
-          )}
-          <section className="browser-app-grid" aria-label="Installed apps">
+          <section aria-labelledby="installed-apps-title" className="browser-library">
+            <div className="browser-library-toolbar">
+              <h2 id="installed-apps-title">Installed apps</h2>
+              {installed.length > 0 && (
+                <label className="browser-library-search">
+                  <Search size={16} aria-hidden="true" />
+                  <Input type="search" aria-label="Find an installed app" placeholder="Search apps or publishers"
+                    value={search} onChange={event => setSearch(event.target.value)} />
+                </label>
+              )}
+            </div>
+            {installed.length > 0 && (
+              <div className="browser-library-filters" role="group" aria-label="Filter installed apps">
+                <Button size="sm" variant="ghost" aria-pressed={!pinnedOnly} onClick={() => setPinnedOnly(false)}>
+                  <LayoutGrid aria-hidden="true" /> All apps <span>{installed.length}</span>
+                </Button>
+                <Button size="sm" variant="ghost" aria-pressed={pinnedOnly} onClick={() => setPinnedOnly(true)}>
+                  <Pin aria-hidden="true" /> Pinned <span>{pinnedCount}</span>
+                </Button>
+              </div>
+            )}
+            <div className="browser-app-grid">
             {listed.map((app) => (
               <article key={app.id} className="browser-app-card">
-                <div className="flex items-start justify-between gap-3">
+                <div className="browser-library-card-header">
                   <AppIcon app={app} />
+                  <div className="min-w-0 flex-1">
+                    <h3>
+                      <TextLink
+                        className="browser-app-open"
+                        href={appPath(app.id)}
+                        onClick={(event) => {
+                          if (
+                            event.button ||
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.shiftKey ||
+                            event.altKey
+                          )
+                            return;
+                          event.preventDefault();
+                          setCurrent(app);
+                          setSettings(!app.enabled);
+                        }}
+                      >
+                        {app.name}
+                      </TextLink>
+                    </h3>
+                    <span className="browser-library-publisher">{app.manifest.publisher}{!app.enabled && " · Disabled"}</span>
+                  </div>
                   <Button
                     variant="ghost"
                     size="icon-sm"
@@ -364,42 +406,19 @@ export function BrowserAppsPage({
                     <Pin />
                   </Button>
                 </div>
-                <TextLink
-                  className="browser-app-open"
-                  href={appPath(app.id)}
-                  onClick={(event) => {
-                    if (
-                      event.button ||
-                      event.metaKey ||
-                      event.ctrlKey ||
-                      event.shiftKey ||
-                      event.altKey
-                    )
-                      return;
-                    event.preventDefault();
-                    setCurrent(app);
-                    setSettings(false);
-                  }}
-                >
-                  <h2>{app.name}</h2>
-                </TextLink>
                 <p>
-                  {app.manifest.description ?? "Your personal app workspace."}
+                  {app.manifest.description}
                 </p>
-                <footer>
-                  <span>{app.enabled ? "On this Mac" : "Disabled"}</span>
-                  <span>{app.manifest.publisher}</span>
-                </footer>
-                <div className="mt-4 flex items-center gap-2">
+                <div className="browser-library-card-actions">
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => {
                       setCurrent(app);
-                      setSettings(false);
+                      setSettings(!app.enabled);
                     }}
                   >
-                    Open
+                    {app.enabled ? "Open" : "Manage"}
                   </Button>
                   <Button
                     size="sm"
@@ -412,6 +431,7 @@ export function BrowserAppsPage({
                   <Button
                     size="icon-sm"
                     variant="ghost"
+                    className="ml-auto"
                     aria-label={"Open " + app.name + " in new tab"}
                     onClick={() =>
                       void browserApps
@@ -424,16 +444,24 @@ export function BrowserAppsPage({
                 </div>
               </article>
             ))}
-            {search && !listed.length && <p role="status">No matching apps.</p>}
-            {!apps.data?.apps.length && (
-              <div className="browser-app-empty">
-                <h2>Your first app starts with an idea.</h2>
-                <p>
-                  Ask your coding assistant to build it, then choose its folder
-                  or .coveapp file. You will review it before installing.
-                </p>
-                <Button onClick={() => folder.current?.click()}>
-                  Choose app folder
+            </div>
+            {!installed.length && (
+              <div className="browser-library-empty">
+                <FolderOpen aria-hidden="true" />
+                <h3>No installed apps yet</h3>
+                <p>Choose a .coveapp file to review its permissions and add it to this Mac.</p>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => archive.current?.click()}>
+                  Choose .coveapp file
+                </Button>
+              </div>
+            )}
+            {!!installed.length && !listed.length && (
+              <div className="browser-library-empty">
+                {query ? <Search aria-hidden="true" /> : <Pin aria-hidden="true" />}
+                <h3 role="status">{query ? "No matching apps" : "No pinned apps yet"}</h3>
+                <p>{query ? "Try another app name or publisher." : "Pin an app from All apps to find it here."}</p>
+                <Button size="sm" variant="outline" onClick={() => query ? setSearch("") : setPinnedOnly(false)}>
+                  {query ? "Clear search" : "Show all apps"}
                 </Button>
               </div>
             )}
@@ -468,16 +496,7 @@ export function BrowserAppsPage({
               <FrontSelect
                 label="Where to install"
                 value={target}
-                onValueChange={(next) => {
-                  setTarget(next);
-                  setGrants(
-                    preview.matches
-                      .find((row) => row.id === next)
-                      ?.grants.filter((grant) =>
-                        preview.manifest.capabilities.includes(grant),
-                      ) ?? [],
-                  );
-                }}
+                onValueChange={next => chooseInstallTarget(preview, preview.matches.find(copy => copy.id === next))}
                 options={[
                   ...preview.matches.map(row => ({ value: row.id, label: `Update ${row.name}: ${row.manifest.version} → ${preview.manifest.version}` })),
                   { value: "", label: "Create another copy" },
@@ -496,8 +515,7 @@ export function BrowserAppsPage({
             )}
             <h3>Optional access</h3>
             <p>
-              App storage is private to this copy. External AI stays off until
-              enabled in settings.
+              Review the access this copy can use. You can change these choices in App settings.
             </p>
             {preview.manifest.capabilities.map((grant) => (
               <label key={grant} className="browser-grant">
@@ -514,6 +532,12 @@ export function BrowserAppsPage({
                 {capabilityLabels[grant] ?? grant}
               </label>
             ))}
+            {grants.includes("ai.generate") && (
+              <label className="browser-grant">
+                <Checkbox checked={cloudEnabled} onCheckedChange={state => setCloudEnabled(state === true)} />
+                Allow external AI after reviewing each prompt
+              </label>
+            )}
             <div className="flex justify-end gap-2">
               <Button
                 variant="ghost"
@@ -640,11 +664,11 @@ function AppSettings({
               setValue({ ...value, providerId: next, modelId: "" })
             }
             options={[
-              { value: "", label: "Choose a provider" },
+              { value: "", label: "Follow Chat (first active model)" },
               ...(profiles.data ?? []).map(profile => ({ value: profile.id, label: `${profile.name} · ${profile.endpoint}` })),
             ]}
           />
-          <FrontSelect
+          {value.providerId && <FrontSelect
             label="Model"
             value={value.modelId ?? ""}
             onValueChange={(next) => setValue({ ...value, modelId: next })}
@@ -652,7 +676,7 @@ function AppSettings({
               { value: "", label: "Choose a model" },
               ...(models.data?.models ?? []).map(model => ({ value: model, label: model })),
             ]}
-          />
+          />}
           <label className="browser-grant">
             <Checkbox
               checked={value.cloudEnabled}
@@ -663,6 +687,10 @@ function AppSettings({
             Allow external/compatible AI after reviewing each prompt
           </label>
         </>
+      )}
+      {(value.grants.includes("ai.generate") || value.grants.includes("speech.speak")) && (
+        <AppModelRoles app={value} providers={profiles.data ?? []}
+          change={modelRoles => setValue({...value, modelRoles})} />
       )}
       <Button disabled={busy} onClick={() => save(value)}>
         Save settings

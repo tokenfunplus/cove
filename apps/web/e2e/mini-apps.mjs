@@ -43,11 +43,11 @@ export async function runMiniAppsAcceptance({ packageFixtures, installPackageFix
     assert.equal(
       await evaluate(
         "document.querySelectorAll(" +
-          JSON.stringify(selector + "[aria-checked=true]") +
+          JSON.stringify(selector + "[aria-checked=false]") +
           ").length",
       ),
       0,
-      "A new copy starts with all access off",
+      "A new copy starts with all requested access selected",
     );
     const disclosure =
       "Array.from(document.querySelectorAll(" +
@@ -62,7 +62,7 @@ export async function runMiniAppsAcceptance({ packageFixtures, installPackageFix
     await evaluate(
       "document.querySelectorAll(" +
         JSON.stringify(selector) +
-        ").forEach(element=>{const title=document.getElementById(element.getAttribute('aria-labelledby'))?.textContent;if(title!=='Allow cloud models')element.click();})",
+        ").forEach(element=>{const title=document.getElementById(element.getAttribute('aria-labelledby'))?.textContent;if(title==='Allow cloud models')element.click();})",
     );
     assert.equal(
       await evaluate(
@@ -71,7 +71,7 @@ export async function runMiniAppsAcceptance({ packageFixtures, installPackageFix
           ")).find(element=>document.getElementById(element.getAttribute('aria-labelledby'))?.textContent==='Allow cloud models').getAttribute('aria-checked') === 'true'",
       ),
       false,
-      "Allowing declared capabilities does not implicitly opt into cloud models",
+      "Cloud access can be cleared independently",
     );
   };
   const rowCount = () =>

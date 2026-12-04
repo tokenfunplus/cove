@@ -2,7 +2,7 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
-  const interactive = new Set(["ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.transcribe", "images.recognize", "images.generate", "images.extractText", "images.removeBackground"]);
+  const interactive = new Set(["web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.transcribe", "images.recognize", "images.generate", "images.extractText", "images.removeBackground"]);
   const hostTools = new Set([...interactive, "ui.toast", "speech.stop"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -27,6 +27,10 @@
   });
   addEventListener("pageshow", event => { if (event.persisted) announce(); });
   function rpc(method, params = {}) {
+    if ((method === "ai.generate" || method === "speech.read") && params?.role !== undefined && !hostContext.modelRoles?.includes(params.role))
+      return Promise.reject(new Error("Unknown model role. Review the roles in App settings."));
+    if (method === "web.readPage" && !hostContext.methods?.includes(method))
+      return Promise.reject(new Error("Open this App in a Cove host with webpage reading."));
     if (method.startsWith("images.") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with local image tools."));
     if ((method === "speech.read" || method === "speech.transcribe") && !hostContext.methods?.includes(method))
@@ -67,7 +71,7 @@
   });
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.5.0",
+    sdkVersion: "1.7.0",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -82,6 +86,7 @@
       confirm: options => rpc("ui.confirm", options),
       toast: message => rpc("ui.toast", {message}),
     }),
+    web: Object.freeze({readPage: options => rpc("web.readPage", options)}),
     files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
     images: Object.freeze({
       recognize: options => rpc("images.recognize", options),
@@ -96,7 +101,7 @@
       transaction: statements => rpc("sql.transaction", { statements }),
       migrate: steps => rpc("sql.migrate", { steps }),
     }),
-    ai: Object.freeze({ generate: prompt => rpc("ai.generate", { prompt }), cancel: () => rpc("ai.cancel") }),
+    ai: Object.freeze({ generate: (prompt, options) => rpc("ai.generate", { prompt, ...(options?.role !== undefined && {role: options.role}) }), cancel: () => rpc("ai.cancel") }),
     chat: Object.freeze({ addToDraft: text => rpc("chat.addToDraft", { text }) }),
     actions: Object.freeze({register(name,handler) {if (typeof name!=="string"||typeof handler!=="function"||actions.has(name)) throw new Error("Register each action once with a function");actions.set(name,handler);send({type:"registered",names:[...actions.keys()]});}}),
   };

@@ -34,6 +34,7 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 	mux.Handle("POST /api/browser-apps/import", middleware(http.HandlerFunc(s.browserImport)))
 	mux.Handle("POST /api/browser-apps/install", middleware(http.HandlerFunc(s.browserInstall)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/context", middleware(http.HandlerFunc(s.browserContext)))
+	mux.Handle("POST /api/browser-apps/instances/{copy}/web/read", middleware(http.HandlerFunc(s.browserReadWebpage)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/images/{operation}", middleware(http.HandlerFunc(s.browserImage)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/local-processing/{operation}", middleware(http.HandlerFunc(s.browserProcessing)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/speech", middleware(http.HandlerFunc(s.browserSpeech)))
@@ -167,6 +168,7 @@ func (s *Server) browserInstall(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Preview, Target, Name string
 		Grants                []string
+		Cloud                 *bool
 	}
 	if !appInput(w, r, &in) {
 		return
@@ -176,7 +178,7 @@ func (s *Server) browserInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, _ := localsecurity.SessionFromRequest(r)
-	value, err := s.browserAppsRuntime.Install(r.Context(), session.ID, in.Preview, in.Target, in.Name, in.Grants)
+	value, err := s.browserAppsRuntime.Install(r.Context(), session.ID, in.Preview, in.Target, in.Name, in.Grants, in.Cloud)
 	browserReply(w, value, err)
 }
 func (s *Server) browserCopy(w http.ResponseWriter, r *http.Request) {
@@ -237,6 +239,7 @@ func (s *Server) browserCopy(w http.ResponseWriter, r *http.Request) {
 		Grants          []string
 		Cloud           bool
 		Provider, Model string
+		ModelRoles      []persistence.BrowserModelRole
 	}
 	if !appInput(w, r, &in) {
 		return
@@ -251,7 +254,7 @@ func (s *Server) browserCopy(w http.ResponseWriter, r *http.Request) {
 		browserReply(w, value, err)
 		return
 	}
-	value, err := srt.Configure(id, in.Revision, in.Name, in.Enabled, in.Grants, in.Cloud, in.Provider, in.Model)
+	value, err := srt.Configure(id, in.Revision, in.Name, in.Enabled, in.Grants, in.Cloud, in.Provider, in.Model, in.ModelRoles)
 	browserReply(w, value, err)
 }
 func (s *Server) browserRPC(w http.ResponseWriter, r *http.Request) {

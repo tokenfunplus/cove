@@ -27,17 +27,19 @@ const Gemma3ID = "gemma3-1b-chat"
 const RuntimeVersion = "b12606"
 
 type Model struct {
-	Projector *persistence.BundleArtifact `json:"projector,omitempty"`
-	ID        string                      `json:"id"`
-	Name      string                      `json:"name"`
-	Role      string                      `json:"role"`
-	Revision  string                      `json:"revision"`
-	SHA256    string                      `json:"sha256"`
-	Bytes     int64                       `json:"bytes"`
-	URL       string                      `json:"source_url"`
-	Filename  string                      `json:"filename"`
+	SpriteSize int                         `json:"sprite_size,omitempty"`
+	Projector  *persistence.BundleArtifact `json:"projector,omitempty"`
+	ID         string                      `json:"id"`
+	Name       string                      `json:"name"`
+	Role       string                      `json:"role"`
+	Revision   string                      `json:"revision"`
+	SHA256     string                      `json:"sha256"`
+	Bytes      int64                       `json:"bytes"`
+	URL        string                      `json:"source_url"`
+	Filename   string                      `json:"filename"`
 
-	processing []processingAsset
+	processing          []processingAsset
+	transcriptionEngine string
 }
 
 var Registry = []Model{
@@ -48,7 +50,7 @@ var Registry = []Model{
 	{ID: Qwen15BID, Name: "Qwen2.5 1.5B Instruct", Role: "chat", Revision: "91cad51170dc346986eccefdc2dd33a9da36ead9", SHA256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", Bytes: 1117320736, Filename: "qwen2.5-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf"},
 	{ID: QwenCoder15BID, Name: "Qwen2.5 Coder 1.5B Instruct", Role: "chat", Revision: "f86cb2c1fa58255f8052cc32aeede1b7482d4361", SHA256: "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046", Bytes: 1117320768, Filename: "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c1fa58255f8052cc32aeede1b7482d4361/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"},
 	{ID: Gemma3ID, Name: "Gemma 3 1B IT", Role: "chat", Revision: "116f76234503685a98f572982177b11d44ec8ff1", SHA256: "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d", Bytes: 806058496, Filename: "google_gemma-3-1b-it-Q4_K_M.gguf", URL: "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/116f76234503685a98f572982177b11d44ec8ff1/google_gemma-3-1b-it-Q4_K_M.gguf"},
-	smolVLM, internVL, sdTurbo, dreamShaper, whisperSmall, paddleOCR, biRefNet,
+	smolVLM, internVL, sdTurbo, dreamShaper, miniPixel, ubaNova, pixel32, whisperSmall, whisperTiny, whisperBase, whisperMedium, senseVoice, paddleOCR, biRefNet,
 }
 
 func IsChatModel(id string) bool {
@@ -72,6 +74,7 @@ type download struct {
 type Manager struct {
 	bundles              persistence.ModelBundles
 	imageExecutable      string
+	pixelExecutable      string
 	processingExecutable string
 	files                persistence.ModelFiles
 	executable           string
@@ -116,7 +119,7 @@ func New(root, executable string) *Manager {
 	if speechDirectory == "" {
 		speechDirectory = filepath.Join(filepath.Dir(executable), "..", "speech")
 	}
-	manager.processingExecutable = filepath.Join(speechDirectory, "cove-processing-worker")
+	manager.SetProcessingRuntime(speechDirectory)
 	manager.embeddingTimeout = 2 * time.Minute
 	go manager.reapIdle()
 	return manager
@@ -131,6 +134,7 @@ func DefaultRuntime(executable string) string {
 
 // SetProcessingRuntime uses the same signed directory as the speech worker.
 func (manager *Manager) SetProcessingRuntime(directory string) {
+	manager.pixelExecutable = filepath.Join(directory, "cove-pixel-worker")
 	manager.processingExecutable = filepath.Join(directory, "cove-processing-worker")
 }
 
@@ -148,8 +152,15 @@ func executableReady(path string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0
 }
 func (manager *Manager) runtimeFor(m Model) (bool, string) {
+	if m.SpriteSize > 0 {
+		return platformSupported() && executableReady(manager.pixelExecutable), "Cove pixel worker 1"
+	}
 	if len(m.processing) > 0 {
-		return platformSupported() && executableReady(manager.processingExecutable), "ONNX Runtime 1.28.2"
+		version := "ONNX Runtime 1.28.2"
+		if m.transcriptionEngine == "whisper.cpp" {
+			version = "whisper.cpp 1.9.6"
+		}
+		return platformSupported() && executableReady(manager.processingExecutable), version
 	}
 	if m.Role == "text_to_image" {
 		return imagePlatformSupported() && executableReady(manager.imageExecutable), imageRuntimeVersion

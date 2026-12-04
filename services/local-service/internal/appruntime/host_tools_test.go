@@ -16,7 +16,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 	defer store.Close()
 	service := New(store, nil, nil, nil)
 	ctx := context.Background()
-	caps := []string{"files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.transcribe", "images.extractText", "images.removeBackground"}
+	caps := []string{"web.readPage", "files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.transcribe", "images.extractText", "images.removeBackground"}
 	raw, _ := json.Marshal(Manifest{Format: Format, Publisher: "personal", App: "tools", Name: "Tools", Version: "1.0.0", Entry: "index.html", Capabilities: caps})
 	pkg, err := FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<!doctype html><title>Tools</title>")})
 	if err != nil {
@@ -28,7 +28,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		copy, err := service.Install(ctx, "owner", preview.ID, "", "Tools", grants)
+		copy, err := service.Install(ctx, "owner", preview.ID, "", "Tools", grants, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +49,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 			t.Fatalf("stale generation admitted for %s", method)
 		}
 	}
-	reviews := map[string]string{"images.generate": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
+	reviews := map[string]string{"web.readPage": "web.readPage", "images.generate": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
 		"speech.transcribe": "speech.transcribe", "images.extractText": "images.extractText", "images.removeBackground": "images.removeBackground"}
 	for reviewed, grant := range reviews {
 		copy := install([]string{grant})
@@ -59,7 +59,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 				t.Fatalf("grant %s admitted %s: %v", grant, tool, err)
 			}
 		}
-		updated, err := service.Configure(copy.ID, copy.Revision, copy.Name, true, []string{grant}, false, "", "")
+		updated, err := service.Configure(copy.ID, copy.Revision, copy.Name, true, []string{grant}, false, "", "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +67,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 			t.Fatal("accepted stale settings")
 		}
 	}
-	disabled, err := service.Configure(allowed.ID, allowed.Revision, allowed.Name, false, caps, false, "", "")
+	disabled, err := service.Configure(allowed.ID, allowed.Revision, allowed.Name, false, caps, false, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

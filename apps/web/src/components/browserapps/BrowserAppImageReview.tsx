@@ -2,6 +2,7 @@ import { FilePicker } from "@/components/ui/file-input";
 import { useEffect, useRef, useState } from "react";
 import type { LocalModelStatus } from "@cove/api-contract";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { getSettings } from "@/api/settings";
 import { getLocalModels } from "@/api/local-models";
 import { Button } from "@/components/ui/button";
 import { FrontSelect } from "@/components/ui/front-select";
@@ -25,12 +26,16 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
   const running = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     const controller = new AbortController();
-    getLocalModels(controller.signal).then(list => {
+    Promise.all([
+      getLocalModels(controller.signal),
+      recognize ? getSettings().then(settings => settings.active_model_set[0]).catch(() => undefined) : undefined,
+    ]).then(([list, chat]) => {
       if (controller.signal.aborted) return;
       const ready = list.filter(row => row.runtime_ready && row.state === "installed" &&
         (recognize ? row.role === "chat" && row.projector : row.role === "text_to_image"));
       setModels(ready);
-      setModel(ready[0]?.id ?? "");
+      const preferred = chat?.provider_id === "cove-local" && ready.find(row => row.id === chat.model_id);
+      setModel((preferred || ready[0])?.id ?? "");
     }).catch(cause => {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load local models.");
     });
@@ -49,7 +54,8 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
         value = await browserApps.recognizeImage(app, model, request.prompt, png, controller.signal);
       } else {
         const {png_base64} = await browserApps.generateImage(app, model, request.prompt, controller.signal);
-        value = {mimeType: "image/png", dataUrl: "data:image/png;base64," + png_base64, width: 512, height: 512};
+        const size = models?.find(row => row.id === model)?.sprite_size ?? 512;
+        value = {mimeType: "image/png", dataUrl: "data:image/png;base64," + png_base64, width: size, height: size};
       }
       if (!controller.signal.aborted) setResult(value);
     } catch (cause) {
@@ -92,7 +98,7 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
       </Button>
       {busy && <p role="status">{recognize ? "Recognizing the image on this Mac…" : "Generating the image on this Mac…"}</p>}
       {result && ("text" in result ? <p className="whitespace-pre-wrap rounded-lg bg-muted p-3">{result.text}</p>
-        : <img src={result.dataUrl} alt={request.prompt} width={512} height={512} className="h-auto max-h-72 max-w-full rounded-lg object-contain" />)}
+        : <img src={result.dataUrl} alt={request.prompt} width={result.width} height={result.height} className={`h-auto max-h-72 max-w-full rounded-lg object-contain ${result.width < 512 ? "w-72 [image-rendering:pixelated]" : ""}`} />)}
       {result && <Button onClick={() => onShare(result)}>{recognize ? "Share answer" : "Use this image"}</Button>}
     </>}
   </div>;

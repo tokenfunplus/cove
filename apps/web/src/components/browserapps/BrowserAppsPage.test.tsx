@@ -29,27 +29,52 @@ afterEach(() => {
 });
 beforeEach(() => window.history.replaceState(null, "", "/apps"));
 
-test("App icon preserves literal percent signs and Unicode path segments", async () => {
-  const app: BrowserApp = {
-    id: "11111111-1111-4111-8111-111111111111",
+const escapedApp: BrowserApp = {
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Escaped App",
+  releaseId: "release",
+  generation: 1,
+  revision: 1,
+  enabled: true,
+  grants: [],
+  cloudEnabled: false,
+  manifest: {
+    format: "cove.browser-app/1",
+    publisher: "test",
+    app: "escaped",
     name: "Escaped App",
-    releaseId: "release",
-    generation: 1,
-    revision: 1,
-    enabled: true,
-    grants: [],
-    cloudEnabled: false,
-    manifest: {
-      format: "cove.browser-app/1",
-      publisher: "test",
-      app: "escaped",
-      name: "Escaped App",
-      version: "1.0.0",
-      entry: "index.html",
-      capabilities: [],
-      icon: "icons/\u30ab\u30fc\u30c9%20.svg",
-    },
-  };
+    version: "1.0.0",
+    entry: "index.html",
+    capabilities: [],
+    icon: "icons/\u30ab\u30fc\u30c9%20.svg",
+  },
+};
+
+test("The library searches publishers within the pinned view and recovers from empty results", async () => {
+  const other = { ...escapedApp, id: "22222222-2222-4222-8222-222222222222", name: "Ledger" };
+  vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps: [escapedApp, other] });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+      <BrowserAppsPage attach={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Pin Ledger" }));
+  fireEvent.click(screen.getByRole("button", { name: "Pinned 1" }));
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, { target: { value: "  TEST  " } });
+  expect(screen.getByRole("heading", { name: "Ledger" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Escaped App" })).toBeNull();
+  fireEvent.change(search, { target: { value: "missing" } });
+  expect(screen.getByRole("status").textContent).toBe("No matching apps");
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  fireEvent.click(screen.getByRole("button", { name: "Pin Ledger" }));
+  expect(screen.getByRole("status").textContent).toBe("No pinned apps yet");
+  fireEvent.click(screen.getByRole("button", { name: "Show all apps" }));
+  expect(screen.getByRole("heading", { name: "Escaped App" })).toBeTruthy();
+});
+
+test("App icon preserves literal percent signs and Unicode path segments", async () => {
+  const app = escapedApp;
   vi.spyOn(browserApps, "list").mockResolvedValue({
     enabled: true,
     apps: [app],

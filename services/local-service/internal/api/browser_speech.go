@@ -14,7 +14,7 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	rt := s.browserAppsRuntime
 	host, ok := s.chat.(interface {
-		StartBrowserAppSpeech(context.Context, string, string, string, float64) (speech.JobStatus, error)
+		StartBrowserAppSpeech(context.Context, string, string, string, float64, string, string) (speech.JobStatus, error)
 		FinishBrowserAppSpeech(context.Context, string, string, string) ([]byte, error)
 	})
 	session, signedIn := localsecurity.SessionFromRequest(r)
@@ -26,6 +26,7 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		Generation uint64  `json:"generation"`
 		Revision   uint64  `json:"revision"`
 		Text       string  `json:"text"`
+		Role       string  `json:"role,omitempty"`
 		Rate       float64 `json:"rate"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
@@ -33,17 +34,24 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, copyID := r.Context(), r.PathValue("copy")
-	check := func() error {
-		return rt.CheckHostReview(copyID, input.Generation, input.Revision, "speech.read")
-	}
 	rt.Store.Changes.Lock()
-	err := check()
+	app, err := rt.ReviewedHostApp(copyID, input.Generation, input.Revision, "speech.read")
 	if err != nil {
 		rt.Store.Changes.Unlock()
 		browserReply(w, nil, err)
 		return
 	}
-	job, err := host.StartBrowserAppSpeech(ctx, copyID, session.ID, input.Text, input.Rate)
+	modelID, voiceID := speech.JapaneseModelID, ""
+	if input.Role != "" {
+		role, err := app.ModelRole(input.Role)
+		if err != nil {
+			rt.Store.Changes.Unlock()
+			browserReply(w, nil, err)
+			return
+		}
+		modelID, voiceID = role.SpeechModelID, role.VoiceID
+	}
+	job, err := host.StartBrowserAppSpeech(ctx, copyID, session.ID, input.Text, input.Rate, modelID, voiceID)
 	rt.Store.Changes.Unlock()
 	if err != nil {
 		writeSpeechError(w, err)
@@ -54,7 +62,7 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		writeSpeechError(w, err)
 		return
 	}
-	if err = check(); err != nil {
+	if err = rt.CheckHostReview(copyID, input.Generation, input.Revision, "speech.read"); err != nil {
 		browserReply(w, nil, err)
 		return
 	}

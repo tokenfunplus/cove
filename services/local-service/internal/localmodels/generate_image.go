@@ -23,7 +23,7 @@ func (manager *Manager) GenerateImage(ctx context.Context, id, prompt string) ([
 		return nil, errors.New("Enter an image description of up to 1,000 characters.")
 	}
 	if ready, _ := manager.runtimeFor(model); !ready {
-		return nil, errors.New("Local image generation requires Cove's image runtime on macOS 15 or later.")
+		return nil, errors.New("The required local image runtime is unavailable on this Mac.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -33,14 +33,23 @@ func (manager *Manager) GenerateImage(ctx context.Context, id, prompt string) ([
 		return nil, err
 	}
 	defer manager.release()
-	path, err := manager.files.Verify(ctx, id, model.SHA256, model.Bytes)
+	executable, size := manager.imageExecutable, 512
+	var path string
+	if model.SpriteSize > 0 {
+		executable, size = manager.pixelExecutable, model.SpriteSize
+		bundle := model.processingBundle()
+		err = manager.bundles.Verify(ctx, bundle)
+		path = manager.bundles.Path(bundle)
+	} else {
+		path, err = manager.files.Verify(ctx, id, model.SHA256, model.Bytes)
+	}
 	if err != nil {
 		return nil, err
 	}
 	for workerID := range manager.workers {
 		manager.stopWorker(workerID)
 	}
-	cmd := exec.CommandContext(ctx, manager.imageExecutable, path, model.ID)
+	cmd := exec.CommandContext(ctx, executable, path, model.ID)
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
 	cmd.Stdin = strings.NewReader(prompt)
 	pipe, err := cmd.StdoutPipe()
@@ -63,7 +72,7 @@ func (manager *Manager) GenerateImage(ctx context.Context, id, prompt string) ([
 		return nil, errors.New("Image generation failed. Check available memory and try again.")
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || config.Width != 512 || config.Height != 512 {
+	if err != nil || config.Width != size || config.Height != size {
 		return nil, errors.New("The local model returned an invalid image.")
 	}
 	if _, err = png.Decode(bytes.NewReader(data)); err != nil {

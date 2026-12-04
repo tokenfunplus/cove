@@ -10,7 +10,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
 )
 
-func (service *Service) StartBrowserAppSpeech(ctx context.Context, copyID, session, text string, rate float64) (speech.JobStatus, error) {
+func (service *Service) StartBrowserAppSpeech(ctx context.Context, copyID, session, text string, rate float64, modelID, voiceID string) (speech.JobStatus, error) {
 	if service.speech == nil {
 		return speech.JobStatus{}, errors.New("Local speech is unavailable.")
 	}
@@ -22,7 +22,7 @@ func (service *Service) StartBrowserAppSpeech(ctx context.Context, copyID, sessi
 	}
 	reading := browserAppReading(copyID)
 	return service.speech.Start(ctx, reading+"/"+session, speech.Request{
-		Text: text, ModelID: speech.JapaneseModelID, ConversationID: reading,
+		Text: text, ModelID: modelID, VoiceID: voiceID, ConversationID: reading,
 		RenderedText: true, PreserveOtherReadings: true, SpeedMultiplier: rate,
 	})
 }

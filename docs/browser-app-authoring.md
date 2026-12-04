@@ -305,7 +305,7 @@ do not provide the Mac model runtime. Use an installed copy to test inference.
 | SDK call | What the user reviews | Result |
 | --- | --- | --- |
 | `cove.images.recognize({prompt})` | A local vision model, a PNG they choose (up to 4 MiB), and the answer | `{text}` after **Share answer**, or `null` on cancel |
-| `cove.images.generate({prompt})` | A local text-to-image model and its preview | `{mimeType:"image/png", dataUrl, width:512, height:512}` after **Use this image**, or `null` on cancel |
+| `cove.images.generate({prompt})` | A local text-to-image model and its preview | `{mimeType:"image/png", dataUrl, width, height}` with native PNG dimensions after **Use this image**, or `null` on cancel |
 
 Both calls take one text prompt of up to 1,000 Unicode characters. The host
 opens Discover when the user asks to install a compatible model. Installation
@@ -585,3 +585,53 @@ Use local assets and semantic HTML; no mandatory React or CSS framework. Test at
 view. Validate the package and include screenshots of these surfaces when
 handing the App to its user. The starter's `agent.md` and `inline.html` are working
 examples; an inline view must remain useful without live data.
+
+### Model roles for multiple speakers
+
+In App settings, select **Add role** for each speaker, set a unique lowercase
+role ID, then choose its language model, local speech model and voice. Save the
+settings before using the roles. Role IDs start with a letter and may contain
+lowercase letters, digits and hyphens. Users can reuse a model across roles.
+A role with the default language model follows the copy's usual target. A role
+with the default speech model uses Cove's speech preferences for the passage.
+
+Installed SDK 1.6 hosts publish the configured IDs in
+`cove.ui.getContext().modelRoles`. Only the IDs are exposed to the App.
+After declaring and obtaining `ai.generate` and `speech.speak`, an App can
+address the same role for both steps of a turn:
+
+```js
+await cove.ready;
+const roles = cove.ui.getContext().modelRoles ?? [];
+if (roles.includes("pro")) {
+  const argument = await cove.ai.generate("Give your opening argument.", {role: "pro"});
+  await cove.speech.read({text: argument, role: "pro"});
+}
+```
+
+Run each speaker's generation in sequence. An accepted reading can still be
+preparing or playing. Use the playback context to wait for it to finish before
+starting the next reading. An unknown role fails the request. Omitting the role
+preserves the existing AI target and the Supertonic 3 Japanese reading contract.
+
+### Read a public webpage
+
+Installed Apps can declare the optional `web.readPage` capability to read a known
+public HTTP or HTTPS URL from a page or panel. SDK 1.7 adds this method. Check
+availability before offering it. Cove shows the full destination and asks the
+user to **Read and share** before fetching it.
+
+```js
+await cove.ready;
+if (cove.supports?.("web.readPage")) {
+  const page = await cove.web.readPage({url: articleUrl});
+  if (page) article.textContent = page.text;
+}
+```
+
+The result contains `title`, `url` (the final address after redirects), and
+`text` (extracted plain text). Cancel returns `null`. Handle rejected promises
+for unavailable or revoked access. The request uses the same public webpage
+reader as Chat, with a 15-second fetch timeout, up to three redirects, a 4 MiB
+download limit, and a 60,000-character text limit. It supports static HTML and
+plain text. The website receives a credential-free request from the Mac.

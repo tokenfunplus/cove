@@ -45,7 +45,7 @@ test("closed frames cancel dialogs and inline snapshots cannot invoke host tools
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   const inline=render(<BrowserAppFrame app={app} attach={vi.fn()} surface="inline" />);
   const before=authorize.mock.calls.length;
-  for(const method of ["ui.confirm","ui.toast","files.open","files.save","speech.speak","speech.stop","images.generate","images.recognize"]) {
+  for(const method of ["web.readPage","ui.confirm","ui.toast","files.open","files.save","speech.speak","speech.stop","images.generate","images.recognize"]) {
     const reply=request(inline,method);
     await waitFor(()=>expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:method,error:expect.stringContaining("read-only")}),window.location.origin));
   }
@@ -80,7 +80,7 @@ test("managed reading requires approval and stops pending synthesis from the App
   const close = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("AudioContext", class { resume = resume; close = close; });
   let synthesis: AbortSignal | undefined;
-  const load = vi.spyOn(browserApps, "readJapanese").mockImplementation((_app, _text, _rate, signal) => {
+  const load = vi.spyOn(browserApps, "readSpeech").mockImplementation((_app, _text, _rate, signal) => {
     synthesis = signal;
     return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
   });
@@ -91,7 +91,7 @@ test("managed reading requires approval and stops pending synthesis from the App
   fireEvent.click(start);
   expect(resume).toHaveBeenCalledOnce();
   await waitFor(() => expect(response).toHaveBeenCalledWith(expect.objectContaining({value:{accepted:true}}), window.location.origin));
-  expect(load).toHaveBeenCalledWith(app, "\u6771\u4eac", 0.8, expect.any(AbortSignal));
+  expect(load).toHaveBeenCalledWith(app, "\u6771\u4eac", 0.8, expect.any(AbortSignal), undefined);
   expect(response).toHaveBeenCalledWith(expect.objectContaining({type:"host-context", value:{speechPlayback:"preparing"}}), window.location.origin);
   expect(view.queryByRole("button", {name:"Stop reading"})).toBeNull();
   request(view, "speech.stop");
@@ -311,13 +311,13 @@ const readyModels = [
   {id: "text", name: "Text only", role: "chat"},
 ].map(model => ({...model, state: "installed", runtime_ready: true})) as LocalModelStatus[];
 
-async function openImageReviewFromAction(method: "images.generate" | "images.recognize") {
+async function openImageReviewFromAction(method: "images.generate" | "images.recognize", installed = readyModels) {
   vi.useFakeTimers();
   const action = {name: "illustrate", description: "Illustrate a note", inputSchema: {type: "object", properties: {}}} as const;
   const copy = {...imageApp, manifest: {...imageApp.manifest, actions: [action]}};
   const validate = vi.spyOn(browserApps, "action").mockResolvedValue({});
   vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
-  vi.spyOn(models, "getLocalModels").mockResolvedValue(readyModels);
+  vi.spyOn(models, "getLocalModels").mockResolvedValue(installed);
   const view = render(<BrowserAppFrame app={copy} actions attach={vi.fn()} />);
   const frame = view.container.querySelector("iframe")!.contentWindow!;
   const sent = vi.spyOn(frame, "postMessage");
@@ -338,12 +338,12 @@ async function openImageReviewFromAction(method: "images.generate" | "images.rec
   return {view, emit, sent, validate, invokeId: invoke.id};
 }
 
-test("an action can finish after sharing an image past its ordinary deadline", async () => {
+test.each([undefined, 16, 32])("an action shares the native image size (%s) past its ordinary deadline", async sprite_size => {
   vi.spyOn(browserApps, "generateImage").mockResolvedValue({png_base64: "test"});
-  const {view, emit, sent, validate, invokeId} = await openImageReviewFromAction("images.generate");
+  const {view, emit, sent, validate, invokeId} = await openImageReviewFromAction("images.generate", readyModels.map(model => ({...model, sprite_size})));
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Generate preview"})); });
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Use this image"})); });
-  expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: expect.objectContaining({width: 512})}), expect.anything());
+  expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: expect.objectContaining({width: sprite_size ?? 512, height: sprite_size ?? 512})}), expect.anything());
   await emit({type: "action-result", id: invokeId, value: {text: "Illustration saved"}});
   expect(validate).toHaveBeenCalledWith(expect.anything(), "illustrate", {result: {text: "Illustration saved"}});
 });
@@ -418,4 +418,28 @@ test("closing a review aborts inference and ignores a late result", async () => 
   expect(generate.mock.calls[0]![3].aborted).toBe(true);
   await act(async () => finish({png_base64: "late"}));
   expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({value: expect.objectContaining({dataUrl: expect.any(String)})}), expect.anything());
+});
+
+test.each(["approve", "cancel", "cancel during fetch"])("webpage review handles %s", async choice => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+  const result = {url:"https://example.org/article", title:"Article", text:"Page body"};
+  const load = vi.spyOn(browserApps, "readWebpage").mockResolvedValue(result);
+  let signal: AbortSignal | undefined;
+  if (choice === "cancel during fetch") load.mockImplementation((_app, _url, abort) => {
+    signal = abort;
+    return new Promise((_resolve, reject) => abort.addEventListener("abort", () => reject(abort.reason)));
+  });
+  const reader = {...app, grants:["web.readPage"], manifest:{...app.manifest, capabilities:["web.readPage"]}};
+  const view = render(<BrowserAppFrame app={reader} attach={vi.fn()} />);
+  const reply = request(view, "web.readPage", {url:result.url});
+  await view.findByText(result.url);
+  expect(load).not.toHaveBeenCalled();
+  if (choice !== "cancel") fireEvent.click(view.getByRole("button", {name:"Read and share"}));
+  if (choice === "cancel during fetch") await waitFor(() => expect(signal).toBeDefined());
+  if (choice !== "approve") fireEvent.click(view.getByRole("button", {name:"Cancel"}));
+  await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+    id:"web.readPage", value:choice === "approve" ? result : null,
+  }), window.location.origin));
+  expect(load).toHaveBeenCalledTimes(choice === "cancel" ? 0 : 1);
+  if (signal) expect(signal.aborted).toBe(true);
 });

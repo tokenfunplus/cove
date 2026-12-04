@@ -49,6 +49,7 @@ type Job struct {
 	cleanupPending        bool
 }
 type Request struct {
+	VoiceID               string
 	SystemJapanese        bool
 	Volume                *float64
 	Threads               *int
@@ -181,6 +182,12 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 		}
 		if input.SpeedMultiplier != 0 {
 			profile.Speed = math.Max(0.5, math.Min(2, profile.Speed*input.SpeedMultiplier))
+		}
+		if input.VoiceID != "" {
+			if _, ok := model.Voice(input.VoiceID); !ok {
+				return JobStatus{}, errors.New("Choose a voice available for this speech model.")
+			}
+			profile.VoiceID = input.VoiceID
 		}
 		voice, _ = model.Voice(profile.VoiceID)
 	}

@@ -109,20 +109,30 @@ if (apacheLicense.status !== 0) throw new Error("The sherpa-onnx license is miss
 await writeFile(path.join(destination, "SHERPA_LICENSE.txt"), apacheLicense.stdout);
 const ortNotices = await verifiedFile("onnxruntime-1.28.2.zip", "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.28.2/onnxruntime-osx-arm64-1.28.2.zip", "d9e5c0c79929e201f5b8eb095e6809a91ce78be9866a1bca0dfab7e20b40ae40");
 run("tar", ["-xf", ortNotices, "-C", destination, "onnxruntime-osx-arm64-1.28.2/include"]);
-const processingSource = path.join(root, "scripts/native/processing-worker.mm");
-run("xcrun", ["clang++", "-std=c++20", "-O2", "-fobjc-arc", "-arch", "arm64", "-mmacosx-version-min=13.3",
-  "-I", destination, "-I", path.join(destination, "onnxruntime-osx-arm64-1.28.2/include"),
-  "-L", destination, "-Wl,-rpath,@executable_path", "-lsherpa-onnx-c-api", "-lonnxruntime",
-  "-framework", "Foundation", "-framework", "AudioToolbox", "-framework", "CoreGraphics", "-framework", "ImageIO",
-  processingSource, "-o", path.join(destination, "cove-processing-worker")]);
-await copyFile(processingSource, path.join(sourceDirectory, "processing-worker.mm"));
+const whisperArchive = await verifiedFile("whisper.cpp-1.9.6.tar.gz", "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6", "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445");
+run("tar", ["-xzf", whisperArchive, "-C", destination]);
+const whisperSource = path.join(destination, "whisper.cpp-1.9.6");
+const processingBuild = path.join(destination, "processing-build");
+const nativeSource = path.join(root, "scripts/native");
+run(cmake, ["-S", nativeSource, "-B", processingBuild, "-DCMAKE_BUILD_TYPE=Release",
+  "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3",
+  `-DSPEECH_RUNTIME=${destination}`, `-DWHISPER_SOURCE=${whisperSource}`,
+  "-DBUILD_SHARED_LIBS=OFF", "-DWHISPER_BUILD_IS_DEV=OFF", "-DGGML_NATIVE=OFF",
+  "-DGGML_METAL=OFF", "-DGGML_OPENMP=OFF"]);
+run(cmake, ["--build", processingBuild, "--target", "cove-processing-worker", "--parallel", "4"]);
+await copyFile(path.join(processingBuild, "cove-processing-worker"), path.join(destination, "cove-processing-worker"));
+await copyFile(path.join(whisperSource, "LICENSE"), path.join(destination, "WHISPER_LICENSE.txt"));
+await copyFile(whisperArchive, path.join(sourceDirectory, "whisper.cpp-1.9.6.tar.gz"));
+for (const name of ["processing-worker.mm", "CMakeLists.txt"]) {
+  await copyFile(path.join(nativeSource, name), path.join(sourceDirectory, name));
+}
 for (const [source, name] of [["LICENSE", "ONNX_LICENSE.txt"], ["ThirdPartyNotices.txt", "ONNX_THIRD_PARTY_NOTICES.txt"]]) {
  const result = spawnSync("tar", ["-xOf", ortNotices, `onnxruntime-osx-arm64-1.28.2/${source}`], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
  if (result.status !== 0) throw new Error("The ONNX Runtime notices are missing");
  await writeFile(path.join(destination, name), result.stdout);
 }
 await copyFile(path.join(root, "scripts/native/SPEECH_NOTICES.md"), path.join(destination, "SPEECH_NOTICES.md"));
-await writeFile(path.join(destination, "runtime-version.json"), JSON.stringify({ sherpa: "1.12.40", onnxRuntime: "1.28.2", kittenSherpa: "2.0.3", espeak: "1.52.0", pocket: "4.0.1" }) + "\n");
+await writeFile(path.join(destination, "runtime-version.json"), JSON.stringify({ whisperCpp: "1.9.6", sherpa: "1.12.40", onnxRuntime: "1.28.2", kittenSherpa: "2.0.3", espeak: "1.52.0", pocket: "4.0.1" }) + "\n");
 for (const directory of [destination, kittenDirectory]) {
  for (const name of await readdir(directory)) {
   if (!name.endsWith(".dylib") && !["cove-speech-worker", "cove-processing-worker", "pocket-tts"].includes(name)) continue;

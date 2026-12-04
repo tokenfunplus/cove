@@ -38,7 +38,15 @@ export interface Manifest {
   };
   views?: { inline?: string; panel?: string; page?: string };
 }
+export interface BrowserModelRole {
+  id: string;
+  providerId?: string;
+  modelId?: string;
+  speechModelId?: string;
+  voiceId?: string;
+}
 export interface BrowserApp {
+  modelRoles?: BrowserModelRole[];
   assistantGuide?: string;
   publisherKey?: string;
   id: string;
@@ -53,6 +61,12 @@ export interface BrowserApp {
   providerId?: string;
   modelId?: string;
   manifest: Manifest;
+}
+export function resolveModelRole(app: BrowserApp, id: unknown): BrowserModelRole | undefined {
+  if (id === undefined) return undefined;
+  const role = app.modelRoles?.find(item => item.id === id);
+  if (!role) throw new Error("Unknown model role. Review the roles in App settings.");
+  return role;
 }
 export interface ImportPreview {
   publisherKey?: string;
@@ -99,10 +113,10 @@ export const browserApps = {
     }
     return request<ImportPreview>(base + "/import", { method: "POST", body });
   },
-  install: (preview: string, target: string, name: string, grants: string[]) =>
+  install: (preview: string, target: string, name: string, grants: string[], cloud: boolean) =>
     request<BrowserApp>(base + "/install", {
       method: "POST",
-      body: JSON.stringify({ preview, target, name, grants }),
+      body: JSON.stringify({ preview, target, name, grants, cloud }),
     }),
   configure: (app: BrowserApp) =>
     request<BrowserApp>(base + "/instances/" + app.id, {
@@ -115,6 +129,7 @@ export const browserApps = {
         cloud: app.cloudEnabled,
         provider: app.providerId ?? "",
         model: app.modelId ?? "",
+        modelRoles: app.modelRoles,
       }),
     }),
   recover: (app: BrowserApp) =>
@@ -131,21 +146,25 @@ export const browserApps = {
   ) =>
     request<T>(base + "/instances/" + app.id + "/rpc", {
       method: "POST",
-      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe") && {revision: app.revision}) }),
+      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method === "web.readPage" || method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe" || (method === "ai.generate" && params.role !== undefined)) && {revision: app.revision}) }),
     }),
-  async readJapanese(app: BrowserApp, text: string, rate: number, signal: AbortSignal) {
+  async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string) {
     const response = await fetchLocalService(base + "/instances/" + encodeURIComponent(app.id) + "/speech", {
       method: "POST", signal, headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate}),
+      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate, role}),
     });
     if (!response.ok) {
       const error = new LocalServiceError(await response.json());
       if (error.envelope.error.code === "speech_model_required")
-        throw new Error("Install Supertonic 3 in Settings > On this Mac > Discover, then retry.");
+        throw new Error(role ? "Install a compatible speech model in Discover and check this role in App settings." : "Install Supertonic 3 in Settings > On this Mac > Discover, then retry.");
       throw error;
     }
     return {bytes: await response.arrayBuffer(), volume: Number(response.headers.get("X-Cove-Speech-Volume") ?? 0.9)};
   },
+  readWebpage: (app: BrowserApp, url: string, signal: AbortSignal) =>
+    request<{url: string; title: string; text: string}>(base + "/instances/" + app.id + "/web/read", {
+      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, url}),
+    }),
   recognizeImage: (app: BrowserApp, model: string, prompt: string, png: string, signal: AbortSignal) =>
     request<{text: string}>(base + "/instances/" + app.id + "/images/recognize", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt, png_base64: png}),
@@ -154,9 +173,9 @@ export const browserApps = {
     request<{png_base64: string}>(base + "/instances/" + app.id + "/images/generate", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt}),
     }),
-  processLocalFile: (app: BrowserApp, method: BrowserFileTool, file: AttachmentInput, language: string, signal: AbortSignal) =>
+  processLocalFile: (app: BrowserApp, method: BrowserFileTool, file: AttachmentInput, language: string, signal: AbortSignal, model: string) =>
     request<LocalProcessingResult>(base + "/instances/" + encodeURIComponent(app.id) + "/local-processing/" + encodeURIComponent(method), {
-      method: "POST", signal, body: JSON.stringify({ ...file, language, generation: app.generation, revision: app.revision }),
+      method: "POST", signal, body: JSON.stringify({ ...file, language, model, generation: app.generation, revision: app.revision }),
     }),
   action: (
     app: BrowserApp,

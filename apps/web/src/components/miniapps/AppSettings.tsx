@@ -134,6 +134,7 @@ export function AppSettings({
         pkg={check.data.candidate}
         source={{ kind: "catalog", entry: check.data.entry }}
         targetInstance={instance}
+        capabilitiesByRelease={{ [instance.release_id]: pkg.capabilities }}
         versions={{ [instance.release_id]: pkg.version }}
         previous={[]}
         open={check.reset}

@@ -93,3 +93,32 @@ test("image methods require a foreground image host and bind results to the App 
   assert.equal(await result, null);
  }
 });
+test("role calls use the configured IDs for each speaker", async () => {
+  const f = await fixture();
+  await f.emit({type:"host-context", value:{methods:["ai.generate", "speech.read"], modelRoles:["pro", "con"]}});
+  for (const role of f.cove.ui.getContext().modelRoles) {
+    const generation = f.cove.ai.generate("Give your argument.", {role});
+    const request = f.sent.at(-1);
+    assert.equal(request.params.role, role);
+    await f.emit({type:"response", id:request.id, value:"An argument."});
+    const reading = f.cove.speech.read({text:await generation, role});
+    assert.equal(f.sent.at(-1).params.role, role);
+    await f.emit({type:"response", id:f.sent.at(-1).id, value:{accepted:true}});
+    assert.equal((await reading).accepted, true);
+  }
+  await assert.rejects(f.cove.ai.generate("Hello.", {role:"missing"}), /Unknown model role/);
+});
+test("webpage reading uses the foreground host and passes its result to the App", async () => {
+  const f = await fixture();
+  const url = "https://example.org/article";
+  await assert.rejects(f.cove.web.readPage({url}), /webpage reading/);
+  await f.emit({type:"host-context", value:{methods:["web.readPage"]}});
+  const promise = f.cove.web.readPage({url});
+  const request = f.sent.at(-1);
+  assert.equal(request.method, "web.readPage");
+  assert.equal(request.params.url, url);
+  assert.equal(request.documentId, f.sent[0].documentId);
+  const page = {url, title:"Article", text:"Readable text"};
+  await f.emit({type:"response", id:request.id, value:page});
+  assert.deepEqual(await promise, page);
+});

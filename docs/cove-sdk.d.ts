@@ -5,6 +5,7 @@ interface CoveContext {
   width: number;
   height: number;
   readOnly?: boolean;
+  modelRoles?: readonly string[];
   speechPlayback?: "idle" | "preparing" | "playing" | "failed";
   speechError?: string;
   snapshot?: { text?: string; items?: {label: string; detail?: string; content: string}[] };
@@ -23,6 +24,7 @@ interface CoveSDK {
     confirm(options: {title: string; message: string}): Promise<{confirmed: boolean}>;
     toast(message: string): Promise<{ok: boolean}>;
   };
+  web: { readPage(options: {url: string}): Promise<{url: string; title: string; text: string} | null> };
   files: {
     open(): Promise<{name: string; text: string} | null>;
     /** Acknowledges initiating a browser download, not durable disk saving. */
@@ -37,8 +39,8 @@ interface CoveSDK {
   speech: {
     /** Uses a local device voice after host review; resolves when started. */
     speak(options: {text: string; language: string; rate?: number; controls?: "app"}): Promise<{started: boolean}>;
-    /** Uses Cove's Supertonic 3 Japanese model. Resolves after approval, before synthesis finishes. */
-    read(options: {text: string; rate?: number; controls?: "app"}): Promise<{accepted: boolean}>;
+    /** Uses the configured role voice or Supertonic 3 Japanese when omitted. Resolves after approval, before synthesis finishes. */
+    read(options: {text: string; role?: string; rate?: number; controls?: "app"}): Promise<{accepted: boolean}>;
     stop(): Promise<{stopped: boolean}>;
     transcribe(): Promise<{text: string} | null>;
   };
@@ -48,7 +50,7 @@ interface CoveSDK {
     transaction(statements: CoveStatement[]): Promise<unknown>;
     migrate(steps: CoveStatement[][]): Promise<unknown>;
   };
-  ai: { generate(prompt: string): Promise<string>; cancel(): Promise<unknown> };
+  ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; cancel(): Promise<unknown> };
   chat: { addToDraft(text: string): Promise<{ok: boolean}> };
   actions: { register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: {label:string; detail?:string; content:string}[]}>): void };
 }

@@ -1,5 +1,6 @@
 import { FrontSelect } from "@/components/ui/front-select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useSettings } from "@/api/hooks/useSettings";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -15,10 +16,14 @@ export function useAppModelTarget(
   cloudEnabled = false,
 ) {
   const profiles = useProviders();
-  const [localOnly, setLocalOnly] = useState(true);
-  const [provider, setProvider] = useState("");
-  const [model, setModel] = useState("");
-  const policyLocal = localOnly || localRequired;
+  const settings = useSettings();
+  const chat = settings.data?.active_model_set?.[0];
+  const chatProfile = profiles.data?.find(profile => profile.id === chat?.provider_id);
+  const [localOnly, setLocalOnly] = useState<boolean>();
+
+  const [provider, setProvider] = useState<string>();
+  const [model, setModel] = useState<string>();
+  const policyLocal = localRequired || (localOnly ?? !(cloudEnabled && chatProfile && chatProfile.kind !== "local"));
   const choices = (profiles.data ?? []).filter(
     (p) =>
       p.configured &&
@@ -26,15 +31,16 @@ export function useAppModelTarget(
       (p.kind === "local" || cloudEnabled || loopbackEndpoint(p.endpoint)) &&
       (p.kind !== "nearai" || allowVerified),
   );
-  const profile = choices.find((p) => p.id === provider);
+  const profile = choices.find((p) => p.id === (provider ?? chat?.provider_id));
   const catalog = useQuery(providerCatalogQueryOptions(profile?.id ?? ""));
+  const selected = model ?? (profile && profile.id === chat?.provider_id ? chat.model_id : "");
   return {
     profiles,
     catalog,
     policyLocal,
     profile,
     model:
-      !catalog.isError && catalog.data?.models.includes(model) ? model : "",
+      !catalog.isError && catalog.data?.models.includes(selected) ? selected : "",
     setModel,
     setLocalOnly,
     setProvider,

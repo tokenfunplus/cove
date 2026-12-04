@@ -105,3 +105,23 @@ On 2026-11-26, the three Q4_K_M artifacts in [ADR 0069](adr/0069-add-qwen15b-and
 | Gemma 3 1B IT | 3/3 | 30 | 1,107 ms | 7 ms | 996,786,176 bytes |
 
 Each gate also completed a Chat-owned local-only Generation and verified the saved answer's selected artifact revision and hash. The files were staged before the gate, so its install call reused verified weights; the reported timings exclude downloads. These are limited synthetic extraction, rewrite, and explanation cases on one Apple Silicon development Mac, not representative Chinese, coding, or speed benchmarks. The different load times may include first-use runtime and operating-system cache effects. Model selection, file-size filtering, and unsent-draft preservation are additionally covered by workspace interaction tests.
+
+## Pixel sprite acceptance
+
+From the repository root, build the Apple Silicon worker and create a temporary directory for the model files.
+
+```sh
+make build-pixel-runtime
+sprite_fixture_dir="$(mktemp -d /private/tmp/cove-pixel-assets.XXXXXX)"
+```
+
+Stage each file listed in [the pixel model catalog](../services/local-service/internal/localmodels/pixel_models.go) at `$sprite_fixture_dir/<model ID>/<bundle filename>`. Use the local bundle filename from the catalog when it differs from the upstream name. In the same shell, run the offline acceptance test.
+
+```sh
+cd services/local-service
+COVE_SPEECH_RUNTIME="$PWD/../../.artifacts/speech" \
+COVE_TEST_PIXEL_ASSETS="$sprite_fixture_dir" \
+../../scripts/go test ./internal/localmodels -run '^TestPixelModelAcceptance$' -count=1
+```
+
+The test creates a disposable data directory and checks native dimensions, visible pixels and transparency for all three models. Pixel32 receives a Chinese prompt.

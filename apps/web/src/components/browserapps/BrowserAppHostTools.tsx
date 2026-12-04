@@ -3,7 +3,7 @@ import { BrowserAppImageReview } from "./BrowserAppImageReview";
 import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
 import { browserFileTools, isBrowserFileTool } from "@/lib/local-file-tools";
 import { useEffect, useRef, useState } from "react";
-import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { browserApps, resolveModelRole, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { parseHostTool, prepareLocalVoice, readAppSpeech, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
@@ -16,7 +16,7 @@ type Pending = {
   timer: ReturnType<typeof setTimeout>;
   imageReviewChanged?: (open: boolean) => void;
   busy?: boolean;
-  speech?: AbortController;
+  controller?: AbortController;
 };
 let dialogOwner: symbol | undefined;
 
@@ -31,6 +31,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   const epoch = useRef(0);
   const lastToast = useRef(-Infinity);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [readingPage, setReadingPage] = useState(false);
   const [dialog, setDialog] = useState<HostToolRequest>();
   const [notice, setNotice] = useState("");
   const playback = useRef<SpeechPlayback>("idle");
@@ -51,14 +52,14 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     clearTimeout(item.timer);
     item.imageReviewChanged?.(false);
     if (dialogOwner === owner.current) dialogOwner = undefined;
-    setDialog(undefined); setError("");
+    setReadingPage(false); setDialog(undefined); setError("");
     if (failure) {
-      item.speech?.abort();
+      item.controller?.abort();
       item.reject(failure);
     } else item.resolve(value);
   }
   function clearView() {
-    setDialog(undefined); setNotice(""); setError("");
+    setReadingPage(false); setDialog(undefined); setNotice(""); setError("");
     if (playback.current !== "idle") setPlayback("idle");
   }
   function start() {
@@ -73,7 +74,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (item) {
       clearTimeout(item.timer);
       item.imageReviewChanged?.(false);
-      item.speech?.abort();
+      item.controller?.abort();
       item.reject(new Error("App closed; the host request was cancelled."));
     }
     if (dialogOwner === owner.current) dialogOwner = undefined;
@@ -122,13 +123,14 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (request.method === "speech.stop") {
       // Stop this frame's speech before yielding to the authorization request.
       if (pending.current?.request.method === "speech.read") settle({accepted: false});
-      else if (pending.current?.speech)
+      else if (pending.current?.request.method === "speech.speak" && pending.current.controller)
         settle(undefined, new Error("Device speech was stopped before it started."));
       stopAppSpeech(owner.current);
       await authorize(method);
       return {stopped: true};
     }
     const frozen = current.current;
+    if (request.method === "speech.read") resolveModelRole(frozen, request.role);
     await authorize(method);
     if (request.method === "ui.toast") {
       if (performance.now() - lastToast.current < 2000) throw new Error("Wait before showing another App notice.");
@@ -142,7 +144,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     return new Promise((resolve, reject) => {
       const isImageReview = method.startsWith("images.") || isBrowserFileTool(method);
       const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), isImageReview ? 600000 : 90000);
-      const imageReviewChanged = isImageReview ? onImageReviewChange : undefined;
+      const imageReviewChanged = isImageReview || method === "web.readPage" ? onImageReviewChange : undefined;
       pending.current = {request, app: frozen, resolve, reject, timer, imageReviewChanged};
       imageReviewChanged?.(true);
       setError(""); setDialog(request);
@@ -154,8 +156,8 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     item.busy = true;
     try {
       if (item.request.method === "speech.speak") {
-        item.speech = new AbortController();
-        await prepareLocalVoice(item.request.language, item.speech.signal);
+        item.controller = new AbortController();
+        await prepareLocalVoice(item.request.language, item.controller.signal);
       }
       if (pending.current !== item) return;
       // Managed speech performs its final check when admitting the WAV request.
@@ -169,14 +171,15 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     } catch (failure) {
       if (pending.current === item) {
         item.busy = false;
-        item.speech = undefined;
+        item.controller = undefined;
+        setReadingPage(false);
         setError(failure instanceof Error ? failure.message : "Host operation failed.");
       }
     }
   }
   function cancel() {
-    pending.current?.speech?.abort();
-    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : (dialog?.method === "files.open" || dialog?.method.startsWith("images.") || dialog?.method === "speech.transcribe") ? null : dialog?.method === "files.save" ? {downloaded: false} : dialog?.method === "speech.read" ? {accepted: false} : {started: false});
+    pending.current?.controller?.abort();
+    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : (dialog?.method === "web.readPage" || dialog?.method === "files.open" || dialog?.method.startsWith("images.") || dialog?.method === "speech.transcribe") ? null : dialog?.method === "files.save" ? {downloaded: false} : dialog?.method === "speech.read" ? {accepted: false} : {started: false});
   }
   async function startReading(request: HostToolRequest, item: Pending) {
     const version = epoch.current;
@@ -185,7 +188,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (request.method === "speech.read") {
       const hostControls = request.controls !== "app";
       readAppSpeech(owner.current,
-        signal => browserApps.readJapanese(item.app, request.text, request.rate, signal),
+        signal => browserApps.readSpeech(item.app, request.text, request.rate, signal, request.role),
         () => { if (alive.current && version === epoch.current) setPlayback("playing", hostControls); },
         failure => {
           if (!alive.current || version !== epoch.current) return;
@@ -203,7 +206,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
         if (!alive.current || version !== epoch.current) return;
         setPlayback(failure ? "failed" : "idle");
         if (failure && request.controls !== "app") setNotice(failure);
-      }, item.speech?.signal);
+      }, item.controller?.signal);
     } catch (failure) {
       if (pending.current === item) {
         const error = failure instanceof Error ? failure : new Error("Device speech could not start.");
@@ -217,17 +220,17 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     if (pending.current === item && !finished) setPlayback("playing", request.controls !== "app");
     return {started: true};
   }
-  const title = dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
+  const title = dialog?.method === "web.readPage" ? "Read a public webpage" : dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
   const fileMethod = dialog && isBrowserFileTool(dialog.method) ? dialog.method : undefined;
   const view = <>
     {notice && <div role="status" className="rounded-lg border border-border bg-muted p-3 text-sm"><strong>{app.name}</strong><p className="whitespace-pre-wrap">{notice}</p></div>}
     {showHostStop && <Button className="absolute right-3 top-3 z-10" variant="outline" size="sm" onClick={() => stopAppSpeech(owner.current)}>Stop reading</Button>}
     {fileMethod && <LocalFileToolsDialog tool={browserFileTools[fileMethod]} onClose={cancel} app={{
       name: app.name,
-      async run(file, signal, language) {
+      async run(file, signal, language, model) {
         const item = pending.current;
         if (!item || item.request.method !== fileMethod) throw new Error("App request changed.");
-        return browserApps.processLocalFile(item.app, fileMethod, file, language, signal);
+        return browserApps.processLocalFile(item.app, fileMethod, file, language, signal, model);
       },
       async share(result) {
         const item = pending.current;
@@ -247,6 +250,10 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
           <DialogTitle>{title}</DialogTitle>
           {(dialog?.method === "images.generate" || dialog?.method === "images.recognize") &&
             <BrowserAppImageReview app={app} request={dialog} onShare={value => void act(() => value)} onCancel={cancel} />}
+          {dialog?.method === "web.readPage" && <>
+            <p className="my-3 text-sm">Cove will request this URL and share the page title, final URL and readable text with {app.name}.</p>
+            <p dir="ltr" className="max-h-32 overflow-auto break-all rounded-lg bg-muted p-3 text-sm">{dialog.url}</p>
+          </>}
           {dialog?.method === "ui.confirm" && <p className="my-4 whitespace-pre-wrap">{dialog.message}</p>}
           {dialog?.method === "files.open" && <div className="my-4 grid gap-2 text-sm">Choose UTF-8 text (.txt, .md, .csv, .tsv, .json), up to 1 MiB. Only this file's name and text are shared with this App.
             <FilePicker label="Text file for App" buttonLabel="Choose text file" accept={textFileAccept} onPickerCancel={() => settle(null)} onChange={event => {
@@ -256,10 +263,15 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
           </div>}
           {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
-          {dialog?.method === "speech.read" && <><p className="my-3 text-sm">Japanese audio is generated on this Mac with Supertonic 3.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang="ja">{dialog.text}</pre></>}
+          {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.role ? undefined : "ja"}>{dialog.text}</pre></>}
           {error && <p role="alert" className="my-3 text-sm text-destructive">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
             <Button autoFocus variant="ghost" onClick={cancel}>Cancel</Button>
+            {dialog?.method === "web.readPage" && <Button disabled={readingPage} onClick={() => void act((_request, item) => {
+              setReadingPage(true);
+              item.controller = new AbortController();
+              return browserApps.readWebpage(item.app, dialog.url, item.controller.signal);
+            })}>{readingPage ? "Reading…" : "Read and share"}</Button>}
             {dialog?.method === "ui.confirm" && <Button onClick={() => void act(() => ({confirmed: true}))}>Confirm</Button>}
             {dialog?.method === "files.save" && <Button onClick={() => void act(request => {
               if (request.method !== "files.save") throw new Error("Export request changed.");

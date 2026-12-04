@@ -33,7 +33,7 @@ type Processed struct {
 // Process runs a pinned local processing bundle on the native inference lease.
 func (manager *Manager) Process(ctx context.Context, id string, input documents.Input, language string) (Processed, error) {
 	model, err := Lookup(id)
-	if err != nil || len(model.processing) == 0 {
+	if err != nil || len(model.processing) == 0 || model.Role == "text_to_image" {
 		return Processed{}, errors.New("Choose an installed local processing model.")
 	}
 	filename, err := processingInputFilename(model.Role, input, language)
@@ -73,7 +73,11 @@ func (manager *Manager) Process(ctx context.Context, id string, input documents.
 	outputLimit := int64(1 << 20)
 	switch model.Role {
 	case "transcription":
+		args[0] = model.transcriptionEngine
 		args = append(args, language)
+		for _, file := range model.processing {
+			args = append(args, filepath.Join(dir, file.Filename))
+		}
 	case "ocr":
 		dictionary := filepath.Join(scratch, "dictionary.json")
 		if err := prepareOCRDictionary(dir, dictionary); err != nil {

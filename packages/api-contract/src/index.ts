@@ -476,6 +476,7 @@ export interface PreparedWebSource {
 
 export interface LocalModelStatus {
   id: string; name: string; role: "embedding" | "chat" | "tts" | "text_to_image" | "transcription" | "ocr" | "background_removal";
+  sprite_size?: number;
   projector?: { filename: string; sha256: string; bytes: number };
   revision: string; sha256: string;
   bytes: number; filename: string; source_url: string; state: "not_installed" | "downloading" | "installed" | "failed";

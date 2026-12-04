@@ -3,6 +3,99 @@ import type { LocalModel } from "./local-model-types";
 // Curated discovery metadata. Only entries marked ready have Cove installers.
 export const curatedLocalModels = [
   {
+    "id": "mini-pixel-art-m-p1",
+    "name": "mini-pixel-art M-P1",
+    "publisher": "AnticPan",
+    "purpose": "image_generation",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Generate a small item or creature",
+    "example": "A red potion bottle or a green slime.",
+    "limitation": "Uses a fixed English vocabulary and a 16 by 16 canvas.",
+    "languages": [
+      "en"
+    ],
+    "languageLabel": "English",
+    "weightMB": 17.9,
+    "format": "ONNX FP32",
+    "runtime": "Cove pixel worker on Apple Silicon",
+    "license": "MIT",
+    "licenseUrl": "https://huggingface.co/AnticPan/mini-pixel-art",
+    "files": [
+      "m-p1/model.onnx",
+      "vocab.json",
+      "palette.bin"
+    ],
+    "setup": "Install the verified bundle, then choose Generate an image. Requires Apple Silicon and macOS 13.3 or later.",
+    "modelUrl": "https://huggingface.co/AnticPan/mini-pixel-art",
+    "filesUrl": "https://huggingface.co/AnticPan/mini-pixel-art/tree/bd954d7888f863e37a6af8846bb523bf6aec214f",
+    "source": "Publisher",
+    "revision": "bd954d7888f863e37a6af8846bb523bf6aec214f"
+  },
+  {
+    "id": "ubanova-32",
+    "name": "UbaNova-32",
+    "publisher": "Muhammad Fahril Irkham",
+    "purpose": "image_generation",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Draw a building or character sprite",
+    "example": "A wooden house with a red roof.",
+    "limitation": "One 32 by 32 sprite. Spatial relationships and some colors may vary.",
+    "languages": [
+      "en"
+    ],
+    "languageLabel": "English",
+    "weightMB": 152.0,
+    "format": "FP16 decoder and INT8 CLIP",
+    "runtime": "Cove pixel worker on Apple Silicon",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/ubanova/UbaNova-32",
+    "files": [
+      "model32_v11.pt",
+      "palette.npy",
+      "onnx/text_model_int8.onnx",
+      "tokenizer.json"
+    ],
+    "setup": "Install the verified bundle, then choose Generate an image. Requires Apple Silicon and macOS 13.3 or later.",
+    "modelUrl": "https://huggingface.co/ubanova/UbaNova-32",
+    "filesUrl": "https://huggingface.co/ubanova/UbaNova-32/tree/71bb467922753a80f30306d45de370b01c7fa23c",
+    "source": "Publisher",
+    "revision": "71bb467922753a80f30306d45de370b01c7fa23c"
+  },
+  {
+    "id": "pixel32-bilingual",
+    "name": "Pixel32 Bilingual v3 Reflow",
+    "publisher": "dlwj",
+    "purpose": "image_generation",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Draw a sprite from English or Chinese",
+    "example": "Describe a small character, item, or building.",
+    "limitation": "One 32 by 32 sprite with a limited palette.",
+    "languages": [
+      "en",
+      "zh"
+    ],
+    "languageLabel": "English and Chinese",
+    "weightMB": 227.6,
+    "format": "INT8 ONNX and SigLIP 2",
+    "runtime": "Cove pixel worker on Apple Silicon",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/dlwj/pixel32-bilingual",
+    "files": [
+      "v3_reflow/pixflow32_student_int8.onnx",
+      "onnx/siglip2_enzh/text_model_enzh_int8.onnx",
+      "onnx/siglip2_enzh/vocab_remap.bin",
+      "tokenizer.json"
+    ],
+    "setup": "Install the verified bundle, then choose Generate an image. Requires Apple Silicon and macOS 13.3 or later.",
+    "modelUrl": "https://huggingface.co/dlwj/pixel32-bilingual",
+    "filesUrl": "https://huggingface.co/dlwj/pixel32-bilingual/tree/c6ea60e8664ca28dd7deeda366a69d10f0e6296a",
+    "source": "Publisher",
+    "revision": "c6ea60e8664ca28dd7deeda366a69d10f0e6296a"
+  },
+  {
     "id": "smolvlm2-500m",
     "name": "SmolVLM2 500M",
     "publisher": "Hugging Face",
@@ -150,6 +243,37 @@ export const curatedLocalModels = [
     "filesUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/tree/8f3c18b358db4d1f2fc1eae49d75cd20989e4309",
     "source": "Community conversion",
     "revision": "8f3c18b358db4d1f2fc1eae49d75cd20989e4309"
+  },
+  {
+    "id": "whisper-medium-q5-0",
+    "name": "Whisper Medium Q5_0",
+    "publisher": "OpenAI / whisper.cpp",
+    "purpose": "voice",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Transcribe multilingual audio with Whisper Medium",
+    "example": "Convert a recording into editable text for chat.",
+    "limitation": "Works best with clear audio. Recordings can be up to five minutes.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual",
+    "weightMB": 539.2,
+    "format": "GGML \u00b7 Q5_0",
+    "runtime": "whisper.cpp",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/openai/whisper",
+    "files": [
+      "ggml-medium-q5_0.bin"
+    ],
+    "setup": "Open Transcribe audio in Chat tools or use this model here.",
+    "modelUrl": "https://huggingface.co/openai/whisper-medium",
+    "filesUrl": "https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1",
+    "source": "Community conversion",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1"
   },
   {
     "id": "pp-ocrv6-small",
@@ -556,25 +680,27 @@ export const curatedLocalModels = [
     "publisher": "FunAudioLLM \u00b7 sherpa-onnx conversion",
     "purpose": "voice",
     "role": "Tool",
-    "availability": "explore",
+    "availability": "ready",
     "benefit": "Transcribe Chinese and multilingual recordings",
     "example": "Turn Mandarin, Cantonese, English, Japanese, or Korean speech into text.",
-    "limitation": "Requires audio preprocessing and long-recording segmentation. Uses custom model license terms.",
+    "limitation": "Supports five spoken languages. Review names and numbers in the transcript.",
     "languages": [
       "en",
       "zh",
+      "ja",
       "multilingual"
     ],
     "languageLabel": "Chinese, Cantonese, English, Japanese, Korean",
-    "weightMB": 239.2,
+    "weightMB": 239.5,
     "format": "ONNX \u00b7 INT8",
     "runtime": "sherpa-onnx",
     "license": "FunASR Model License",
     "licenseUrl": "https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE",
     "files": [
-      "model.int8.onnx"
+      "model.int8.onnx",
+      "tokens.txt"
     ],
-    "setup": "Requires tokens.txt, the matching frontend, and 16 kHz audio processing. Review the model agreement separately from runtime licensing.",
+    "setup": "Open Transcribe audio in Chat tools or use this model here.",
     "modelUrl": "https://huggingface.co/FunAudioLLM/SenseVoiceSmall",
     "filesUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07",
     "source": "Community conversion",
@@ -1073,8 +1199,8 @@ export const curatedLocalModels = [
   },
   {
     "id": "whisper-tiny",
-    "name": "Whisper Tiny",
-    "publisher": "OpenAI \u00b7 whisper.cpp conversion",
+    "name": "Whisper Tiny INT8",
+    "publisher": "OpenAI / sherpa-onnx",
     "purpose": "voice",
     "role": "Tool",
     "benefit": "Turn short voice notes into text",
@@ -1083,53 +1209,59 @@ export const curatedLocalModels = [
     "languages": [
       "en",
       "zh",
+      "ja",
       "multilingual"
     ],
     "languageLabel": "Multilingual",
-    "weightMB": 77.7,
-    "format": "GGML \u00b7 F16",
-    "runtime": "whisper.cpp",
+    "weightMB": 103.6,
+    "format": "ONNX \u00b7 INT8",
+    "runtime": "sherpa-onnx",
     "license": "MIT",
     "files": [
-      "ggml-tiny.bin"
+      "tiny-encoder.int8.onnx",
+      "tiny-decoder.int8.onnx",
+      "tiny-tokens.txt"
     ],
-    "setup": "Choose ggml-tiny.bin for multilingual transcription. The .en variant is English-only. Requires an audio transcription runtime.",
-    "modelUrl": "https://github.com/ggml-org/whisper.cpp",
-    "filesUrl": "https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1",
+    "setup": "Open Transcribe audio in Chat tools or use this model here.",
+    "modelUrl": "https://huggingface.co/openai/whisper-tiny",
+    "filesUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/tree/65176e2deb88badc814a94058666cadccc29b61c",
     "source": "Community conversion",
-    "availability": "explore",
-    "licenseUrl": "https://github.com/ggml-org/whisper.cpp",
-    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1"
+    "availability": "ready",
+    "licenseUrl": "https://github.com/openai/whisper",
+    "revision": "65176e2deb88badc814a94058666cadccc29b61c"
   },
   {
     "id": "whisper-base",
-    "name": "Whisper Base",
-    "publisher": "OpenAI \u00b7 whisper.cpp conversion",
+    "name": "Whisper Base INT8",
+    "publisher": "OpenAI / sherpa-onnx",
     "purpose": "voice",
     "role": "Tool",
-    "benefit": "Explore a larger voice transcription model",
+    "benefit": "Transcribe multilingual recordings locally",
     "example": "Compare transcription quality with Tiny on your own recordings.",
     "limitation": "Uses more resources than Tiny; noisy audio and names still need review.",
     "languages": [
       "en",
       "zh",
+      "ja",
       "multilingual"
     ],
     "languageLabel": "Multilingual",
-    "weightMB": 148.0,
-    "format": "GGML \u00b7 F16",
-    "runtime": "whisper.cpp",
+    "weightMB": 160.6,
+    "format": "ONNX \u00b7 INT8",
+    "runtime": "sherpa-onnx",
     "license": "MIT",
     "files": [
-      "ggml-base.bin"
+      "base-encoder.int8.onnx",
+      "base-decoder.int8.onnx",
+      "base-tokens.txt"
     ],
-    "setup": "Choose the multilingual base file, not base.en. The whisper.cpp runtime is separate from the model weights.",
-    "modelUrl": "https://github.com/ggml-org/whisper.cpp",
-    "filesUrl": "https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1",
+    "setup": "Open Transcribe audio in Chat tools or use this model here.",
+    "modelUrl": "https://huggingface.co/openai/whisper-base",
+    "filesUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/tree/bb53ee204431c90d314c1cc08d28d23e5b7927cc",
     "source": "Community conversion",
-    "availability": "explore",
-    "licenseUrl": "https://github.com/ggml-org/whisper.cpp",
-    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1"
+    "availability": "ready",
+    "licenseUrl": "https://github.com/openai/whisper",
+    "revision": "bb53ee204431c90d314c1cc08d28d23e5b7927cc"
   },
   {
     "id": "silero-vad",

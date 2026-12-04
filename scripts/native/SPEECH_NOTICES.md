@@ -2,6 +2,7 @@
 
 Cove invokes these optional workers as separate processes. Model downloads are separate from runtime binaries.
 
+- whisper.cpp v1.9.6 (MIT) is linked into the processing worker for quantized Whisper transcription. The package includes WHISPER_LICENSE.txt and the [release source](https://github.com/ggml-org/whisper.cpp/tree/v1.9.6).
 - sherpa-onnx v1.12.40 and v2.0.3: Apache-2.0. Source: https://github.com/k2-fsa/sherpa-onnx/tree/v1.12.40 and https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.3
 - ONNX Runtime v1.28.2: MIT. Cove shares the v2.0.3 pinned runtime library with the 1.12.40 C adapter using ONNX Runtime's backward-compatible C API. This avoids the older bundle's macOS 15.5-only library. The binary archive and notices are pinned in the preparation script and v2.0.3's `cmake/onnxruntime-osx-arm64.cmake`. Source: https://github.com/microsoft/onnxruntime
 - The sherpa-onnx TTS phonemization build includes eSpeak NG and piper-phonemize. eSpeak NG is GPL-3.0-or-later; piper-phonemize is MIT. Corresponding dependency source/build references are in sherpa-onnx v1.12.40 `cmake` and https://github.com/rhasspy/piper-phonemize. Cove's IPC speech adapter source is provided in `scripts/native/speech-worker.cpp` under GPL-3.0-or-later for this combined worker.

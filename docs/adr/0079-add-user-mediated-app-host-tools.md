@@ -76,3 +76,12 @@ do not advertise this method.
 
 The SDK returns approval immediately and reports `preparing` until audio plays.
 With App controls, `speech.stop` works during synthesis and playback.
+
+## Public webpage reading
+
+An installed App may request one known public URL through `web.readPage`.
+The host checks its grant and shows the destination before making a request.
+Chat reuses the bounded public reader from [ADR 0042](0042-add-public-webpage-source-snapshots.md).
+The service rechecks the installed copy's grant and revision before returning the
+title, final URL and readable text. This path creates no Chat source token or
+conversation record. Cancellation and frame disposal abort pending retrieval.
