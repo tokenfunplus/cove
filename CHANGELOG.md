@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.1.0-beta.19 - 2026-12-05
+
+### Added
+
+- Review local image thumbnails on selected Mini App records. Saved references can show and compare two labeled image previews from the submitted snapshot.
+- SDK 1.8 exposes the thumbnail and named preview limits to Mini App authors, with examples for adding visual records to Chat.
+
+### Fixed
+
+- Apply the saved appearance when opening a standalone Mini App.
+- Keep edits to the Tiny Notes starter draft during an overlapping save and avoid duplicate notes when retrying a save.
+
 ## 0.1.0-beta.18 - 2026-12-04
 
 ### Added

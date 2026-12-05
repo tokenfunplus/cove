@@ -4,13 +4,13 @@ For continuous multi-model discussions, see [Debate mode](debate.md).
 
 Cove is a local-first AI chat application for Apple Silicon Macs running macOS 13 or later. Its menu-bar Launcher starts a Local Service and opens the Chat Surface in your browser or the Quick Panel. The interface is English. Messages, titles, and prompts support Unicode content.
 
-See the [Beta 18 release notes](releases/0.1.0-beta.18.md) for what changed in this version.
+See the [Beta 19 release notes](releases/0.1.0-beta.19.md) for what changed in this version.
 
 ## Install and upgrade
 
-Download [0.1.0-beta.18](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.18), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
+Download [0.1.0-beta.19](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.19), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
 
-For an upgrade, quit Cove from its menu-bar menu before replacing the app. Beta 18 uses the same core database schema as betas 16 and 17. If you're upgrading from beta 15, Cove migrates the database from schema 32 to 33. To return to beta 15, restore a copy of `~/Library/Application Support/cove/` made before that migration. Existing Cove history and settings remain in the local data directory. Provider Keys remain in macOS Keychain. Under Check for Updates, Check Stable Releases follows the stable channel; Check Beta Releases explicitly checks for newer betas, release candidates, or final versions. Builds before beta.4 can download beta updates from GitHub Releases.
+For an upgrade, quit Cove from its menu-bar menu before replacing the app. Beta 19 uses core database schema 33. If you're upgrading from beta 15, Cove migrates the database from schema 32 to 33. To return to beta 15, restore a copy of `~/Library/Application Support/cove/` made before that migration. Existing Cove history and settings remain in the local data directory. Provider Keys remain in macOS Keychain. Under Check for Updates, Check Stable Releases follows the stable channel; Check Beta Releases explicitly checks for newer betas, release candidates, or final versions. Builds before beta.4 can download beta updates from GitHub Releases.
 
 The Launcher menu offers Open Quick Panel, Open Chat, New Chat, and Settings. When no Provider is configured, Set Up Provider opens Provider settings directly. Launcher Settings contains Launch at Login and the optional Quick Panel shortcut. macOS may require approval for a login item. Login launches stay in the menu bar without opening the browser. Manual launches and reopening Cove open Chat. If the Local Service fails, choose Retry and Open Chat.
 
@@ -275,7 +275,7 @@ Deleting a conversation or clearing history removes its saved attachment records
 
 Start with the [FAQ and troubleshooting guide](faq.md) for installation, Keychain access, unavailable models, and Local Service recovery.
 
-Read the [beta release notes](releases/0.1.0-beta.18.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
+Read the [beta release notes](releases/0.1.0-beta.19.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
 
 ## Let a model search the web
 
