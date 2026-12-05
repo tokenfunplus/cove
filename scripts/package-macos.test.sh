@@ -95,6 +95,7 @@ cove_kit="$cove_app/Contents/Resources/mini-apps"
 "$cove_app/Contents/MacOS/coveapp" pack "$cove_kit/examples/starter" "$cove_package_dir/starter.coveapp" >/dev/null
 "$cove_app/Contents/MacOS/coveapp" validate "$cove_package_dir/starter.coveapp" >/dev/null
 test -f "$cove_kit/browser-app-manifest.schema.json"
+test -f "$cove_kit/images/browser-app-saved-proofs.png"
 test ! -f "$cove_kit/mini-app-v1.schema.json"
 test ! -f "$cove_kit/examples/japanese-review-book.coveapp"
 test ! -f "$cove_kit/examples/reading-inbox.coveapp"

@@ -124,11 +124,12 @@ MACOSX_DEPLOYMENT_TARGET="$cove_minimum" \
   "$cove_root/scripts/go" build -C "$cove_root/services/local-service" -o "$cove_app/Contents/Resources/cove-local-service" ./cmd/cove-local-service
 (
   cove_author_kit="$cove_app/Contents/Resources/mini-apps"
-  mkdir -p "$cove_author_kit/examples"
+  mkdir -p "$cove_author_kit/examples" "$cove_author_kit/images"
   MACOSX_DEPLOYMENT_TARGET="$cove_minimum" "$cove_root/scripts/go" build -C "$cove_root/services/local-service" -o "$cove_app/Contents/MacOS/coveapp" ./cmd/coveapp
   cp -R "$cove_root/docs/browser-app-starter" "$cove_author_kit/examples/starter"
   cp -R "$cove_root/docs/browser-app-examples/local-images" "$cove_author_kit/examples/local-images"
   cp "$cove_root/docs/browser-app-manifest.schema.json" "$cove_root/docs/cove-sdk.d.ts" "$cove_author_kit/"
+  cp "$cove_root/docs/images/browser-app-saved-proofs.png" "$cove_author_kit/images/"
   sed -e 's#](browser-app-starter/#](examples/starter/#g' -e 's#browser-app-examples/local-images#examples/local-images#g' -e 's#docs/examples/local-images#examples/local-images#g' \
       "$cove_root/docs/browser-app-authoring.md" > "$cove_author_kit/authoring.md"
   cd "$cove_root/apps/macos"
