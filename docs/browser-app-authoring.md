@@ -5,14 +5,18 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.15 introduced the base `cove.browser-app/1` format. The starter
-in this guide targets 0.1.0-beta.16, which adds the Chat panel, saved inline
-views and SDK 1.2. Beta.17 adds SDK 1.3 support for local image tools and
-App-owned speech controls. For beta.15 users, distribute a package built with the
-beta.15 kit. Its validator rejects `assistant`, `views`, `min_host_version`
-and capability declarations beyond `ai.generate` and `chat.attach`.
+Cove 0.1.0-beta.18 ships SDK 1.7. An installed app can request local file and image processing, address configured model roles and read a public webpage after the user reviews its destination.
 
 ## Host and author kit compatibility
+
+| First published host | Authoring features introduced |
+| --- | --- |
+| beta.15 | Base package format, per-copy SQLite, text generation, editable Chat drafts and manual actions. |
+| beta.16 | Chat panel, reviewed context, saved inline views, SDK initialization and capability checks, confirmations, notices, text file import/export and device speech. |
+| beta.17 | Local image recognition and generation, plus foreground device speech controls. |
+| beta.18 | Managed reading (SDK 1.4), transcription, OCR and background removal (1.5), configured text and speech roles (1.6) and reviewed webpage reading (1.7). |
+
+Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 
 Use the kit shipped for your installed Cove release. Stable CoveWeb downloads
 and guides target the published host; preview guides and packages require the
@@ -48,11 +52,8 @@ Cove elsewhere.
 export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
 ```
 
-1. Ask for the user's idea and only the essential missing details. Propose a
-   small useful first version, then build it using ordinary HTML/CSS/JavaScript.
-2. Start with the complete example below. Choose your own publisher/app IDs and
-   design a screen appropriate to the idea, including empty, loading and error
-   states. Give important controls clear labels and support narrow screens.
+1. Describe the user's task with one concrete input, action and result. Choose the interaction they will repeat. Build it through cancellation, correction and reopening wherever those matter.
+2. Tiny Notes is an SDK example. Give a new app its own identity and design its interface around its content. Declare only the permissions used by the workflow. Host method support, grants, installed models and per-use review are separate checks.
 3. With terminal tools, run `coveapp validate APP_FOLDER`, then
    `coveapp dev APP_FOLDER` to inspect and repair the actual UI. `--simulate`
    explicitly enables simulated AI; `--model-endpoint LOOPBACK_URL` enables a
@@ -69,8 +70,8 @@ export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
    a browser AI can save the generated files into a folder and select that folder
    in Cove. They do not need Node, a build tool, ZIP renaming or a terminal.
 5. In Cove, open Mini Apps, choose Import app/folder, review access and Install.
-   Open the installed copy, exercise the primary workflow and reload it. Test
-   persists data; a screenshot or successful validation alone is insufficient.
+   Open the installed copy, complete the primary workflow and reload it. Check
+   that work the user expects to keep is still available.
 6. For a change, preserve publisher/app IDs and earlier migration steps, append
    needed migrations, and increase `version`. Import the new package and choose
    Update for the existing copy. Test that its previous data remains available.
@@ -84,7 +85,7 @@ build your own workspace navigation. In Chat, type `@` to search installed copie
 (up to five suggestions), or choose Mini Apps from Tools. Opening a copy alone
 does not send its database or App instructions to a model.
 
-The App owns a responsive interface, not a separate version for every surface:
+Page and panel can share a responsive entry. Choose separate entries when the work on each surface calls for different controls. If a saved selection would benefit from an inline card, declare `chat.attach`, point `assistant.guide` to your packaged guide, name a read-only action in `assistant.contextAction` and package a `views.inline` entry. The installed copy needs the Chat grant for its review-and-attach flow.
 
 - Start with a useful 320–480 px layout; let lists, cards and forms grow into a
   wider page. Use container/media queries, wrapping toolbars and flexible grids.
@@ -112,7 +113,7 @@ The App owns a responsive interface, not a separate version for every surface:
   not rewrite a sent turn or its retry context. Never automatically export all
   App rows.
 
-For authoring assistants, ship an `agent.md` explaining domain terms, fields,
+For apps that contribute reviewed records to Chat, ship an `agent.md` explaining domain terms, fields,
 manual action input schemas and documented SDK usage. Declare `assistant.guide`
 and a read-only context action so the user can preview and choose records with
 `@App`. Cove includes this guide as reference material only after confirmation,
@@ -120,9 +121,14 @@ never as system instructions. This is not an executable MCP server; model-
 initiated tools remain out of scope. Optional `views.inline` entries display the
 saved selection in answers; see **App context for Chat and saved answer views**.
 
-Before delivery, inspect both a narrow panel-sized preview and a full page, in
-light and dark themes. Install in Cove and test selecting it with `@`, sharing a
-record to the intended chat, reopening, and updating without losing that record.
+Give the app a square local PNG icon and set the manifest's `icon` to its package path.
+After import, check the icon in **My apps**. Inspect the full page and narrow panel
+in light and dark themes. Use Cove's CSS tokens and the SDK's `data-cove-theme`
+attribute for custom colors. Switch themes during the main task and check that
+edits and keyboard focus survive. Exercise the interaction with realistic content
+and reduced motion. For apps that attach reviewed context, select the copy with
+`@`, attach the chosen records and send the message. For an inline view, reopen
+that answer after a live edit. Test updates against an existing copy.
 
 ## Minimal example
 
@@ -138,7 +144,7 @@ point, not the required appearance for every App.
   "app": "tiny-notes-basic",
   "name": "Tiny Notes",
   "description": "A quiet place for short notes.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "min_host_version": "0.1.0-beta.16",
   "entry": "index.html",
   "capabilities": ["chat.attach", "files.open", "files.save", "speech.speak"],
@@ -175,6 +181,7 @@ point, not the required appearance for every App.
   <h1>Tiny Notes</h1><p>Keep a thought, then bring it to Chat when needed.</p>
   <label for="text">Your note</label><textarea id="text" maxlength="2000"></textarea>
   <button id="save" disabled>Save note</button>
+  <button id="refresh" hidden>Refresh notes</button>
   <button id="import" hidden>Import text</button>
   <button id="export" hidden>Export notes</button>
   <button id="stop-reading" hidden>Stop reading</button>
@@ -182,12 +189,14 @@ point, not the required appearance for every App.
 </main><script>
   const input = document.getElementById('text');
   const status = document.getElementById('status');
+  const refreshButton = document.getElementById('refresh');
   async function listNotes() {
     return cove.sql.query('SELECT id,text FROM notes ORDER BY id DESC LIMIT 16');
   }
   async function render() {
+    const notes = await listNotes();
     const list = document.getElementById('notes'); list.replaceChildren();
-    for (const note of await listNotes()) {
+    for (const note of notes) {
       const item = document.createElement('li');
       const text = document.createElement('span'); text.textContent = note.text;
       const attach = document.createElement('button'); attach.textContent = 'Add to Chat';
@@ -210,15 +219,47 @@ point, not the required appearance for every App.
     }
   }
   function showError(error) { status.textContent = error.message; }
-  async function addNote({text}) {
-    text = text.trim();
-    if (!text || [...text].length > 2000) throw new Error('Enter a note of 1 to 2000 characters.');
-    await cove.sql.execute('INSERT INTO notes(text) VALUES (?)', [text]);
-    await render(); return {text: 'Note saved.'};
+  async function refreshSavedNotes(message = 'Saved.') {
+    try {
+      await render();
+      refreshButton.hidden = true;
+      status.textContent = message;
+    } catch {
+      refreshButton.hidden = false;
+      status.textContent = 'Note saved. Refresh the list to see the latest notes.';
+    }
+  }
+  refreshButton.onclick = () => refreshSavedNotes('Notes refreshed.');
+  // Each entry point remembers only writes whose outcome is still unknown.
+  function createNoteSaver() {
+    const unconfirmed = [];
+    return async ({text}) => {
+      text = text.trim();
+      if (!text || [...text].length > 2000) throw new Error('Enter a note of 1 to 2000 characters.');
+      // Claim a retry before awaiting SQL so concurrent calls get separate IDs.
+      const retry = unconfirmed.findIndex(note => note.text === text);
+      const submission = retry === -1
+        ? {text, id:crypto.randomUUID()}
+        : unconfirmed.splice(retry, 1)[0];
+      try {
+        await cove.sql.execute(
+          'INSERT INTO notes(text,save_id) VALUES (?,?) ON CONFLICT(save_id) DO NOTHING',
+          [text, submission.id]
+        );
+      } catch (error) {
+        unconfirmed.push(submission);
+        throw error;
+      }
+      await refreshSavedNotes();
+      return {text: 'Note saved.'};
+    };
   }
   (async () => {
     await cove.ready;
-    await cove.sql.migrate([[{sql:'CREATE TABLE notes(id INTEGER PRIMARY KEY,text TEXT NOT NULL)'}]]);
+    await cove.sql.migrate([
+      [{sql:'CREATE TABLE notes(id INTEGER PRIMARY KEY,text TEXT NOT NULL)'}],
+      [{sql:'ALTER TABLE notes ADD COLUMN save_id TEXT'}, {sql:'CREATE UNIQUE INDEX notes_save_id ON notes(save_id)'}]
+    ]);
     cove.actions.register('notes.list', async () => {
       const items = [];
       for (const note of await listNotes()) {
@@ -228,24 +269,36 @@ point, not the required appearance for every App.
       }
       return {items};
     });
-    cove.actions.register('notes.add', addNote);
+    cove.actions.register('notes.add', createNoteSaver());
     await render(); document.getElementById('save').disabled = false;
     for (const [id, method] of [['import','files.open'], ['export','files.save'], ['stop-reading','speech.stop']])
       document.getElementById(id).hidden = !cove.supports?.(method);
     status.textContent = 'Ready.';
   })().catch(showError);
-  document.getElementById('save').onclick = async () => {
-    if (!input.value.trim()) return;
-    const submitted = input.value;
-    try { await addNote({text:submitted}); if (input.value === submitted) input.value=''; status.textContent='Saved.'; }
-    catch(error) { showError(error); }
+  const saveButton = document.getElementById('save');
+  const saveEditorNote = createNoteSaver();
+  let draftRevision = 0;
+  input.oninput = () => { draftRevision++; };
+  function replaceDraft(text) {
+    input.value = text;
+    draftRevision++;
+  }
+  saveButton.onclick = async () => {
+    if (saveButton.disabled || !input.value.trim()) return;
+    saveButton.disabled = true;
+    const submittedRevision = draftRevision;
+    try {
+      await saveEditorNote({text:input.value});
+      if (draftRevision === submittedRevision) replaceDraft('');
+    } catch(error) { showError(error); }
+    finally { saveButton.disabled = false; }
   };
   document.getElementById('import').onclick = async () => {
     try {
       const file = await cove.files.open();
       if (!file) return;
       if ([...file.text].length > 2000) throw new Error('This note supports up to 2000 characters. Shorten the file first.');
-      input.value = file.text; status.textContent = 'Imported into the editor. Review it, then save.';
+      replaceDraft(file.text); status.textContent = 'Imported into the editor. Review it, then save.';
     } catch(error) { showError(error); }
   };
   document.getElementById('export').onclick = async () => {
@@ -256,12 +309,16 @@ point, not the required appearance for every App.
 </script></body></html>
 ```
 
+While the view is open, the editor and the manual Chat action each remember their own unacknowledged writes. To retry one, submit the same trimmed text through the same entry point, even after saving other notes. Once confirmed, saving that text again creates another note. Concurrent submissions each claim their own save ID. If you reopen the view after an uncertain write, check the saved list before submitting again.
+
+Typing or importing a new draft during a save keeps it in the editor, even when its text matches the submitted note. **Refresh notes** reloads the list after a confirmed write. The second migration leaves earlier notes intact.
+
 ## SDK essentials
 
 Cove supplies `/cove-sdk.js`. Never copy session credentials or Provider Keys
 into an App. Use local files instead of CDN scripts, fonts, styles or remote
 images. Inline code/styles and local modules are supported; evaluation from
-strings and direct network calls are blocked. `localStorage` and IndexedDB are
+strings and direct app network calls are blocked. To read a public webpage on beta.18, use the reviewed host method `cove.web.readPage`. `localStorage` and IndexedDB are
 not the App's persistence contract in this opaque-origin sandbox.
 
 - `await cove.sql.query(sql, params)` returns an array of row objects. Use unique
@@ -332,7 +389,7 @@ as a folder or packed with `coveapp pack docs/browser-app-examples/local-images 
 
 ### Local file processing
 
-SDK 1.5 hosts advertise the following methods in a visible App workspace.
+Cove beta.18 includes these SDK 1.5 methods in the live page and panel.
 Declare the corresponding manifest permission, ask the user to grant it in App
 settings, and check `cove.supports(method)` before offering the action.
 
@@ -396,7 +453,7 @@ original parameters and provide their own Stop button. Closing, reloading or nav
 the App document stops its speech. Another App's speech cannot be stopped
 through this API. There are no background speech jobs or audio exports.
 
-SDK 1.4 development hosts that report `cove.supports("speech.read")` support
+Cove beta.18 includes managed speech reading. Hosts that report `cove.supports("speech.read")` support
 `cove.speech.read({text, rate?, controls?})` with the existing `speech.speak`
 grant. The host confirms the selected Japanese text and synthesizes it with
 Supertonic 3. Install this model in Settings > On this Mac > Discover.
@@ -581,9 +638,10 @@ Keep the App's visual identity while using Cove theme tokens for readability.
 Use semantic headings, associated labels, keyboard controls, visible focus,
 useful empty/loading/error states, reduced motion, and textContent for user data.
 Use local assets and semantic HTML; no mandatory React or CSS framework. Test at
-320/480 px and full-page widths in light and dark themes, plus the saved inline
-view. Validate the package and include screenshots of these surfaces when
-handing the App to its user. The starter's `agent.md` and `inline.html` are working
+320/480 px and full-page widths in light and dark themes, plus any saved inline
+view. Validate the package. If rendering is available, deliver 2–4 captioned
+screenshots showing first use, the main task and its result across both themes.
+The starter's `agent.md` and `inline.html` are working
 examples; an inline view must remain useful without live data.
 
 ### Model roles for multiple speakers
@@ -595,7 +653,7 @@ lowercase letters, digits and hyphens. Users can reuse a model across roles.
 A role with the default language model follows the copy's usual target. A role
 with the default speech model uses Cove's speech preferences for the passage.
 
-Installed SDK 1.6 hosts publish the configured IDs in
+Starting with beta.18, installed hosts with SDK 1.6 or later publish the configured IDs in
 `cove.ui.getContext().modelRoles`. Only the IDs are exposed to the App.
 After declaring and obtaining `ai.generate` and `speech.speak`, an App can
 address the same role for both steps of a turn:
