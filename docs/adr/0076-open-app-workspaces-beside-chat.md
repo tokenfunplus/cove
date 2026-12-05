@@ -61,3 +61,17 @@ the App name and selected record count. It does not mirror an open panel as a
 persistent @ tag. Removing the card removes its source input and snapshot from
 the unsent message, while the panel can remain open. Ordinary file/web sources
 keep their existing presentation and the shared source budget remains enforced.
+
+SDK 1.8 adds an optional local raster thumbnail to a selected record. Review and
+saved views display it beside the text, including when the original release is
+unavailable. The inline surface can use the selected thumbnail. Source text for
+models omits its bytes. Hosts that expose `cove.actions.thumbnailLimits` account
+for local image URLs separately from the selection and reference text.
+
+Records can include a pair of labeled raster previews of the work. The App renders
+them at capture time. Chat displays the selected image and lets the reader compare
+the pair from the frozen record, including after the App is updated or removed.
+
+The host uses the same saved-preview controls for all Apps. Historical records
+without named previews use the standard record layout and can open an installed
+matching inline view. Manifest names do not select a branded host renderer.

@@ -1,3 +1,4 @@
+import previews from "./fixtures/record-previews.json" with { type: "json" };
 import { chooseFrontOption } from "./controls.mjs";
 import {
   boundedCDP,
@@ -53,7 +54,7 @@ export async function runBrowserAppsAcceptance({
     ${version === "1.1.0" ? "steps.push([{sql:\"ALTER TABLE notes ADD COLUMN label TEXT DEFAULT ''\"}]);" : ""}
     await cove.sql.migrate(steps);
     async function refresh(){const rows=await cove.sql.query("SELECT text FROM notes");document.getElementById("state").textContent=rows.map(row=>row.text).join(", ")||"Ready";return rows;}
-    cove.actions.register("notes.list",async()=>({items:(await refresh()).map(row=>({label:row.text,content:row.text}))}));
+    cove.actions.register("notes.list",async()=>({items:(await refresh()).map(row=>({label:row.text,content:row.text,previews:[{label:"Day",image:${JSON.stringify(previews.png)}},{label:"Night",image:${JSON.stringify(previews.webp)}}]}))}));
     document.getElementById("save").onclick=async()=>{await cove.sql.execute("INSERT INTO notes VALUES(${version === "1.1.0" ? "?,?" : "?"})",${version === "1.1.0" ? '["A saved note",""]' : '["A saved note"]'});await refresh()};
     await refresh();</script>${missingScript ? '<script src="missing-bootstrap.js"></script>' : ''}`;
     const form = new FormData();
@@ -481,6 +482,24 @@ export async function runBrowserAppsAcceptance({
   await until(
     "!!document.querySelector('[aria-label=\"Saved App references\"]') && !document.querySelector('button[aria-label=\"Stop generation\"]')",
   );
+  for (const [label, src, width] of [
+    ["Day", previews.png, 2],
+    ["Night", previews.webp, 3],
+  ]) {
+    await callBrowserFunction(cdp, (label) => {
+      const buttons = document.querySelectorAll('[aria-label="Saved App references"] button');
+      [...buttons].find((button) => button.textContent === label).click();
+    }, [label]);
+    await waitForBrowserState(
+      () => callBrowserFunction(cdp, async (src, width) => {
+        const image = document.querySelector('[aria-label="Saved App references"] figure img');
+        if (image?.getAttribute("src") !== src) return false;
+        await image.decode();
+        return image.naturalWidth === width;
+      }, [src, width]),
+      "Saved card did not decode the selected " + label + " preview",
+    );
+  }
   const conversations = await api("/api/conversations");
   const saved = await api("/api/conversations/" + conversations[0].id);
   const reference = saved.generation_batches.at(-1).attachments[0].app_context;
@@ -506,11 +525,13 @@ export async function runBrowserAppsAcceptance({
     assert(
       !text.includes("Unselected later record") &&
         !text.includes(reference.instance) &&
-        !text.includes(reference.release),
+        !text.includes(reference.release) &&
+        !text.includes(previews.png) &&
+        !text.includes(previews.webp),
     );
   }
   await evaluate(
-    "[...document.querySelectorAll('[aria-label=\"Saved App references\"] button')].find(button=>button.textContent==='Open interactive view').click()",
+    "[...document.querySelectorAll('[aria-label=\"Saved App references\"] button')].find(button=>button.textContent.trim()==='Open interactive view').click()",
   );
   await waitApp(
     "document.getElementById('saved')?.textContent==='A saved note'",
@@ -792,7 +813,7 @@ export async function runBrowserAppsAcceptance({
       "document.querySelectorAll('[aria-label=\"Saved App references\"] section').length>=3 && !document.querySelector('button[aria-label=\"Stop generation\"]')",
     );
     await evaluate(
-      "[...document.querySelectorAll('[aria-label=\"Saved App references\"] button')].filter(button=>button.textContent==='Open interactive view').forEach(button=>button.click())",
+      "[...document.querySelectorAll('[aria-label=\"Saved App references\"] button')].filter(button=>button.textContent.trim()==='Open interactive view').forEach(button=>button.click())",
     );
     await until(
       "document.querySelectorAll('.browser-app-frame-inline iframe').length>=3",

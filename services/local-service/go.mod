@@ -9,6 +9,7 @@ require (
 	github.com/keybase/go-keychain v0.0.1
 	github.com/ledongthuc/pdf v0.0.0-20261020125853-5e46805f718e
 	github.com/yuin/goldmark v1.7.13
+	golang.org/x/image v0.48.0
 	golang.org/x/net v0.63.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.34.4

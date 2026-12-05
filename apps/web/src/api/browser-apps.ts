@@ -74,10 +74,7 @@ export interface ImportPreview {
   manifest: Manifest;
   matches: BrowserApp[];
 }
-export interface ActionResult {
-  text?: string;
-  items?: { label: string; detail?: string; content: string }[];
-}
+export type ActionResult = AppReference["result"];
 const base = "/api/browser-apps";
 export const browserApps = {
   list: () => request<{ enabled: boolean; apps: BrowserApp[] }>(base),

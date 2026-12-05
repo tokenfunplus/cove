@@ -163,10 +163,10 @@ func TestArchivePathsAndContract(t *testing.T) {
 	if err = ValidateInputs(input, map[string]any{"text": true}); err == nil {
 		t.Fatal("wrong input accepted")
 	}
-	if _, err = ValidateResult([]byte(`{"items":[{"label":"Note","content":"text"}]}`)); err != nil {
+	if _, err = ValidateResult([]byte(`{"items":[{"label":"Note","content":"text"}]}`), Manifest{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ValidateResult([]byte(`{"text":"ok","html":"<script>"}`)); err == nil {
+	if _, err = ValidateResult([]byte(`{"text":"ok","html":"<script>"}`), Manifest{}); err == nil {
 		t.Fatal("arbitrary result accepted")
 	}
 }

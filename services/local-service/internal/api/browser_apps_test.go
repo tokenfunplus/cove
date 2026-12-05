@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/tokenfunplus/cove/services/local-service/internal/apprefs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -311,5 +313,23 @@ func TestBrowserTaskHistoryHEADCannotDiscard(t *testing.T) {
 	task, found, err := tasks.FindAppTask(t.Context(), owner, "pending")
 	if err != nil || !found || !task.PendingSave || task.Result != "retained" {
 		t.Fatal("HEAD mutated retained work", task, err)
+	}
+}
+
+func TestAppInputFitsMaximumVisualActionAndContextEnvelopes(t *testing.T) {
+	for _, textLimit := range []int{64 << 10, 16 << 10} {
+		result := json.RawMessage(`{"text":"` + strings.Repeat("a", apprefs.MaxVisualURLs+textLimit-len(`{"text":""}`)) + `"}`)
+		body, err := json.Marshal(map[string]any{"generation": uint64(1), "result": result})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
+		var input struct {
+			Generation uint64
+			Result     json.RawMessage
+		}
+		if !appInput(httptest.NewRecorder(), r, &input) || !bytes.Equal(result, input.Result) {
+			t.Fatal("maximum-size result plus its wrapper must reach semantic validation")
+		}
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"unicode/utf8"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/apprefs"
 )
 
 var actionName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$`)
@@ -145,23 +147,22 @@ func ValidateInputs(action Action, inputs map[string]any) error {
 	return nil
 }
 
-type ActionItem struct {
-	Label   string `json:"label"`
-	Detail  string `json:"detail,omitempty"`
-	Content string `json:"content"`
-}
-type ActionResult struct {
-	Text  *string       `json:"text,omitempty"`
-	Items *[]ActionItem `json:"items,omitempty"`
-}
+type ActionResult = apprefs.Result
 
-func ValidateResult(raw json.RawMessage) (ActionResult, error) {
+func ValidateResult(raw json.RawMessage, manifest Manifest) (ActionResult, error) {
 	var result ActionResult
-	if len(raw) > 64<<10 {
+	if len(raw) > (64<<10)+apprefs.MaxVisualURLs {
 		return result, errors.New("action result exceeds 64 KiB")
 	}
 	if err := decodeStrict(raw, &result); err != nil {
 		return result, err
+	}
+	previewBytes, err := result.VisualBytes()
+	if err != nil {
+		return result, err
+	}
+	if len(raw)-previewBytes > 64<<10 {
+		return result, errors.New("action result exceeds its text or image budget")
 	}
 	if (result.Text == nil) == (result.Items == nil) {
 		return result, errors.New("return either text or items, not arbitrary JSON")
@@ -176,7 +177,11 @@ func ValidateResult(raw json.RawMessage) (ActionResult, error) {
 			}
 		}
 	}
-	return result, nil
+	result.ReadLegacyThumbnails(manifest.Publisher, manifest.App, manifest.Version)
+	if _, err := result.VisualBytes(); err != nil {
+		return result, err
+	}
+	return result, result.ValidateVisuals()
 }
 func HasCapability(manifest Manifest, name string) bool {
 	return slices.Contains(manifest.Capabilities, name)

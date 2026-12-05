@@ -1,3 +1,4 @@
+import { AppReferenceRecord } from "./AppReferenceRecord";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useRef, useState } from "react";
@@ -163,6 +164,9 @@ export function AppContextReview({
             </pre>
           </label>
         )}
+        {result?.items?.some(item => item.thumbnail || item.previews?.length) && (
+          <p className="text-sm text-muted-foreground">Thumbnails stay in Cove. Models receive the selected reference text.</p>
+        )}
         {result?.items?.map((item, index) => (
           <label
             key={index}
@@ -179,15 +183,7 @@ export function AppContextReview({
                 )
               }
             />
-            <span className="min-w-0 whitespace-pre-wrap break-words text-sm">
-              <b className="block">{item.label}</b>
-              {item.detail && (
-                <span className="block text-muted-foreground">
-                  {item.detail}
-                </span>
-              )}
-              <span className="block">{item.content}</span>
-            </span>
+            <AppReferenceRecord item={item} showDetail />
           </label>
         ))}
         {result?.items?.length === 0 && (

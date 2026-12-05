@@ -436,13 +436,21 @@ export interface SourceSection {
   text: string;
 }
 
+export interface AppReferenceItem {
+  label: string;
+  detail?: string;
+  content: string;
+  thumbnail?: string;
+  previews?: Array<{ label: string; image: string; selected?: boolean }>;
+}
+
 export interface AppReference {
  format: "cove.app-context/1";
  instance: string; release: string; name: string;
  publisher: string; app: string; version: string;
  description?: string; guide?: string;
  fields?: { name: string; description: string }[];
- result: { text?: string; items?: { label: string; detail?: string; content: string }[] };
+ result: { text?: string; items?: AppReferenceItem[] };
  capturedAt: string;
 }
 export interface AttachmentSnapshot {

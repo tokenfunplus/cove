@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -17,10 +16,17 @@ type Field struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
+type Preview struct {
+	Label    string `json:"label"`
+	Image    string `json:"image"`
+	Selected bool   `json:"selected,omitempty"`
+}
 type Item struct {
-	Label   string `json:"label"`
-	Detail  string `json:"detail,omitempty"`
-	Content string `json:"content"`
+	Label     string    `json:"label"`
+	Detail    string    `json:"detail,omitempty"`
+	Content   string    `json:"content"`
+	Thumbnail string    `json:"thumbnail,omitempty"`
+	Previews  []Preview `json:"previews,omitempty"`
 }
 type Result struct {
 	Text  *string `json:"text,omitempty"`
@@ -46,18 +52,34 @@ var releaseID = regexp.MustCompile(`^[a-f0-9]{48}$`)
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 var fieldName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,63}$`)
 
+// Historical references can be read directly from a stored conversation or a source file.
+func (r *Reference) UnmarshalJSON(raw []byte) error {
+	type wire Reference
+	var decoded wire
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&decoded); err != nil {
+		return err
+	}
+	*r = Reference(decoded)
+	r.Result.ReadLegacyThumbnails(r.Publisher, r.App, r.Version)
+	return nil
+}
+
 func Parse(raw []byte) (Reference, error) {
 	var ref Reference
-	if len(raw) > 32<<10 {
+	if len(raw) > (32<<10)+MaxVisualURLs {
 		return ref, errors.New("App context exceeds 32 KiB")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&ref); err != nil {
+	if err := json.Unmarshal(raw, &ref); err != nil {
 		return ref, err
 	}
-	if decoder.Decode(new(any)) != io.EOF {
-		return ref, errors.New("one App context is required")
+	visualBytes, err := ref.Result.VisualBytes()
+	if err != nil {
+		return ref, err
+	}
+	if len(raw)-visualBytes > 32<<10 {
+		return ref, errors.New("App context exceeds 32 KiB")
 	}
 	return ref, ref.Validate()
 }
@@ -77,6 +99,10 @@ func (r Reference) Validate() error {
 	if (r.Result.Text == nil) == (r.Result.Items == nil) {
 		return errors.New("App context requires text or items")
 	}
+	previewBytes, err := r.Result.VisualBytes()
+	if err != nil {
+		return err
+	}
 	if r.Result.Items != nil {
 		if len(*r.Result.Items) > 100 {
 			return errors.New("choose at most 100 App records")
@@ -88,14 +114,14 @@ func (r Reference) Validate() error {
 		}
 	}
 	result, _ := json.Marshal(r.Result)
-	if len(result) > 16<<10 {
+	if len(result)-previewBytes > 16<<10 {
 		return errors.New("choose App context up to 16 KiB; nothing was attached")
 	}
 	raw, _ := json.Marshal(r)
-	if len(raw) > 32<<10 {
+	if len(raw)-previewBytes > 32<<10 {
 		return errors.New("App context exceeds 32 KiB")
 	}
-	return nil
+	return r.Result.ValidateVisuals()
 }
 
 // PublicText omits local routing identities. Guide and data are reference text,

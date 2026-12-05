@@ -1,5 +1,6 @@
 /** Host-provided API. Feature availability does not imply permission. */
 interface CoveStatement { sql: string; params?: (string | number | boolean | null)[] }
+interface CoveActionItem { label: string; detail?: string; content: string; thumbnail?: string; previews?: {label: string; image: string; selected?: boolean}[] }
 interface CoveContext {
   surface: "panel" | "page" | "inline";
   width: number;
@@ -8,7 +9,7 @@ interface CoveContext {
   modelRoles?: readonly string[];
   speechPlayback?: "idle" | "preparing" | "playing" | "failed";
   speechError?: string;
-  snapshot?: { text?: string; items?: {label: string; detail?: string; content: string}[] };
+  snapshot?: { text?: string; items?: CoveActionItem[] };
 }
 interface CoveSDK {
   /** Actual Cove release metadata; development builds can have newer capabilities. */
@@ -52,6 +53,6 @@ interface CoveSDK {
   };
   ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; cancel(): Promise<unknown> };
   chat: { addToDraft(text: string): Promise<{ok: boolean}> };
-  actions: { register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: {label:string; detail?:string; content:string}[]}>): void };
+  actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number; maxPreviews?: number; maxPreviewBytes?: number; maxPreviewSide?: number; totalPreviewURLBytes?: number; totalPixels?: number}>; register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };
 }
 declare const cove: CoveSDK;

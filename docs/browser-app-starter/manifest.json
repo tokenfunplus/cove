@@ -4,7 +4,7 @@
   "app": "tiny-notes",
   "name": "Tiny Notes",
   "description": "A quiet place for short notes.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "min_host_version": "0.1.0-beta.16",
   "entry": "index.html",
   "capabilities": [
