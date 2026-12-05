@@ -256,6 +256,8 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 					replyError(w, err)
 					return
 				}
+				manifest := host.packageSnapshot().Manifest
+				value.ReadLegacyThumbnails(manifest.Publisher, manifest.App, manifest.Version)
 				writeJSON(w, 200, value)
 			} else {
 				if err := ValidateInputs(action, in.Input); err != nil {

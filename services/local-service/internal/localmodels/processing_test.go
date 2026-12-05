@@ -2,6 +2,7 @@ package localmodels
 
 import (
 	"bytes"
+	"encoding/base64"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -19,6 +20,10 @@ func TestProcessingInputUsesFixedWorkerFilenames(t *testing.T) {
 	if err := jpeg.Encode(&jpegImage, pixel, nil); err != nil {
 		t.Fatal(err)
 	}
+	tinyWebP, err := base64.StdEncoding.DecodeString("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		role, name, want string
 		data             []byte
@@ -26,6 +31,7 @@ func TestProcessingInputUsesFixedWorkerFilenames(t *testing.T) {
 		{"ocr", " scanned page.PDF ", "input.pdf", []byte("%PDF-1.7")},
 		{"ocr", "screenshot.PNG", "input.png", pngImage.Bytes()},
 		{"background_removal", "picture.jpeg", "input.jpg", jpegImage.Bytes()},
+		{"background_removal", "renamed.jpg", "", tinyWebP},
 		{"transcription", "recording.M4A", "input.m4a", []byte("audio")},
 		{"transcription", "recording.txt", "", []byte("text")},
 		{"ocr", "note.pdf", "", []byte("text")},

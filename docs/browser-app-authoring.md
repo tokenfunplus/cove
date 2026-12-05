@@ -538,13 +538,20 @@ bounded read of useful records and register it after migrations. It runs only
 when the user clicks **Load records for review** in the visible App panel.
 Do not mutate data in a context action. This is an author contract; Cove does
 not claim to enforce SQL read-only mode for arbitrary action JavaScript.
-Return at most 100 selectable `{label, detail?, content}` items, or text. Users
+Return at most 100 selectable `{label, detail?, content, thumbnail?}` items, or text. Users
 choose what to include. Candidate results may use the action's 64 KiB budget;
 the starter leaves headroom with 60 KiB. This is separate from the final
 selection, which is limited to 16 KiB of JSON; with
 metadata the reference is limited to 32 KiB. Trim the *candidate set* with
 pagination; never silently truncate a selected record. Ordinary attachment limits
 still apply (four sources per turn and at most 4,000 extracted lines per source).
+
+Starting with SDK 1.8, an item may include a local `thumbnail` data URL.
+Use PNG or WebP with at most 4 KiB of decoded file bytes and 256 pixels per
+side. Its full encoded size counts toward both JSON budgets. The review and
+saved reply show the thumbnail beside the record. The inline view receives it
+in the selected item. Models receive the reference text only. Keep `content`
+readable on its own and omit `thumbnail` when targeting older SDKs.
 
 Selecting `@App` opens **Review App context**; it does not send a message or
 expose the database. The host adds a reviewed `.covecontext` source to the opening

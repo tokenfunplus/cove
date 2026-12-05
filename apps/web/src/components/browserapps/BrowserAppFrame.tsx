@@ -1,3 +1,4 @@
+import { inlineSnapshot } from "@/lib/app-inline-snapshot";
 import { useConfirmation } from "@/components/ui/use-confirmation";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Input } from "@/components/ui/input";
@@ -165,7 +166,7 @@ export function BrowserAppFrame({
           ...(hostSurface.current !== "inline" && {modelRoles: (latest.current.app.modelRoles ?? []).map(role => role.id)}),
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
-          snapshot: latest.current.snapshot?.result,
+          snapshot: inlineSnapshot(latest.current.snapshot),
           width: frame.current?.clientWidth ?? 0,
           height: frame.current?.clientHeight ?? 0,
         },

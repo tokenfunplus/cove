@@ -61,3 +61,8 @@ the App name and selected record count. It does not mirror an open panel as a
 persistent @ tag. Removing the card removes its source input and snapshot from
 the unsent message, while the panel can remain open. Ordinary file/web sources
 keep their existing presentation and the shared source budget remains enforced.
+
+SDK 1.8 adds an optional local raster thumbnail to a selected record. Review and
+saved views display it beside the text, including when the original release is
+unavailable. The inline surface can use the selected thumbnail. Source text for
+models omits its bytes. Existing selection and reference size budgets apply.

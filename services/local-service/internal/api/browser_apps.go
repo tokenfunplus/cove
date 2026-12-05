@@ -292,6 +292,9 @@ func (s *Server) browserAction(w http.ResponseWriter, r *http.Request) {
 		if action.Name == r.PathValue("action") {
 			if in.Result != nil {
 				result, err := appruntime.ValidateResult(in.Result)
+				if err == nil {
+					result.ReadLegacyThumbnails(app.Manifest.Publisher, app.Manifest.App, app.Manifest.Version)
+				}
 				browserReply(w, result, err)
 			} else {
 				err := appruntime.ValidateInputs(action, in.Input)
@@ -490,6 +493,7 @@ func (s *Server) browserContext(w http.ResponseWriter, r *http.Request) {
 		browserReply(w, nil, err)
 		return
 	}
+	in.Result.ReadLegacyThumbnails(app.Manifest.Publisher, app.Manifest.App, app.Manifest.Version)
 	ref := apprefs.Reference{Format: "cove.app-context/1", Instance: app.ID, Release: app.ReleaseID, Name: app.Name, Publisher: app.Manifest.Publisher, App: app.Manifest.App, Version: app.Manifest.Version, Description: app.Manifest.Description, Guide: guide, Result: in.Result, CapturedAt: time.Now().UTC().Format(time.RFC3339)}
 	if app.Manifest.Assistant != nil {
 		ref.Fields = app.Manifest.Assistant.Fields

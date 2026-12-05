@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -18,9 +17,10 @@ type Field struct {
 	Description string `json:"description"`
 }
 type Item struct {
-	Label   string `json:"label"`
-	Detail  string `json:"detail,omitempty"`
-	Content string `json:"content"`
+	Label     string `json:"label"`
+	Detail    string `json:"detail,omitempty"`
+	Content   string `json:"content"`
+	Thumbnail string `json:"thumbnail,omitempty"`
 }
 type Result struct {
 	Text  *string `json:"text,omitempty"`
@@ -46,18 +46,27 @@ var releaseID = regexp.MustCompile(`^[a-f0-9]{48}$`)
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 var fieldName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,63}$`)
 
+// Historical references can be read directly from a stored conversation or a source file.
+func (r *Reference) UnmarshalJSON(raw []byte) error {
+	type wire Reference
+	var decoded wire
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&decoded); err != nil {
+		return err
+	}
+	*r = Reference(decoded)
+	r.Result.ReadLegacyThumbnails(r.Publisher, r.App, r.Version)
+	return nil
+}
+
 func Parse(raw []byte) (Reference, error) {
 	var ref Reference
 	if len(raw) > 32<<10 {
 		return ref, errors.New("App context exceeds 32 KiB")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&ref); err != nil {
+	if err := json.Unmarshal(raw, &ref); err != nil {
 		return ref, err
-	}
-	if decoder.Decode(new(any)) != io.EOF {
-		return ref, errors.New("one App context is required")
 	}
 	return ref, ref.Validate()
 }
@@ -82,6 +91,9 @@ func (r Reference) Validate() error {
 			return errors.New("choose at most 100 App records")
 		}
 		for _, item := range *r.Result.Items {
+			if err := item.ValidateThumbnail(); err != nil {
+				return err
+			}
 			if strings.TrimSpace(item.Label) == "" || len(item.Label) > 480 || len(item.Detail) > 2048 || strings.TrimSpace(item.Content) == "" {
 				return errors.New("invalid App context record")
 			}

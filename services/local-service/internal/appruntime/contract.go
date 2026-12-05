@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"unicode/utf8"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/apprefs"
 )
 
 var actionName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$`)
@@ -145,15 +147,7 @@ func ValidateInputs(action Action, inputs map[string]any) error {
 	return nil
 }
 
-type ActionItem struct {
-	Label   string `json:"label"`
-	Detail  string `json:"detail,omitempty"`
-	Content string `json:"content"`
-}
-type ActionResult struct {
-	Text  *string       `json:"text,omitempty"`
-	Items *[]ActionItem `json:"items,omitempty"`
-}
+type ActionResult = apprefs.Result
 
 func ValidateResult(raw json.RawMessage) (ActionResult, error) {
 	var result ActionResult
@@ -171,6 +165,9 @@ func ValidateResult(raw json.RawMessage) (ActionResult, error) {
 			return result, errors.New("too many result items")
 		}
 		for _, item := range *result.Items {
+			if err := item.ValidateThumbnail(); err != nil {
+				return result, err
+			}
 			if item.Label == "" || item.Content == "" {
 				return result, errors.New("result items need label and content")
 			}
