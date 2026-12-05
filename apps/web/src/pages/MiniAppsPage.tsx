@@ -2,6 +2,8 @@ import { TextLink } from "@/components/ui/text-link";
 import { BrowserAppsPage } from "@/components/browserapps/BrowserAppsPage";
 import { useQuery } from "@tanstack/react-query";
 import { browserApps } from "@/api/browser-apps";
+import { useSettings } from "@/api/hooks/useSettings";
+import { useDocumentTheme } from "@/theme/use-document-theme";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { observeBrowserSessionExpiry } from "@/api/client";
 import { useLocalSession } from "@/api/hooks/useSession";
@@ -198,7 +200,14 @@ function LegacyMiniAppsPage({
   );
 }
 
-export default function MiniAppsPage(props: {
+function StandaloneTheme() {
+  const settings = useSettings();
+  useDocumentTheme(settings.data?.theme ?? "system");
+  return null;
+}
+
+export default function MiniAppsPage({ standalone, ...props }: {
+  standalone: boolean;
   attach: (body: string) => Promise<void>;
 }) {
   const session = useLocalSession();
@@ -214,7 +223,10 @@ export default function MiniAppsPage(props: {
       <p>Reopen this page from the Cove Launcher to start a browser session. <TextLink href={recoveryDestination(address)} className="underline">Open in Cove</TextLink></p>
     </>}
   </main>;
-  if (runtime.data?.enabled) return <BrowserAppsPage {...props} />;
+  if (runtime.data?.enabled) return <>
+    {standalone && <StandaloneTheme />}
+    <BrowserAppsPage {...props} />
+  </>;
   if (runtime.isPending) return <p role="status">Opening apps…</p>;
   if (runtime.isError)
     return (
@@ -228,5 +240,8 @@ export default function MiniAppsPage(props: {
         <Button onClick={() => void runtime.refetch()}>Try again</Button>
       </main>
     );
-  return <LegacyMiniAppsPage {...props} />;
+  return <>
+    {standalone && <StandaloneTheme />}
+    <LegacyMiniAppsPage {...props} />
+  </>;
 }

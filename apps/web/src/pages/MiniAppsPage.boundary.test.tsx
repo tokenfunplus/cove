@@ -10,6 +10,10 @@ import MiniAppsPage from "./MiniAppsPage";
 
 const session = vi.hoisted(() => ({ isSuccess:true,isPending:false,status:"success",error:undefined as Error | undefined }));
 vi.mock("@/api/hooks/useSession", () => ({ useLocalSession: () => session }));
+vi.mock("@/api/hooks/useSettings", async (original) => ({
+  ...await original<typeof import("@/api/hooks/useSettings")>(),
+  useSettings: () => ({ data: { theme: "dark" } }),
+}));
 vi.mock("@/hooks/use-mini-app-scroll", () => ({
   useMiniAppScroll: () => ({}),
 }));
@@ -26,7 +30,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function show(path = "/apps") {
+function show(path = "/apps", standalone = false) {
   window.history.replaceState(null, "", path);
   return render(
     <QueryClientProvider
@@ -36,7 +40,7 @@ function show(path = "/apps") {
         })
       }
     >
-      <MiniAppsPage attach={vi.fn()} />
+      <MiniAppsPage attach={vi.fn()} standalone={standalone} />
     </QueryClientProvider>,
   );
 }
@@ -130,4 +134,12 @@ test("session recovery preserves the requested install and version", async () =>
   Object.assign(session,{isSuccess:false,status:"error",error:new Error("Session expired")});
   show("/apps/install/cove/review?version=1.0.0");
   expect((await screen.findByRole("link",{name:"Open in Cove"})).getAttribute("href")).toBe("cove://install/cove/review?version=1.0.0");
+});
+
+
+test("a standalone app opens in the saved theme without mounting Chat", async () => {
+  delete document.documentElement.dataset.theme;
+  show("/apps", true);
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+  delete document.documentElement.dataset.theme;
 });

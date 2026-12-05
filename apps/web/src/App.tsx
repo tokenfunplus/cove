@@ -86,6 +86,7 @@ export function App() {
       {apps && (
         <Suspense fallback={<p role="status">Opening apps…</p>}>
           <MiniAppsPage
+            standalone={!chatOpened}
             attach={async (body) => {
               const token = attempt.current;
               const origin = window.location.href;
