@@ -347,7 +347,8 @@ not the App's persistence contract in this opaque-origin sandbox.
 - `cove.actions.register(name, handler)` exposes a declared handler to the manual
   Chat picker. Reuse the handler from App buttons. Return `{text:"..."}` or
   `{items:[{label:"...",detail:"optional",content:"selected reference text"}]}`.
-  Results have at most 100 items and 64 KiB total UTF-8 JSON. Cove renders plain
+  Results have at most 100 items and 64 KiB of UTF-8 JSON, plus the advertised
+  budget for optional local thumbnails. Cove renders plain
   text/checkboxes, not arbitrary JSON or your App UI. No action chains or model
   tool calling in this version.
 
@@ -595,13 +596,36 @@ bounded read of useful records and register it after migrations. It runs only
 when the user clicks **Load records for review** in the visible App panel.
 Do not mutate data in a context action. This is an author contract; Cove does
 not claim to enforce SQL read-only mode for arbitrary action JavaScript.
-Return at most 100 selectable `{label, detail?, content}` items, or text. Users
+Return at most 100 selectable `{label, detail?, content, thumbnail?}` items, or text. Users
 choose what to include. Candidate results may use the action's 64 KiB budget;
 the starter leaves headroom with 60 KiB. This is separate from the final
 selection, which is limited to 16 KiB of JSON; with
 metadata the reference is limited to 32 KiB. Trim the *candidate set* with
 pagination; never silently truncate a selected record. Ordinary attachment limits
 still apply (four sources per turn and at most 4,000 extracted lines per source).
+
+Starting with SDK 1.8, an item may include a local `thumbnail` data URL.
+When `cove.actions.thumbnailLimits` is available, supply PNG or WebP up to
+48 KiB and 768 pixels per side. The data URLs share a separate 160 KiB budget
+per action result or selected reference. Text and metadata keep their original
+budgets. Earlier SDK 1.8 builds accept 4 KiB and 256 pixels per side, including
+the URLs in both JSON budgets. The review and
+saved reply show the thumbnail beside the record. The inline view receives it
+in the selected item. Models receive the reference text only. Keep `content`
+readable on its own and omit `thumbnail` when targeting older SDKs.
+
+When `cove.actions.thumbnailLimits.maxPreviews` is present, a record can supply
+`previews: [{label, image, selected?}]` in place of its thumbnail. Send up to two
+distinctly labeled local rasters. Read `maxPreviewBytes` (160 KiB) and
+`maxPreviewSide` (2560 pixels) for each preview, falling back to `maxBytes`
+and `maxSide` on earlier hosts. Full previews
+and single thumbnails together can use `totalPreviewURLBytes` (896 KiB per
+result or selection). All images together are limited to `totalPixels` (24 × 1,048,576 pixels) before decoding. Single-thumbnail URLs still have their 160 KiB cap.
+Cove shows both images for review and lets readers switch between the saved
+images in Chat. Set `selected: true` on the initial preview or put it first.
+
+![Saved Inkproof ticket with Proof B selected and Proof A available](images/browser-app-saved-proofs.png)
+The inline surface receives the frozen selection, including its previews.
 
 Selecting `@App` opens **Review App context**; it does not send a message or
 expose the database. The host adds a reviewed `.covecontext` source to the opening

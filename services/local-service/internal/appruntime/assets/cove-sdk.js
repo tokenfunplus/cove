@@ -71,7 +71,7 @@
   });
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.7.0",
+    sdkVersion: "1.8.0",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -103,7 +103,9 @@
     }),
     ai: Object.freeze({ generate: (prompt, options) => rpc("ai.generate", { prompt, ...(options?.role !== undefined && {role: options.role}) }), cancel: () => rpc("ai.cancel") }),
     chat: Object.freeze({ addToDraft: text => rpc("chat.addToDraft", { text }) }),
-    actions: Object.freeze({register(name,handler) {if (typeof name!=="string"||typeof handler!=="function"||actions.has(name)) throw new Error("Register each action once with a function");actions.set(name,handler);send({type:"registered",names:[...actions.keys()]});}}),
+    actions: Object.freeze({
+      thumbnailLimits: Object.freeze({ maxBytes: 49152, maxSide: 768, totalURLBytes: 163840, maxPreviews: 2, maxPreviewBytes: 163840, maxPreviewSide: 2560, totalPreviewURLBytes: 917504, totalPixels: 25165824 }),
+      register(name,handler) {if (typeof name!=="string"||typeof handler!=="function"||actions.has(name)) throw new Error("Register each action once with a function");actions.set(name,handler);send({type:"registered",names:[...actions.keys()]});}}),
   };
   Object.defineProperty(window, "cove", { value: Object.freeze(cove), writable: false });
   const report = kind => send({ type: "sdk-error", kind });

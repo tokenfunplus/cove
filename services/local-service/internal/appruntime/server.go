@@ -71,7 +71,11 @@ func replyError(w http.ResponseWriter, err error) {
 }
 
 func readBody(w http.ResponseWriter, r *http.Request, target any) error {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+	limit := int64(256 << 10)
+	if r.URL.Path == "/api/action" {
+		limit = 1 << 20
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		return errors.New("request exceeds the preview limit")
 	}
@@ -251,7 +255,7 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if len(in.Result) > 0 {
-				value, err := ValidateResult(in.Result)
+				value, err := ValidateResult(in.Result, host.packageSnapshot().Manifest)
 				if err != nil {
 					replyError(w, err)
 					return

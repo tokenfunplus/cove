@@ -1,3 +1,5 @@
+import { SavedVisualRecord } from "./SavedVisualRecord";
+import { AppReferenceRecord } from "./AppReferenceRecord";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { AppReference } from "@cove/api-contract";
@@ -41,6 +43,18 @@ function ReplyView({ reference }: { reference: AppReference }) {
   const canRender = sameRelease && !!current?.manifest.views?.inline;
   function open() {
     if (current && workspace && bind) workspace.open(bind(), current.id);
+  }
+  if (
+    (!active || !canRender) &&
+    reference.result.items?.some((item) => item.previews?.length)
+  ) {
+    return (
+      <SavedVisualRecord
+        reference={reference}
+        onOpen={canRender ? () => setActive(true) : undefined}
+        onPanel={current && bind && workspace ? open : undefined}
+      />
+    );
   }
   return (
     <section
@@ -96,10 +110,7 @@ function ReplyView({ reference }: { reference: AppReference }) {
           {reference.result.items?.length === 0 && <p>No records selected.</p>}
           {reference.result.items?.map((item, index) => (
             <div key={index}>
-              <b>{item.label}</b>
-              <p className="whitespace-pre-wrap break-words text-muted-foreground">
-                {item.content}
-              </p>
+              <AppReferenceRecord item={item} />
             </div>
           ))}
         </div>

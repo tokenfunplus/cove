@@ -158,8 +158,12 @@ func processingInputFilename(role string, input documents.Input, language string
 	if !slices.Contains([]string{".png", ".jpg", ".jpeg"}, ext) {
 		return "", errors.New("Choose a PNG or JPEG image, or a PDF for text recognition.")
 	}
+	expectedFormat := "jpeg"
+	if ext == ".png" {
+		expectedFormat = "png"
+	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || (ext == ".png") != (format == "png") || config.Width < 1 || config.Height < 1 ||
+	if err != nil || format != expectedFormat || config.Width < 1 || config.Height < 1 ||
 		config.Width > 8192 || config.Height > 8192 || int64(config.Width)*int64(config.Height) > 16<<20 {
 		return "", errors.New("Choose a valid PNG or JPEG image of up to 16 megapixels.")
 	}
