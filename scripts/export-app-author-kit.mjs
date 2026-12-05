@@ -15,6 +15,7 @@ const optional = {
   "examples/local-images/manifest.json": "docs/browser-app-examples/local-images/manifest.json",
   "examples/local-images/index.html": "docs/browser-app-examples/local-images/index.html",
   "cove-sdk.d.ts": "docs/cove-sdk.d.ts",
+  "images/browser-app-saved-proofs.png": "docs/images/browser-app-saved-proofs.png",
   "examples/starter/agent.md": "docs/browser-app-starter/agent.md",
   "examples/starter/inline.html": "docs/browser-app-starter/inline.html",
 };

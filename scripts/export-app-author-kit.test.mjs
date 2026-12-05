@@ -20,6 +20,7 @@ async function fixture(t) {
     "docs/browser-app-manifest.schema.json": "{}\n",
     "docs/browser-app-starter/manifest.json": "{}\n",
     "docs/browser-app-starter/index.html": "<!doctype html><title>Released starter</title>\n",
+    "docs/images/browser-app-saved-proofs.png": Buffer.from([137, 80, 78, 71]),
     "services/local-service/internal/appruntime/assets/cove-sdk.js": '({sdkVersion: "1.0.0"});\n',
   };
   for (const [name, bytes] of Object.entries(files)) {
@@ -48,6 +49,7 @@ test("stable author kit is reproducible from a release tag and ignores workspace
   assert.equal(kit.channel, "stable");
   assert.equal(kit.source_dirty, false);
   assert.equal(kit.source_revision, revision);
+  assert.equal(kit.files["images/browser-app-saved-proofs.png"], digest(Buffer.from([137, 80, 78, 71])));
   for (const [file, hash] of Object.entries(kit.files)) {
     assert.equal(digest(await readFile(join(output, file))), hash);
   }
