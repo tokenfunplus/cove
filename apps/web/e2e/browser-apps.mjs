@@ -482,15 +482,23 @@ export async function runBrowserAppsAcceptance({
   await until(
     "!!document.querySelector('[aria-label=\"Saved App references\"]') && !document.querySelector('button[aria-label=\"Stop generation\"]')",
   );
-  const imageSelector = '[aria-label="Saved App references"] figure img';
   for (const [label, src, width] of [
     ["Day", previews.png, 2],
     ["Night", previews.webp, 3],
   ]) {
-    await evaluate(`[...document.querySelectorAll('[aria-label="Saved App references"] button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
-    await until(`document.querySelector(${JSON.stringify(imageSelector)})?.getAttribute('src') === ${JSON.stringify(src)}`);
-    const decodedWidth = await evaluate(`(async () => { const img = document.querySelector(${JSON.stringify(imageSelector)}); await img.decode(); return img.naturalWidth; })()`);
-    assert.equal(decodedWidth, width, "Saved card must decode the selected raster");
+    await callBrowserFunction(cdp, (label) => {
+      const buttons = document.querySelectorAll('[aria-label="Saved App references"] button');
+      [...buttons].find((button) => button.textContent === label).click();
+    }, [label]);
+    await waitForBrowserState(
+      () => callBrowserFunction(cdp, async (src, width) => {
+        const image = document.querySelector('[aria-label="Saved App references"] figure img');
+        if (image?.getAttribute("src") !== src) return false;
+        await image.decode();
+        return image.naturalWidth === width;
+      }, [src, width]),
+      "Saved card did not decode the selected " + label + " preview",
+    );
   }
   const conversations = await api("/api/conversations");
   const saved = await api("/api/conversations/" + conversations[0].id);
