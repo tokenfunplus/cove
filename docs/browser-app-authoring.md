@@ -564,6 +564,8 @@ and single thumbnails together can use `totalPreviewURLBytes` (896 KiB per
 result or selection). Single-thumbnail URLs still have their 160 KiB cap.
 Cove shows both images for review and lets readers switch between the saved
 images in Chat. Set `selected: true` on the initial preview or put it first.
+
+![Saved Inkproof ticket with Proof B selected and Proof A available](images/browser-app-saved-proofs.png)
 The inline surface receives the frozen selection, including its previews.
 
 Selecting `@App` opens **Review App context**; it does not send a message or
