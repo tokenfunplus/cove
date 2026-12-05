@@ -14,22 +14,50 @@ import (
 // Preview bytes stay local and have their own aggregate wire budget.
 const MaxThumbnailURLs = 160 << 10
 
-func (r Result) ThumbnailURLBytes() int {
-	size := 0
+// Full visual pairs share this ceiling with any single thumbnails in the same result.
+const MaxVisualURLs = 896 << 10
+
+func (r Result) VisualBytes() (int, error) {
+	size, thumbnails := 0, 0
 	if r.Items != nil {
 		for _, item := range *r.Items {
-			size += len(item.Thumbnail)
+			thumbnails += len(item.Thumbnail)
+			for _, preview := range item.Previews {
+				size += len(preview.Image)
+			}
 		}
 	}
-	return size
+	if thumbnails > MaxThumbnailURLs || thumbnails+size > MaxVisualURLs {
+		return 0, errors.New("choose fewer records; saved images exceed their local preview budget")
+	}
+	return thumbnails + size, nil
 }
 
 func (item Item) ValidateThumbnail() error {
+	if len(item.Previews) > 2 || (len(item.Previews) > 0 && item.Thumbnail != "") {
+		return errors.New("choose a thumbnail or up to two named visual previews")
+	}
+	selected := false
+	labels := map[string]bool{}
+	for _, preview := range item.Previews {
+		if strings.TrimSpace(preview.Label) == "" || len(preview.Label) > 100 || labels[preview.Label] || (preview.Selected && selected) || preview.Image == "" {
+			return errors.New("each visual preview needs a distinct label and image, with at most one selected")
+		}
+		labels[preview.Label] = true
+		selected = selected || preview.Selected
+		if err := validateLocalRaster(preview.Image); err != nil {
+			return err
+		}
+	}
 	if item.Thumbnail == "" {
 		return nil
 	}
+	return validateLocalRaster(item.Thumbnail)
+}
+
+func validateLocalRaster(url string) error {
 	const maxBytes = 48 << 10
-	kind, payload, found := strings.Cut(item.Thumbnail, ";base64,")
+	kind, payload, found := strings.Cut(url, ";base64,")
 	invalid := errors.New("use a PNG or WebP thumbnail up to 48 KiB and 768 pixels per side")
 	if !found || len(payload) > base64.StdEncoding.EncodedLen(maxBytes) {
 		return invalid
@@ -61,14 +89,14 @@ func (result Result) ReadLegacyThumbnails(publisher, app, version string) {
 	switch version {
 	case "1.2.0", "1.3.0":
 		maxURL = 3100
-	case "1.4.0":
+	case "1.4.0", "1.5.0":
 		maxURL = 9200
 	default:
 		return
 	}
 	for i := range *result.Items {
 		item := &(*result.Items)[i]
-		if item.Thumbnail != "" {
+		if item.Thumbnail != "" || len(item.Previews) > 0 {
 			continue
 		}
 		at := strings.LastIndex(item.Content, "\nImage preview/1 (")

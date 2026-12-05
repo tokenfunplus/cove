@@ -16,11 +16,17 @@ type Field struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
+type Preview struct {
+	Label    string `json:"label"`
+	Image    string `json:"image"`
+	Selected bool   `json:"selected,omitempty"`
+}
 type Item struct {
-	Label     string `json:"label"`
-	Detail    string `json:"detail,omitempty"`
-	Content   string `json:"content"`
-	Thumbnail string `json:"thumbnail,omitempty"`
+	Label     string    `json:"label"`
+	Detail    string    `json:"detail,omitempty"`
+	Content   string    `json:"content"`
+	Thumbnail string    `json:"thumbnail,omitempty"`
+	Previews  []Preview `json:"previews,omitempty"`
 }
 type Result struct {
 	Text  *string `json:"text,omitempty"`
@@ -62,13 +68,17 @@ func (r *Reference) UnmarshalJSON(raw []byte) error {
 
 func Parse(raw []byte) (Reference, error) {
 	var ref Reference
-	if len(raw) > (32<<10)+MaxThumbnailURLs {
+	if len(raw) > (32<<10)+MaxVisualURLs {
 		return ref, errors.New("App context exceeds 32 KiB")
 	}
 	if err := json.Unmarshal(raw, &ref); err != nil {
 		return ref, err
 	}
-	if len(raw)-ref.Result.ThumbnailURLBytes() > 32<<10 {
+	visualBytes, err := ref.Result.VisualBytes()
+	if err != nil {
+		return ref, err
+	}
+	if len(raw)-visualBytes > 32<<10 {
 		return ref, errors.New("App context exceeds 32 KiB")
 	}
 	return ref, ref.Validate()
@@ -89,9 +99,9 @@ func (r Reference) Validate() error {
 	if (r.Result.Text == nil) == (r.Result.Items == nil) {
 		return errors.New("App context requires text or items")
 	}
-	previewBytes := r.Result.ThumbnailURLBytes()
-	if previewBytes > MaxThumbnailURLs {
-		return errors.New("choose fewer image previews; thumbnail data exceeds 160 KiB")
+	previewBytes, err := r.Result.VisualBytes()
+	if err != nil {
+		return err
 	}
 	if r.Result.Items != nil {
 		if len(*r.Result.Items) > 100 {

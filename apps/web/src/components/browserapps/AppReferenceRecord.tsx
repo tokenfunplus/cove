@@ -12,6 +12,16 @@ export function AppReferenceRecord({ item, showDetail = false }: { item: AppRefe
         {showDetail && item.detail && <span className="block text-muted-foreground">{item.detail}</span>}
         <span className="block">{item.content}</span>
       </span>
+      {!!item.previews?.length && (
+        <span className="flex max-w-[40%] shrink-0 gap-1">
+          {item.previews.filter(preview => isLocalThumbnail(preview.image)).map(preview => (
+            <span key={preview.label} className="min-w-0 text-xs">
+              <img alt={preview.label} src={preview.image} loading="lazy" className="h-12 max-w-full rounded object-contain" />
+              {preview.label}
+            </span>
+          ))}
+        </span>
+      )}
       {isLocalThumbnail(item.thumbnail) && (
         <img
           alt={`Thumbnail for ${item.label}`}

@@ -1,3 +1,4 @@
+import { SavedVisualRecord } from "./SavedVisualRecord";
 import { InkproofSavedCard, savedInkproofs } from "./InkproofSavedCard";
 import { AppReferenceRecord } from "./AppReferenceRecord";
 import { useState } from "react";
@@ -45,6 +46,11 @@ function ReplyView({ reference }: { reference: AppReference }) {
     if (current && workspace && bind) workspace.open(bind(), current.id);
   }
   if (!active || !canRender) {
+    if (reference.result.items?.some(item => item.previews?.length)) {
+      return <SavedVisualRecord reference={reference}
+        onOpen={canRender ? () => setActive(true) : undefined}
+        onPanel={current && bind && workspace ? open : undefined} />;
+    }
     const proofs = savedInkproofs(reference);
     if (proofs)
       return (

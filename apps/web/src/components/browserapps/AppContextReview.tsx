@@ -164,7 +164,7 @@ export function AppContextReview({
             </pre>
           </label>
         )}
-        {result?.items?.some(item => item.thumbnail) && (
+        {result?.items?.some(item => item.thumbnail || item.previews?.length) && (
           <p className="text-sm text-muted-foreground">Thumbnails stay in Cove. Models receive the selected reference text.</p>
         )}
         {result?.items?.map((item, index) => (

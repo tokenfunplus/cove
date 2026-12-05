@@ -557,6 +557,15 @@ saved reply show the thumbnail beside the record. The inline view receives it
 in the selected item. Models receive the reference text only. Keep `content`
 readable on its own and omit `thumbnail` when targeting older SDKs.
 
+When `cove.actions.thumbnailLimits.maxPreviews` is present, a record can supply
+`previews: [{label, image, selected?}]` in place of its thumbnail. Send up to two
+distinctly labeled local rasters with the same per-image limits. Full previews
+and single thumbnails together can use `totalPreviewURLBytes` (896 KiB per
+result or selection). Single-thumbnail URLs still have their 160 KiB cap.
+Cove shows both images for review and lets readers switch between the saved
+images in Chat. Set `selected: true` on the initial preview or put it first.
+The inline surface receives the frozen selection, including its previews.
+
 Selecting `@App` opens **Review App context**; it does not send a message or
 expose the database. The host adds a reviewed `.covecontext` source to the opening
 composer. The App description, guide, fields and selected data enter that turn's

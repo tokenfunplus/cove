@@ -67,3 +67,7 @@ saved views display it beside the text, including when the original release is
 unavailable. The inline surface can use the selected thumbnail. Source text for
 models omits its bytes. Hosts that expose `cove.actions.thumbnailLimits` account
 for local image URLs separately from the selection and reference text.
+
+Records can include a pair of labeled raster previews of the work. The App renders
+them at capture time. Chat displays the selected image and lets the reader compare
+the pair from the frozen record, including after the App is updated or removed.

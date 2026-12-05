@@ -441,6 +441,7 @@ export interface AppReferenceItem {
   detail?: string;
   content: string;
   thumbnail?: string;
+  previews?: Array<{ label: string; image: string; selected?: boolean }>;
 }
 
 export interface AppReference {

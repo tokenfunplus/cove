@@ -52,7 +52,7 @@ func TestInkproofHistoricalRecordAndPlainText(t *testing.T) {
 	if got.Content != "Poster" || got.Thumbnail != src || strings.Contains(saved.PublicText(), data[:72]) {
 		t.Fatal("saved thumbnail was lost or appears in reference text")
 	}
-	for _, c := range []struct{ app, version, content string }{{"notes", "1.3.0", content}, {"inkproof", "1.5.0", content}, {"inkproof", "1.3.0", content + "\nMore text"}} {
+	for _, c := range []struct{ app, version, content string }{{"notes", "1.3.0", content}, {"inkproof", "1.6.0", content}, {"inkproof", "1.3.0", content + "\nMore text"}} {
 		items[0] = Item{Label: "Note", Content: c.content}
 		ref.Result.ReadLegacyThumbnails("cove", c.app, c.version)
 		if items[0].Content != c.content || items[0].Thumbnail != "" {
@@ -91,5 +91,42 @@ func TestReferenceBudgetsKeepPhotoBytesOutOfText(t *testing.T) {
 	items = []Item{photo, photo, photo, photo}
 	if ref.Validate() == nil {
 		t.Fatal("oversize image collection was accepted")
+	}
+}
+
+func TestReviewedVisualPairIsBoundedAndOmittedFromProviderText(t *testing.T) {
+	a := Preview{Label: "Proof A", Image: thumbnailPNG(t, 20)}
+	b := Preview{Label: "Proof B", Image: thumbnailPNG(t, 10), Selected: true}
+	item := Item{Label: "Ink study", Content: "Amber", Previews: []Preview{a, b}}
+	ref := Reference{Format: "cove.app-context/1", Instance: "12345678-1234-1234-1234-123456789abc",
+		Release: strings.Repeat("a", 48), Name: "Studio", Publisher: "cove", App: "studio", Version: "1.0.0",
+		CapturedAt: "2026-12-05T00:00:00Z", Result: Result{Items: &[]Item{item}}}
+	raw, err := json.Marshal(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	views := (*saved.Result.Items)[0].Previews
+	visualBytes, err := saved.Result.VisualBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 2 || views[0] != a || views[1] != b || visualBytes != len(a.Image)+len(b.Image) {
+		t.Fatal("snapshot lost a visual variant or counted the wrong byte budget")
+	}
+	if text := saved.PublicText(); strings.Contains(text, "base64") || !strings.Contains(text, "Amber") {
+		t.Fatal("unexpected provider text")
+	}
+	for _, bad := range []Item{
+		{Previews: []Preview{a, a}}, {Previews: []Preview{a, b, a}}, {Thumbnail: a.Image, Previews: []Preview{b}},
+		{Previews: []Preview{{Label: "A", Image: "https://example.test/photo"}}},
+		{Previews: []Preview{b, {Label: "C", Image: a.Image, Selected: true}}},
+	} {
+		if bad.ValidateThumbnail() == nil {
+			t.Fatal("invalid visual pair accepted")
+		}
 	}
 }

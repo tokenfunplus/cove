@@ -1,6 +1,6 @@
 /** Host-provided API. Feature availability does not imply permission. */
 interface CoveStatement { sql: string; params?: (string | number | boolean | null)[] }
-interface CoveActionItem { label: string; detail?: string; content: string; thumbnail?: string }
+interface CoveActionItem { label: string; detail?: string; content: string; thumbnail?: string; previews?: {label: string; image: string; selected?: boolean}[] }
 interface CoveContext {
   surface: "panel" | "page" | "inline";
   width: number;
@@ -53,6 +53,6 @@ interface CoveSDK {
   };
   ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; cancel(): Promise<unknown> };
   chat: { addToDraft(text: string): Promise<{ok: boolean}> };
-  actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number}>; register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };
+  actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number; maxPreviews?: number; totalPreviewURLBytes?: number}>; register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };
 }
 declare const cove: CoveSDK;
