@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/png"
 	"strings"
@@ -44,8 +45,8 @@ func (r Result) validateVisuals(remaining int) error {
 		return nil
 	}
 	var rasters [][]byte
-	add := func(url string) error {
-		data, pixels, err := rasterHeader(url)
+	add := func(url string, limits rasterLimits) error {
+		data, pixels, err := rasterHeader(url, limits)
 		if err != nil {
 			return err
 		}
@@ -61,7 +62,7 @@ func (r Result) validateVisuals(remaining int) error {
 			return errors.New("choose a thumbnail or up to two named visual previews")
 		}
 		if item.Thumbnail != "" {
-			if err := add(item.Thumbnail); err != nil {
+			if err := add(item.Thumbnail, thumbnailLimits); err != nil {
 				return err
 			}
 		}
@@ -73,7 +74,7 @@ func (r Result) validateVisuals(remaining int) error {
 			}
 			labels[preview.Label] = true
 			selected = selected || preview.Selected
-			if err := add(preview.Image); err != nil {
+			if err := add(preview.Image, previewLimits); err != nil {
 				return err
 			}
 		}
@@ -86,10 +87,18 @@ func (r Result) validateVisuals(remaining int) error {
 	return nil
 }
 
-func rasterHeader(url string) ([]byte, int, error) {
-	const maxBytes = 48 << 10
+type rasterLimits struct {
+	maxBytes int
+	maxSide  int
+}
+
+var thumbnailLimits = rasterLimits{48 << 10, 768}
+var previewLimits = rasterLimits{160 << 10, 2560}
+
+func rasterHeader(url string, limits rasterLimits) ([]byte, int, error) {
+	maxBytes := limits.maxBytes
 	kind, payload, found := strings.Cut(url, ";base64,")
-	invalid := errors.New("use a PNG or WebP thumbnail up to 48 KiB and 768 pixels per side")
+	invalid := fmt.Errorf("use a PNG or WebP up to %d KiB and %d pixels per side", maxBytes/1024, limits.maxSide)
 	if !found || len(payload) > base64.StdEncoding.EncodedLen(maxBytes) || (kind != "data:image/png" && kind != "data:image/webp") || strings.ContainsAny(payload, "\r\n") {
 		return nil, 0, invalid
 	}
@@ -98,7 +107,7 @@ func rasterHeader(url string) ([]byte, int, error) {
 		return nil, 0, invalid
 	}
 	size, format, err := image.DecodeConfig(bytes.NewReader(buf))
-	if err != nil || kind != "data:image/"+format || size.Width < 1 || size.Height < 1 || size.Width > 768 || size.Height > 768 {
+	if err != nil || kind != "data:image/"+format || size.Width < 1 || size.Height < 1 || size.Width > limits.maxSide || size.Height > limits.maxSide {
 		return nil, 0, invalid
 	}
 	return buf, size.Width * size.Height, nil
@@ -158,7 +167,7 @@ func (result Result) ReadLegacyThumbnails(publisher, app, version string) {
 			continue
 		}
 		candidate := Item{Thumbnail: "data:" + mime + ";base64," + strings.ReplaceAll(data, "\n", "")}
-		if _, _, err := rasterHeader(candidate.Thumbnail); len(candidate.Thumbnail) <= maxURL && err == nil {
+		if _, _, err := rasterHeader(candidate.Thumbnail, thumbnailLimits); len(candidate.Thumbnail) <= maxURL && err == nil {
 			item.Thumbnail = candidate.Thumbnail
 			item.Content = item.Content[:at]
 		}

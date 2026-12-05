@@ -559,7 +559,9 @@ readable on its own and omit `thumbnail` when targeting older SDKs.
 
 When `cove.actions.thumbnailLimits.maxPreviews` is present, a record can supply
 `previews: [{label, image, selected?}]` in place of its thumbnail. Send up to two
-distinctly labeled local rasters with the same per-image limits. Full previews
+distinctly labeled local rasters. Read `maxPreviewBytes` (160 KiB) and
+`maxPreviewSide` (2560 pixels) for each preview, falling back to `maxBytes`
+and `maxSide` on earlier hosts. Full previews
 and single thumbnails together can use `totalPreviewURLBytes` (896 KiB per
 result or selection). All images together are limited to `totalPixels` (24 × 1,048,576 pixels) before decoding. Single-thumbnail URLs still have their 160 KiB cap.
 Cove shows both images for review and lets readers switch between the saved

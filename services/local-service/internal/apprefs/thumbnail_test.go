@@ -34,6 +34,24 @@ func TestThumbnailsAcceptOnlyBoundedLocalRasters(t *testing.T) {
 	}
 }
 
+func TestNamedPreviewsHaveSeparateRetinaLimits(t *testing.T) {
+	valid := thumbnailPNG(t, previewLimits.maxSide)
+	item := Item{Previews: []Preview{{Label: "Day", Image: valid}}}
+	result := Result{Items: &[]Item{item}}
+	if err := result.ValidateVisuals(); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{thumbnailPNG(t, previewLimits.maxSide+1), "data:image/png;base64," + strings.Repeat("AAAA", previewLimits.maxBytes/3+2)} {
+		(*result.Items)[0].Previews[0].Image = invalid
+		if result.ValidateVisuals() == nil {
+			t.Fatal("oversized named preview accepted")
+		}
+	}
+	if (Result{Items: &[]Item{{Thumbnail: valid}}}).ValidateVisuals() == nil {
+		t.Fatal("named preview limit applied to a single thumbnail")
+	}
+}
+
 func TestInkproofHistoricalRecordAndPlainText(t *testing.T) {
 	src := thumbnailPNG(t, 4)
 	_, data, _ := strings.Cut(src, ",")
