@@ -108,9 +108,6 @@ func (r Reference) Validate() error {
 			return errors.New("choose at most 100 App records")
 		}
 		for _, item := range *r.Result.Items {
-			if err := item.ValidateThumbnail(); err != nil {
-				return err
-			}
 			if strings.TrimSpace(item.Label) == "" || len(item.Label) > 480 || len(item.Detail) > 2048 || strings.TrimSpace(item.Content) == "" {
 				return errors.New("invalid App context record")
 			}
@@ -124,7 +121,7 @@ func (r Reference) Validate() error {
 	if len(raw)-previewBytes > 32<<10 {
 		return errors.New("App context exceeds 32 KiB")
 	}
-	return nil
+	return r.Result.ValidateVisuals()
 }
 
 // PublicText omits local routing identities. Guide and data are reference text,

@@ -22,13 +22,13 @@ func thumbnailPNG(t *testing.T, width int) string {
 func TestThumbnailsAcceptOnlyBoundedLocalRasters(t *testing.T) {
 	small := thumbnailPNG(t, 4)
 	for _, item := range []Item{{}, {Thumbnail: small}, {Thumbnail: thumbnailPNG(t, 768)}} {
-		if err := item.ValidateThumbnail(); err != nil {
+		if err := (Result{Items: &[]Item{item}}).ValidateVisuals(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, src := range []string{"https://example.test/image.png", "data:image/svg+xml;base64,PHN2Zz4=", thumbnailPNG(t, 769),
 		strings.Replace(small, "image/png", "image/webp", 1), small[:len(small)-12], "data:image/png;base64," + strings.Repeat("AAAA", (48<<10)/3+1)} {
-		if (Item{Thumbnail: src}).ValidateThumbnail() == nil {
+		if (Result{Items: &[]Item{{Thumbnail: src}}}).ValidateVisuals() == nil {
 			t.Fatal("invalid thumbnail accepted")
 		}
 	}
@@ -52,7 +52,7 @@ func TestInkproofHistoricalRecordAndPlainText(t *testing.T) {
 	if got.Content != "Poster" || got.Thumbnail != src || strings.Contains(saved.PublicText(), data[:72]) {
 		t.Fatal("saved thumbnail was lost or appears in reference text")
 	}
-	for _, c := range []struct{ app, version, content string }{{"notes", "1.3.0", content}, {"inkproof", "1.6.0", content}, {"inkproof", "1.3.0", content + "\nMore text"}} {
+	for _, c := range []struct{ app, version, content string }{{"notes", "1.3.0", content}, {"inkproof", "2.0.0", content}, {"inkproof", "1.3.0", content + "\nMore text"}} {
 		items[0] = Item{Label: "Note", Content: c.content}
 		ref.Result.ReadLegacyThumbnails("cove", c.app, c.version)
 		if items[0].Content != c.content || items[0].Thumbnail != "" {
@@ -125,8 +125,19 @@ func TestReviewedVisualPairIsBoundedAndOmittedFromProviderText(t *testing.T) {
 		{Previews: []Preview{{Label: "A", Image: "https://example.test/photo"}}},
 		{Previews: []Preview{b, {Label: "C", Image: a.Image, Selected: true}}},
 	} {
-		if bad.ValidateThumbnail() == nil {
+		if (Result{Items: &[]Item{bad}}).ValidateVisuals() == nil {
 			t.Fatal("invalid visual pair accepted")
 		}
+	}
+}
+
+func TestThumbnailAndPairedPreviewsShareDecodedPixelBudget(t *testing.T) {
+	src := thumbnailPNG(t, 4) // 4 by 3
+	r := Result{Items: &[]Item{{Thumbnail: src}, {Previews: []Preview{{Label: "Day", Image: src}, {Label: "Night", Image: src}}}}}
+	if err := r.validateVisuals(36); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.validateVisuals(35); err == nil || !strings.Contains(err.Error(), "pixel budget") {
+		t.Fatalf("expected combined pixel limit: %v", err)
 	}
 }

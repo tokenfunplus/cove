@@ -58,6 +58,28 @@ type Snapshot struct {
 
 // ForProvider keeps source text while omitting local App view routing metadata.
 func (s Snapshot) ForProvider() Snapshot {
+	// Older snapshots stored the wrapped inline image in their extracted lines.
+	// Keep only lines from the migrated reference, retaining original citation
+	// IDs and any retrieval selection instead of re-expanding the whole source.
+	ref := s.AppContext
+	if ref != nil && ref.HasLegacyThumbnail() {
+		allowed := make(map[string]bool)
+		for _, line := range strings.Split(ref.PublicText(), "\n") {
+			allowed[line] = true
+		}
+		sections := make([]Section, 0, len(s.Sections))
+		characters := 0
+		for _, section := range s.Sections {
+			if allowed[section.Text] {
+				sections = append(sections, section)
+				characters += utf8.RuneCountInString(section.Text)
+			}
+		}
+		if len(sections) != len(s.Sections) {
+			s.Sections = sections
+			s.Characters = characters
+		}
+	}
 	s.AppContext = nil
 	return s
 }

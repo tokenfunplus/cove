@@ -1,5 +1,4 @@
 import { SavedVisualRecord } from "./SavedVisualRecord";
-import { InkproofSavedCard, savedInkproofs } from "./InkproofSavedCard";
 import { AppReferenceRecord } from "./AppReferenceRecord";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -45,29 +44,17 @@ function ReplyView({ reference }: { reference: AppReference }) {
   function open() {
     if (current && workspace && bind) workspace.open(bind(), current.id);
   }
-  if (!active || !canRender) {
-    if (reference.result.items?.some(item => item.previews?.length)) {
-      return <SavedVisualRecord reference={reference}
+  if (
+    (!active || !canRender) &&
+    reference.result.items?.some((item) => item.previews?.length)
+  ) {
+    return (
+      <SavedVisualRecord
+        reference={reference}
         onOpen={canRender ? () => setActive(true) : undefined}
-        onPanel={current && bind && workspace ? open : undefined} />;
-    }
-    const proofs = savedInkproofs(reference);
-    if (proofs)
-      return (
-        <InkproofSavedCard
-          reference={reference}
-          proofs={proofs}
-          onOpen={canRender ? () => setActive(true) : undefined}
-          onPanel={current && bind && workspace ? open : undefined}
-          status={
-            current && !sameRelease
-              ? "Saved from an earlier version."
-              : !current && apps.isSuccess
-                ? "App unavailable · saved proof"
-                : undefined
-          }
-        />
-      );
+        onPanel={current && bind && workspace ? open : undefined}
+      />
+    );
   }
   return (
     <section

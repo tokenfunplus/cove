@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"testing"
 
+	_ "golang.org/x/image/webp"
+
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 )
 
@@ -23,6 +25,9 @@ func TestProcessingInputUsesFixedWorkerFilenames(t *testing.T) {
 	tinyWebP, err := base64.StdEncoding.DecodeString("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, format, err := image.DecodeConfig(bytes.NewReader(tinyWebP)); err != nil || format != "webp" {
+		t.Fatalf("invalid WebP fixture: %s %v", format, err)
 	}
 	for _, tc := range []struct {
 		role, name, want string

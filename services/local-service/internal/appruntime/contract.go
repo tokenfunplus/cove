@@ -149,7 +149,7 @@ func ValidateInputs(action Action, inputs map[string]any) error {
 
 type ActionResult = apprefs.Result
 
-func ValidateResult(raw json.RawMessage) (ActionResult, error) {
+func ValidateResult(raw json.RawMessage, manifest Manifest) (ActionResult, error) {
 	var result ActionResult
 	if len(raw) > (64<<10)+apprefs.MaxVisualURLs {
 		return result, errors.New("action result exceeds 64 KiB")
@@ -172,15 +172,16 @@ func ValidateResult(raw json.RawMessage) (ActionResult, error) {
 			return result, errors.New("too many result items")
 		}
 		for _, item := range *result.Items {
-			if err := item.ValidateThumbnail(); err != nil {
-				return result, err
-			}
 			if item.Label == "" || item.Content == "" {
 				return result, errors.New("result items need label and content")
 			}
 		}
 	}
-	return result, nil
+	result.ReadLegacyThumbnails(manifest.Publisher, manifest.App, manifest.Version)
+	if _, err := result.VisualBytes(); err != nil {
+		return result, err
+	}
+	return result, result.ValidateVisuals()
 }
 func HasCapability(manifest Manifest, name string) bool {
 	return slices.Contains(manifest.Capabilities, name)

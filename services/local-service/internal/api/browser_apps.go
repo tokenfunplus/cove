@@ -291,10 +291,7 @@ func (s *Server) browserAction(w http.ResponseWriter, r *http.Request) {
 	for _, action := range app.Manifest.Actions {
 		if action.Name == r.PathValue("action") {
 			if in.Result != nil {
-				result, err := appruntime.ValidateResult(in.Result)
-				if err == nil {
-					result.ReadLegacyThumbnails(app.Manifest.Publisher, app.Manifest.App, app.Manifest.Version)
-				}
+				result, err := appruntime.ValidateResult(in.Result, app.Manifest)
 				browserReply(w, result, err)
 			} else {
 				err := appruntime.ValidateInputs(action, in.Input)

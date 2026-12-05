@@ -55,3 +55,28 @@ func TestAppReferencePreservesSnapshotButNotLocalRoutingInProviderInput(t *testi
 		t.Fatalf("expected line-limit error, got %v", err)
 	}
 }
+
+func TestLegacyPreviewSectionsStayOutOfProviderSelection(t *testing.T) {
+	var photo bytes.Buffer
+	if err := png.Encode(&photo, image.NewGray(image.Rect(0, 0, 3, 2))); err != nil {
+		t.Fatal(err)
+	}
+	data := base64.StdEncoding.EncodeToString(photo.Bytes())
+	items := []apprefs.Item{{Label: "Edition", Content: "Selected line\nImage preview/1 (PNG)\n" + data}}
+	old := apprefs.Reference{Publisher: "cove", App: "inkproof", Version: "1.3.0", Result: apprefs.Result{Items: &items}}
+	raw, err := json.Marshal(Snapshot{AppContext: &old, Sections: []Section{{"L9", "Selected line"}, {"L11", data}}, Characters: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored Snapshot
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatal(err)
+	}
+	prompt := Prompt("Review", []Prepared{{Snapshot: stored}})
+	if strings.Contains(prompt, data) || strings.Contains(prompt, "Edition") || !strings.Contains(prompt, "L9") || !strings.Contains(prompt, "Selected line") {
+		t.Fatal("provider projection leaked or expanded the stored selection")
+	}
+	if len(stored.Sections) != 2 {
+		t.Fatal("mutated frozen history")
+	}
+}

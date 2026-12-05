@@ -71,3 +71,7 @@ for local image URLs separately from the selection and reference text.
 Records can include a pair of labeled raster previews of the work. The App renders
 them at capture time. Chat displays the selected image and lets the reader compare
 the pair from the frozen record, including after the App is updated or removed.
+
+The host uses the same saved-preview controls for all Apps. Historical records
+without named previews use the standard record layout and can open an installed
+matching inline view. Manifest names do not select a branded host renderer.

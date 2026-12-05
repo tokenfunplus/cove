@@ -2,12 +2,12 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import type { AppReference } from "@cove/api-contract";
+import images from "../../../e2e/fixtures/record-previews.json";
 import { SavedVisualRecord } from "./SavedVisualRecord";
 
 afterEach(cleanup);
 it("switches frozen visuals with the app offline and keeps the saved selection intact", () => {
-  const a = "data:image/webp;base64,YQ==",
-    b = "data:image/png;base64,Yg==";
+  const { webp: a, png: b } = images;
   const previews = [
     { label: "Proof A", image: a },
     { label: "Proof B", image: b, selected: true },
