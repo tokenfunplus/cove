@@ -21,13 +21,13 @@ func thumbnailPNG(t *testing.T, width int) string {
 
 func TestThumbnailsAcceptOnlyBoundedLocalRasters(t *testing.T) {
 	small := thumbnailPNG(t, 4)
-	for _, item := range []Item{{}, {Thumbnail: small}} {
+	for _, item := range []Item{{}, {Thumbnail: small}, {Thumbnail: thumbnailPNG(t, 768)}} {
 		if err := item.ValidateThumbnail(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, src := range []string{"https://example.test/image.png", "data:image/svg+xml;base64,PHN2Zz4=", thumbnailPNG(t, 257),
-		strings.Replace(small, "image/png", "image/webp", 1), small[:len(small)-12], "data:image/png;base64," + strings.Repeat("AAAA", 1366)} {
+	for _, src := range []string{"https://example.test/image.png", "data:image/svg+xml;base64,PHN2Zz4=", thumbnailPNG(t, 769),
+		strings.Replace(small, "image/png", "image/webp", 1), small[:len(small)-12], "data:image/png;base64," + strings.Repeat("AAAA", (48<<10)/3+1)} {
 		if (Item{Thumbnail: src}).ValidateThumbnail() == nil {
 			t.Fatal("invalid thumbnail accepted")
 		}
@@ -52,11 +52,44 @@ func TestInkproofHistoricalRecordAndPlainText(t *testing.T) {
 	if got.Content != "Poster" || got.Thumbnail != src || strings.Contains(saved.PublicText(), data[:72]) {
 		t.Fatal("saved thumbnail was lost or appears in reference text")
 	}
-	for _, c := range []struct{ app, version, content string }{{"notes", "1.3.0", content}, {"inkproof", "1.4.0", content}, {"inkproof", "1.3.0", content + "\nMore text"}} {
+	for _, c := range []struct{ app, version, content string }{{"notes", "1.3.0", content}, {"inkproof", "1.5.0", content}, {"inkproof", "1.3.0", content + "\nMore text"}} {
 		items[0] = Item{Label: "Note", Content: c.content}
 		ref.Result.ReadLegacyThumbnails("cove", c.app, c.version)
 		if items[0].Content != c.content || items[0].Thumbnail != "" {
 			t.Fatal("ordinary text was changed")
 		}
+	}
+}
+
+func TestReferenceBudgetsKeepPhotoBytesOutOfText(t *testing.T) {
+	img := image.NewGray(image.Rect(0, 0, 520, 64))
+	// Deterministic high-frequency detail produces a valid PNG above 16 KiB.
+	state := uint32(91)
+	for i := range img.Pix {
+		state = state*1664525 + 1013904223
+		img.Pix[i] = byte(state >> 24)
+	}
+	var file bytes.Buffer
+	if err := png.Encode(&file, img); err != nil {
+		t.Fatal(err)
+	}
+	photo := Item{Label: "Coffee", Content: "Amber", Thumbnail: "data:image/png;base64," + base64.StdEncoding.EncodeToString(file.Bytes())}
+	items := []Item{photo}
+	ref := Reference{Format: "cove.app-context/1", Instance: "12345678-1234-1234-1234-123456789abc", Release: strings.Repeat("a", 48), Name: "Studio", Publisher: "cove", App: "studio", Version: "1.0.0", CapturedAt: "2026-12-05T00:00:00Z", Result: Result{Items: &items}}
+	raw, err := json.Marshal(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := Parse(raw)
+	if err != nil || (*saved.Result.Items)[0].Thumbnail != photo.Thumbnail || strings.Contains(saved.PublicText(), "base64") {
+		t.Fatalf("reviewed photo did not round trip: %v", err)
+	}
+	items[0].Content = strings.Repeat("x", 16<<10)
+	if ref.Validate() == nil {
+		t.Fatal("oversize reference text was accepted")
+	}
+	items = []Item{photo, photo, photo, photo}
+	if ref.Validate() == nil {
+		t.Fatal("oversize image collection was accepted")
 	}
 }

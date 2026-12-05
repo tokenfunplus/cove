@@ -65,4 +65,5 @@ keep their existing presentation and the shared source budget remains enforced.
 SDK 1.8 adds an optional local raster thumbnail to a selected record. Review and
 saved views display it beside the text, including when the original release is
 unavailable. The inline surface can use the selected thumbnail. Source text for
-models omits its bytes. Existing selection and reference size budgets apply.
+models omits its bytes. Hosts that expose `cove.actions.thumbnailLimits` account
+for local image URLs separately from the selection and reference text.

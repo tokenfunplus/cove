@@ -290,7 +290,8 @@ not the App's persistence contract in this opaque-origin sandbox.
 - `cove.actions.register(name, handler)` exposes a declared handler to the manual
   Chat picker. Reuse the handler from App buttons. Return `{text:"..."}` or
   `{items:[{label:"...",detail:"optional",content:"selected reference text"}]}`.
-  Results have at most 100 items and 64 KiB total UTF-8 JSON. Cove renders plain
+  Results have at most 100 items and 64 KiB of UTF-8 JSON, plus the advertised
+  budget for optional local thumbnails. Cove renders plain
   text/checkboxes, not arbitrary JSON or your App UI. No action chains or model
   tool calling in this version.
 
@@ -547,8 +548,11 @@ pagination; never silently truncate a selected record. Ordinary attachment limit
 still apply (four sources per turn and at most 4,000 extracted lines per source).
 
 Starting with SDK 1.8, an item may include a local `thumbnail` data URL.
-Use PNG or WebP with at most 4 KiB of decoded file bytes and 256 pixels per
-side. Its full encoded size counts toward both JSON budgets. The review and
+When `cove.actions.thumbnailLimits` is available, supply PNG or WebP up to
+48 KiB and 768 pixels per side. The data URLs share a separate 160 KiB budget
+per action result or selected reference. Text and metadata keep their original
+budgets. Earlier SDK 1.8 builds accept 4 KiB and 256 pixels per side, including
+the URLs in both JSON budgets. The review and
 saved reply show the thumbnail beside the record. The inline view receives it
 in the selected item. Models receive the reference text only. Keep `content`
 readable on its own and omit `thumbnail` when targeting older SDKs.

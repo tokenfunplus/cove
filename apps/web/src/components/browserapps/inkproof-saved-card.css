@@ -1,0 +1,124 @@
+.ip-card {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--foreground);
+}
+.ip-print { display: contents; }
+.ip-sheet {
+  grid-column: 1 / -1;
+  padding: 16px clamp(18px,4.3cqi,36px) clamp(20px,3.2cqi,28px);
+  background-color: var(--ip-ground);
+  color: var(--ip-copy);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+.ip-mast, .ip-variants, .ip-actions, .ip-open-actions, .ip-imprint {
+  display: flex;
+  align-items: center;
+}
+.ip-mast {
+  justify-content: space-between;
+  min-height: 24px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ip-copy) 34%, transparent);
+}
+.ip-imprint { gap: 7px; font-size: 13px; line-height: 1; font-weight: 750; letter-spacing: -.04em; }
+.ip-imprint i { position: relative; display: inline-block; width: 17px; height: 13px; }
+.ip-imprint i::before, .ip-imprint i::after {
+  content: ""; width: 8px; height: 12px; position: absolute; top: 0;
+  border-radius: 1px; transform: skewX(-22deg);
+}
+.ip-imprint i::before { left: 2px; background: var(--ip-accent); }
+.ip-imprint i::after { left: 8px; background: var(--ip-type); }
+.ip-format,.ip-edition {
+  font: 600 10px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+}
+.ip-format span { opacity: .6; padding-inline: 4px; }
+.ip-composition {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,35%);
+  align-items: center;
+  gap: clamp(14px,4.1cqi,42px);
+  padding-top: clamp(17px,3.1cqi,28px);
+}
+.ip-copy { min-width: 0; overflow-wrap: anywhere; }
+.ip-edition { margin: 0 0 9px; }
+.ip-copy h3 {
+  margin: 0; color: var(--ip-type);
+  font: 500 clamp(33px,8.1cqi,70px)/.97 "Iowan Old Style", Baskerville, Georgia, serif;
+  letter-spacing: -.047em; text-wrap: balance;
+}
+.ip-caption { margin: 12px 0 0; font-size: clamp(12px,1.85cqi,15px); line-height: 1.4; }
+.ip-mount {
+  margin: 0 5px 5px 0;
+  padding: clamp(3px,.65cqi,6px);
+  background: var(--ip-paper);
+  box-shadow: 5px 5px 0 var(--ip-accent);
+  width: min(100%, calc(var(--ip-pixels, 108px) / var(--ip-density, 1) + 6px));
+  justify-self: center;
+  box-sizing: border-box;
+}
+.ip-mount img { display: block; width: 100%; height: auto; aspect-ratio: 4/3; object-fit: contain; }
+.ip-overprint {
+  position: relative; overflow: hidden; aspect-ratio: 4/3;
+  background: var(--ip-paper); border: 1px solid color-mix(in srgb,var(--ip-copy) 34%,transparent);
+}
+.ip-overprint i { position: absolute; width: 68%; height: 140%; transform: rotate(37deg); }
+.ip-overprint i:nth-child(1) { left: -52%; top: 0; background: var(--ip-ground); }
+.ip-overprint i:nth-child(2) { left: 0; top: -18%; background: var(--ip-accent); }
+.ip-overprint i:nth-child(3) { left: 69%; top: -14%; background: var(--ip-type); }
+.ip-variants { grid-column: 1; gap: 4px; padding: 8px 0 8px clamp(9px,2.6cqi,22px); }
+.ip-variants button, .ip-actions button {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 32px; border-radius: 6px; cursor: pointer; line-height: 1;
+}
+.ip-variants button {
+  gap: 7px; padding: 0 8px; border: 1px solid transparent;
+  color: var(--muted-foreground); font: 650 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.ip-variants button[aria-pressed="true"] {
+  border-color: var(--border); background: var(--muted); color: var(--foreground);
+}
+.ip-strip { display: flex; overflow: hidden; border-radius: 2px; outline: 1px solid color-mix(in srgb,var(--foreground) 16%,transparent); }
+.ip-strip i { display: block; height: 12px; width: clamp(7px,1.6cqi,13px); }
+.ip-actions { grid-column: 2; align-self: center; gap: clamp(2px,1.6cqi,14px); padding-right: clamp(8px,2.6cqi,22px); }
+.ip-open-actions { gap: 2px; }
+.ip-actions button { gap: 5px; padding: 0 7px; font-size: 12px; font-weight: 580; white-space: nowrap; }
+.ip-details-button,.ip-panel { color: var(--muted-foreground); }
+.ip-details-button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ip-actions .ip-open { background: var(--foreground); color: var(--background); padding-inline: 11px; }
+.ip-actions button:not(.ip-open):hover, .ip-variants button:hover { background: var(--muted); color: var(--foreground); }
+.ip-actions .ip-open:hover { opacity: .85; }
+.ip-card button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.ip-details, .ip-status { grid-column: 1/-1; border-top: 1px solid var(--border); padding: 10px 18px; font-size: 12px; color: var(--muted-foreground); }
+.ip-details p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ip-details div { margin-top: 8px; }
+@container (max-width: 400px) {
+  .ip-sheet { padding: 11px 15px 17px; }
+  .ip-composition { grid-template-columns: minmax(0,1fr) 34%; gap: 12px; }
+  .ip-edition,.ip-format { font-size: 9px; }
+  .ip-caption { margin-top: 8px; }
+  .ip-strip i { width: 6px; }
+  .ip-variants { gap: 1px; padding-left: 5px; }
+  .ip-variants button { gap: 4px; padding-inline: 4px; }
+  .ip-actions { gap: 0; padding-right: 4px; }
+  .ip-actions button { padding-inline: 4px; font-size: 11px; }
+  .ip-actions .ip-open { padding-inline: 7px; }
+}
+@container (max-width: 280px) {
+  .ip-variants, .ip-actions { grid-column: 1 / -1; }
+  .ip-actions { justify-content: space-between; padding: 0 6px 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ip-sheet { transition: none; }
+}
+
+@media (min-resolution: 1.25dppx) { .ip-mount { --ip-density: 2; } }
+@media (min-resolution: 2.5dppx) { .ip-mount { --ip-density: 3; } }

@@ -62,11 +62,14 @@ func (r *Reference) UnmarshalJSON(raw []byte) error {
 
 func Parse(raw []byte) (Reference, error) {
 	var ref Reference
-	if len(raw) > 32<<10 {
+	if len(raw) > (32<<10)+MaxThumbnailURLs {
 		return ref, errors.New("App context exceeds 32 KiB")
 	}
 	if err := json.Unmarshal(raw, &ref); err != nil {
 		return ref, err
+	}
+	if len(raw)-ref.Result.ThumbnailURLBytes() > 32<<10 {
+		return ref, errors.New("App context exceeds 32 KiB")
 	}
 	return ref, ref.Validate()
 }
@@ -86,6 +89,10 @@ func (r Reference) Validate() error {
 	if (r.Result.Text == nil) == (r.Result.Items == nil) {
 		return errors.New("App context requires text or items")
 	}
+	previewBytes := r.Result.ThumbnailURLBytes()
+	if previewBytes > MaxThumbnailURLs {
+		return errors.New("choose fewer image previews; thumbnail data exceeds 160 KiB")
+	}
 	if r.Result.Items != nil {
 		if len(*r.Result.Items) > 100 {
 			return errors.New("choose at most 100 App records")
@@ -100,11 +107,11 @@ func (r Reference) Validate() error {
 		}
 	}
 	result, _ := json.Marshal(r.Result)
-	if len(result) > 16<<10 {
+	if len(result)-previewBytes > 16<<10 {
 		return errors.New("choose App context up to 16 KiB; nothing was attached")
 	}
 	raw, _ := json.Marshal(r)
-	if len(raw) > 32<<10 {
+	if len(raw)-previewBytes > 32<<10 {
 		return errors.New("App context exceeds 32 KiB")
 	}
 	return nil

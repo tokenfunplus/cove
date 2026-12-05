@@ -151,11 +151,15 @@ type ActionResult = apprefs.Result
 
 func ValidateResult(raw json.RawMessage) (ActionResult, error) {
 	var result ActionResult
-	if len(raw) > 64<<10 {
+	if len(raw) > (64<<10)+apprefs.MaxThumbnailURLs {
 		return result, errors.New("action result exceeds 64 KiB")
 	}
 	if err := decodeStrict(raw, &result); err != nil {
 		return result, err
+	}
+	previewBytes := result.ThumbnailURLBytes()
+	if previewBytes > apprefs.MaxThumbnailURLs || len(raw)-previewBytes > 64<<10 {
+		return result, errors.New("action result exceeds its text or image budget")
 	}
 	if (result.Text == nil) == (result.Items == nil) {
 		return result, errors.New("return either text or items, not arbitrary JSON")
