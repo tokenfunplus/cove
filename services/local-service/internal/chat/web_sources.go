@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
+	"github.com/tokenfunplus/cove/services/local-service/internal/websources"
 )
 
 const webSourceTTL = 15 * time.Minute
@@ -16,6 +18,12 @@ const maxPreparedWebSources = 16
 
 type webSourceReader interface {
 	Fetch(context.Context, string) (documents.Prepared, error)
+	FetchExcerpt(context.Context, string) (documents.Prepared, error)
+}
+
+// SetWebSourceNetwork is called before the Local Service starts accepting requests.
+func (service *Service) SetWebSourceNetwork(network *downloadnetwork.Service) {
+	service.webReader = websources.NewReaderWithNetwork(network)
 }
 
 // AppWebpage contains only the readable content shared with an installed App.
@@ -29,7 +37,7 @@ func (service *Service) ReadAppWebpage(ctx context.Context, url string) (AppWebp
 	if len(url) > 8192 {
 		return AppWebpage{}, fmt.Errorf("%w: The webpage URL is too long.", documents.ErrInvalidDocument)
 	}
-	page, err := service.webReader.Fetch(ctx, url)
+	page, err := service.webReader.FetchExcerpt(ctx, url)
 	if err != nil {
 		return AppWebpage{}, err
 	}

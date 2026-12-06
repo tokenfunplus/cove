@@ -102,6 +102,15 @@ the transcription and brief recording states. Audio stays in the trusted host
 and Local Service. Recording stops on view replacement, permission changes,
 or the time limit; closing the view cancels pending capture and transcription.
 
+SDK 1.12 allows one user-activated foreground call per App view. The host
+estimates background noise and detects sustained speech and trailing silence
+from 20 ms PCM frames. It trims the capture to each turn and releases the
+microphone before transcription. The copy's current recording grant is
+checked on every turn. Continuation requires the same foreground view and
+waits for the view's playback to finish. Ending the call, hiding the page,
+or discarding the view removes the in-memory continuation and cancels
+unfinished microphone work. PCM stays in the trusted host and Local Service.
+
 ## Public webpage reading
 
 An installed App may request one known public URL through `web.readPage`.

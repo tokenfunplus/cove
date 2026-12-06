@@ -13,6 +13,8 @@ interface CoveContext {
   speechRecording?: "idle" | "opening" | "recording" | "transcribing";
   /** Quantized microphone level from 0 to 5. */
   speechInputLevel?: number;
+  speechCallActive?: boolean;
+  speechVoiceActivity?: "waiting" | "speaking" | "pause";
   snapshot?: { text?: string; items?: CoveActionItem[] };
 }
 interface CoveSDK {
@@ -39,7 +41,7 @@ interface CoveSDK {
     recognize(options: {prompt: string}): Promise<{text: string} | null>;
     generate(options: {prompt: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;
     /** Remembers the local pixel model the user selects for this installed App copy. */
-    generatePixel(options: {prompt: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;
+    generatePixel(options: {prompt: string; model?: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;
     clearPixelModel(): Promise<{cleared: boolean}>;
     extractText(): Promise<{text: string} | null>;
     removeBackground(): Promise<{mimeType: "image/png"; dataUrl: string} | null>;
@@ -52,11 +54,13 @@ interface CoveSDK {
     /** Enables or revokes reviewed automatic reading for this installed App copy. */
     setAutoplay(options: {enabled: boolean}): Promise<{enabled: boolean}>;
     /** Records in the host and resolves with local transcription after stopRecording. */
-    record(options?: {language?: "" | "en" | "zh" | "ja"}): Promise<{
+    record(options?: {language?: "" | "en" | "zh" | "ja"; mode?: "call" | "continue"}): Promise<{
       text: string;
-      reason?: "no_signal" | "no_transcript" | "model_required" | "microphone_unavailable";
+      reason?: "no_signal" | "no_speech" | "no_transcript" | "model_required" | "microphone_unavailable";
     }>;
     stopRecording(): Promise<{stopped: boolean}>;
+    /** Ends the foreground call and discards any capture or transcription in progress. */
+    endCall(): Promise<{ended: boolean}>;
     stop(): Promise<{stopped: boolean}>;
     transcribe(): Promise<{text: string} | null>;
   };

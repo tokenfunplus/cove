@@ -1,10 +1,11 @@
 import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
 
 // Host-only validation and playback. App windows do not receive audio objects.
-export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "speech.setAutoplay", "speech.record", "speech.stopRecording", "images.recognize", "images.generate", "images.generatePixel", "images.clearPixelModel", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
+export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "speech.setAutoplay", "speech.record", "speech.stopRecording", "speech.endCall", "images.recognize", "images.generate", "images.generatePixel", "images.clearPixelModel", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
 export type HostToolMethod = typeof hostToolMethods[number];
 export type HostToolRequest =
-  | { method: "images.recognize" | "images.generate" | "images.generatePixel"; prompt: string }
+  | { method: "images.recognize" | "images.generate"; prompt: string }
+  | { method: "images.generatePixel"; prompt: string; model?: string }
   | { method: "images.clearPixelModel" }
   | { method: BrowserFileTool }
   | { method: "ui.confirm"; title: string; message: string }
@@ -15,8 +16,9 @@ export type HostToolRequest =
   | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app"; autoplay?: boolean }
   | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app"; autoplay?: boolean }
   | { method: "speech.setAutoplay"; enabled: boolean }
-  | { method: "speech.record"; language: string }
+  | { method: "speech.record"; language: string; mode?: "call" | "continue" }
   | { method: "speech.stopRecording" }
+  | { method: "speech.endCall" }
   | { method: "speech.stop" };
 export const maxTextFileBytes = 1024 * 1024;
 export const textFileAccept = ".txt,.md,.csv,.tsv,.json";
@@ -37,13 +39,13 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
   const params = value as Record<string, unknown>;
   const allowed: Record<HostToolMethod, string[]> = {
     "web.readPage": ["url"],
-    "images.generate": ["prompt"], "images.recognize": ["prompt"], "images.generatePixel": ["prompt"], "images.clearPixelModel": [],
+    "images.generate": ["prompt"], "images.recognize": ["prompt"], "images.generatePixel": ["prompt", "model"], "images.clearPixelModel": [],
     "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
     "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
     "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls", "autoplay"],
     "speech.read": ["text", "rate", "controls", "role", "autoplay"], "speech.stop": [],
     "speech.setAutoplay": ["enabled"],
-    "speech.record": ["language"], "speech.stopRecording": [],
+    "speech.record": ["language", "mode"], "speech.stopRecording": [], "speech.endCall": [],
   };
   if (Object.keys(params).some(key => !allowed[method].includes(key))) throw new Error("Unexpected host tool parameter.");
   switch (method) {
@@ -61,18 +63,24 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
     case "images.generate": case "images.recognize": case "images.generatePixel": {
       const prompt = text(params.prompt, "Image prompt", 4000).trim();
       if ([...prompt].length > 1000) throw new Error("Enter an image prompt of up to 1,000 characters.");
+      if (method === "images.generatePixel" && params.model !== undefined) {
+        if (typeof params.model !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(params.model)) throw new Error("Choose a Cove pixel model.");
+        return {method, prompt, model: params.model};
+      }
       return {method, prompt};
     }
     case "ui.confirm": return {method, title: text(params.title, "Title", 160), message: text(params.message, "Message", 4096)};
     case "ui.toast": return {method, message: text(params.message, "Message", 512)};
-    case "files.open": case "speech.stop": case "speech.stopRecording": case "speech.transcribe": case "images.extractText": case "images.removeBackground": case "images.clearPixelModel": return {method};
+    case "files.open": case "speech.stop": case "speech.stopRecording": case "speech.endCall": case "speech.transcribe": case "images.extractText": case "images.removeBackground": case "images.clearPixelModel": return {method};
     case "speech.setAutoplay":
       if (typeof params.enabled !== "boolean") throw new Error("Choose whether to enable automatic reading.");
       return {method, enabled: params.enabled};
     case "speech.record": {
       const language = params.language ?? "";
       if (typeof language !== "string" || !["", "en", "zh", "ja"].includes(language)) throw new Error("Choose a supported transcription language.");
-      return {method, language};
+      const mode = params.mode;
+      if (mode !== undefined && mode !== "call" && mode !== "continue") throw new Error("Choose a supported recording mode.");
+      return mode ? {method, language, mode} : {method, language};
     }
     case "files.save": {
       if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");

@@ -3,7 +3,7 @@
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
   const interactive = new Set(["web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
-  const hostTools = new Set([...interactive, "ui.toast", "speech.stop", "speech.stopRecording", "images.clearPixelModel"]);
+  const hostTools = new Set([...interactive, "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
   let contextReceived = false, themeReceived = false, attempts = 0;
@@ -37,7 +37,7 @@
       return Promise.reject(new Error("Open this App in a Cove host with managed speech."));
     if ((method === "speech.setAutoplay" || (method === "speech.read" || method === "speech.speak") && params?.autoplay === true) && !hostContext.methods?.includes("speech.setAutoplay"))
       return Promise.reject(new Error("Open this App in a Cove host with automatic reading."));
-    if ((method === "speech.record" || method === "speech.stopRecording") && !hostContext.methods?.includes(method))
+    if ((method === "speech.record" || method === "speech.stopRecording" || method === "speech.endCall") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with microphone recording."));
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
     const id = crypto.randomUUID();
@@ -75,7 +75,7 @@
   });
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.11.0",
+    sdkVersion: "1.12.0",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -107,6 +107,7 @@
       setAutoplay: options => rpc("speech.setAutoplay", options),
       record: options => rpc("speech.record", options),
       stopRecording: () => rpc("speech.stopRecording"),
+      endCall: () => rpc("speech.endCall"),
       transcribe: () => rpc("speech.transcribe")
     }),
     sql: Object.freeze({

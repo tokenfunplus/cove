@@ -267,6 +267,40 @@ test("the inline microphone returns a local transcript after the App stops recor
   expect(transcribe).toHaveBeenCalledWith(permission, "speech.record", {name:"recording.wav", data:"dm9pY2U="}, "en", expect.any(AbortSignal), "sensevoice");
 });
 
+test("a foreground recording call can continue once opened and cancels on hangup", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+  const permission = {...app, grants: [...app.grants, "speech.record"]};
+  vi.spyOn(models, "getLocalModels").mockResolvedValue([
+    {id: "sensevoice", role: "transcription", state: "installed", runtime_ready: true} as LocalModelStatus
+  ]);
+  vi.spyOn(browserApps, "processLocalFile").mockResolvedValue({text: "First turn"});
+  const first = deferred<File | null>();
+  const second = deferred<File | null>();
+  const capture = vi.spyOn(microphone, "recordMicrophone")
+    .mockResolvedValueOnce({file:first.promise, stop:vi.fn()})
+    .mockResolvedValueOnce({file:second.promise, stop:vi.fn()});
+  const activation = {isActive:false, hasBeenActive:true};
+  vi.stubGlobal("navigator", new Proxy(navigator, {
+    get: (target, key) => key === "userActivation" ? activation : Reflect.get(target, key, target),
+  }));
+  render(<HostTools app={permission} />);
+  await expect(handle("speech.record", {mode:"continue"})).rejects.toThrow("Start a new call");
+  await expect(handle("speech.record", {mode:"call"})).rejects.toThrow("Click the App microphone button");
+  activation.isActive = true;
+  let result!: Promise<unknown>;
+  await act(async () => { result = handle("speech.record", {mode:"call"}); });
+  await act(async () => { first.resolve(new File(["voice"], "recording.wav")); });
+  await expect(result).resolves.toEqual({text:"First turn"});
+  activation.isActive = false;
+  let cancelled!: Promise<unknown>;
+  await act(async () => { cancelled = handle("speech.record", {mode:"continue"}).catch(error => error.name); });
+  await act(async () => { await handle("speech.endCall", {}); });
+  expect(capture.mock.lastCall?.[0].aborted).toBe(true);
+  second.resolve(null);
+  await expect(cancelled).resolves.toBe("AbortError");
+  await expect(handle("speech.record", {mode:"continue"})).rejects.toThrow("Start a new call");
+});
+
 test.each([true, false])("a delayed stop cancels only its original utterance (authorized: %s)", async allowed => {
   const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
   const synth = mockDeviceSpeech();

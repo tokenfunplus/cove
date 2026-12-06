@@ -12,7 +12,87 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
 )
+
+func TestAppExcerptReadsTheBeginningOfLongArticles(t *testing.T) {
+	for _, item := range []struct {
+		name string
+		text string
+	}{
+		{"characters", strings.Repeat("\u8a00", documents.MaxTextCharacters+50)},
+		{"lines", strings.Repeat("Article line\r\n", 4100)},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			reader := fixtureReader(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				fmt.Fprint(w, item.text)
+			})
+			const url = "http://fixture.example/article"
+			page, err := reader.FetchExcerpt(t.Context(), url)
+			if err != nil || len(page.Sections) == 0 || len(page.Sections) > 4000 ||
+				page.Characters > documents.MaxTextCharacters || !utf8.ValidString(page.Sections[0].Text) || string(page.Data) != item.text {
+				t.Fatalf("unexpected excerpt: characters=%d lines=%d err=%v", page.Characters, len(page.Sections), err)
+			}
+			if _, err := reader.Fetch(t.Context(), url); err == nil {
+				t.Fatal("saved webpage reading silently accepted an oversized article")
+			}
+		})
+	}
+}
+
+type articleNetworkStore struct{}
+
+func (articleNetworkStore) LoadDownloadNetwork(context.Context) (downloadnetwork.Settings, error) {
+	return downloadnetwork.Settings{Mode: "direct"}, nil
+}
+
+func (articleNetworkStore) SaveDownloadNetwork(context.Context, downloadnetwork.Settings) error {
+	return nil
+}
+
+func TestWikipediaRoutingStaysOnReviewedHTTPSHost(t *testing.T) {
+	reader := NewReaderWithNetwork(downloadnetwork.New(articleNetworkStore{}, nil))
+	article, err := url.Parse("https://en.wikipedia.org/wiki/Donald_Trump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, closeClient, err := reader.clientForArticle(article)
+	if err != nil || client == reader.client {
+		t.Fatalf("Wikipedia route was not applied: %v", err)
+	}
+	defer closeClient()
+	for _, raw := range []string{
+		"http://en.wikipedia.org/wiki/Donald_Trump",
+		"https://en.wikipedia.org:444/wiki/Donald_Trump",
+		"https://en.wikipedia.org.example/wiki/Donald_Trump",
+		"https://en.wikipedia.org/w/index.php",
+		"https://ja.wikipedia.org/wiki/Donald_Trump",
+	} {
+		request, err := http.NewRequest(http.MethodGet, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := client.CheckRedirect(request, nil); err == nil {
+			t.Fatalf("redirect outside the approved article route: %s", raw)
+		}
+	}
+	request, err := http.NewRequest(http.MethodGet, "https://en.wikipedia.org/wiki/Canonical_article", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CheckRedirect(request, nil); err != nil {
+		t.Fatal(err)
+	}
+	other, closeOther, err := reader.clientForArticle(&url.URL{Scheme: "https", Host: "example.org", Path: "/wiki/article"})
+	if err != nil || other != reader.client {
+		t.Fatalf("unrelated website acquired the Wikipedia route: %v", err)
+	}
+	defer closeOther()
+}
 
 func TestPublicDialerRejectsDNSAliasesBeforeAnyConnection(t *testing.T) {
 	for _, blocked := range []string{"127.0.0.1", "169.254.169.254", "10.0.0.1", "::ffff:192.168.1.1", "fc00::1", "64:ff9b::a00:1"} {

@@ -4,6 +4,7 @@ import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog
 import { browserFileTools, isBrowserFileTool } from "@/lib/local-file-tools";
 import { getLocalModels } from "@/api/local-models";
 import { recordMicrophone, type MicrophoneRecording } from "@/lib/microphone-recording";
+import type { VoiceActivity } from "@/lib/voice-turn";
 import { readFileBase64 } from "@/lib/read-file-base64";
 import { useEffect, useRef, useState } from "react";
 import { browserApps, resolveModelRole, type BrowserApp } from "@/api/browser-apps";
@@ -27,12 +28,13 @@ let recordingOwner: symbol | undefined;
 
 export type SpeechPlayback = "idle" | "preparing" | "playing" | "failed";
 export type SpeechRecording = "idle" | "opening" | "recording" | "transcribing";
+export type RecordingContext = {speechRecording: SpeechRecording; speechInputLevel: number; speechCallActive: boolean; speechVoiceActivity: VoiceActivity};
 
 export function useBrowserAppHostTools(
   app: BrowserApp, reload: number, surface: string,
   onPlayback?: (state: SpeechPlayback, failure?: string) => void,
   onAutoplay?: (enabled: boolean) => void,
-  onRecording?: (state: {speechRecording: SpeechRecording; speechInputLevel: number}) => void,
+  onRecording?: (state: RecordingContext) => void,
 ) {
   const owner = useRef(Symbol("App host tools"));
   const current = useRef(app); current.current = app;
@@ -49,6 +51,8 @@ export function useBrowserAppHostTools(
   const recording = useRef<{controller: AbortController; stop?: () => void} | undefined>(undefined);
   const recordingState = useRef<SpeechRecording>("idle");
   const recordingLevel = useRef(0);
+  const callActive = useRef(false);
+  const voiceActivity = useRef<VoiceActivity>("waiting");
   const lastToast = useRef(-Infinity);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [readingPage, setReadingPage] = useState(false);
@@ -82,10 +86,13 @@ export function useBrowserAppHostTools(
     setReadingPage(false); setDialog(undefined); setNotice(""); setError("");
     if (playback.current !== "idle") setPlayback("idle");
   }
+  function recordingContext(): RecordingContext {
+    return {speechRecording: recordingState.current, speechInputLevel: recordingLevel.current, speechCallActive: callActive.current, speechVoiceActivity: voiceActivity.current};
+  }
   function setRecording(state: SpeechRecording) {
     recordingState.current = state;
     if (state !== "recording") recordingLevel.current = 0;
-    onRecording?.({speechRecording: state, speechInputLevel: recordingLevel.current});
+    onRecording?.(recordingContext());
   }
   function restoreAutoplay(audio?: AudioContext) {
     if (!alive.current || surface === "inline" || !savedAutoplay.current) return;
@@ -114,6 +121,7 @@ export function useBrowserAppHostTools(
     autoplay.current = undefined;
     if (approved) {
       stopSpeech();
+      endCall();
       if (approved.audio) void approved.audio.close().catch(() => {});
       onAutoplay?.(false);
     }
@@ -133,6 +141,7 @@ export function useBrowserAppHostTools(
     pixelGeneration.current = undefined;
     revokeAutoplay();
     stopSpeech();
+    endCall();
     cancelRecording();
     clearTimeout(noticeTimer.current);
   }
@@ -142,6 +151,12 @@ export function useBrowserAppHostTools(
     recording.current = undefined;
     if (recordingOwner === owner.current) recordingOwner = undefined;
     setRecording("idle");
+  }
+  function endCall() {
+    if (!callActive.current) return;
+    callActive.current = false;
+    if (recording.current) cancelRecording();
+    else onRecording?.(recordingContext());
   }
   function resetDocument() {
     if (!alive.current) return;
@@ -168,7 +183,10 @@ export function useBrowserAppHostTools(
       if (event.persisted && !alive.current) start();
     };
     const visibility = () => {
-      if (document.visibilityState === "hidden") cancelRecording();
+      if (document.visibilityState === "hidden") {
+        endCall();
+        cancelRecording();
+      }
     };
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
@@ -219,7 +237,11 @@ export function useBrowserAppHostTools(
         throw error;
       }
     }
-    if (request.method === "speech.record") return startRecording(request.language);
+    if (request.method === "speech.record") return startRecording(request);
+    if (request.method === "speech.endCall") {
+      endCall();
+      return {ended: true};
+    }
     if (request.method === "speech.stopRecording") {
       recording.current?.stop?.();
       return {stopped: true};
@@ -239,8 +261,8 @@ export function useBrowserAppHostTools(
       return startAutomaticReading(request, frozen);
     const permissionVersion = autoplayRevision.current;
     await authorize(method);
-    if (request.method === "images.generatePixel" && pixelModel.current) {
-      const result = await generateApprovedPixel(frozen, request.prompt);
+    if (request.method === "images.generatePixel" && pixelModel.current && (!request.model || request.model === pixelModel.current)) {
+      const result = await generateApprovedPixel(frozen, request.prompt, request.model);
       if (result) return result;
       if (!alive.current || epoch.current !== version) throw new Error("App closed.");
     }
@@ -266,7 +288,7 @@ export function useBrowserAppHostTools(
       setError(""); setDialog(request);
     });
   }
-  async function generateApprovedPixel(app: BrowserApp, prompt: string): Promise<GeneratedImage | undefined> {
+  async function generateApprovedPixel(app: BrowserApp, prompt: string, requested?: string): Promise<GeneratedImage | undefined> {
     if (dialogOwner || pixelGeneration.current) throw new Error("Another App request is in progress.");
     const controller = new AbortController();
     const {signal} = controller;
@@ -275,8 +297,10 @@ export function useBrowserAppHostTools(
       const model = pixelModel.current;
       const installed = await getLocalModels(signal);
       signal.throwIfAborted();
-      if (!installed.some(entry => entry.id === model && isReadyPixelModel(entry))) return;
-      const {png_base64, size} = await browserApps.generatePixel(app, prompt, signal);
+      if (model !== pixelModel.current || !installed.some(entry => entry.id === model && isReadyPixelModel(entry))) return;
+      const {png_base64, size} = requested
+        ? await browserApps.generatePixel(app, prompt, signal, requested)
+        : await browserApps.generatePixel(app, prompt, signal);
       signal.throwIfAborted();
       return {mimeType:"image/png", dataUrl:"data:image/png;base64," + png_base64, width:size, height:size};
     } finally {
@@ -366,10 +390,16 @@ export function useBrowserAppHostTools(
       if (automaticRequest.current === controller) automaticRequest.current = undefined;
     }
   }
-  async function startRecording(language: string) {
-    if (document.visibilityState !== "visible" || navigator.userActivation?.isActive === false)
+  async function startRecording({language, mode}: Extract<HostToolRequest, {method: "speech.record"}>) {
+    if (document.visibilityState !== "visible" || (mode !== "continue" && navigator.userActivation?.isActive === false))
       throw new Error("Click the App microphone button to start recording.");
+    if (mode === "continue" && !callActive.current) throw new Error("Start a new call before recording again.");
     if (dialogOwner || recordingOwner) throw new Error("Another App request is in progress.");
+    if (mode === "continue" && (playback.current === "preparing" || playback.current === "playing"))
+      throw new Error("Wait for the reply to finish playing.");
+    callActive.current = Boolean(mode);
+    voiceActivity.current = "waiting";
+    let keepCall = false;
     const operation = {controller: new AbortController(), stop: undefined as (() => void) | undefined};
     const {signal} = operation.controller;
     const app = current.current;
@@ -389,8 +419,12 @@ export function useBrowserAppHostTools(
         capture = await recordMicrophone(signal, level => {
           if (recording.current !== operation || recordingState.current !== "recording") return;
           recordingLevel.current = level;
-          onRecording?.({speechRecording: "recording", speechInputLevel: level});
-        });
+          onRecording?.(recordingContext());
+        }, mode ? activity => {
+          if (recording.current !== operation || recordingState.current !== "recording") return;
+          voiceActivity.current = activity;
+          onRecording?.(recordingContext());
+        } : undefined);
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof DOMException && ["NotAllowedError", "NotFoundError", "NotReadableError"].includes(error.name))
@@ -402,7 +436,7 @@ export function useBrowserAppHostTools(
       setRecording("recording");
       const file = await capture.file;
       signal.throwIfAborted();
-      if (!file) return {text: "", reason: "no_signal"};
+      if (!file) return {text: "", reason: mode ? "no_speech" : "no_signal"};
       operation.stop = undefined;
       setRecording("transcribing");
       const data = await readFileBase64(file, signal);
@@ -414,9 +448,13 @@ export function useBrowserAppHostTools(
       }
       signal.throwIfAborted();
       const text = result.text?.trim() ?? "";
+      keepCall = Boolean(mode);
       return text ? {text} : {text: "", reason: "no_transcript"};
     } finally {
-      if (recording.current === operation) cancelRecording();
+      if (recording.current === operation) {
+        if (!keepCall) callActive.current = false;
+        cancelRecording();
+      }
     }
   }
   async function startReading(request: HostToolRequest, item: Pending) {
@@ -536,5 +574,5 @@ export function useBrowserAppHostTools(
       </div>
     </Dialog>
   </>;
-  return {handle, resetDocument, playback, playbackError, autoplay, recordingState, recordingLevel, view};
+  return {handle, resetDocument, playback, playbackError, autoplay, recordingContext, view};
 }

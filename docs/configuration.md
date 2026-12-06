@@ -176,11 +176,11 @@ Project input is saved separately from replayable user-turn text. Each accepted 
 
 ## Model download connections
 
-Open **Settings > Network** to select **System proxy**, **Manual proxy**, or **Direct connection** for local inference, document search, and speech model downloads. Use **Test connection** before saving to check Hugging Face and GitHub with the current draft. Tests do not install a model or change saved settings. After saving, retry a failed download; an active download keeps its captured configuration.
+Open **Settings > Network** to select **System proxy**, **Manual proxy**, or **Direct connection** for local model downloads and reading HTTPS Wikipedia articles. Use **Test connection** before saving to check Hugging Face and GitHub with the current draft. Tests do not install a model or change saved settings. After saving, retry a failed download or Wikipedia read. An active request keeps its captured configuration.
 
 System mode follows macOS proxy configuration, including PAC and bypass rules. If no system proxy is configured, it falls back to proxy environment variables. Builds without native macOS proxy support use the environment fallback. Manual mode accepts `http://`, `https://`, `socks5://`, or `socks5h://` addresses with a host and explicit port. Proxy usernames and passwords are not supported. Local service and inference connections always bypass download proxies.
 
-The owner-only file `download-network.json` in the application data directory stores this machine preference. Missing settings default to System. Unreadable or invalid settings block downloads until a new configuration is saved in the UI. This file is separate from database backups and conversation exports. Provider inference, Web Research, webpage reading, and Launcher updates keep their existing routing.
+The owner-only file `download-network.json` in the application data directory stores this machine preference. Missing settings default to System. Unreadable or invalid settings block downloads and Wikipedia reads until a new configuration is saved in the UI. This file is separate from database backups and conversation exports.
 
 System/PAC routes are tried in order after connection failures before a response arrives. A failed proxy can fall back to a direct connection only when the system explicitly lists DIRECT. Resolution errors stop the request; HTTP responses and interrupted response bodies are not silently replayed through another route.
 

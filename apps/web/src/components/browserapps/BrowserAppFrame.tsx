@@ -153,7 +153,7 @@ export function BrowserAppFrame({
           if (method === "speech.speak") return deviceSpeech;
           if (method === "speech.read") return managedSpeech;
           if (method === "speech.stop" || method === "speech.setAutoplay") return deviceSpeech || managedSpeech;
-          if (method === "speech.record" || method === "speech.stopRecording") return canRecordMicrophone();
+          if (method === "speech.record" || method === "speech.stopRecording" || method === "speech.endCall") return canRecordMicrophone();
           return true;
         }));
       }
@@ -168,10 +168,7 @@ export function BrowserAppFrame({
             speechError: currentHostTools.current.playbackError.current,
             speechAutoplay: !!currentHostTools.current.autoplay.current,
           } : {}),
-          ...(methods.includes("speech.record") && {
-            speechRecording: currentHostTools.current.recordingState.current,
-            speechInputLevel: currentHostTools.current.recordingLevel.current,
-          }),
+          ...(methods.includes("speech.record") && currentHostTools.current.recordingContext()),
           ...(hostSurface.current !== "inline" && {modelRoles: (latest.current.app.modelRoles ?? []).map(role => role.id)}),
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",

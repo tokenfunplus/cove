@@ -78,8 +78,8 @@ func (s *Service) SetSpeechAutoplay(ctx context.Context, id string, generation, 
 
 func pixelModel(id string) (localmodels.Model, error) {
 	model, err := localmodels.Lookup(id)
-	if err != nil || model.Role != "text_to_image" || (model.SpriteSize != 16 && model.SpriteSize != 32) {
-		return localmodels.Model{}, errors.New("Choose a 16 or 32 pixel model in Cove first.")
+	if err != nil || model.Role != "text_to_image" || model.SpriteSize <= 0 {
+		return localmodels.Model{}, errors.New("Choose a pixel model in Cove first.")
 	}
 	return model, nil
 }

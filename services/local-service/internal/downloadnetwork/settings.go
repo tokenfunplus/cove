@@ -109,3 +109,14 @@ func (service *Service) Client(template *http.Client) (*http.Client, func(), err
 	}
 	return service.client(template, view.Configuration)
 }
+
+// ClientWithDirectDial keeps destination validation on direct connections.
+// The caller must restrict the destinations that a configured proxy can reach.
+func (service *Service) ClientWithDirectDial(template *http.Client, dial func(context.Context, string, string) (net.Conn, error)) (*http.Client, func(), error) {
+	client, closeClient, err := service.Client(template)
+	if err != nil {
+		return nil, nil, err
+	}
+	client.Transport.(*routeTransport).dialDirect = dial
+	return client, closeClient, nil
+}

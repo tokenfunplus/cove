@@ -15,6 +15,10 @@ import (
 
 type fixtureWebReader struct{ document documents.Prepared }
 
+func (reader fixtureWebReader) FetchExcerpt(ctx context.Context, url string) (documents.Prepared, error) {
+	return reader.Fetch(ctx, url)
+}
+
 func (reader fixtureWebReader) Fetch(context.Context, string) (documents.Prepared, error) {
 	return reader.document, nil
 }

@@ -1,3 +1,5 @@
+import { VoiceTurn, type VoiceActivity } from "./voice-turn";
+
 const sampleRate = 16_000;
 const recordingLimitMs = 299_000;
 const minimumPeak = 33; // About -60 dBFS.
@@ -38,7 +40,7 @@ function waveFile(chunks: ArrayBuffer[], bytes: number, peak: number): File {
 
 export type MicrophoneRecording = {file: Promise<File | null>; stop: () => void};
 
-export async function recordMicrophone(signal: AbortSignal, onLevel?: (level: number) => void): Promise<MicrophoneRecording> {
+export async function recordMicrophone(signal: AbortSignal, onLevel?: (level: number) => void, onActivity?: (activity: VoiceActivity) => void): Promise<MicrophoneRecording> {
   signal.throwIfAborted();
   const audio = new AudioContext();
   let stream: MediaStream | undefined;
@@ -64,6 +66,9 @@ export async function recordMicrophone(signal: AbortSignal, onLevel?: (level: nu
     let bytes = 0;
     let peak = 0;
     let lastLevel = 0;
+    const turn = onActivity && new VoiceTurn();
+    const frame = new Int16Array(320);
+    let frameLength = 0;
     let done = false;
     let finish!: (file: File | null) => void;
     let flushTimer: number | undefined;
@@ -76,7 +81,27 @@ export async function recordMicrophone(signal: AbortSignal, onLevel?: (level: nu
       signal.removeEventListener("abort", aborted);
       capture.port.close();
       close();
-      finish(cancelled || peak < minimumPeak ? null : waveFile(chunks, bytes, peak));
+      if (cancelled || peak < minimumPeak || turn?.activity === "waiting") {
+        finish(null);
+        return;
+      }
+      if (turn) {
+        const first = turn.start * 16;
+        const last = Math.min(bytes / 2, (turn.end + 320) * 16);
+        const speech: ArrayBuffer[] = [];
+        let offset = 0;
+        let speechPeak = 0;
+        for (const chunk of chunks) {
+          const length = chunk.byteLength / 2;
+          if (offset + length > first && offset < last) {
+            const part = chunk.slice(Math.max(0, first - offset) * 2, Math.min(length, last - offset) * 2);
+            speech.push(part);
+            for (const sample of new Int16Array(part)) speechPeak = Math.max(speechPeak, Math.abs(sample));
+          }
+          offset += length;
+        }
+        finish(last > first && speechPeak >= minimumPeak ? waveFile(speech, (last - first) * 2, speechPeak) : null);
+      } else finish(waveFile(chunks, bytes, peak));
     }
     const aborted = () => end(true);
     function stop() {
@@ -84,7 +109,7 @@ export async function recordMicrophone(signal: AbortSignal, onLevel?: (level: nu
       capture.port.postMessage("flush");
       flushTimer = window.setTimeout(() => end(), 1000);
     }
-    const limitTimer = window.setTimeout(stop, recordingLimitMs);
+    const limitTimer = window.setTimeout(stop, turn ? 70_000 : recordingLimitMs);
     signal.removeEventListener("abort", close);
     signal.addEventListener("abort", aborted, {once: true});
     capture.port.onmessage = ({data}) => {
@@ -97,6 +122,16 @@ export async function recordMicrophone(signal: AbortSignal, onLevel?: (level: nu
         for (const sample of data) {
           peak = Math.max(peak, Math.abs(sample));
           squares += sample * sample;
+          if (turn && !turn.finished) {
+            frame[frameLength++] = sample;
+            if (frameLength === frame.length) {
+              frameLength = 0;
+              const before = turn.activity;
+              turn.push(frame);
+              if (turn.activity !== before) onActivity?.(turn.activity);
+              if (turn.finished) stop();
+            }
+          }
         }
         if (onLevel && data.length) {
           const rms = Math.sqrt(squares / data.length);

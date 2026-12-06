@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -20,14 +21,22 @@ import (
 
 	readability "codeberg.org/readeck/go-readability/v2"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
 	"golang.org/x/net/html/charset"
 )
 
 const Timeout = 15 * time.Second
 
 type Reader struct {
-	client *http.Client
-	slots  chan struct{}
+	client  *http.Client
+	slots   chan struct{}
+	network *downloadnetwork.Service
+}
+
+func NewReaderWithNetwork(network *downloadnetwork.Service) *Reader {
+	reader := NewReader()
+	reader.network = network
+	return reader
 }
 
 func NewReader() *Reader {
@@ -125,6 +134,15 @@ func (dialer publicDialer) DialContext(ctx context.Context, network, destination
 }
 
 func (reader *Reader) Fetch(ctx context.Context, sourceURL string) (documents.Prepared, error) {
+	return reader.fetch(ctx, sourceURL, false)
+}
+
+// FetchExcerpt reads the leading text for a transient Mini App request.
+func (reader *Reader) FetchExcerpt(ctx context.Context, sourceURL string) (documents.Prepared, error) {
+	return reader.fetch(ctx, sourceURL, true)
+}
+
+func (reader *Reader) fetch(ctx context.Context, sourceURL string, excerpt bool) (documents.Prepared, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	select {
@@ -147,10 +165,22 @@ func (reader *Reader) Fetch(ctx context.Context, sourceURL string) (documents.Pr
 	}
 	request.Header.Set("User-Agent", "Cove/1.0 (webpage reader)")
 	request.Header.Set("Accept", "text/html, application/xhtml+xml, text/plain;q=0.9")
-	response, err := reader.client.Do(request)
+	client, closeClient, err := reader.clientForArticle(target)
+	if err != nil {
+		return documents.Prepared{}, err
+	}
+	defer closeClient()
+	response, err := client.Do(request)
+	if response == nil && ctx.Err() == nil && reader.network != nil && wikipediaArticle(target) &&
+		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
+		response, err = client.Do(request.Clone(ctx))
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return documents.Prepared{}, invalid("Webpage reading was cancelled or exceeded 15 seconds.")
+		}
+		if reader.network != nil && wikipediaArticle(target) {
+			return documents.Prepared{}, invalid("Wikipedia could not be reached. Check Cove’s proxy settings in Settings > Network and try again.")
 		}
 		return documents.Prepared{}, invalid("The webpage could not be reached. Check the URL and try again.")
 	}
@@ -198,7 +228,11 @@ func (reader *Reader) Fetch(ctx context.Context, sourceURL string) (documents.Pr
 	if strings.TrimSpace(text.String()) == "" {
 		return documents.Prepared{}, invalid("The webpage has no readable text. It may require JavaScript or login.")
 	}
-	prepared, err := documents.Parse(ctx, documents.Input{Name: "webpage.txt", Data: text.Bytes()})
+	sourceText := text.Bytes()
+	if excerpt {
+		sourceText = []byte(leadingText(text.String()))
+	}
+	prepared, err := documents.Parse(ctx, documents.Input{Name: "webpage.txt", Data: sourceText})
 	if err != nil {
 		return documents.Prepared{}, err
 	}
@@ -226,4 +260,20 @@ func (reader *Reader) Fetch(ctx context.Context, sourceURL string) (documents.Pr
 	snapshotDigest := sha256.Sum256(identity)
 	prepared.ID = fmt.Sprintf("%x", snapshotDigest)
 	return prepared, nil
+}
+
+func leadingText(text string) string {
+	text = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"))
+	const maxLines = 4000
+	runes, lines := 0, 1
+	for index, r := range text {
+		if runes == documents.MaxTextCharacters || (r == '\n' && lines == maxLines) {
+			return strings.TrimRightFunc(text[:index], unicode.IsSpace)
+		}
+		runes++
+		if r == '\n' {
+			lines++
+		}
+	}
+	return text
 }

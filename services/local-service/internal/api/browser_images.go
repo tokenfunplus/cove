@@ -66,7 +66,7 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if op == "generate-pixel" {
-		if input.Model != "" || input.PNG != nil {
+		if input.PNG != nil {
 			writeError(w, 400, "validation", "Provide a description for the approved pixel model.")
 			return
 		}
@@ -74,6 +74,10 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 		model, err := rt.ApprovedPixelModel(copyID, input.Generation, input.Revision)
 		if err != nil {
 			browserReply(w, nil, err)
+			return
+		}
+		if input.Model != "" && input.Model != model.ID {
+			writeError(w, 409, "conflict", "The requested pixel model needs your approval.")
 			return
 		}
 		png, err := host.GenerateLocalImage(r.Context(), model.ID, input.Prompt)

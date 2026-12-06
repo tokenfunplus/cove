@@ -1,6 +1,7 @@
 package downloadnetwork
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ type routeTransport struct {
 	settings    Settings
 	resolve     proxyResolver
 	environment func(*url.URL) (*url.URL, error)
+	dialDirect  func(context.Context, string, string) (net.Conn, error)
 	mu          sync.Mutex
 	transports  map[string]*http.Transport
 }
@@ -61,6 +63,9 @@ func (transport *routeTransport) forRoute(proxy *url.URL) *http.Transport {
 	}
 	client := transport.base.Clone()
 	client.Proxy = http.ProxyURL(proxy)
+	if proxy == nil && transport.dialDirect != nil {
+		client.DialContext = transport.dialDirect
+	}
 	transport.transports[key] = client
 	return client
 }

@@ -26,4 +26,10 @@ The source byte budget includes response bodies across redirects. Probe redirect
 
 Users can recover downloads from a GUI-launched app without a terminal or inherited shell environment. A proxy app still needs to be running when its manual address is selected. Existing pinned artifact identities, resume validation, SHA-256 checks, archive validation, cancellation, and download deadlines remain in force.
 
-This preference does not alter Provider inference, Web Research, webpage reading, Launcher update checks, or native inference communication. Broader application-wide routing and proxy credentials require separate decisions.
+Provider inference, Web Research, Launcher update checks, and native inference communication use their own routing boundaries. Broader application-wide routing and proxy credentials require separate decisions.
+
+## Wikipedia article routing
+
+Explicitly read Wikipedia articles follow this preference. The webpage reader
+restricts proxy use to the reviewed HTTPS Wikipedia host. See
+[ADR 0042](0042-add-public-webpage-source-snapshots.md).

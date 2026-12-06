@@ -181,9 +181,9 @@ export const browserApps = {
     request<{png_base64: string}>(base + "/instances/" + app.id + "/images/generate", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt}),
     }),
-  generatePixel: (app: BrowserApp, prompt: string, signal: AbortSignal) =>
+  generatePixel: (app: BrowserApp, prompt: string, signal: AbortSignal, model?: string) =>
     request<{png_base64: string; size: number}>(base + "/instances/" + app.id + "/images/generate-pixel", {
-      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, prompt}),
+      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, prompt, model}),
     }),
   async setPixelModel(app: BrowserApp, model: string, signal?: AbortSignal) {
     const result = await request<{model: string}>(base + "/instances/" + app.id + "/images/pixel-model", {

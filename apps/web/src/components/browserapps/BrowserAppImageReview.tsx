@@ -16,7 +16,7 @@ type Result = {text: string} | GeneratedImage;
 
 export function isReadyPixelModel(model: LocalModelStatus) {
   return model.runtime_ready && model.state === "installed" && model.role === "text_to_image" &&
-    (model.sprite_size === 16 || model.sprite_size === 32);
+    (model.sprite_size ?? 0) > 0;
 }
 
 export function BrowserAppImageReview({app, request, onShare, onRemember, onCancel}: {
@@ -25,7 +25,9 @@ export function BrowserAppImageReview({app, request, onShare, onRemember, onCanc
 }) {
   const recognize = request.method === "images.recognize";
   const pixel = request.method === "images.generatePixel";
+  const requestedModel = request.method === "images.generatePixel" ? request.model : undefined;
   const [models, setModels] = useState<LocalModelStatus[]>();
+  const [requestedName, setRequestedName] = useState("");
   const [model, setModel] = useState("");
   const [file, setFile] = useState<File>();
   const [result, setResult] = useState<Result>();
@@ -39,7 +41,8 @@ export function BrowserAppImageReview({app, request, onShare, onRemember, onCanc
       recognize ? getSettings().then(settings => settings.active_model_set[0]).catch(() => undefined) : undefined,
     ]).then(([list, chat]) => {
       if (controller.signal.aborted) return;
-      const ready = list.filter(row => row.runtime_ready && row.state === "installed" &&
+      setRequestedName(list.find(row => row.id === requestedModel)?.name ?? requestedModel ?? "");
+      const ready = list.filter(row => (!requestedModel || row.id === requestedModel) && row.runtime_ready && row.state === "installed" &&
         (recognize ? row.role === "chat" && row.projector : pixel ? isReadyPixelModel(row) : row.role === "text_to_image"));
       setModels(ready);
       const preferred = chat?.provider_id === "cove-local" && ready.find(row => row.id === chat.model_id);
@@ -48,7 +51,7 @@ export function BrowserAppImageReview({app, request, onShare, onRemember, onCanc
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load local models.");
     });
     return () => { controller.abort(); running.current?.abort(); };
-  }, [recognize, pixel]);
+  }, [recognize, pixel, requestedModel]);
 
   async function run() {
     if (!model || running.current || (recognize && !file)) return;
@@ -77,21 +80,21 @@ export function BrowserAppImageReview({app, request, onShare, onRemember, onCanc
   }
 
   return <div className="mt-4 grid gap-3 text-sm">
-    {pixel && <p>Choose a local pixel model for {app.name}. Cove will remember it for future generation requests from this copy.</p>}
+    {pixel && <p>{requestedName ? `Allow ${app.name} to use ${requestedName} on this Mac.` : `Choose a local pixel model for ${app.name}.`} Cove will remember your approval for this copy.</p>}
     <p className="whitespace-pre-wrap break-words">{request.prompt}</p>
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {!models && !error && <p role="status">Checking installed models…</p>}
     {models?.length === 0 && <>
-      <p>No installed {recognize ? "image recognition" : pixel ? "pixel" : "text-to-image"} model is ready on this Mac.</p>
+      <p>{requestedName ? `${requestedName} is not ready. Install it in Discover to generate images.` : `No installed ${recognize ? "image recognition" : pixel ? "pixel" : "text-to-image"} model is ready on this Mac.`}</p>
       <Button variant="outline" onClick={() => {
         onCancel();
         navigateWorkspace(recognize ? "/#discover-vision" : "/#discover-image-generation");
       }}>Discover models</Button>
     </>}
     {!!models?.length && <>
-      <FrontSelect label="Local model" ariaLabel="Local model" value={model} disabled={busy}
+      {!requestedModel && <FrontSelect label="Local model" ariaLabel="Local model" value={model} disabled={busy}
         options={models.map(row => ({value: row.id, label: row.name}))}
-        onValueChange={value => { setModel(value); setResult(undefined); }} />
+        onValueChange={value => { setModel(value); setResult(undefined); }} />}
       {recognize && <div className="grid gap-2">Choose a PNG up to 4 MiB. You can review the answer before sharing it.
         <FilePicker label="PNG for recognition" buttonLabel="Choose PNG" accept=".png,image/png" disabled={busy} onChange={event => {
           const selected = event.currentTarget.files?.[0];

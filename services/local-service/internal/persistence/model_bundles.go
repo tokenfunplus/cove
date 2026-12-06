@@ -41,15 +41,25 @@ type installedBundle struct {
 var bundleIdentity = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,80}$`)
 var bundleHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+const maxDirectBundleArtifactBytes = 8 << 30
+
 func (files ModelBundles) Path(bundle ModelBundle) string {
 	return filepath.Join(files.Root, bundle.ID, bundle.SHA256)
+}
+func bundleArtifactLimit(bundle ModelBundle) int64 {
+	// Direct, independently pinned weights can be larger than an archive.
+	// Keep the existing compressed and expanded archive limits.
+	if bundle.ArchiveRoot != "" {
+		return 1 << 30
+	}
+	return maxDirectBundleArtifactBytes
 }
 func validateBundle(bundle ModelBundle) error {
 	if !bundleIdentity.MatchString(bundle.ID) || !bundleHash.MatchString(bundle.SHA256) || len(bundle.Artifacts) == 0 {
 		return errors.New("invalid model bundle identity")
 	}
 	for _, asset := range bundle.Artifacts {
-		if !safeBundlePath(asset.Filename) || !bundleHash.MatchString(asset.SHA256) || asset.Bytes <= 0 || asset.Bytes > 1<<30 {
+		if !safeBundlePath(asset.Filename) || !bundleHash.MatchString(asset.SHA256) || asset.Bytes <= 0 || asset.Bytes > bundleArtifactLimit(bundle) {
 			return errors.New("invalid model bundle artifact")
 		}
 	}
@@ -97,7 +107,7 @@ func (files ModelBundles) Verify(ctx context.Context, bundle ModelBundle) error 
 		return errors.New("The model files do not match the installation manifest.")
 	}
 	for _, item := range state.Files {
-		if !safeBundlePath(item.Filename) || !bundleHash.MatchString(item.SHA256) || item.Bytes < 0 || item.Bytes > 1<<30 {
+		if !safeBundlePath(item.Filename) || !bundleHash.MatchString(item.SHA256) || item.Bytes < 0 || item.Bytes > bundleArtifactLimit(bundle) {
 			return errors.New("The model manifest is invalid.")
 		}
 		file, err := os.Open(filepath.Join(files.Path(bundle), item.Filename))

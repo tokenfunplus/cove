@@ -19,3 +19,17 @@ directly. This extends per-image approval from ADR 0080 only for an approved
 Each use rechecks the copy's image generation grant, settings revision and
 approved model. Removing the grant, disabling or recovering the copy, restoring
 its database or explicitly clearing the choice removes the saved approval.
+
+## Pixel Party XL and model-specific approval
+
+SDK 1.12 lets Apps request a specific catalog pixel model. A request for a
+model different from the saved choice shows a new review. The service checks
+the requested model against the current approval before generation.
+
+Pixel Party XL uses the published SDXL UNet, both SDXL text encoders and an
+FP16-safe SDXL VAE. Cove verifies the four pinned files and runs them with
+the existing diffusion worker on Apple Silicon with macOS 15 or later.
+The worker renders 1024 × 1024 and samples the nearest pixels at 128 × 128.
+This extends remembered approval to the 128 × 128 output. The weights are
+downloaded from their publishers. App packages contain neither weights nor
+an inference runtime.
