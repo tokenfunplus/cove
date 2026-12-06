@@ -34,3 +34,21 @@ test("starts on quiet sustained speech, ignores a short pause and ends after tra
   feed(turn, 1040, 14);
   expect(turn.finished).toBe(true);
 });
+
+test("recognizes speech already underway when capture opens", () => {
+  const turn = new VoiceTurn();
+  feed(turn, 160, 500);
+  for (const amplitude of [400, 600, 450, 550, 410, 560]) feed(turn, 40, amplitude);
+  expect(turn.activity).toBe("speaking");
+  expect(turn.start).toBe(0);
+  feed(turn, 1260, 25);
+  expect(turn.finished).toBe(true);
+});
+
+test("does not treat loud steady startup noise or a click as speech", () => {
+  const turn = new VoiceTurn();
+  feed(turn, 240, 500);
+  feed(turn, 40, 6500);
+  feed(turn, 1000, 505);
+  expect(turn.activity).toBe("waiting");
+});

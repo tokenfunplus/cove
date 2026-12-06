@@ -21,6 +21,7 @@ var browserReleaseID = regexp.MustCompile(`^[a-f0-9]{48}$`)
 var ErrBrowserAppMissing = errors.New("app copy not found")
 var ErrBrowserAppDisabled = errors.New("enable this app copy before opening it")
 var ErrBrowserAppStartup = errors.New("the app must finish its startup migration before this operation")
+var ErrPixelModelApprovalChanged = errors.New("The pixel model approval changed. Open a new review.")
 
 type BrowserRelease struct {
 	PublisherKey string          `json:"publisherKey,omitempty"`
@@ -40,22 +41,23 @@ type BrowserModelRole struct {
 }
 
 type BrowserInstance struct {
-	ModelRoles        []BrowserModelRole `json:"modelRoles,omitempty"`
-	ID                string             `json:"id"`
-	Name              string             `json:"name"`
-	ReleaseID         string             `json:"releaseId"`
-	PendingUpgrade    bool               `json:"pendingUpgrade,omitempty"`
-	PreviousBackup    string             `json:"previousBackup,omitempty"`
-	PreviousReleaseID string             `json:"previousReleaseId,omitempty"`
-	Generation        uint64             `json:"generation"`
-	Revision          uint64             `json:"revision"`
-	Enabled           bool               `json:"enabled"`
-	Grants            []string           `json:"grants"`
-	CloudEnabled      bool               `json:"cloudEnabled"`
-	SpeechAutoplay    bool               `json:"speechAutoplay,omitempty"`
-	PixelModelID      string             `json:"pixelModelId,omitempty"`
-	ProviderID        string             `json:"providerId,omitempty"`
-	ModelID           string             `json:"modelId,omitempty"`
+	ModelRoles         []BrowserModelRole `json:"modelRoles,omitempty"`
+	ID                 string             `json:"id"`
+	Name               string             `json:"name"`
+	ReleaseID          string             `json:"releaseId"`
+	PendingUpgrade     bool               `json:"pendingUpgrade,omitempty"`
+	PreviousBackup     string             `json:"previousBackup,omitempty"`
+	PreviousReleaseID  string             `json:"previousReleaseId,omitempty"`
+	Generation         uint64             `json:"generation"`
+	Revision           uint64             `json:"revision"`
+	Enabled            bool               `json:"enabled"`
+	Grants             []string           `json:"grants"`
+	CloudEnabled       bool               `json:"cloudEnabled"`
+	SpeechAutoplay     bool               `json:"speechAutoplay,omitempty"`
+	PixelModelID       string             `json:"pixelModelId,omitempty"`
+	PixelModelRevision uint64             `json:"pixelModelRevision,omitempty"`
+	ProviderID         string             `json:"providerId,omitempty"`
+	ModelID            string             `json:"modelId,omitempty"`
 }
 
 func (row BrowserInstance) ModelRole(id string) (BrowserModelRole, error) {
@@ -317,7 +319,11 @@ func (store *BrowserApps) Configure(row BrowserInstance, revision uint64) (Brows
 	row.Generation = old.Generation
 	row.Revision = old.Revision + 1
 	row.SpeechAutoplay = old.SpeechAutoplay && row.Enabled && slices.Contains(row.Grants, "speech.speak")
+	row.PixelModelRevision = old.PixelModelRevision
 	if !row.Enabled || !slices.Contains(row.Grants, "images.generate") {
+		if old.PixelModelID != "" {
+			row.PixelModelRevision++
+		}
 		row.PixelModelID = ""
 	} else {
 		row.PixelModelID = old.PixelModelID
@@ -349,24 +355,27 @@ func (store *BrowserApps) SetSpeechAutoplay(id string, enabled bool) error {
 	}
 	return nil
 }
-func (store *BrowserApps) SetPixelModel(id, model string) error {
+func (store *BrowserApps) SetPixelModel(id, model string, approvalRevision uint64) (uint64, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	row, ok := store.index.Instances[id]
 	if !ok {
-		return ErrBrowserAppMissing
+		return 0, ErrBrowserAppMissing
 	}
-	if row.PixelModelID == model {
-		return nil
+	if model != "" && row.PixelModelRevision != approvalRevision {
+		return 0, ErrPixelModelApprovalChanged
 	}
+	// An explicit clear also advances an empty approval so a review that
+	// started before the clear cannot save a model after it finishes.
 	old := row
 	row.PixelModelID = model
+	row.PixelModelRevision++
 	store.index.Instances[id] = row
 	if err := store.saveLocked(); err != nil {
 		store.index.Instances[id] = old
-		return err
+		return 0, err
 	}
-	return nil
+	return row.PixelModelRevision, nil
 }
 func (store *BrowserApps) databaseLocked(id string) (*AppDatabase, error) {
 	row, ok := store.index.Instances[id]
@@ -484,7 +493,8 @@ func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, gra
 	row.Revision++
 	row.Grants = append([]string{}, grants...)
 	row.SpeechAutoplay = row.SpeechAutoplay && slices.Contains(row.Grants, "speech.speak")
-	if !slices.Contains(row.Grants, "images.generate") {
+	if !slices.Contains(row.Grants, "images.generate") && row.PixelModelID != "" {
+		row.PixelModelRevision++
 		row.PixelModelID = ""
 	}
 	store.index.Instances[id] = row
@@ -538,7 +548,10 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string) (Browse
 	row.Revision++
 	row.CloudEnabled = false
 	row.SpeechAutoplay = false
-	row.PixelModelID = ""
+	if row.PixelModelID != "" {
+		row.PixelModelRevision++
+		row.PixelModelID = ""
+	}
 	row.Grants = []string{}
 	if err = store.finishReplacementLocked(row); err != nil {
 		return old, err
@@ -668,7 +681,10 @@ func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, raw []b
 	row.Grants = []string{}
 	row.CloudEnabled = false
 	row.SpeechAutoplay = false
-	row.PixelModelID = ""
+	if row.PixelModelID != "" {
+		row.PixelModelRevision++
+		row.PixelModelID = ""
+	}
 	if err = store.finishReplacementLocked(row); err != nil {
 		return old, err
 	}

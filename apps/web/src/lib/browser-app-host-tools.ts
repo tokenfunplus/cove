@@ -1,4 +1,5 @@
 import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
+import { waitForBrowserAudio } from "./browser-audio";
 
 // Host-only validation and playback. App windows do not receive audio objects.
 export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "speech.setAutoplay", "speech.record", "speech.stopRecording", "speech.endCall", "images.recognize", "images.generate", "images.generatePixel", "images.clearPixelModel", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
@@ -140,9 +141,9 @@ export async function prepareLocalVoice(language: string, signal?: AbortSignal):
   });
 }
 // A frame may stop its own reading, including synthesis, through the same handle.
-let speechOwner: {owner: symbol; stop: () => void} | undefined;
-export function stopAppSpeech(owner: symbol): void {
-  if (speechOwner?.owner === owner) speechOwner.stop();
+let speechOwner: {owner: symbol; automatic: boolean; stop: () => void} | undefined;
+export function stopAppSpeech(owner: symbol, automaticOnly = false): void {
+  if (speechOwner?.owner === owner && (!automaticOnly || speechOwner.automatic)) speechOwner.stop();
 }
 export function readAppSpeech(
   owner: symbol,
@@ -171,11 +172,11 @@ export function readAppSpeech(
     if (!approvedAudio) void audio.close().catch(() => {});
     ended(error);
   };
-  const playback = {owner, stop: () => finish()};
+  const playback = {owner, automatic: Boolean(approvedAudio), stop: () => finish()};
   speechOwner = playback;
   void (async () => {
     try {
-      await audio.resume();
+      await waitForBrowserAudio(audio.resume(), controller.signal, "The browser did not start audio. Click the App and try reading again.");
       if (controller.signal.aborted) return;
       const {bytes, volume} = await load(controller.signal);
       if (controller.signal.aborted) return;
@@ -226,6 +227,7 @@ export function speakAppText(
     };
     const playback = {
       owner,
+      automatic: request.autoplay === true,
       stop: () => finish(started ? undefined : "Device speech was stopped before it started.", true),
     };
     utterance.onstart = () => {

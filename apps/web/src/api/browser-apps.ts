@@ -61,6 +61,7 @@ export interface BrowserApp {
   cloudEnabled: boolean;
   speechAutoplay?: boolean;
   pixelModelId?: string;
+  pixelModelRevision?: number;
   providerId?: string;
   modelId?: string;
   manifest: Manifest;
@@ -143,9 +144,10 @@ export const browserApps = {
     app: BrowserApp,
     method: string,
     params: Record<string, unknown> = {},
+    signal?: AbortSignal,
   ) =>
     request<T>(base + "/instances/" + app.id + "/rpc", {
-      method: "POST",
+      method: "POST", signal,
       body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method === "web.readPage" || method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe" || method === "speech.record" || method === "speech.setAutoplay" || method === "speech.autoplay" || (method === "ai.generate" && params.role !== undefined)) && {revision: app.revision}) }),
     }),
   async setSpeechAutoplay(app: BrowserApp, enabled: boolean) {
@@ -181,13 +183,13 @@ export const browserApps = {
     request<{png_base64: string}>(base + "/instances/" + app.id + "/images/generate", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt}),
     }),
-  generatePixel: (app: BrowserApp, prompt: string, signal: AbortSignal, model?: string) =>
+  generatePixel: (app: BrowserApp, prompt: string, signal: AbortSignal, model: string, approvalRevision: number) =>
     request<{png_base64: string; size: number}>(base + "/instances/" + app.id + "/images/generate-pixel", {
-      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, prompt, model}),
+      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, prompt, model, approvalRevision}),
     }),
-  async setPixelModel(app: BrowserApp, model: string, signal?: AbortSignal) {
-    const result = await request<{model: string}>(base + "/instances/" + app.id + "/images/pixel-model", {
-      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model}),
+  async setPixelModel(app: BrowserApp, model: string, approvalRevision: number, signal?: AbortSignal) {
+    const result = await request<{model: string; approvalRevision: number}>(base + "/instances/" + app.id + "/images/pixel-model", {
+      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, approvalRevision}),
     });
     announceMiniAppInventoryChange();
     return result;

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
 func (s *Server) browserPixelModel(w http.ResponseWriter, r *http.Request) {
@@ -14,9 +16,10 @@ func (s *Server) browserPixelModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Generation uint64  `json:"generation"`
-		Revision   uint64  `json:"revision"`
-		Model      *string `json:"model"`
+		Generation       uint64  `json:"generation"`
+		Revision         uint64  `json:"revision"`
+		Model            *string `json:"model"`
+		ApprovalRevision *uint64 `json:"approvalRevision"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1024)
 	if !appInput(w, r, &input) {
@@ -26,8 +29,22 @@ func (s *Server) browserPixelModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "validation", "Choose a pixel model or clear the saved model.")
 		return
 	}
-	err := s.browserAppsRuntime.SetPixelModel(r.PathValue("copy"), input.Generation, input.Revision, *input.Model)
-	browserReply(w, map[string]string{"model": *input.Model}, err)
+	var expected uint64
+	if input.ApprovalRevision != nil {
+		expected = *input.ApprovalRevision
+	} else if *input.Model != "" {
+		writeError(w, 400, "validation", "Provide the reviewed pixel approval revision.")
+		return
+	}
+	revision, err := s.browserAppsRuntime.SetPixelModel(r.PathValue("copy"), input.Generation, input.Revision, *input.Model, expected)
+	if errors.Is(err, persistence.ErrPixelModelApprovalChanged) {
+		writeError(w, http.StatusConflict, "stale_pixel_approval", err.Error())
+		return
+	}
+	browserReply(w, struct {
+		Model            string `json:"model"`
+		ApprovalRevision uint64 `json:"approvalRevision"`
+	}{*input.Model, revision}, err)
 }
 
 // The trusted host chooses the model and supplies the user-selected PNG.
@@ -53,11 +70,12 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	var input struct {
-		Generation uint64 `json:"generation"`
-		Revision   uint64 `json:"revision"`
-		Model      string `json:"model"`
-		Prompt     string `json:"prompt"`
-		PNG        []byte `json:"png_base64,omitempty"`
+		Generation       uint64  `json:"generation"`
+		Revision         uint64  `json:"revision"`
+		Model            string  `json:"model"`
+		ApprovalRevision *uint64 `json:"approvalRevision,omitempty"`
+		Prompt           string  `json:"prompt"`
+		PNG              []byte  `json:"png_base64,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -71,21 +89,22 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		copyID := r.PathValue("copy")
-		model, err := rt.ApprovedPixelModel(copyID, input.Generation, input.Revision)
+		model, approvalRevision, err := rt.ApprovedPixelModel(copyID, input.Generation, input.Revision)
 		if err != nil {
 			browserReply(w, nil, err)
 			return
 		}
-		if input.Model != "" && input.Model != model.ID {
-			writeError(w, 409, "conflict", "The requested pixel model needs your approval.")
+		if input.Model != model.ID || input.ApprovalRevision == nil || *input.ApprovalRevision != approvalRevision {
+			writeError(w, http.StatusConflict, "stale_pixel_approval", persistence.ErrPixelModelApprovalChanged.Error())
 			return
 		}
 		png, err := host.GenerateLocalImage(r.Context(), model.ID, input.Prompt)
 		if err == nil {
-			current, approvalErr := rt.ApprovedPixelModel(copyID, input.Generation, input.Revision)
+			current, currentApprovalRevision, approvalErr := rt.ApprovedPixelModel(copyID, input.Generation, input.Revision)
 			err = approvalErr
-			if err == nil && current.ID != model.ID {
-				err = errors.New("The approved pixel model changed. Try again.")
+			if currentApprovalRevision != approvalRevision || (err == nil && current.ID != model.ID) {
+				writeError(w, http.StatusConflict, "stale_pixel_approval", persistence.ErrPixelModelApprovalChanged.Error())
+				return
 			}
 		}
 		browserReply(w, struct {

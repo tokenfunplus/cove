@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -35,7 +34,10 @@ type Reader struct {
 
 func NewReaderWithNetwork(network *downloadnetwork.Service) *Reader {
 	reader := NewReader()
-	reader.network = network
+	if network != nil {
+		reader.network = network
+		reader.client.Transport = articleRouter{direct: reader.client.Transport.(*http.Transport)}
+	}
 	return reader
 }
 
@@ -53,6 +55,9 @@ func NewReader() *Reader {
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) > 3 {
 				return fmt.Errorf("too many redirects")
+			}
+			if route, ok := request.Context().Value(articleRouteKey{}).(wikipediaRoute); ok && !route.allows(request.URL) {
+				return invalid("The article redirected outside the reviewed Wikipedia site.")
 			}
 			return validateURL(request.URL)
 		},
@@ -116,7 +121,10 @@ func (dialer publicDialer) DialContext(ctx context.Context, network, destination
 		return nil, invalid("The webpage host is invalid.")
 	}
 	addresses, err := dialer.lookup(ctx, "ip", host)
-	if err != nil || len(addresses) == 0 {
+	if err != nil {
+		return nil, fmt.Errorf("The webpage host could not be resolved: %w", err)
+	}
+	if len(addresses) == 0 {
 		return nil, invalid("The webpage host could not be resolved.")
 	}
 	for _, address := range addresses {
@@ -125,12 +133,15 @@ func (dialer publicDialer) DialContext(ctx context.Context, network, destination
 		}
 	}
 	for _, address := range addresses {
-		connection, dialErr := dialer.dial(ctx, network, net.JoinHostPort(address.String(), port))
-		if dialErr == nil {
+		var connection net.Conn
+		connection, err = dialer.dial(ctx, network, net.JoinHostPort(address.String(), port))
+		if err == nil {
 			return connection, nil
 		}
 	}
-	return nil, invalid("The webpage connection could not be established.")
+	// The download network may try a subsequent PAC route after a
+	// connection failure. Keep forbidden DNS answers distinct from dial errors.
+	return nil, fmt.Errorf("The webpage connection could not be established: %w", err)
 }
 
 func (reader *Reader) Fetch(ctx context.Context, sourceURL string) (documents.Prepared, error) {
@@ -165,16 +176,12 @@ func (reader *Reader) fetch(ctx context.Context, sourceURL string, excerpt bool)
 	}
 	request.Header.Set("User-Agent", "Cove/1.0 (webpage reader)")
 	request.Header.Set("Accept", "text/html, application/xhtml+xml, text/plain;q=0.9")
-	client, closeClient, err := reader.clientForArticle(target)
+	request, closeClient, err := reader.routeWikipediaArticle(request)
 	if err != nil {
 		return documents.Prepared{}, err
 	}
 	defer closeClient()
-	response, err := client.Do(request)
-	if response == nil && ctx.Err() == nil && reader.network != nil && wikipediaArticle(target) &&
-		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
-		response, err = client.Do(request.Clone(ctx))
-	}
+	response, err := reader.client.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {
 			return documents.Prepared{}, invalid("Webpage reading was cancelled or exceeded 15 seconds.")

@@ -153,7 +153,8 @@ export function BrowserAppFrame({
           if (method === "speech.speak") return deviceSpeech;
           if (method === "speech.read") return managedSpeech;
           if (method === "speech.stop" || method === "speech.setAutoplay") return deviceSpeech || managedSpeech;
-          if (method === "speech.record" || method === "speech.stopRecording" || method === "speech.endCall") return canRecordMicrophone();
+          if (method === "speech.record" || method === "speech.stopRecording" || method === "speech.endCall")
+            return canRecordMicrophone() && Boolean(navigator.userActivation);
           return true;
         }));
       }

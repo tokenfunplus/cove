@@ -3,6 +3,7 @@ package appruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
@@ -98,23 +99,31 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 	if checkAutoplay(allowed) == nil {
 		t.Fatal("automatic reading survived revocation")
 	}
-	if err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, "sd-turbo"); err == nil {
+	if _, err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, "sd-turbo", 0); err == nil {
 		t.Fatal("a diffusion model was accepted as a pixel model")
 	}
-	if err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, "ubanova-32"); err != nil {
-		t.Fatal(err)
+	cleared, err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, "", 0)
+	if err != nil || cleared != 1 {
+		t.Fatal("clearing an empty approval did not invalidate pending reviews", cleared, err)
 	}
-	model, err := service.ApprovedPixelModel(allowed.ID, allowed.Generation, allowed.Revision)
-	if err != nil || model.ID != "ubanova-32" || model.SpriteSize != 32 {
-		t.Fatal("wrong approved pixel model", model.ID, err)
+	if _, err = service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, "ubanova-32", 0); !errors.Is(err, persistence.ErrPixelModelApprovalChanged) {
+		t.Fatal("a pending review could restore a cleared approval", err)
 	}
-	if _, err := service.ApprovedPixelModel(denied.ID, denied.Generation, denied.Revision); err == nil {
+	saved, err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, "ubanova-32", cleared)
+	if err != nil || saved <= cleared {
+		t.Fatal("a fresh review could not approve the model", saved, err)
+	}
+	model, approvalRevision, err := service.ApprovedPixelModel(allowed.ID, allowed.Generation, allowed.Revision)
+	if err != nil || model.ID != "ubanova-32" || model.SpriteSize != 32 || approvalRevision != saved {
+		t.Fatal("wrong approved pixel model", model.ID, approvalRevision, err)
+	}
+	if _, _, err := service.ApprovedPixelModel(denied.ID, denied.Generation, denied.Revision); err == nil {
 		t.Fatal("pixel approval leaked to another copy")
 	}
-	if err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, ""); err != nil {
+	if _, err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, "", cleared); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.ApprovedPixelModel(allowed.ID, allowed.Generation, allowed.Revision); err == nil {
+	if _, _, err := service.ApprovedPixelModel(allowed.ID, allowed.Generation, allowed.Revision); err == nil {
 		t.Fatal("cleared pixel model was still authorized")
 	}
 	disabled, err := service.Configure(allowed.ID, allowed.Revision, allowed.Name, false, caps, false, "", "", nil)

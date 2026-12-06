@@ -506,6 +506,8 @@ in the control. The input level is a coarse value from 0 to 5. Let the user
 review the text before sending. An empty result can carry a reason that
 distinguishes very quiet input, unrecognized speech, an unavailable microphone,
 or a missing installed model. The browser may ask for microphone access.
+Start the initial recording from an App control in a browser that can
+verify a user gesture. Stop during microphone setup cancels the capture.
 
 ### Take turns in a foreground voice call
 

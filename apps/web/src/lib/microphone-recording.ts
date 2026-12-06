@@ -1,4 +1,5 @@
 import { VoiceTurn, type VoiceActivity } from "./voice-turn";
+import { waitForBrowserAudio } from "./browser-audio";
 
 const sampleRate = 16_000;
 const recordingLimitMs = 299_000;
@@ -44,8 +45,13 @@ export async function recordMicrophone(signal: AbortSignal, onLevel?: (level: nu
   signal.throwIfAborted();
   const audio = new AudioContext();
   let stream: MediaStream | undefined;
+  let closed = false;
   const close = () => {
-    stream?.getTracks().forEach(track => track.stop());
+    const media = stream;
+    stream = undefined;
+    media?.getTracks().forEach(track => track.stop());
+    if (closed) return;
+    closed = true;
     if (audio.state !== "closed") void audio.close().catch(() => {});
   };
   signal.addEventListener("abort", close, {once: true});
@@ -53,14 +59,22 @@ export async function recordMicrophone(signal: AbortSignal, onLevel?: (level: nu
     const resumed = audio.resume();
     // Observe a rejected resume even if the browser is still asking for the microphone.
     void resumed.catch(() => {});
-    stream = await navigator.mediaDevices.getUserMedia({audio: {deviceId: {ideal: "default"}, channelCount: 1}});
+    const microphone = navigator.mediaDevices.getUserMedia({audio: {deviceId: {ideal: "default"}, channelCount: 1}}).then(media => {
+      stream = media;
+      if (signal.aborted) {
+        close();
+        signal.throwIfAborted();
+      }
+      return media;
+    });
+    const media = await waitForBrowserAudio(microphone, signal);
     signal.throwIfAborted();
-    await audio.audioWorklet.addModule("/assets/cove-microphone-worklet.js");
-    await resumed;
+    await waitForBrowserAudio(audio.audioWorklet.addModule("/assets/cove-microphone-worklet.js"), signal, "The microphone recorder could not load.");
+    await waitForBrowserAudio(resumed, signal, "The browser did not start microphone audio. Click Record again.");
     signal.throwIfAborted();
     if (audio.sampleRate < sampleRate) throw new Error("This browser cannot provide the microphone sample rate.");
 
-    const input = audio.createMediaStreamSource(stream);
+    const input = audio.createMediaStreamSource(media);
     const capture = new AudioWorkletNode(audio, "cove-microphone", {channelCount: 1, channelCountMode: "explicit"});
     const chunks: ArrayBuffer[] = [];
     let bytes = 0;
@@ -144,9 +158,14 @@ export async function recordMicrophone(signal: AbortSignal, onLevel?: (level: nu
       }
     };
     capture.onprocessorerror = () => end(true);
-    stream.getAudioTracks().forEach(track => track.addEventListener("ended", stop, {once: true}));
-    capture.connect(audio.destination);
-    input.connect(capture);
+    media.getAudioTracks().forEach(track => track.addEventListener("ended", stop, {once: true}));
+    try {
+      capture.connect(audio.destination);
+      input.connect(capture);
+    } catch (error) {
+      end(true);
+      throw error;
+    }
     return {file, stop};
   } catch (error) {
     close();

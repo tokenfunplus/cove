@@ -163,8 +163,11 @@ test("a new settings revision publishes idle after stopping the App's speech", a
 });
 
 let handle: ReturnType<typeof useBrowserAppHostTools>["handle"];
-function HostTools({app: current}: {app: BrowserApp}) {
-  const tools = useBrowserAppHostTools(current, 0, "page");
+function HostTools({app: current, onPlayback}: {
+  app: BrowserApp;
+  onPlayback?: Parameters<typeof useBrowserAppHostTools>[3];
+}) {
+  const tools = useBrowserAppHostTools(current, 0, "page", onPlayback);
   handle = tools.handle;
   return tools.view;
 }
@@ -172,6 +175,14 @@ function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(done => { resolve = done; });
   return {promise, resolve};
+}
+
+function stubRecordingActivation(isActive = true) {
+  const activation = {isActive, hasBeenActive: true};
+  vi.stubGlobal("navigator", new Proxy(navigator, {
+    get: (target, key) => key === "userActivation" ? activation : Reflect.get(target, key, target),
+  }));
+  return activation;
 }
 
 test("automatic device reading uses saved app-copy approval after reopening", async () => {
@@ -210,6 +221,8 @@ test("automatic device reading uses saved app-copy approval after reopening", as
   view.unmount();
   expect(synth.cancel).toHaveBeenCalledOnce();
   const reopened = render(<HostTools app={{...app, speechAutoplay: true}} />);
+  authorize.mockRejectedValueOnce(new Error("Temporary connection failure."));
+  await expect(handle("speech.speak", options)).rejects.toThrow("Temporary connection failure.");
   let afterReopen!: Promise<unknown>;
   await act(async () => { afterReopen = handle("speech.speak", options); });
   expect(reopened.queryByRole("dialog")).toBeNull();
@@ -217,6 +230,68 @@ test("automatic device reading uses saved app-copy approval after reopening", as
   await act(async () => utterance.onstart?.(new Event("start") as SpeechSynthesisEvent));
   await expect(afterReopen).resolves.toEqual({started: true});
   expect(save).toHaveBeenCalledTimes(1);
+});
+
+test("revoking during an in-flight approval leaves automatic reading disabled", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const approval = deferred<{enabled: boolean}>();
+  const save = vi.spyOn(browserApps, "setSpeechAutoplay")
+    .mockReturnValueOnce(approval.promise).mockResolvedValueOnce({enabled: false});
+  const view = render(<HostTools app={app} />);
+  let enabled!: Promise<unknown>;
+  await act(async () => { enabled = handle("speech.setAutoplay", {enabled: true}); });
+  fireEvent.click(view.getByRole("button", {name: "Allow automatic reading"}));
+  expect((view.getByRole("button", {name: "Cancel"}) as HTMLButtonElement).disabled).toBe(true);
+  let disabled!: Promise<unknown>;
+  await act(async () => { disabled = handle("speech.setAutoplay", {enabled: false}); });
+  expect(save).toHaveBeenCalledExactlyOnceWith(app, true);
+  await expect(enabled).resolves.toEqual({enabled: false});
+  view.rerender(<HostTools app={{...app, speechAutoplay: true}} />);
+  await expect(handle("speech.speak", {text: "Reply", language: "ja-JP", autoplay: true})).rejects.toThrow("Enable automatic reading");
+  await act(async () => { approval.resolve({enabled: true}); });
+  await expect(disabled).resolves.toEqual({enabled: false});
+  expect(save.mock.calls.map(([, enable]) => enable)).toEqual([true, false]);
+});
+
+test("automatic managed audio that cannot resume reports failure and releases playback", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const resume = vi.fn(() => new Promise<void>(() => {}));
+  vi.stubGlobal("AudioContext", class { resume = resume; close = vi.fn().mockResolvedValue(undefined); });
+  const playback = vi.fn();
+  const load = vi.spyOn(browserApps, "readSpeech");
+  render(<HostTools app={{...app, speechAutoplay: true}} onPlayback={playback} />);
+  const options = {text: "Reply", autoplay: true, controls: "app"};
+  await act(async () => { await expect(handle("speech.read", options)).resolves.toEqual({accepted: true}); });
+  expect(playback).toHaveBeenLastCalledWith("preparing", undefined);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(playback).toHaveBeenLastCalledWith("failed", expect.stringContaining("did not start audio"));
+  expect(load).not.toHaveBeenCalled();
+  await act(async () => { await expect(handle("speech.read", options)).resolves.toEqual({accepted: true}); });
+  expect(resume).toHaveBeenCalledTimes(2);
+});
+
+test("automatic managed audio stops when the page is hidden", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  vi.stubGlobal("AudioContext", class {
+    resume = vi.fn().mockResolvedValue(undefined);
+    close = vi.fn().mockResolvedValue(undefined);
+  });
+  const load = vi.spyOn(browserApps, "readSpeech").mockImplementation((_app, _text, _rate, signal) =>
+    new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+  );
+  const playback = vi.fn();
+  render(<HostTools app={{...app, speechAutoplay: true}} onPlayback={playback} />);
+  await act(async () => {
+    await handle("speech.read", {text: "Reply", autoplay: true, controls: "app"});
+  });
+  const signal = load.mock.lastCall?.[3];
+  expect(signal?.aborted).toBe(false);
+  visibility.mockReturnValue("hidden");
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(signal?.aborted).toBe(true);
+  expect(playback).toHaveBeenLastCalledWith("idle", undefined);
 });
 
 test("disabling automatic managed reading stops synthesis and closes the shared audio context", async () => {
@@ -257,6 +332,9 @@ test("the inline microphone returns a local transcript after the App stops recor
   const record = vi.spyOn(microphone, "recordMicrophone").mockResolvedValue({file: file.promise, stop});
   const transcribe = vi.spyOn(browserApps, "processLocalFile").mockResolvedValue({text: "My question"});
   const view = render(<HostTools app={permission} />);
+  await expect(handle("speech.record", {language:"en"})).rejects.toThrow("Click the App microphone button");
+  expect(record).not.toHaveBeenCalled();
+  stubRecordingActivation();
   let result!: Promise<unknown>;
   await act(async () => { result = handle("speech.record", {language:"en"}); });
   expect(record).toHaveBeenCalledOnce();
@@ -265,6 +343,44 @@ test("the inline microphone returns a local transcript after the App stops recor
   await act(async () => { await handle("speech.stopRecording", {}); });
   await expect(result).resolves.toEqual({text:"My question"});
   expect(transcribe).toHaveBeenCalledWith(permission, "speech.record", {name:"recording.wav", data:"dm9pY2U="}, "en", expect.any(AbortSignal), "sensevoice");
+});
+
+test("stopping an opening microphone cancels its request and releases the recording owner", async () => {
+  stubRecordingActivation();
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const permission = {...app, grants: [...app.grants, "speech.record"]};
+  vi.spyOn(models, "getLocalModels").mockResolvedValue([
+    {id: "sensevoice", role: "transcription", state: "installed", runtime_ready: true} as LocalModelStatus
+  ]);
+  const record = vi.spyOn(microphone, "recordMicrophone").mockImplementation(signal =>
+    new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+  );
+  render(<HostTools app={permission} />);
+  for (let turn = 0; turn < 2; turn++) {
+    let pending!: Promise<unknown>;
+    await act(async () => { pending = handle("speech.record", {}).catch(error => error.name); });
+    expect(record).toHaveBeenCalledTimes(turn + 1);
+    await act(async () => { await expect(handle("speech.stopRecording", {})).resolves.toEqual({stopped: true}); });
+    await expect(pending).resolves.toBe("AbortError");
+  }
+  await expect(handle("speech.stopRecording", {})).resolves.toEqual({stopped: false});
+});
+
+test("a remembered pixel request stays bound to its model and aborts when that approval changes", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const permission = {...app, grants: [...app.grants, "images.generate"], pixelModelId: "ubanova-32", pixelModelRevision: 4};
+  vi.spyOn(models, "getLocalModels").mockResolvedValue([
+    {id: "ubanova-32", role: "text_to_image", state: "installed", runtime_ready: true, sprite_size: 32} as LocalModelStatus
+  ]);
+  const generate = vi.spyOn(browserApps, "generatePixel").mockImplementation((_app, _text, signal) =>
+    new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+  );
+  const view = render(<HostTools app={permission} />);
+  let result!: Promise<unknown>;
+  await act(async () => { result = handle("images.generatePixel", {prompt:"A portrait"}).catch(error => error.name); });
+  expect(generate).toHaveBeenCalledExactlyOnceWith(permission, "A portrait", expect.any(AbortSignal), "ubanova-32", 4);
+  view.rerender(<HostTools app={{...permission, pixelModelId: "ubanova-32", pixelModelRevision: 6}} />);
+  await expect(result).resolves.toBe("AbortError");
 });
 
 test("a foreground recording call can continue once opened and cancels on hangup", async () => {
@@ -279,10 +395,7 @@ test("a foreground recording call can continue once opened and cancels on hangup
   const capture = vi.spyOn(microphone, "recordMicrophone")
     .mockResolvedValueOnce({file:first.promise, stop:vi.fn()})
     .mockResolvedValueOnce({file:second.promise, stop:vi.fn()});
-  const activation = {isActive:false, hasBeenActive:true};
-  vi.stubGlobal("navigator", new Proxy(navigator, {
-    get: (target, key) => key === "userActivation" ? activation : Reflect.get(target, key, target),
-  }));
+  const activation = stubRecordingActivation(false);
   render(<HostTools app={permission} />);
   await expect(handle("speech.record", {mode:"continue"})).rejects.toThrow("Start a new call");
   await expect(handle("speech.record", {mode:"call"})).rejects.toThrow("Click the App microphone button");

@@ -84,24 +84,25 @@ func pixelModel(id string) (localmodels.Model, error) {
 	return model, nil
 }
 
-func (s *Service) SetPixelModel(id string, generation, revision uint64, model string) error {
+func (s *Service) SetPixelModel(id string, generation, revision uint64, model string, approvalRevision uint64) (uint64, error) {
 	s.Store.Changes.Lock()
 	defer s.Store.Changes.Unlock()
 	if _, err := s.ReviewedHostApp(id, generation, revision, "images.generatePixel"); err != nil {
-		return err
+		return 0, err
 	}
 	if model != "" {
 		if _, err := pixelModel(model); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return s.Store.SetPixelModel(id, model)
+	return s.Store.SetPixelModel(id, model, approvalRevision)
 }
 
-func (s *Service) ApprovedPixelModel(id string, generation, revision uint64) (localmodels.Model, error) {
+func (s *Service) ApprovedPixelModel(id string, generation, revision uint64) (localmodels.Model, uint64, error) {
 	app, err := s.ReviewedHostApp(id, generation, revision, "images.generatePixel")
 	if err != nil {
-		return localmodels.Model{}, err
+		return localmodels.Model{}, 0, err
 	}
-	return pixelModel(app.PixelModelID)
+	model, err := pixelModel(app.PixelModelID)
+	return model, app.PixelModelRevision, err
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -56,12 +57,12 @@ func (articleNetworkStore) SaveDownloadNetwork(context.Context, downloadnetwork.
 
 func TestWikipediaRoutingStaysOnReviewedHTTPSHost(t *testing.T) {
 	reader := NewReaderWithNetwork(downloadnetwork.New(articleNetworkStore{}, nil))
-	article, err := url.Parse("https://en.wikipedia.org/wiki/Donald_Trump")
+	article, err := http.NewRequest(http.MethodGet, "https://en.wikipedia.org/wiki/Donald_Trump", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, closeClient, err := reader.clientForArticle(article)
-	if err != nil || client == reader.client {
+	requestWithRoute, closeClient, err := reader.routeWikipediaArticle(article)
+	if err != nil || requestWithRoute == article {
 		t.Fatalf("Wikipedia route was not applied: %v", err)
 	}
 	defer closeClient()
@@ -72,26 +73,60 @@ func TestWikipediaRoutingStaysOnReviewedHTTPSHost(t *testing.T) {
 		"https://en.wikipedia.org/w/index.php",
 		"https://ja.wikipedia.org/wiki/Donald_Trump",
 	} {
-		request, err := http.NewRequest(http.MethodGet, raw, nil)
+		request, err := http.NewRequestWithContext(requestWithRoute.Context(), http.MethodGet, raw, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := client.CheckRedirect(request, nil); err == nil {
+		if err := reader.client.CheckRedirect(request, nil); err == nil {
 			t.Fatalf("redirect outside the approved article route: %s", raw)
 		}
 	}
-	request, err := http.NewRequest(http.MethodGet, "https://en.wikipedia.org/wiki/Canonical_article", nil)
+	request, err := http.NewRequestWithContext(requestWithRoute.Context(), http.MethodGet, "https://en.wikipedia.org/wiki/Canonical_article", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.CheckRedirect(request, nil); err != nil {
+	if err := reader.client.CheckRedirect(request, nil); err != nil {
 		t.Fatal(err)
 	}
-	other, closeOther, err := reader.clientForArticle(&url.URL{Scheme: "https", Host: "example.org", Path: "/wiki/article"})
-	if err != nil || other != reader.client {
+	other := &http.Request{URL: &url.URL{Scheme: "https", Host: "example.org", Path: "/wiki/article"}}
+	unrouted, closeOther, err := reader.routeWikipediaArticle(other)
+	if err != nil || unrouted != other {
 		t.Fatalf("unrelated website acquired the Wikipedia route: %v", err)
 	}
 	defer closeOther()
+}
+
+type articleRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn articleRoundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return fn(request)
+}
+
+func TestWikipediaTransportChecksEachRequestBeforeDispatchAndRetriesEOF(t *testing.T) {
+	const approved = "https://en.wikipedia.org/wiki/Example"
+	calls := 0
+	route := wikipediaRoute{host: "en.wikipedia.org", transport: articleRoundTripFunc(func(request *http.Request) (*http.Response, error) {
+		calls++
+		if request.URL.String() != approved {
+			t.Fatal("network dispatch escaped the approved article")
+		}
+		if calls == 1 {
+			return nil, io.EOF
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})}
+	ctx := context.WithValue(t.Context(), articleRouteKey{}, route)
+	router := articleRouter{}
+	outside, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.org/wiki/Example", nil)
+	if _, err := router.RoundTrip(outside); err == nil || calls != 0 {
+		t.Fatalf("unapproved target reached the proxy: calls=%d, error=%v", calls, err)
+	}
+	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, approved, nil)
+	response, err := router.RoundTrip(request)
+	if err != nil || response.StatusCode != http.StatusOK || calls != 2 {
+		t.Fatalf("approved request did not recover after EOF: calls=%d, error=%v", calls, err)
+	}
+	response.Body.Close()
 }
 
 func TestPublicDialerRejectsDNSAliasesBeforeAnyConnection(t *testing.T) {
@@ -142,6 +177,21 @@ func TestPublicDialerPinsCheckedAddressesWithoutResolvingAgain(t *testing.T) {
 	connection, err := dialer.DialContext(context.Background(), "tcp", "fixture.example:443")
 	if err != nil || connection != client || lookups != 1 || strings.Join(destinations, ",") != "8.8.8.8:443,[2606:4700:4700::1111]:443" {
 		t.Fatalf("checked DNS addresses were not pinned: %v, lookups=%d, destinations=%v", err, lookups, destinations)
+	}
+}
+
+func TestPublicDialerPreservesConnectionErrorsForPACFallback(t *testing.T) {
+	connectionError := &net.OpError{Op: "dial", Net: "tcp", Err: io.EOF}
+	dialer := publicDialer{
+		lookup: func(context.Context, string, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+		},
+		dial: func(context.Context, string, string) (net.Conn, error) {
+			return nil, connectionError
+		},
+	}
+	if _, err := dialer.DialContext(context.Background(), "tcp", "fixture.example:443"); !errors.Is(err, connectionError) {
+		t.Fatalf("connection error lost its type: %v", err)
 	}
 }
 

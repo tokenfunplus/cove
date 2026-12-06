@@ -24,7 +24,9 @@ its database or explicitly clearing the choice removes the saved approval.
 
 SDK 1.12 lets Apps request a specific catalog pixel model. A request for a
 model different from the saved choice shows a new review. The service checks
-the requested model against the current approval before generation.
+the requested model and approval revision before returning a generated image.
+Clearing the model also invalidates any open review, so a delayed save from
+another window cannot restore the cleared approval.
 
 Pixel Party XL uses the published SDXL UNet, both SDXL text encoders and an
 FP16-safe SDXL VAE. Cove verifies the four pinned files and runs them with
