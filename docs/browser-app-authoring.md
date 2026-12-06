@@ -5,7 +5,7 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.19 ships SDK 1.8. Mini Apps can attach local image thumbnails and named previews to records that people select and review in Chat.
+Cove 0.1.0-beta.20 ships SDK 1.12. Mini Apps can record and transcribe speech locally, request call turns, and use a specific local pixel model with the user's approval.
 
 ## Host and author kit compatibility
 
@@ -16,6 +16,7 @@ Cove 0.1.0-beta.19 ships SDK 1.8. Mini Apps can attach local image thumbnails an
 | beta.17 | Local image recognition and generation, plus foreground device speech controls. |
 | beta.18 | Managed reading (SDK 1.4), transcription, OCR and background removal (1.5), configured text and speech roles (1.6) and reviewed webpage reading (1.7). |
 | beta.19 | Local record thumbnails, two labeled saved image previews and their attachment limits (SDK 1.8). |
+| beta.20 | Local microphone recording and call turns, remembered automatic reading and pixel-model approvals, and model-specific pixel requests (SDK 1.12). |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 

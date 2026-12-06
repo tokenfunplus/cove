@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.1.0-beta.20 - 2026-12-06
+
+### Added
+
+- Let foreground Mini Apps record and transcribe speech on this Mac with in-app Record and Stop controls. During a live call, Cove detects when you finish speaking and the App requests the next recording turn after the reply.
+- Remember automatic reading approval for each installed Mini App. Turning automatic reading off in the App revokes its approval.
+- Generate 128 × 128 pixel art with Pixel Party XL on macOS 15 or later. Mini Apps can request a specific installed pixel model and reuse its approval for that installed copy.
+- Expose recording, call controls, and model choices in Mini App SDK 1.12.
+
+### Fixed
+
+- Use Cove's Network settings when reading reviewed HTTPS Wikipedia articles. Redirects outside the reviewed article route report the reason they were blocked.
+- Release the microphone when you stop while the browser is still requesting permission. Short startup noises no longer trigger a turn in the call detector.
+- Reject an in-flight pixel result if the App's database or model approval changes during generation.
+
 ## 0.1.0-beta.19 - 2026-12-05
 
 ### Added
