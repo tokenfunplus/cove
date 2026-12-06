@@ -349,38 +349,3 @@ test.each(["external", "cove-local"])("local-only model requests never open clou
     vi.restoreAllMocks();
   }
 });
-
-test("PetInst bypasses Chat model selection and only admits the active App document", async () => {
-  const { browserApps } = await import("@/api/browser-apps");
-  const settings = vi.spyOn(client, "request");
-  const rpc = vi.spyOn(browserApps, "rpc").mockResolvedValue({ state: "completed", result: "pet_play" });
-  const app = {
-    id: "copy", generation: 1, revision: 1, releaseId: "release", name: "Pet Cove",
-    providerId: "external", modelId: "cloud-model", cloudEnabled: true,
-    grants: ["ai.generate"], manifest: { entry: "index.html", capabilities: ["ai.generate"] },
-  } as BrowserApp;
-  const view = render(createElement(BrowserAppFrame, { app, attach: vi.fn() }));
-  const source = view.container.querySelector("iframe")!.contentWindow!;
-  const reply = vi.spyOn(source, "postMessage");
-  const send = (data: Record<string, unknown>) => act(() => {
-    window.dispatchEvent(new MessageEvent("message", {
-      source, origin: window.location.origin, data: { namespace: "cove-spike", ...data },
-    }));
-  });
-
-  try {
-    send({ type: "sdk-ready", documentId: "current" });
-    const params = { prompt: "The owner invites the cat to play." };
-    send({ type: "request", id: "expired", documentId: "old", method: "ai.selectPetAction", params });
-    expect(rpc).not.toHaveBeenCalled();
-    send({ type: "request", id: "pet", documentId: "current", method: "ai.selectPetAction", params });
-    await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ id: "pet", value: "pet_play" }),
-      window.location.origin));
-    expect(rpc).toHaveBeenCalledExactlyOnceWith(app, "ai.selectPetAction", { id: expect.any(String), ...params });
-    expect(settings).not.toHaveBeenCalled();
-    expect(view.queryByRole("dialog")).toBeNull();
-  } finally {
-    cleanup();
-    vi.restoreAllMocks();
-  }
-});

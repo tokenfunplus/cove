@@ -70,7 +70,7 @@ interface CoveSDK {
     transaction(statements: CoveStatement[]): Promise<unknown>;
     migrate(steps: CoveStatement[][]): Promise<unknown>;
   };
-  ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; generateLocal(prompt: string): Promise<string>; selectPetAction(context: string): Promise<"pet_eat" | "pet_rest" | "pet_play" | "pet_seek_attention" | "pet_comfort_owner" | "pet_celebrate" | "pet_acknowledge" | "pet_idle">; cancel(): Promise<unknown> };
+  ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; generateLocal(prompt: string): Promise<string>; cancel(): Promise<unknown> };
   chat: { addToDraft(text: string): Promise<{ok: boolean}> };
   actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number; maxPreviews?: number; maxPreviewBytes?: number; maxPreviewSide?: number; totalPreviewURLBytes?: number; totalPixels?: number}>; register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };
 }

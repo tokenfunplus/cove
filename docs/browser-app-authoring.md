@@ -789,18 +789,3 @@ reader as Chat, with a 15-second fetch timeout, up to three redirects, a 4 MiB
 download limit, and a leading excerpt of up to 60,000 characters and 4,000 lines.
 It supports static HTML and
 plain text. The website receives a credential-free request from the Mac.
-
-### On-device pet behavior
-
-On installed hosts that advertise `cove.supports("ai.selectPetAction")`,
-`await cove.ai.selectPetAction(context)` uses the existing `ai.generate`
-grant. Supply up to 2 KiB of UTF-8 context describing the pet and the
-interaction. The result is one of `pet_eat`, `pet_rest`, `pet_play`,
-`pet_seek_attention`, `pet_comfort_owner`, `pet_celebrate`,
-`pet_acknowledge`, or `pet_idle`. Map it to your App's own animations.
-
-In Settings > On this Mac, open the PetInst Hugging Face page, accept its
-terms, download the published PetInst 270M v2.2 Q8_0 GGUF, and import it.
-The request uses that managed model regardless of the active Chat model.
-Use `cove.ai.cancel()` for an admitted request. Keep manual interaction
-available in author preview, on older hosts, and when PetInst is unavailable.

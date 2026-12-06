@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
@@ -62,27 +61,6 @@ func (server *Server) localModelCommand(writer http.ResponseWriter, request *htt
 	}
 	if err != nil {
 		writeError(writer, 400, "local_model", err.Error())
-		return
-	}
-	writer.WriteHeader(http.StatusNoContent)
-}
-
-func (server *Server) importPetInst(writer http.ResponseWriter, request *http.Request) {
-	service, ok := server.chat.(interface {
-		ImportPetInst(context.Context, io.Reader) error
-	})
-	if !ok {
-		writeError(writer, 503, "unavailable", "Local inference is unavailable.")
-		return
-	}
-	model, _ := localmodels.Lookup(localmodels.PetInstID)
-	if request.Header.Get("Content-Type") != "application/octet-stream" || request.ContentLength != model.Bytes {
-		writeError(writer, 400, "local_model", "Choose the published PetInst 270M v2.2 Q8_0 GGUF file.")
-		return
-	}
-	defer request.Body.Close()
-	if err := service.ImportPetInst(request.Context(), http.MaxBytesReader(writer, request.Body, model.Bytes)); err != nil {
-		writeError(writer, 400, "local_model", "The PetInst file could not be imported. Check its size, SHA-256 and available disk space.")
 		return
 	}
 	writer.WriteHeader(http.StatusNoContent)

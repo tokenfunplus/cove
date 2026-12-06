@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"io"
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
@@ -33,13 +32,6 @@ func (service *Service) LocalModels() ([]localmodels.Status, error) {
 	}
 	return statuses, nil
 }
-func (service *Service) ImportPetInst(ctx context.Context, input io.Reader) error {
-	if service.localModels == nil {
-		return errors.New("Local inference is unavailable.")
-	}
-	return service.localModels.ImportPetInst(ctx, input)
-}
-
 func (service *Service) InstallLocalModel(id string) error {
 	if speech.IsModel(id) && service.speech != nil {
 		return service.speech.Install(id)

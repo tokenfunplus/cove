@@ -31,18 +31,3 @@ A browser App can request `ai.generateLocal` with the existing text-generation
 grant. It follows the same copy override or active Chat selection. The trusted
 host and the application service both reject external targets, even when the
 copy also has cloud permission. The request never opens external prompt review.
-
-## Pet behavior
-
-SDK 1.14 adds `ai.selectPetAction` to installed Apps with the existing
-text-generation grant. It runs the pinned PetInst 270M v2.2 Q8_0 model using
-the managed llama.cpp worker and the shared App task admission, cancellation,
-and settlement lifecycle. It has its own fixed model, ignores Chat and App
-model selections, and needs no cloud permission or provider account.
-
-Hugging Face gates the artifact. Users accept the model terms on Hugging Face
-and import the GGUF through Settings > On this Mac. Cove streams the file
-through the existing verified model installer with the published byte length and
-SHA-256. PetInst never appears as a Chat target. The prompt and eight
-argument-free behavior choices are bounded. The result is a validated action
-name. The App owns animation, timing, and behavior state.

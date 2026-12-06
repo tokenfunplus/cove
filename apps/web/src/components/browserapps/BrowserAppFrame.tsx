@@ -145,7 +145,7 @@ export function BrowserAppFrame({
     const theme = () => {
       const dark = document.documentElement.dataset.theme === "dark";
       const methods = ["ui.getContext", "ui.onContextChange"];
-      if (hostSurface.current !== "inline") methods.push("sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.generateLocal", "ai.selectPetAction", "ai.cancel", "chat.addToDraft", "actions.register");
+      if (hostSurface.current !== "inline") methods.push("sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.generateLocal", "ai.cancel", "chat.addToDraft", "actions.register");
       if (hostSurface.current !== "inline") {
         const deviceSpeech = typeof window.speechSynthesis !== "undefined";
         const managedSpeech = typeof window.AudioContext === "function";
@@ -283,10 +283,8 @@ export function BrowserAppFrame({
       const frozen = latest.current;
       const isHostTool = hostToolMethods.includes(data.method);
       const localGeneration = data.method === "ai.generateLocal";
-      const petAction = data.method === "ai.selectPetAction";
-      const boundModelRequest = localGeneration || petAction;
-      const tiedToDocument = isHostTool || data.method === "ai.generate" || boundModelRequest;
-      if ((boundModelRequest || (tiedToDocument && data.documentId !== undefined)) &&
+      const tiedToDocument = isHostTool || data.method === "ai.generate" || localGeneration;
+      if ((localGeneration || (tiedToDocument && data.documentId !== undefined)) &&
           (typeof data.documentId !== "string" || data.documentId !== hostDocument))
         return;
       const requestDocumentEpoch = hostDocumentEpoch;
@@ -323,47 +321,43 @@ export function BrowserAppFrame({
             throw new Error("App closed before reference handoff");
           await frozen.attach(referenceText(frozen.app, params.text));
           value = { ok: true };
-        } else if (data.method === "ai.generate" || boundModelRequest) {
+        } else if (data.method === "ai.generate" || localGeneration) {
           if (!frozen.app.manifest.capabilities.includes("ai.generate"))
             throw new Error(
               "This app must declare ai.generate in its manifest",
             );
           if (!frozen.app.grants.includes("ai.generate"))
             throw new Error("Allow ai.generate in App settings");
-          let admission = {};
-          if (!petAction) {
-            const role = localGeneration ? undefined : resolveModelRole(frozen.app, params.role);
-            const selection = role?.providerId ? role : frozen.app;
-            const target = selection.providerId || selection.modelId
-              ? { provider_id: selection.providerId, model_id: selection.modelId }
-              : (await getSettings()).active_model_set[0];
-            if (!target?.provider_id || !target.model_id)
-              throw new Error("Choose a model in Chat or App settings before using AI");
-            if (localGeneration && target.provider_id !== "cove-local")
-              throw new Error("Choose a managed on-device model in Chat or App settings");
-            let approved = false,
-              destination = "";
-            if (target.provider_id !== "cove-local") {
-              const profile = await request<{ endpoint: string; name: string }>(
-                "/api/models/" + encodeURIComponent(target.provider_id),
-              );
-              destination = profile.endpoint;
-              if (!frozen.app.cloudEnabled)
-                throw new Error("Enable external AI in app settings first");
-              const isCurrent = () => active && requestDocumentEpoch === hostDocumentEpoch &&
-                frozen.app.revision === latest.current.app.revision && frozen.app.generation === latest.current.app.generation;
-              if (!isCurrent()) throw new Error("App changed before prompt review");
-              approved = await ask({
-                title: "Send prompt to " + profile.name + "?",
-                confirmLabel: "Send prompt",
-                description: `${frozen.app.name}${role ? " (" + role.id + ")" : ""} will send this prompt to ${target.model_id} at ${destination}.
+          const role = localGeneration ? undefined : resolveModelRole(frozen.app, params.role);
+          const selection = role?.providerId ? role : frozen.app;
+          const target = selection.providerId || selection.modelId
+            ? { provider_id: selection.providerId, model_id: selection.modelId }
+            : (await getSettings()).active_model_set[0];
+          if (!target?.provider_id || !target.model_id)
+            throw new Error("Choose a model in Chat or App settings before using AI");
+          if (localGeneration && target.provider_id !== "cove-local")
+            throw new Error("Choose a managed on-device model in Chat or App settings");
+          let approved = false,
+            destination = "";
+          if (target.provider_id !== "cove-local") {
+            const profile = await request<{ endpoint: string; name: string }>(
+              "/api/models/" + encodeURIComponent(target.provider_id),
+            );
+            destination = profile.endpoint;
+            if (!frozen.app.cloudEnabled)
+              throw new Error("Enable external AI in app settings first");
+            const isCurrent = () => active && requestDocumentEpoch === hostDocumentEpoch &&
+              frozen.app.revision === latest.current.app.revision && frozen.app.generation === latest.current.app.generation;
+            if (!isCurrent()) throw new Error("App changed before prompt review");
+            approved = await ask({
+              title: "Send prompt to " + profile.name + "?",
+              confirmLabel: "Send prompt",
+              description: `${frozen.app.name}${role ? " (" + role.id + ")" : ""} will send this prompt to ${target.model_id} at ${destination}.
 
 ${String(params.prompt)}`,
-              });
-              if (!isCurrent()) throw new Error("App changed before prompt approval");
-              if (!approved) throw new Error("Model request declined");
-            }
-            admission = { expectedTarget: target, ...(!localGeneration && {approved, destination, ...(role && {role: role.id})}) };
+            });
+            if (!isCurrent()) throw new Error("App changed before prompt approval");
+            if (!approved) throw new Error("Model request declined");
           }
           if (!active || requestDocumentEpoch !== hostDocumentEpoch || frozen.app.revision !== latest.current.app.revision)
             throw new Error("App changed before model execution");
@@ -377,7 +371,8 @@ ${String(params.prompt)}`,
           }>(frozen.app, data.method, {
             prompt: params.prompt,
             id,
-            ...admission,
+            expectedTarget: target,
+            ...(!localGeneration && {approved, destination, ...(role && {role: role.id})}),
           });
           if (task.browser)
             void startVerifiedAppTask("browser:" + frozen.app.id, id).catch(
