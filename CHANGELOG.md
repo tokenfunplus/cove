@@ -9,6 +9,7 @@
 - Let Mini Apps generate text with a Cove-managed on-device model through `cove.ai.generateLocal()`. Apps use the existing text generation permission and can check whether the host supports the method.
 - Let Mini Apps narrate in English, Chinese, or Japanese with a compatible local speech model and voice, a queue of passages, and optional calm audio processing.
 - Report the managed speech output level and active model and voice to Mini Apps for playback visuals and controls.
+- Play MP3s bundled in a Mini App, including offline music for apps such as Tide.
 
 ### Changed
 
