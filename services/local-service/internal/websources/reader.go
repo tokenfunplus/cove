@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -54,7 +55,7 @@ func NewReader() *Reader {
 		Timeout:   Timeout,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) > 3 {
-				return fmt.Errorf("too many redirects")
+				return invalid("The webpage redirected too many times.")
 			}
 			if route, ok := request.Context().Value(articleRouteKey{}).(wikipediaRoute); ok && !route.allows(request.URL) {
 				return invalid("The article redirected outside the reviewed Wikipedia site.")
@@ -185,6 +186,11 @@ func (reader *Reader) fetch(ctx context.Context, sourceURL string, excerpt bool)
 	if err != nil {
 		if ctx.Err() != nil {
 			return documents.Prepared{}, invalid("Webpage reading was cancelled or exceeded 15 seconds.")
+		}
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) && errors.Is(requestErr.Err, documents.ErrInvalidDocument) {
+			// Keep the policy message without the URL attached by http.Client.
+			return documents.Prepared{}, requestErr.Err
 		}
 		if reader.network != nil && wikipediaArticle(target) {
 			return documents.Prepared{}, invalid("Wikipedia could not be reached. Check Cove’s proxy settings in Settings > Network and try again.")

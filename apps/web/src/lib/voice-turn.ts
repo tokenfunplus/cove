@@ -14,7 +14,8 @@ export class VoiceTurn {
   private noise = 20;
   private baseline = Infinity;
   private openingLevel = 0;
-  private openingChanges = 0;
+  private openingFirstChange = 0;
+  private openingLastChange = 0;
 
   push(frame: Int16Array) {
     if (this.finished) return;
@@ -30,11 +31,13 @@ export class VoiceTurn {
     const waiting = this.activity === "waiting";
     if (waiting && this.elapsed <= 600) {
       // Speech can begin before there is a quiet window to estimate room
-      // noise. Look for repeated changes in its early amplitude envelope,
-      // ignoring steady noise and the abrupt edges of an isolated click.
+      // noise. Look for sustained changes in its early amplitude envelope.
       const change = Math.abs(this.openingLevel - level) / Math.max(level, this.openingLevel, 1);
-      if (level < 43) this.openingChanges = 0;
-      else if (this.openingLevel >= 43 && change >= .18 && change < .65) this.openingChanges++;
+      if (level < 43 || this.elapsed - this.openingLastChange > 60) this.openingFirstChange = 0;
+      if (level >= 43 && this.openingLevel >= 43 && change >= .18 && change < .65) {
+        if (!this.openingFirstChange) this.openingFirstChange = this.elapsed;
+        this.openingLastChange = this.elapsed;
+      }
       this.openingLevel = level;
     }
     if (this.elapsed <= 160) {
@@ -45,7 +48,8 @@ export class VoiceTurn {
     const threshold = waiting ? Math.max(43, this.noise * 2.6) : Math.max(30, this.noise * 1.65);
     if (waiting) {
       this.candidate = level >= threshold ? this.candidate + duration : Math.max(0, this.candidate - duration * 2);
-      const openingSpeech = this.elapsed <= 600 && this.openingChanges >= 3;
+      const openingSpeech = this.elapsed <= 600 && this.openingFirstChange > 0 &&
+        this.openingLastChange - this.openingFirstChange >= 120;
       if (this.candidate >= 160 || openingSpeech) {
         this.start = openingSpeech ? 0 : Math.max(0, this.elapsed - this.candidate - 260);
         if (openingSpeech) this.noise = Math.min(100, this.noise);

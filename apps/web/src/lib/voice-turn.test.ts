@@ -52,3 +52,13 @@ test("does not treat loud steady startup noise or a click as speech", () => {
   feed(turn, 1000, 505);
   expect(turn.activity).toBe("waiting");
 });
+
+test("ignores a short ringing click over loud startup noise", () => {
+  const turn = new VoiceTurn();
+  feed(turn, 240, 500);
+  for (const amplitude of [800, 500, 800]) feed(turn, 20, amplitude);
+  feed(turn, 23_700, 500);
+  expect(turn.activity).toBe("waiting");
+  expect(turn.finished).toBe(true);
+  expect(turn.end).toBe(0);
+});

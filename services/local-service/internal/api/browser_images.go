@@ -99,18 +99,23 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		png, err := host.GenerateLocalImage(r.Context(), model.ID, input.Prompt)
-		if err == nil {
-			current, currentApprovalRevision, approvalErr := rt.ApprovedPixelModel(copyID, input.Generation, input.Revision)
-			err = approvalErr
-			if currentApprovalRevision != approvalRevision || (err == nil && current.ID != model.ID) {
-				writeError(w, http.StatusConflict, "stale_pixel_approval", persistence.ErrPixelModelApprovalChanged.Error())
-				return
-			}
+		if err != nil {
+			browserReply(w, nil, err)
+			return
+		}
+		current, currentApprovalRevision, err := rt.ApprovedPixelModel(copyID, input.Generation, input.Revision)
+		if err != nil {
+			browserReply(w, nil, err)
+			return
+		}
+		if currentApprovalRevision != approvalRevision || current.ID != model.ID {
+			writeError(w, http.StatusConflict, "stale_pixel_approval", persistence.ErrPixelModelApprovalChanged.Error())
+			return
 		}
 		browserReply(w, struct {
 			PNG  []byte `json:"png_base64"`
 			Size int    `json:"size"`
-		}{png, model.SpriteSize}, err)
+		}{png, model.SpriteSize}, nil)
 		return
 	}
 	check := func() error {

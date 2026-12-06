@@ -3,6 +3,7 @@ package websources
 import (
 	"compress/gzip"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -94,6 +95,36 @@ func TestWikipediaRoutingStaysOnReviewedHTTPSHost(t *testing.T) {
 		t.Fatalf("unrelated website acquired the Wikipedia route: %v", err)
 	}
 	defer closeOther()
+}
+
+func TestWikipediaFetchDistinguishesRedirectPolicyAndConnectionErrors(t *testing.T) {
+	fixture := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/wiki/Example" {
+			t.Errorf("redirect reached the server: %s", r.URL.Path)
+		}
+		http.Redirect(w, r, "/w/index.php?title=Example", http.StatusFound)
+	}))
+	defer fixture.Close()
+	reader := NewReaderWithNetwork(downloadnetwork.New(articleNetworkStore{}, nil))
+	router := reader.client.Transport.(articleRouter)
+	config := fixture.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	router.direct.DialTLSContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&tls.Dialer{Config: config}).DialContext(ctx, network, fixture.Listener.Addr().String())
+	}
+
+	const article = "https://en.wikipedia.org/wiki/Example"
+	_, err := reader.FetchExcerpt(t.Context(), article)
+	if !errors.Is(err, documents.ErrInvalidDocument) || !strings.Contains(err.Error(), "redirected outside the reviewed Wikipedia site") {
+		t.Errorf("redirect rejection lost the policy diagnostic: %v", err)
+	}
+
+	router.direct.DialTLSContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("fixture connection failed")}
+	}
+	_, err = reader.FetchExcerpt(t.Context(), article)
+	if !errors.Is(err, documents.ErrInvalidDocument) || !strings.Contains(err.Error(), "Settings > Network") {
+		t.Errorf("connection failure lost the proxy diagnostic: %v", err)
+	}
 }
 
 type articleRoundTripFunc func(*http.Request) (*http.Response, error)
