@@ -6,7 +6,7 @@
 
 ### Added
 
-- Let foreground Mini Apps record and transcribe speech on this Mac with in-app Record and Stop controls. Live calls detect when you finish speaking and resume listening after the reply.
+- Let foreground Mini Apps record and transcribe speech on this Mac with in-app Record and Stop controls. During a live call, Cove detects when you finish speaking and the App requests the next recording turn after the reply.
 - Remember automatic reading approval for each installed Mini App. Turning automatic reading off in the App revokes its approval.
 - Generate 128 × 128 pixel art with Pixel Party XL on macOS 15 or later. Mini Apps can request a specific installed pixel model and reuse its approval for that installed copy.
 - Expose recording, call controls, and model choices in Mini App SDK 1.12.
