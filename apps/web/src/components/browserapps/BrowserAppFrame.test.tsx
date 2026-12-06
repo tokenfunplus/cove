@@ -317,11 +317,21 @@ test.each(["external", "cove-local"])("local-only model requests never open clou
   const view = render(createElement(BrowserAppFrame, { app, attach: vi.fn() }));
   const source = view.container.querySelector("iframe")!.contentWindow!;
   const reply = vi.spyOn(source, "postMessage");
-  try {
+  const send = (data: Record<string, unknown>) => act(() => {
     window.dispatchEvent(new MessageEvent("message", {
-      source, origin: window.location.origin,
-      data: { namespace: "cove-spike", type: "request", id: "local", method: "ai.generateLocal", params: { prompt: "Dialogue" } },
+      source, origin: window.location.origin, data: { namespace: "cove-spike", ...data },
     }));
+  });
+  const generate = (id: string, documentId?: string) => send({
+    type: "request", id, documentId, method: "ai.generateLocal", params: { prompt: "Dialogue" },
+  });
+  try {
+    send({ type: "sdk-ready", documentId: "previous" });
+    send({ type: "sdk-ready", documentId: "current" });
+    generate("missing-document");
+    generate("previous-document", "previous");
+    expect(request).not.toHaveBeenCalled();
+    generate("local", "current");
     if (providerId === "external") {
       await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
         id: "local", error: "Choose a managed on-device model in Chat or App settings",

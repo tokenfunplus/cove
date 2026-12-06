@@ -172,16 +172,18 @@ addEventListener("message", async event => {
   }
   if (data.type !== "request" || typeof data.id !== "string" || data.id.length > 80 || !allowed.has(data.method)) return;
   const isHostTool = hostMethods.includes(data.method);
-  const tiedToDocument = isHostTool || data.method === "ai.generateLocal";
-  if (tiedToDocument && data.documentId !== undefined && data.documentId !== hostDocument) return;
+  const localGeneration = data.method === "ai.generateLocal";
+  const tiedToDocument = isHostTool || localGeneration;
+  if ((localGeneration || (isHostTool && data.documentId !== undefined)) &&
+      (typeof data.documentId !== "string" || data.documentId !== hostDocument)) return;
   const requestDocumentEpoch = hostDocumentEpoch;
   const source = event.source, owner = frame, boundGeneration = generation;
   let value, error;
   try {
     if (isHostTool) value = await hostTools.handle(data.method, data.params);
     else if (data.method === "chat.addToDraft") { attachReference(data.params?.text); value = { ok: true }; }
-    else if (data.method === "ai.generate" || data.method === "ai.generateLocal") {
-      await approve(data.params?.prompt);
+    else if (data.method === "ai.generate" || localGeneration) {
+      if (!localGeneration) await approve(data.params?.prompt);
       if (frame !== owner || requestDocumentEpoch !== hostDocumentEpoch) throw new Error("App closed before model admission.");
       const task = await api("/api/rpc", { prompt: data.params.prompt, id: crypto.randomUUID(), generation: boundGeneration, method: data.method });
       value = await observeTask(task.id);
@@ -251,7 +253,7 @@ document.getElementById("action").addEventListener("change", renderInputs);
   } else session = JSON.parse(sessionStorage.getItem("cove.browser-preview") ?? "null");
   if (!session) throw new Error("Use the URL in the private launch descriptor printed by coveapp dev.");
   config = await api("/api/config");
-  document.getElementById("model").textContent = config.model + (config.disabled ? "" : config.simulated ? " · SIMULATED OUTPUT" : " · review required per call"); mount();
+  document.getElementById("model").textContent = config.model + (config.disabled ? "" : config.simulated ? " · SIMULATED OUTPUT" : " · General AI requests require review"); mount();
   async function poll() {
     try {
       const next = await api("/api/config");

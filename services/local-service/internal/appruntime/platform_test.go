@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -451,7 +452,7 @@ func TestNamedRolesStayWithCopyAndResolveAtAdmission(t *testing.T) {
 	}
 }
 
-func TestLocalOnlyTextRejectsExternalDestinationBeforeAdmission(t *testing.T) {
+func TestLocalOnlyTextRejectsIneligibleTargetsBeforeAdmission(t *testing.T) {
 	ctx := t.Context()
 	store, err := persistence.OpenBrowserApps(t.TempDir())
 	if err != nil {
@@ -480,16 +481,27 @@ func TestLocalOnlyTextRejectsExternalDestinationBeforeAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err = service.Configure(app.ID, app.Revision, app.Name, true, grants, true, "external", "chat-model", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = service.RPC(ctx, "owner", app.ID, Request{
-		Method: "ai.generateLocal", Generation: app.Generation, Prompt: "A line in the tavern",
-		ExpectedTarget: &persistence.ActiveModelTarget{ProviderID: "external", ModelID: "chat-model"},
-		Approved:       true, Destination: "https://example.test/v1",
-	})
-	if err == nil || !strings.Contains(err.Error(), "managed on-device model") {
-		t.Fatalf("local-only request reached external execution: %v", err)
+	for _, fixture := range []struct {
+		name   string
+		target persistence.ActiveModelTarget
+	}{
+		{"external provider", persistence.ActiveModelTarget{ProviderID: "external", ModelID: "chat-model"}},
+		{"local embedding model", persistence.ActiveModelTarget{ProviderID: localmodels.ProviderID, ModelID: localmodels.EmbeddingID}},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			target := fixture.target
+			app, err = service.Configure(app.ID, app.Revision, app.Name, true, grants, true, target.ProviderID, target.ModelID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = service.RPC(ctx, "owner", app.ID, Request{
+				Method: "ai.generateLocal", Generation: app.Generation, Prompt: "A line in the tavern",
+				ID: "preview-fixture-job", ExpectedTarget: &target,
+				Approved: true, Destination: "https://example.test/v1",
+			})
+			if err == nil || !strings.Contains(err.Error(), "managed on-device model") {
+				t.Fatalf("local-only request reached model execution without a managed chat model: %v", err)
+			}
+		})
 	}
 }

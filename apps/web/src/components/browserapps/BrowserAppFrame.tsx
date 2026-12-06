@@ -284,7 +284,8 @@ export function BrowserAppFrame({
       const isHostTool = hostToolMethods.includes(data.method);
       const localGeneration = data.method === "ai.generateLocal";
       const tiedToDocument = isHostTool || data.method === "ai.generate" || localGeneration;
-      if (tiedToDocument && data.documentId !== undefined && data.documentId !== hostDocument)
+      if ((localGeneration || (tiedToDocument && data.documentId !== undefined)) &&
+          (typeof data.documentId !== "string" || data.documentId !== hostDocument))
         return;
       const requestDocumentEpoch = hostDocumentEpoch;
       if (inflight.size >= 32) {

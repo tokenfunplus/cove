@@ -21,7 +21,7 @@ const manifest = {
 };
 await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify(manifest));
 const html = `<!doctype html><html><head><script src="/cove-sdk.js"></script></head><body>
-<h1>Preview v1</h1><p id="status">Loading</p><button id="ai">Generate</button><button id="attach">Attach</button>
+<h1>Preview v1</h1><p id="status">Loading</p><button id="ai">Generate</button><button id="local-ai">Generate local text</button><button id="attach">Attach</button>
 <script>
 window.loaded = (async () => {
   await cove.sql.migrate([[{sql:'CREATE TABLE notes(text TEXT)'}]]);
@@ -30,6 +30,12 @@ window.loaded = (async () => {
 })();
 document.getElementById('attach').onclick=()=>cove.chat.addToDraft('App reference');
 document.getElementById('ai').onclick=()=>cove.ai.generate('Test prompt').then(text=>document.getElementById('status').textContent=text).catch(error=>document.getElementById('status').textContent=error.message);
+document.getElementById('local-ai').onclick=async()=>{
+  const status=document.getElementById('status');
+  status.textContent='Waiting for local text';
+  try { status.textContent=await cove.ai.generateLocal('Local preview prompt'); }
+  catch(error) { status.textContent=error.message; }
+};
 </script></body></html>`;
 await writeFile(path.join(appDirectory, "index.html"), html);
 await writeFile(path.join(appDirectory, "second.html"), '<!doctype html><title>Second App page</title><script src="/cove-sdk.js"></script>');
@@ -113,6 +119,11 @@ try {
   await cdp("Page.enable");
   await start(false);
   pass("No-open launch descriptor starts preview without logging credentials");
+  await app("document.getElementById('local-ai').click()");
+  await until(() => app("document.getElementById('status').textContent.includes('AI is disabled in this preview')"), "local generation disabled by default");
+  assert.equal(await evaluate("document.getElementById('taskState').textContent"), "No model task in this session.");
+  assert.equal(await evaluate("document.getElementById('review').open"), false);
+  pass("Local generation refuses a preview without an endpoint or explicit simulation");
   await app("window.hostResult=undefined;cove.ui.confirm({title:'Host confirmation',message:'Confirm from preview'}).then(value=>window.hostResult=value);true");
   await until(()=>evaluate("[...document.querySelectorAll('dialog[open]')].some(dialog=>dialog.textContent.includes('Cove preview · Preview Notes'))"),"host confirmation");
   await evaluate("[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Confirm').click()");
@@ -261,6 +272,12 @@ try {
     throw new Error(JSON.stringify({appStatus, taskStatus}));
   }, "simulation completion");
   pass("Explicit simulation still executes the model task lifecycle");
+  assert.match(await evaluate("document.getElementById('model').textContent"), /SIMULATED OUTPUT/);
+  await app("document.getElementById('local-ai').click()");
+  await until(() => app("document.getElementById('status').textContent.includes('SIMULATED RESPONSE')"), "local simulation without prompt review");
+  assert.equal(await evaluate("document.getElementById('review').open"), false);
+  assert.equal(await evaluate("document.getElementById('taskState').textContent.startsWith('completed')"), true);
+  pass("Local generation runs with explicitly labeled simulation and no prompt review");
   await mkdir(".artifacts/browser-preview-review",{recursive:true});
   const screenshot = await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
   await writeFile(".artifacts/browser-preview-review/developer-preview.png",Buffer.from(screenshot.data,"base64"));
