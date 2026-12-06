@@ -1,6 +1,7 @@
 import type { AppReference, AttachmentInput, LocalProcessingResult } from "@cove/api-contract";
 import type { BrowserFileTool } from "@/lib/local-file-tools";
 import { browserAppRequest } from "./browser-app-rpc";
+import { announceMiniAppInventoryChange } from "@/lib/mini-app-inventory";
 import { request, fetchLocalService, LocalServiceError } from "./client";
 export interface Property {
   type: "string" | "number" | "integer" | "boolean";
@@ -58,6 +59,9 @@ export interface BrowserApp {
   enabled: boolean;
   grants: string[];
   cloudEnabled: boolean;
+  speechAutoplay?: boolean;
+  pixelModelId?: string;
+  pixelModelRevision?: number;
   providerId?: string;
   modelId?: string;
   manifest: Manifest;
@@ -140,15 +144,24 @@ export const browserApps = {
     app: BrowserApp,
     method: string,
     params: Record<string, unknown> = {},
+    signal?: AbortSignal,
   ) =>
     request<T>(base + "/instances/" + app.id + "/rpc", {
-      method: "POST",
-      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method === "web.readPage" || method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe" || (method === "ai.generate" && params.role !== undefined)) && {revision: app.revision}) }),
+      method: "POST", signal,
+      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method === "web.readPage" || method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe" || method === "speech.record" || method === "speech.setAutoplay" || method === "speech.autoplay" || (method === "ai.generate" && params.role !== undefined)) && {revision: app.revision}) }),
     }),
-  async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string) {
+  async setSpeechAutoplay(app: BrowserApp, enabled: boolean) {
+    const result = await request<{enabled: boolean}>(base + "/instances/" + encodeURIComponent(app.id) + "/speech/autoplay", {
+      method: "POST",
+      body: JSON.stringify({generation: app.generation, revision: app.revision, enabled}),
+    });
+    announceMiniAppInventoryChange();
+    return result;
+  },
+  async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string, autoplay?: boolean) {
     const response = await fetchLocalService(base + "/instances/" + encodeURIComponent(app.id) + "/speech", {
       method: "POST", signal, headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate, role}),
+      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate, role, autoplay}),
     });
     if (!response.ok) {
       const error = new LocalServiceError(await response.json());
@@ -170,7 +183,18 @@ export const browserApps = {
     request<{png_base64: string}>(base + "/instances/" + app.id + "/images/generate", {
       method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, prompt}),
     }),
-  processLocalFile: (app: BrowserApp, method: BrowserFileTool, file: AttachmentInput, language: string, signal: AbortSignal, model: string) =>
+  generatePixel: (app: BrowserApp, prompt: string, signal: AbortSignal, model: string, approvalRevision: number) =>
+    request<{png_base64: string; size: number}>(base + "/instances/" + app.id + "/images/generate-pixel", {
+      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, prompt, model, approvalRevision}),
+    }),
+  async setPixelModel(app: BrowserApp, model: string, approvalRevision: number, signal?: AbortSignal) {
+    const result = await request<{model: string; approvalRevision: number}>(base + "/instances/" + app.id + "/images/pixel-model", {
+      method: "POST", signal, body: JSON.stringify({generation: app.generation, revision: app.revision, model, approvalRevision}),
+    });
+    announceMiniAppInventoryChange();
+    return result;
+  },
+  processLocalFile: (app: BrowserApp, method: BrowserFileTool | "speech.record", file: AttachmentInput, language: string, signal: AbortSignal, model: string) =>
     request<LocalProcessingResult>(base + "/instances/" + encodeURIComponent(app.id) + "/local-processing/" + encodeURIComponent(method), {
       method: "POST", signal, body: JSON.stringify({ ...file, language, model, generation: app.generation, revision: app.revision }),
     }),

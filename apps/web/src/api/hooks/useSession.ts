@@ -18,6 +18,7 @@ export function useLocalSession() {
         cache.setQueryData(appKeys.presence, true);
         void cache.invalidateQueries({ queryKey: appKeys.instances });
         void cache.invalidateQueries({ queryKey: appKeys.releases });
+        void cache.invalidateQueries({ queryKey: ["browser-apps"] });
       }),
     [cache],
   );

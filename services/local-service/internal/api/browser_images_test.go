@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -24,12 +25,13 @@ func (s *imageReviewChat) RecognizeLocalImage(context.Context, string, string, [
 	panic("recognition must be denied before inference")
 }
 
-func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
+func installImageReviewApp(t *testing.T) (*appruntime.Service, appruntime.Installed) {
+	t.Helper()
 	store, err := persistence.OpenBrowserApps(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { store.Close() })
 	rt := appruntime.New(store, nil, nil, nil)
 	grants := []string{"images.generate", "images.extractText", "images.removeBackground"}
 	raw, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "images", Name: "Images", Version: "1.0.0", Entry: "index.html", Capabilities: append(grants, "images.recognize")})
@@ -45,6 +47,11 @@ func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return rt, app
+}
+
+func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
+	rt, app := installImageReviewApp(t)
 	host := &imageReviewChat{}
 	s := &Server{browserAppsRuntime: rt, chat: host}
 	call := func(op string) *httptest.ResponseRecorder {
@@ -79,5 +86,57 @@ func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
 	}
 	if reply := call("generate"); calls != 2 || reply.Code != 400 || strings.Contains(reply.Body.String(), "png_base64") {
 		t.Fatalf("unexpected result after revocation: %d %s", reply.Code, reply.Body)
+	}
+}
+
+func TestBrowserPixelGenerationChecksApprovalAfterInference(t *testing.T) {
+	const model = "ubanova-32"
+	for _, tc := range []struct {
+		name   string
+		code   string
+		change func(context.Context, *appruntime.Service, appruntime.Installed, uint64) error
+	}{
+		{"restored database", "refresh_required", func(ctx context.Context, rt *appruntime.Service, app appruntime.Installed, _ uint64) error {
+			snapshot, err := rt.Snapshot(ctx, app.ID)
+			if err != nil {
+				return err
+			}
+			_, err = rt.Store.ImportDatabase(ctx, app.ID, snapshot)
+			return err
+		}},
+		{"replaced approval", "stale_pixel_approval", func(_ context.Context, rt *appruntime.Service, app appruntime.Installed, approval uint64) error {
+			_, err := rt.SetPixelModel(app.ID, app.Generation, app.Revision, model, approval)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, app := installImageReviewApp(t)
+			approval, err := rt.SetPixelModel(app.ID, app.Generation, app.Revision, model, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inferred := false
+			host := &imageReviewChat{generate: func() ([]byte, error) {
+				inferred = true
+				if err := tc.change(t.Context(), rt, app, approval); err != nil {
+					t.Fatal(err)
+				}
+				return []byte("private result"), nil
+			}}
+			s := &Server{browserAppsRuntime: rt, chat: host}
+			body, _ := json.Marshal(map[string]any{
+				"generation": app.Generation, "revision": app.Revision, "model": model,
+				"approvalRevision": approval, "prompt": "A boat",
+			})
+			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body)))
+			r.SetPathValue("copy", app.ID)
+			r.SetPathValue("operation", "generate-pixel")
+			w := httptest.NewRecorder()
+			s.browserImage(w, r)
+			if !inferred || w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), tc.code) ||
+				strings.Contains(w.Body.String(), "png_base64") {
+				t.Fatalf("unexpected post-inference response: ran=%v, status=%d, body=%s", inferred, w.Code, w.Body)
+			}
+		})
 	}
 }

@@ -50,7 +50,7 @@ var Registry = []Model{
 	{ID: Qwen15BID, Name: "Qwen2.5 1.5B Instruct", Role: "chat", Revision: "91cad51170dc346986eccefdc2dd33a9da36ead9", SHA256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", Bytes: 1117320736, Filename: "qwen2.5-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf"},
 	{ID: QwenCoder15BID, Name: "Qwen2.5 Coder 1.5B Instruct", Role: "chat", Revision: "f86cb2c1fa58255f8052cc32aeede1b7482d4361", SHA256: "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046", Bytes: 1117320768, Filename: "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c1fa58255f8052cc32aeede1b7482d4361/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"},
 	{ID: Gemma3ID, Name: "Gemma 3 1B IT", Role: "chat", Revision: "116f76234503685a98f572982177b11d44ec8ff1", SHA256: "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d", Bytes: 806058496, Filename: "google_gemma-3-1b-it-Q4_K_M.gguf", URL: "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/116f76234503685a98f572982177b11d44ec8ff1/google_gemma-3-1b-it-Q4_K_M.gguf"},
-	smolVLM, internVL, sdTurbo, dreamShaper, miniPixel, ubaNova, pixel32, whisperSmall, whisperTiny, whisperBase, whisperMedium, senseVoice, paddleOCR, biRefNet,
+	smolVLM, internVL, sdTurbo, dreamShaper, miniPixel, ubaNova, pixel32, pixelPartyXL, whisperSmall, whisperTiny, whisperBase, whisperMedium, senseVoice, paddleOCR, biRefNet,
 }
 
 func IsChatModel(id string) bool {
@@ -152,6 +152,9 @@ func executableReady(path string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0
 }
 func (manager *Manager) runtimeFor(m Model) (bool, string) {
+	if m.ID == PixelPartyXLID {
+		return imagePlatformSupported() && executableReady(manager.imageExecutable), imageRuntimeVersion
+	}
 	if m.SpriteSize > 0 {
 		return platformSupported() && executableReady(manager.pixelExecutable), "Cove pixel worker 1"
 	}
@@ -237,7 +240,14 @@ func (manager *Manager) Install(id string) error {
 			return err
 		}
 	}
-	ctx, cancel := context.WithTimeout(manager.lifetime, 10*time.Minute)
+	timeout := 10 * time.Minute
+	if m.ID == PixelPartyXLID {
+		timeout = 2 * time.Hour
+		downloadClient := *client
+		downloadClient.Timeout = timeout
+		client = &downloadClient
+	}
+	ctx, cancel := context.WithTimeout(manager.lifetime, timeout)
 	job := &download{cancel: cancel, done: make(chan struct{}), status: Status{Model: m, State: "downloading"}}
 	manager.jobs[id] = job
 	go func() {

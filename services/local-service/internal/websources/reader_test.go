@@ -3,8 +3,10 @@ package websources
 import (
 	"compress/gzip"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +14,151 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
 )
+
+func TestAppExcerptReadsTheBeginningOfLongArticles(t *testing.T) {
+	for _, item := range []struct {
+		name string
+		text string
+	}{
+		{"characters", strings.Repeat("\u8a00", documents.MaxTextCharacters+50)},
+		{"lines", strings.Repeat("Article line\r\n", 4100)},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			reader := fixtureReader(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				fmt.Fprint(w, item.text)
+			})
+			const url = "http://fixture.example/article"
+			page, err := reader.FetchExcerpt(t.Context(), url)
+			if err != nil || len(page.Sections) == 0 || len(page.Sections) > 4000 ||
+				page.Characters > documents.MaxTextCharacters || !utf8.ValidString(page.Sections[0].Text) || string(page.Data) != item.text {
+				t.Fatalf("unexpected excerpt: characters=%d lines=%d err=%v", page.Characters, len(page.Sections), err)
+			}
+			if _, err := reader.Fetch(t.Context(), url); err == nil {
+				t.Fatal("saved webpage reading silently accepted an oversized article")
+			}
+		})
+	}
+}
+
+type articleNetworkStore struct{}
+
+func (articleNetworkStore) LoadDownloadNetwork(context.Context) (downloadnetwork.Settings, error) {
+	return downloadnetwork.Settings{Mode: "direct"}, nil
+}
+
+func (articleNetworkStore) SaveDownloadNetwork(context.Context, downloadnetwork.Settings) error {
+	return nil
+}
+
+func TestWikipediaRoutingStaysOnReviewedHTTPSHost(t *testing.T) {
+	reader := NewReaderWithNetwork(downloadnetwork.New(articleNetworkStore{}, nil))
+	article, err := http.NewRequest(http.MethodGet, "https://en.wikipedia.org/wiki/Donald_Trump", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestWithRoute, closeClient, err := reader.routeWikipediaArticle(article)
+	if err != nil || requestWithRoute == article {
+		t.Fatalf("Wikipedia route was not applied: %v", err)
+	}
+	defer closeClient()
+	for _, raw := range []string{
+		"http://en.wikipedia.org/wiki/Donald_Trump",
+		"https://en.wikipedia.org:444/wiki/Donald_Trump",
+		"https://en.wikipedia.org.example/wiki/Donald_Trump",
+		"https://en.wikipedia.org/w/index.php",
+		"https://ja.wikipedia.org/wiki/Donald_Trump",
+	} {
+		request, err := http.NewRequestWithContext(requestWithRoute.Context(), http.MethodGet, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reader.client.CheckRedirect(request, nil); err == nil {
+			t.Fatalf("redirect outside the approved article route: %s", raw)
+		}
+	}
+	request, err := http.NewRequestWithContext(requestWithRoute.Context(), http.MethodGet, "https://en.wikipedia.org/wiki/Canonical_article", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.client.CheckRedirect(request, nil); err != nil {
+		t.Fatal(err)
+	}
+	other := &http.Request{URL: &url.URL{Scheme: "https", Host: "example.org", Path: "/wiki/article"}}
+	unrouted, closeOther, err := reader.routeWikipediaArticle(other)
+	if err != nil || unrouted != other {
+		t.Fatalf("unrelated website acquired the Wikipedia route: %v", err)
+	}
+	defer closeOther()
+}
+
+func TestWikipediaFetchDistinguishesRedirectPolicyAndConnectionErrors(t *testing.T) {
+	fixture := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/wiki/Example" {
+			t.Errorf("redirect reached the server: %s", r.URL.Path)
+		}
+		http.Redirect(w, r, "/w/index.php?title=Example", http.StatusFound)
+	}))
+	defer fixture.Close()
+	reader := NewReaderWithNetwork(downloadnetwork.New(articleNetworkStore{}, nil))
+	router := reader.client.Transport.(articleRouter)
+	config := fixture.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	router.direct.DialTLSContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&tls.Dialer{Config: config}).DialContext(ctx, network, fixture.Listener.Addr().String())
+	}
+
+	const article = "https://en.wikipedia.org/wiki/Example"
+	_, err := reader.FetchExcerpt(t.Context(), article)
+	if !errors.Is(err, documents.ErrInvalidDocument) || !strings.Contains(err.Error(), "redirected outside the reviewed Wikipedia site") {
+		t.Errorf("redirect rejection lost the policy diagnostic: %v", err)
+	}
+
+	router.direct.DialTLSContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("fixture connection failed")}
+	}
+	_, err = reader.FetchExcerpt(t.Context(), article)
+	if !errors.Is(err, documents.ErrInvalidDocument) || !strings.Contains(err.Error(), "Settings > Network") {
+		t.Errorf("connection failure lost the proxy diagnostic: %v", err)
+	}
+}
+
+type articleRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn articleRoundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return fn(request)
+}
+
+func TestWikipediaTransportChecksEachRequestBeforeDispatchAndRetriesEOF(t *testing.T) {
+	const approved = "https://en.wikipedia.org/wiki/Example"
+	calls := 0
+	route := wikipediaRoute{host: "en.wikipedia.org", transport: articleRoundTripFunc(func(request *http.Request) (*http.Response, error) {
+		calls++
+		if request.URL.String() != approved {
+			t.Fatal("network dispatch escaped the approved article")
+		}
+		if calls == 1 {
+			return nil, io.EOF
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})}
+	ctx := context.WithValue(t.Context(), articleRouteKey{}, route)
+	router := articleRouter{}
+	outside, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.org/wiki/Example", nil)
+	if _, err := router.RoundTrip(outside); err == nil || calls != 0 {
+		t.Fatalf("unapproved target reached the proxy: calls=%d, error=%v", calls, err)
+	}
+	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, approved, nil)
+	response, err := router.RoundTrip(request)
+	if err != nil || response.StatusCode != http.StatusOK || calls != 2 {
+		t.Fatalf("approved request did not recover after EOF: calls=%d, error=%v", calls, err)
+	}
+	response.Body.Close()
+}
 
 func TestPublicDialerRejectsDNSAliasesBeforeAnyConnection(t *testing.T) {
 	for _, blocked := range []string{"127.0.0.1", "169.254.169.254", "10.0.0.1", "::ffff:192.168.1.1", "fc00::1", "64:ff9b::a00:1"} {
@@ -62,6 +208,21 @@ func TestPublicDialerPinsCheckedAddressesWithoutResolvingAgain(t *testing.T) {
 	connection, err := dialer.DialContext(context.Background(), "tcp", "fixture.example:443")
 	if err != nil || connection != client || lookups != 1 || strings.Join(destinations, ",") != "8.8.8.8:443,[2606:4700:4700::1111]:443" {
 		t.Fatalf("checked DNS addresses were not pinned: %v, lookups=%d, destinations=%v", err, lookups, destinations)
+	}
+}
+
+func TestPublicDialerPreservesConnectionErrorsForPACFallback(t *testing.T) {
+	connectionError := &net.OpError{Op: "dial", Net: "tcp", Err: io.EOF}
+	dialer := publicDialer{
+		lookup: func(context.Context, string, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+		},
+		dial: func(context.Context, string, string) (net.Conn, error) {
+			return nil, connectionError
+		},
+	}
+	if _, err := dialer.DialContext(context.Background(), "tcp", "fixture.example:443"); !errors.Is(err, connectionError) {
+		t.Fatalf("connection error lost its type: %v", err)
 	}
 }
 

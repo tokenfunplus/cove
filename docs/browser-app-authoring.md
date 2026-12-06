@@ -365,6 +365,15 @@ do not provide the Mac model runtime. Use an installed copy to test inference.
 | --- | --- | --- |
 | `cove.images.recognize({prompt})` | A local vision model, a PNG they choose (up to 4 MiB), and the answer | `{text}` after **Share answer**, or `null` on cancel |
 | `cove.images.generate({prompt})` | A local text-to-image model and its preview | `{mimeType:"image/png", dataUrl, width, height}` with native PNG dimensions after **Use this image**, or `null` on cancel |
+| `cove.images.generatePixel({prompt})` (SDK 1.11) | **Generate and remember** for a local pixel model on first use | A native 16 × 16, 32 × 32 or 128 × 128 PNG, or `null` on cancel. Later calls use the approved model directly. |
+
+`generatePixel` uses the `images.generate` grant. Check
+`cove.supports("images.generatePixel")` before use. Call
+`cove.images.clearPixelModel()` to revoke the copy's saved model choice.
+SDK 1.12 accepts an optional Cove catalog `model` ID. For example,
+`cove.images.generatePixel({prompt, model: "pixel-party-xl"})` offers that
+model in the review and requires approval if the copy saved a different
+model. The requested model must be installed and ready in Discover.
 
 Both calls take one text prompt of up to 1,000 Unicode characters. The host
 opens Discover when the user asks to install a compatible model. Installation
@@ -467,6 +476,59 @@ After approval, the UI context reports `preparing`, `playing`, then `idle`
 or `failed` with `speechError`. Call `speech.stop()` to cancel synthesis or
 playback. Cove supplies a Stop button unless `controls: "app"` is requested.
 The standalone author preview supports device speech.
+
+### Automatic reading
+
+Development hosts with SDK 1.10 offer saved automatic playback in installed
+App views. Check `cove.supports("speech.setAutoplay")` before showing the option.
+On an explicit App control, call `cove.speech.setAutoplay({enabled: true})`.
+Cove names the App and asks once for permission for that installed copy. Use
+`cove.ui.getContext().speechAutoplay` or its context-change event to reflect
+the current approval. After approval, pass `autoplay: true` to `speech.read`
+or `speech.speak` to play without opening the per-utterance dialog.
+
+Call `cove.speech.setAutoplay({enabled: false})` to stop automatic playback and
+revoke approval. Keep an accessible Stop control when using `controls: "app"`.
+Closing or reloading the view stops playback and retains permission. The
+existing `speech.speak` grant still applies to each utterance. Leave
+`autoplay` omitted for per-utterance review. The author preview continues to
+offer per-utterance device speech.
+
+### Record and transcribe with an App button
+
+Declare `speech.record` and check `cove.supports("speech.record")` in an
+installed App view. Call `cove.speech.record({language: "en"})` from a microphone
+button, then call `cove.speech.stopRecording()` from its stop action. `record`
+resolves to `{text}` after on-device transcription. The host selects an installed
+transcription model. Use `en`, `zh`, `ja`, or omit the language for detection.
+Show the context's `speechRecording` state and optional `speechInputLevel`
+in the control. The input level is a coarse value from 0 to 5. Let the user
+review the text before sending. An empty result can carry a reason that
+distinguishes very quiet input, unrecognized speech, an unavailable microphone,
+or a missing installed model. The browser may ask for microphone access.
+Start the initial recording from an App control in a browser that can
+verify a user gesture. Stop during microphone setup cancels the capture.
+
+### Take turns in a foreground voice call
+
+SDK 1.12 adds `speech.record({mode: "call"})` and `speech.endCall()`.
+Check `cove.supports("speech.endCall")` and begin from a user-activated
+control. Cove measures noise and voice activity on the device. It waits up
+to 24 seconds for speech and transcribes after roughly one second of
+trailing silence. The context includes `speechCallActive` and
+`speechVoiceActivity` while listening. `speech.stopRecording()` can
+commit a turn early and an empty result with `reason: "no_speech"`
+ends the call if no speech was detected.
+
+After displaying the transcript and reply, wait for playback to finish
+before calling `speech.record({mode: "continue"})`. Only the foreground
+document with an active call can do this without a fresh gesture. The host
+checks the recording grant on every turn. Keep an accessible End call
+button that calls `speech.endCall()` and stops playback and reply
+generation if needed. The host closes the microphone on each turn and
+discards capture when the call ends, the App closes or the page is hidden.
+Call mode provides turn-based speech and the existing asynchronous local
+transcription. It does not stream microphone audio to the App.
 
 One host-tool dialog can await review per Chat Surface. Requests expire after
 90 seconds and cancel if the App closes, navigates, reloads or changes generation.
@@ -716,5 +778,6 @@ The result contains `title`, `url` (the final address after redirects), and
 `text` (extracted plain text). Cancel returns `null`. Handle rejected promises
 for unavailable or revoked access. The request uses the same public webpage
 reader as Chat, with a 15-second fetch timeout, up to three redirects, a 4 MiB
-download limit, and a 60,000-character text limit. It supports static HTML and
+download limit, and a leading excerpt of up to 60,000 characters and 4,000 lines.
+It supports static HTML and
 plain text. The website receives a credential-free request from the Mac.

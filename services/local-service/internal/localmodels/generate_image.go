@@ -25,7 +25,11 @@ func (manager *Manager) GenerateImage(ctx context.Context, id, prompt string) ([
 	if ready, _ := manager.runtimeFor(model); !ready {
 		return nil, errors.New("The required local image runtime is unavailable on this Mac.")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	timeout := 5 * time.Minute
+	if model.ID == PixelPartyXLID {
+		timeout = 9 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	stop := context.AfterFunc(manager.lifetime, cancel)
 	defer stop()
@@ -37,6 +41,9 @@ func (manager *Manager) GenerateImage(ctx context.Context, id, prompt string) ([
 	var path string
 	if model.SpriteSize > 0 {
 		executable, size = manager.pixelExecutable, model.SpriteSize
+		if model.ID == PixelPartyXLID {
+			executable = manager.imageExecutable
+		}
 		bundle := model.processingBundle()
 		err = manager.bundles.Verify(ctx, bundle)
 		path = manager.bundles.Path(bundle)

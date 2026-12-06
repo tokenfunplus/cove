@@ -12,6 +12,27 @@ import (
 	"testing"
 )
 
+func TestLargeDirectBundleReachesResumableFetch(t *testing.T) {
+	files := ModelBundles{Root: t.TempDir()}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte("fixture")))
+	asset := BundleArtifact{Filename: "unet/weights.safetensors", SHA256: digest, Bytes: 5 << 30}
+	bundle := ModelBundle{ID: "large-image", SHA256: digest, Artifacts: []BundleArtifact{asset}, Required: []string{asset.Filename}}
+	stopped := errors.New("test fetch")
+	fetch := func(asset BundleArtifact, offset int64) (io.ReadCloser, bool, error) {
+		if offset != 0 {
+			t.Fatalf("unexpected resume offset: %d", offset)
+		}
+		return nil, false, stopped
+	}
+	if err := files.InstallResumable(t.Context(), bundle, fetch, nil); !errors.Is(err, stopped) {
+		t.Fatalf("large pinned file did not reach the fetcher: %v", err)
+	}
+	bundle.ArchiveRoot = "speech"
+	if err := files.InstallResumable(t.Context(), bundle, fetch, nil); err == nil || errors.Is(err, stopped) {
+		t.Fatalf("archive size limit was bypassed: %v", err)
+	}
+}
+
 func TestArtifactResumeFallbackIntegrityAndCancellation(t *testing.T) {
 	data := []byte("a pinned resumable artifact")
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))

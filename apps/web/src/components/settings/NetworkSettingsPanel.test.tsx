@@ -19,7 +19,7 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 test("connection test uses the draft without saving; save applies it for retries", async () => {
   const user = userEvent.setup(); render(<NetworkSettingsPanel />);
-  await user.click(await screen.findByRole("combobox", { name: "Download connection" }));
+  await user.click(await screen.findByRole("combobox", { name: "Network connection" }));
   await user.click(screen.getByRole("option", { name: "Manual proxy" }));
   await user.type(screen.getByLabelText("Proxy address"), "socks5://localhost:1080");
   await user.click(screen.getByRole("button", { name: "Test connection" }));
@@ -34,7 +34,7 @@ test("connection test uses the draft without saving; save applies it for retries
 
 test("failed save preserves the draft and switching away from Manual omits its address", async () => {
   const user = userEvent.setup(); render(<NetworkSettingsPanel />);
-  await user.click(await screen.findByRole("combobox", { name: "Download connection" }));
+  await user.click(await screen.findByRole("combobox", { name: "Network connection" }));
   await user.click(screen.getByRole("option", { name: "Manual proxy" }));
   await user.type(screen.getByLabelText("Proxy address"), "http://localhost:7890");
   vi.mocked(api.saveDownloadNetwork).mockRejectedValueOnce(new Error("Could not save settings."));
@@ -42,7 +42,7 @@ test("failed save preserves the draft and switching away from Manual omits its a
   await screen.findByRole("alert");
   expect((screen.getByLabelText("Proxy address") as HTMLInputElement).value).toBe("http://localhost:7890");
   expect(screen.getByLabelText("Proxy address").getAttribute("aria-invalid")).toBe("false");
-  await user.click(screen.getByRole("combobox", { name: "Download connection" }));
+  await user.click(screen.getByRole("combobox", { name: "Network connection" }));
   await user.click(screen.getByRole("option", { name: "Direct connection" }));
   await user.click(screen.getByRole("button", { name: "Save settings" }));
   await waitFor(() => expect(api.saveDownloadNetwork).toHaveBeenLastCalledWith({ mode: "direct", proxy_url: "" }));
@@ -50,7 +50,7 @@ test("failed save preserves the draft and switching away from Manual omits its a
 
 test("proxy validation is associated with its field and cleared when edited", async () => {
   const user = userEvent.setup(); render(<NetworkSettingsPanel />);
-  await user.click(await screen.findByRole("combobox", { name: "Download connection" }));
+  await user.click(await screen.findByRole("combobox", { name: "Network connection" }));
   await user.click(screen.getByRole("option", { name: "Manual proxy" }));
   const field = screen.getByLabelText("Proxy address");
   await user.type(field, "http://localhost");

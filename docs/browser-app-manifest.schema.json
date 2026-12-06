@@ -54,6 +54,7 @@
           "files.save",
           "speech.speak",
           "speech.transcribe",
+          "speech.record",
           "images.recognize",
           "images.generate",
           "images.extractText",

@@ -186,5 +186,8 @@ Foreground App host tools use the same instance-bound RPC bridge. Go admits
 current enabled copies and grants. The trusted browser host owns confirmation,
 text file selection/download and speech playback. For managed Japanese speech,
 Chat owns the model job and returns its temporary WAV to the trusted host.
-App frames only receive the playback state. See
+App frames receive playback state and can request a saved automatic reading
+approval for the installed copy. Closing or replacing the view stops its audio.
+Turning automatic reading off, disabling the copy, removing its speech grant,
+restoring its database, or recovering a previous release clears the approval. See
 [ADR 0079](adr/0079-add-user-mediated-app-host-tools.md).

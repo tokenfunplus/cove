@@ -1,5 +1,19 @@
 package localmodels
 
+const PixelPartyXLID = "pixel-party-xl"
+
+const sdxlBase = "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/462165984030d82259a11f4367a4eed129e94a7b/"
+const pixelPartyRevision = "e9ff227b23ee60761aa253a42d949e1737606077"
+
+var pixelPartyXL = pixelModel(PixelPartyXLID, "Pixel Party XL", pixelPartyRevision, 128,
+	processingFile("unet/diffusion_pytorch_model.safetensors", 5135149760, "ada8d88a0a7fe5417d4d63ee4a66897383ec682c1cd54f083acbfd47a57e7779",
+		"https://huggingface.co/pixelparty/pixel-party-xl/resolve/"+pixelPartyRevision+"/diffusion_pytorch_model.safetensors"),
+	processingFile("text_encoder/model.safetensors", 246144152, "660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd", sdxlBase+"text_encoder/model.fp16.safetensors"),
+	processingFile("text_encoder_2/model.safetensors", 1389382176, "ec310df2af79c318e24d20511b601a591ca8cd4f1fce1d8dff822a356bcdb1f4", sdxlBase+"text_encoder_2/model.fp16.safetensors"),
+	processingFile("vae/diffusion_pytorch_model.safetensors", 334643238, "1b909373b28f2137098b0fd9dbc6f97f8410854f31f84ddc9fa04b077b0ace2c",
+		"https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/207b116dae70ace3637169f1ddd2434b91b3a8cd/diffusion_pytorch_model.safetensors"),
+)
+
 var miniPixel = pixelModel("mini-pixel-art-m-p1", "mini-pixel-art M-P1", "bd954d7888f863e37a6af8846bb523bf6aec214f", 16,
 	processingFile("model.onnx", 17670779, "9463bbafc304d173488a736bfc1dac7c407883d8b792a5968fdb40637428e747",
 		"https://huggingface.co/AnticPan/mini-pixel-art/resolve/bd954d7888f863e37a6af8846bb523bf6aec214f/m-p1/model.onnx"),

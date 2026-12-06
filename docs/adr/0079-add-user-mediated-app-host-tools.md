@@ -77,6 +77,45 @@ do not advertise this method.
 The SDK returns approval immediately and reports `preparing` until audio plays.
 With App controls, `speech.stop` works during synthesis and playback.
 
+## Foreground automatic reading, 2026-12-06
+
+An installed App can request one host approval for automatic reading. Cove
+stores the approval with that installed copy and reuses it across views and
+restarts. This replaces the earlier view-scoped approval. Local Service checks
+the saved approval and the copy's current `speech.speak` grant on automatic
+device and managed speech requests. Calls without `autoplay: true` still use
+per-request review.
+
+Turning automatic reading off revokes the saved approval. Disabling the copy,
+removing its speech grant, restoring its database, or recovering a previous
+release also revokes approval. Closing or replacing a view stops its audio and
+releases its audio context. Other open views refresh their permissions when the
+inventory changes. The local registry keeps approval outside the App database.
+
+## Foreground microphone recording
+
+The `speech.record` grant enables the installed App's Record and Stop controls.
+The trusted host acquires the microphone under browser permission and owns the
+recording and transcription. The host converts browser microphone samples to
+16 kHz mono PCM WAV for the existing local processing worker. The SDK receives
+the transcription and brief recording states. Audio stays in the trusted host
+and Local Service. Recording stops on view replacement, permission changes,
+or the time limit; closing the view cancels pending capture and transcription.
+An initial capture requires a visible page and a browser-verified user
+gesture. A Stop request during microphone setup cancels the pending capture.
+
+SDK 1.12 allows one user-activated foreground call per App view. The host
+estimates background noise and detects sustained speech and trailing silence
+from 20 ms PCM frames. It trims the capture to each turn and releases the
+microphone before transcription. The copy's current recording grant is
+checked on every turn. Continuation requires the same foreground view and
+waits for the view's playback to finish. Ending the call, hiding the page,
+or discarding the view removes the in-memory continuation and cancels
+unfinished microphone work. PCM stays in the trusted host and Local Service.
+Hiding the page also stops automatic reading and any playback for an active
+call. A browser that suspends audio startup produces a bounded failure so
+the App can retry after interaction.
+
 ## Public webpage reading
 
 An installed App may request one known public URL through `web.readPage`.

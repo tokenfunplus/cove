@@ -57,12 +57,12 @@ export function NetworkSettingsPanel() {
   }
   return <section className="grid max-w-2xl gap-5" aria-labelledby={`${id}-title`}>
     <header><h2 id={`${id}-title`} className="flex items-center gap-2 text-xl font-semibold"><Network size={20} aria-hidden="true" />Network</h2>
-      <p className="mt-2 text-sm text-muted-foreground">Choose how Cove downloads local chat, document search, and speech models.</p></header>
+      <p className="mt-2 text-sm text-muted-foreground">Choose how Cove downloads local models and reads Wikipedia articles.</p></header>
     {loading ? <p role="status" className="text-sm text-muted-foreground">Loading network settings…</p> : <form className="grid gap-5" onSubmit={event => { event.preventDefault(); void run("save"); }}>
       <fieldset disabled={Boolean(busy)} className="grid gap-4 rounded-xl border border-border p-4">
-        <FrontSelect id={`${id}-mode`} label="Download connection" value={mode} options={modes} disabled={Boolean(busy)} onValueChange={value => { setMode(value as DownloadNetworkSettings["mode"]); clearFeedback(); }} />
+        <FrontSelect id={`${id}-mode`} label="Network connection" value={mode} options={modes} disabled={Boolean(busy)} onValueChange={value => { setMode(value as DownloadNetworkSettings["mode"]); clearFeedback(); }} />
         {mode === "system" && <p className="text-sm text-muted-foreground">{view?.system_proxy_supported === false ? "Uses proxy environment variables when available. macOS system proxy support is unavailable in this build." : "Follows macOS system proxy settings, including automatic proxy configuration and bypass rules. If no system proxy is configured, uses proxy environment variables when available."}</p>}
-        {mode === "direct" && <p className="text-sm text-muted-foreground">Connects directly to model sources without a proxy.</p>}
+        {mode === "direct" && <p className="text-sm text-muted-foreground">Connects directly to model sources and Wikipedia.</p>}
         {mode === "manual" && <div className="grid gap-2">
           <label htmlFor={`${id}-proxy`} className="text-sm font-medium">Proxy address</label>
           <Input id={`${id}-proxy`} value={proxy} onChange={event => { setProxy(event.target.value); clearFeedback(); }} placeholder="http://127.0.0.1:7890" autoComplete="off" spellCheck={false} required aria-invalid={Boolean(proxyError)} aria-describedby={`${id}-hint${proxyError ? ` ${id}-proxy-error` : ""}`} />
@@ -70,7 +70,6 @@ export function NetworkSettingsPanel() {
           {proxyError && <p id={`${id}-proxy-error`} role="alert" className="text-sm text-destructive">{proxyError}</p>}
         </div>}
       </fieldset>
-      <div className="rounded-xl bg-muted p-4 text-sm text-muted-foreground">Applies to model downloads only. Cove's local service and inference workers always connect directly. Provider connections, web search, and app updates keep their existing network settings.</div>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void run("test")}>{busy === "test" && <LoaderCircle className="animate-spin" size={14} aria-hidden="true" />}{busy === "test" ? "Testing…" : "Test connection"}</Button>
         <Button type="submit" disabled={Boolean(busy) || (Boolean(view) && !changed)}>{busy === "save" ? "Saving…" : "Save settings"}</Button>

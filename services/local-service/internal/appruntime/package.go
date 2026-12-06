@@ -322,6 +322,7 @@ func authorWarnings(pkg *Package) []string {
 			{"cove.ai.generate", "ai.generate"}, {"cove.chat.addToDraft", "chat.attach"},
 			{"cove.web.readPage", "web.readPage"}, {"cove.files.open", "files.open"}, {"cove.files.save", "files.save"},
 			{"cove.speech.speak", "speech.speak"}, {"cove.speech.transcribe", "speech.transcribe"},
+			{"cove.speech.record", "speech.record"},
 			{"cove.images.recognize", "images.recognize"}, {"cove.images.generate", "images.generate"},
 			{"cove.images.extractText", "images.extractText"}, {"cove.images.removeBackground", "images.removeBackground"},
 		} {
