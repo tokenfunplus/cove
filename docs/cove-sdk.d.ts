@@ -7,8 +7,15 @@ interface CoveContext {
   height: number;
   readOnly?: boolean;
   modelRoles?: readonly string[];
+  speechRoles?: ReadonlyArray<{id: string; languages: readonly string[]; model: string; voice: string}>;
+  speechVoice?: {model: string; voice: string};
   speechPlayback?: "idle" | "preparing" | "playing" | "failed";
   speechError?: string;
+  /** Opt-in managed speech output meter. It does not measure the microphone or device voices. */
+  speechOutputLevelAvailable?: boolean;
+  /** Managed speech supports named language, calm processing and passage queues. */
+  speechNarrationAvailable?: boolean;
+  speechOutputLevel?: number;
   speechAutoplay?: boolean;
   speechRecording?: "idle" | "opening" | "recording" | "transcribing";
   /** Quantized microphone level from 0 to 5. */
@@ -50,7 +57,7 @@ interface CoveSDK {
     /** Uses a local device voice; resolves when started. Autoplay requires the host's current view approval. */
     speak(options: {text: string; language: string; rate?: number; controls?: "app"; autoplay?: boolean}): Promise<{started: boolean}>;
     /** Uses the configured role voice or Supertonic 3 Japanese when omitted. Resolves before synthesis finishes. */
-    read(options: {text: string; role?: string; rate?: number; controls?: "app"; autoplay?: boolean}): Promise<{accepted: boolean}>;
+    read(options: {text: string; role?: string; rate?: number; controls?: "app"; autoplay?: boolean; visualize?: boolean; language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[]}): Promise<{accepted: boolean}>;
     /** Enables or revokes reviewed automatic reading for this installed App copy. */
     setAutoplay(options: {enabled: boolean}): Promise<{enabled: boolean}>;
     /** Records in the host and resolves with local transcription after stopRecording. */

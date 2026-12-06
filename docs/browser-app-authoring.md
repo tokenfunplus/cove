@@ -485,6 +485,32 @@ or `failed` with `speechError`. Call `speech.stop()` to cancel synthesis or
 playback. Cove supplies a Stop button unless `controls: "app"` is requested.
 The standalone author preview supports device speech.
 
+### Managed speech visualization
+
+Development hosts with SDK 1.14 expose `speechOutputLevelAvailable` in live App
+context. Check it before passing `visualize: true` to `cove.speech.read`. The
+host reports the current App's managed output level as a value from 0 to 1 in
+steps of 0.05, at most 20 times per second while it plays. Use
+`cove.ui.onContextChange` and treat a missing value as zero. The level is
+measured after playback gain. It resets on finish or stop. The host shares
+no audio samples. Device voice playback continues to expose playback state.
+
+### Managed narration
+
+On development hosts that report `speechNarrationAvailable` in App context,
+`cove.speech.read` accepts `language: "en" | "zh" | "ja"`, `tone: "calm"` and
+up to 12 `continuation` passages after the initial `text`. Each passage is
+limited to 2,400 characters and their combined text to 32 KB of UTF-8. Use an
+explicit role to select a compatible installed model and voice. Without a role,
+Cove honors a manually selected model that supports the requested language,
+then falls back to the automatic preferences for that language if needed.
+During managed playback, `speechVoice` identifies the model and voice used.
+Omitting the language keeps the existing no-role Japanese behavior.
+Cove reviews the full reading together and prepares the next passage while
+the current one plays. Stop cancels the queue. Calm tone uses the requested
+rate directly and softens playback with band limiting, leveling and short
+fades. Device speech is unchanged.
+
 ### Automatic reading
 
 Development hosts with SDK 1.10 offer saved automatic playback in installed
@@ -749,7 +775,9 @@ A role with the default language model follows the copy's usual target. A role
 with the default speech model uses Cove's speech preferences for the passage.
 
 Starting with beta.18, installed hosts with SDK 1.6 or later publish the configured IDs in
-`cove.ui.getContext().modelRoles`. Only the IDs are exposed to the App.
+`cove.ui.getContext().modelRoles`. The App receives role IDs. Development hosts can also expose configured
+speech-model names, voice names and supported languages in `speechRoles`
+after loading the local catalogue. The host keeps the saved bindings.
 After declaring and obtaining `ai.generate` and `speech.speak`, an App can
 address the same role for both steps of a turn:
 

@@ -1,4 +1,4 @@
-import type { AppReference, AttachmentInput, LocalProcessingResult } from "@cove/api-contract";
+import type { AppReference, AttachmentInput, LocalProcessingResult, SpeechModel } from "@cove/api-contract";
 import type { BrowserFileTool } from "@/lib/local-file-tools";
 import { browserAppRequest } from "./browser-app-rpc";
 import { announceMiniAppInventoryChange } from "@/lib/mini-app-inventory";
@@ -46,6 +46,24 @@ export interface BrowserModelRole {
   speechModelId?: string;
   voiceId?: string;
 }
+export type BrowserSpeechVoice = {model: string; voice: string};
+export type BrowserSpeechRole = BrowserSpeechVoice & {id: string; languages: string[]};
+
+export function describeSpeechRoles(roles: BrowserModelRole[], models: SpeechModel[]): BrowserSpeechRole[] {
+  return roles.flatMap(role => {
+    const model = models.find(item => item.id === role.speechModelId);
+    if (!model) return [];
+    const voice = model.voices.find(item => item.id === role.voiceId);
+    const dedicatedVoice = voice && model.voices.some(item => item.language !== voice.language);
+    return [{
+      id: role.id,
+      model: model.name,
+      voice: voice?.name ?? "",
+      languages: dedicatedVoice ? [voice.language] : model.languages,
+    }];
+  });
+}
+
 export interface BrowserApp {
   modelRoles?: BrowserModelRole[];
   assistantGuide?: string;
@@ -119,8 +137,8 @@ export const browserApps = {
       method: "POST",
       body: JSON.stringify({ preview, target, name, grants, cloud }),
     }),
-  configure: (app: BrowserApp) =>
-    request<BrowserApp>(base + "/instances/" + app.id, {
+  async configure(app: BrowserApp) {
+    const result = await request<BrowserApp>(base + "/instances/" + app.id, {
       method: "POST",
       body: JSON.stringify({
         revision: app.revision,
@@ -132,7 +150,10 @@ export const browserApps = {
         model: app.modelId ?? "",
         modelRoles: app.modelRoles,
       }),
-    }),
+    });
+    announceMiniAppInventoryChange();
+    return result;
+  },
   recover: (app: BrowserApp) =>
     request(base + "/instances/" + app.id, {
       method: "POST",
@@ -158,18 +179,25 @@ export const browserApps = {
     announceMiniAppInventoryChange();
     return result;
   },
-  async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string, autoplay?: boolean) {
+  async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string, autoplay?: boolean, language?: "en" | "zh" | "ja", calm?: boolean) {
     const response = await fetchLocalService(base + "/instances/" + encodeURIComponent(app.id) + "/speech", {
       method: "POST", signal, headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate, role, autoplay}),
+      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate, role, autoplay, language, calm}),
     });
     if (!response.ok) {
       const error = new LocalServiceError(await response.json());
       if (error.envelope.error.code === "speech_model_required")
-        throw new Error(role ? "Install a compatible speech model in Discover and check this role in App settings." : "Install Supertonic 3 in Settings > On this Mac > Discover, then retry.");
+        throw new Error(role || language ? "Install a compatible speech model in Cove Discover and check the voice settings." : "Install Supertonic 3 in Settings > On this Mac > Discover, then retry.");
       throw error;
     }
-    return {bytes: await response.arrayBuffer(), volume: Number(response.headers.get("X-Cove-Speech-Volume") ?? 0.9)};
+    const label = response.headers.get("X-Cove-Speech-Model");
+    const voice = response.headers.get("X-Cove-Speech-Voice");
+    const speechVoice = label ? {model: decodeURIComponent(label), voice: decodeURIComponent(voice ?? "")} : undefined;
+    return {bytes: await response.arrayBuffer(),
+      speechVoice,
+      volume: Number(response.headers.get("X-Cove-Speech-Volume") ?? 0.9),
+      playbackRate: Number(response.headers.get("X-Cove-Speech-Rate") ?? 1),
+    };
   },
   readWebpage: (app: BrowserApp, url: string, signal: AbortSignal) =>
     request<{url: string; title: string; text: string}>(base + "/instances/" + app.id + "/web/read", {

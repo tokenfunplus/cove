@@ -54,7 +54,7 @@
     const data = event.data;
     if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
-      hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined}), ...data.value});
+      hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});
       contextReceived = true; finishReady();
       document.documentElement.dataset.coveSurface = hostContext.surface;
       for (const listener of contextListeners) { try { listener(hostContext); } catch { /* One listener cannot block protocol responses. */ } }

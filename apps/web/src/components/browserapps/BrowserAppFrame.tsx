@@ -7,10 +7,13 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import {
   browserApps,
   resolveModelRole,
+  describeSpeechRoles,
   type BrowserApp,
+  type BrowserSpeechRole,
   type ActionResult,
   type Action,
 } from "@/api/browser-apps";
+import { getSpeechConfiguration } from "@/api/speech";
 import { getSettings } from "@/api/settings";
 import { request } from "@/api/client";
 import { startVerifiedAppTask } from "@/lib/inference/mini-app-task";
@@ -86,18 +89,40 @@ export function BrowserAppFrame({
       ),
     [],
   );
+  const lastSpeechOutputLevel = useRef(0);
+  function publishSpeechOutputLevel(speechOutputLevel: number) {
+    if (lastSpeechOutputLevel.current === speechOutputLevel) return;
+    lastSpeechOutputLevel.current = speechOutputLevel;
+    send({type: "host-context", value: {speechOutputLevel}});
+  }
   const hostTools = useBrowserAppHostTools(app, reload, surface,
-    (speechPlayback, speechError) => send({type: "host-context", value: {speechPlayback, ...(speechError && {speechError})}}),
+    (speechPlayback, speechError, speechVoice) => {
+      if (speechPlayback !== "playing") publishSpeechOutputLevel(0);
+      send({type: "host-context", value: {speechPlayback, ...(speechError && {speechError}), ...(speechVoice && {speechVoice})}});
+    },
     speechAutoplay => send({type: "host-context", value: {speechAutoplay}}),
     recording => send({type: "host-context", value: recording}),
+    publishSpeechOutputLevel,
   );
   const currentHostTools = useRef(hostTools);
   currentHostTools.current = hostTools;
   const [startup, setStartup] = useState<"loading" | "ready" | "failed">("loading");
+  const speechRoles = useRef<BrowserSpeechRole[]>([]);
+  const hasSpeechGrant = app.grants.includes("speech.speak");
   useEffect(() => {
-    if (startup === "ready" && surface !== "inline")
-      send({type: "host-context", value: {modelRoles: (app.modelRoles ?? []).map(role => role.id)}});
-  }, [app.modelRoles, send, startup, surface]);
+    if (startup !== "ready" || surface === "inline") return;
+    const roles = app.modelRoles ?? [];
+    speechRoles.current = [];
+    send({type: "host-context", value: {modelRoles: roles.map(role => role.id), speechRoles: []}});
+    if (!hasSpeechGrant || !roles.some(role => role.speechModelId)) return;
+    const controller = new AbortController();
+    void getSpeechConfiguration(controller.signal).then(config => {
+      if (controller.signal.aborted) return;
+      speechRoles.current = describeSpeechRoles(roles, config.models);
+      send({type: "host-context", value: {speechRoles: speechRoles.current}});
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [app.modelRoles, app.revision, hasSpeechGrant, send, startup, surface]);
   const [runtimeIssue, setRuntimeIssue] = useState("");
   const hostSurface = useRef(surface);
   hostSurface.current = surface;
@@ -164,13 +189,14 @@ export function BrowserAppFrame({
         type: "host-context",
         value: {
           methods,
+          ...(methods.includes("speech.read") && {speechOutputLevelAvailable: true, speechNarrationAvailable: true}),
           ...(methods.includes("speech.stop") ? {
             speechPlayback: currentHostTools.current.playback.current,
             speechError: currentHostTools.current.playbackError.current,
             speechAutoplay: !!currentHostTools.current.autoplay.current,
           } : {}),
           ...(methods.includes("speech.record") && currentHostTools.current.recordingContext()),
-          ...(hostSurface.current !== "inline" && {modelRoles: (latest.current.app.modelRoles ?? []).map(role => role.id)}),
+          ...(hostSurface.current !== "inline" && {modelRoles: (latest.current.app.modelRoles ?? []).map(role => role.id), speechRoles: speechRoles.current}),
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
           snapshot: inlineSnapshot(latest.current.snapshot),

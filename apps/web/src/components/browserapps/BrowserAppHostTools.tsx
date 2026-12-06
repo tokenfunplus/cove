@@ -7,7 +7,7 @@ import { recordMicrophone, type MicrophoneRecording } from "@/lib/microphone-rec
 import type { VoiceActivity } from "@/lib/voice-turn";
 import { readFileBase64 } from "@/lib/read-file-base64";
 import { useEffect, useRef, useState } from "react";
-import { browserApps, resolveModelRole, type BrowserApp } from "@/api/browser-apps";
+import { browserApps, resolveModelRole, type BrowserApp, type BrowserSpeechVoice } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { parseHostTool, prepareLocalVoice, readAppSpeech, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
@@ -35,9 +35,10 @@ export type RecordingContext = {speechRecording: SpeechRecording; speechInputLev
 
 export function useBrowserAppHostTools(
   app: BrowserApp, reload: number, surface: string,
-  onPlayback?: (state: SpeechPlayback, failure?: string) => void,
+  onPlayback?: (state: SpeechPlayback, failure?: string, voice?: BrowserSpeechVoice) => void,
   onAutoplay?: (enabled: boolean) => void,
   onRecording?: (state: RecordingContext) => void,
+  onSpeechOutputLevel?: (level: number) => void,
 ) {
   const owner = useRef(Symbol("App host tools"));
   const current = useRef(app); current.current = app;
@@ -66,11 +67,12 @@ export function useBrowserAppHostTools(
   const playback = useRef<SpeechPlayback>("idle");
   const playbackError = useRef<string | undefined>(undefined);
   const [showHostStop, setShowHostStop] = useState(false);
-  function setPlayback(state: SpeechPlayback, hostControls = false, failure?: string) {
+  function setPlayback(state: SpeechPlayback, hostControls = false, failure?: string, voice?: BrowserSpeechVoice) {
     playback.current = state;
     playbackError.current = failure;
     setShowHostStop((state === "preparing" || state === "playing") && hostControls);
-    onPlayback?.(state, failure);
+    if (voice) onPlayback?.(state, failure, voice);
+    else onPlayback?.(state, failure);
   }
   const [error, setError] = useState("");
 
@@ -517,16 +519,24 @@ export function useBrowserAppHostTools(
     setNotice("");
     if (request.method === "speech.read") {
       const hostControls = request.controls !== "app";
-      readAppSpeech(owner.current,
-        signal => request.autoplay
-          ? browserApps.readSpeech(app, request.text, request.rate, signal, request.role, true)
-          : browserApps.readSpeech(app, request.text, request.rate, signal, request.role),
-        () => { if (alive.current && version === epoch.current) setPlayback("playing", hostControls); },
+      const loadPassage = (text: string) => (signal: AbortSignal) => {
+        const args = [app, text, request.rate, signal, request.role] as const;
+        if (request.language || request.tone)
+          return browserApps.readSpeech(...args, request.autoplay, request.language, request.tone === "calm");
+        return request.autoplay ? browserApps.readSpeech(...args, true) : browserApps.readSpeech(...args);
+      };
+      readAppSpeech(owner.current, loadPassage(request.text),
+        voice => { if (alive.current && version === epoch.current) setPlayback("playing", hostControls, undefined, voice); },
         failure => {
           if (!alive.current || version !== epoch.current) return;
           setPlayback(failure ? "failed" : "idle", false, failure);
           if (failure && hostControls) setNotice(failure);
-        }, audio);
+        }, audio, request.visualize && onSpeechOutputLevel ? level => {
+          if (alive.current && version === epoch.current) onSpeechOutputLevel(level);
+        } : undefined, {
+          calm: request.tone === "calm",
+          continuation: (request.continuation ?? []).map(loadPassage),
+        });
       setPlayback("preparing", hostControls);
       return {accepted: true};
     }
@@ -589,7 +599,7 @@ export function useBrowserAppHostTools(
           </div>}
           {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
-          {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.role ? undefined : "ja"}>{dialog.text}</pre></>}
+          {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : dialog.language ? "Cove will read this on your Mac using a voice for the selected language." : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.language ?? (dialog.role ? undefined : "ja")}>{[dialog.text, ...(dialog.continuation ?? [])].join("\n\n")}</pre></>}
           {dialog?.method === "speech.setAutoplay" && <p className="my-3 text-sm">Allow {app.name} to play local speech automatically when you use this App copy. Cove remembers your choice. Turn off automatic reading in the App to revoke it.</p>}
           {error && <p role="alert" className="my-3 text-sm text-destructive">{error}</p>}
           {savingApproval?.request.method === "images.generatePixel" && <p role="status" className="mt-3 text-sm">Saving approval…</p>}

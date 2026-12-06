@@ -19,7 +19,10 @@ Image generation uses installed text-to-image models.
 ## Named roles
 
 A browser App copy can bind named roles to different language targets and managed
-speech models and voices. The App receives the role IDs. Cove owns the bindings,
+speech models and voices. The App receives role IDs. Live App context can
+also carry the configured speech model and voice labels and their supported
+languages. Managed playback reports the labels that actually produced the
+audio. Cove owns the bindings,
 applies the corresponding grant, resolves the role again at admission, and keeps
 the existing prompt and speech reviews. Each role can inherit the copy's default
 language target and the user's speech preferences. The no-role speech call retains

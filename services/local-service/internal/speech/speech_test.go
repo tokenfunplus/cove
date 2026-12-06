@@ -99,6 +99,32 @@ func TestSpeechRequiresInstalledModelAndOwnsTemporaryAudio(t *testing.T) {
 	if _, err = manager.Start(context.Background(), "owner", Request{Text: "Read an answer.", ModelID: JapaneseModelID}); err == nil || !strings.Contains(err.Error(), "supports the language") {
 		t.Fatalf("English text with a Japanese voice should report a language mismatch: %v", err)
 	}
+	settings := DefaultSettings()
+	settings.Mode = "manual"
+	settings.ModelID = "kitten-nano-en"
+	settings.EnglishModelID = "kokoro-en"
+	settings.ChineseModelID = "melo-zh-en"
+	if err = manager.SaveSettings(context.Background(), settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ language, modelID string }{
+		{"en", "kitten-nano-en"},
+		{"zh", "melo-zh-en"},
+		{"ja", JapaneseModelID},
+	} {
+		_, err = manager.Start(context.Background(), "owner", Request{
+			Text: "\u6771\u4eac", Language: test.language, RenderedText: true,
+		})
+		if !errors.As(err, &required) || required.Language != test.language || required.ModelID != test.modelID {
+			t.Fatalf("explicit language %q requested the wrong model: %v", test.language, err)
+		}
+	}
+	_, err = manager.Start(context.Background(), "owner", Request{
+		Text: "An English narration.", Language: "en", ModelID: "kokoro-en", RenderedText: true,
+	})
+	if !errors.As(err, &required) || required.ModelID != "kokoro-en" {
+		t.Fatalf("a role model must override the compatible manual default: %v", err)
+	}
 	id := strings.Repeat("a", 32)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
