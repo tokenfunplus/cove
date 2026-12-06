@@ -33,7 +33,7 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	runtime := appruntime.New(store, nil, nil, nil)
 	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach"}, Assistant: &appruntime.Assistant{Guide: "agent.md"}, Views: &appruntime.Views{Inline: "inline.html"}}
 	raw, _ := json.Marshal(manifest)
-	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>"), "agent.md": []byte("A local notebook."), "inline.html": []byte("<title>Saved notes</title>"), "other.html": []byte("<title>Undeclared entry</title>")})
+	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>"), "agent.md": []byte("A local notebook."), "inline.html": []byte("<title>Saved notes</title>"), "other.html": []byte("<title>Undeclared entry</title>"), "music/theme.mp3": []byte("test audio")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +140,16 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	resource := call("GET", "/browser-app-assets/"+app.ReleaseID+"/index.html", "", "")
 	if resource.Code != 200 || !strings.Contains(resource.Header().Get("Content-Security-Policy"), "sandbox allow-scripts;") || !strings.Contains(resource.Header().Get("Content-Security-Policy"), "connect-src 'none'") {
 		t.Fatal("app document missing isolation", resource.Code)
+	}
+	audioRequest := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47123/browser-app-assets/"+app.ReleaseID+"/music/theme.mp3", nil)
+	audioRequest.Header.Set("Origin", "null")
+	audioRequest.Header.Set("Range", "bytes=0-3")
+	audio := httptest.NewRecorder()
+	handler.ServeHTTP(audio, audioRequest)
+	if audio.Code != http.StatusPartialContent || audio.Header().Get("Content-Type") != "audio/mpeg" ||
+		audio.Header().Get("Content-Range") != "bytes 0-3/10" || audio.Header().Get("Access-Control-Allow-Origin") != "*" ||
+		audio.Body.String() != "test" {
+		t.Fatalf("packaged audio range failed: %d %v %q", audio.Code, audio.Header(), audio.Body.String())
 	}
 	container := call("GET", "/browser-app-container/"+app.ReleaseID+"/index.html", "", "")
 	if container.Code != 200 || !strings.Contains(container.Header().Get("Content-Security-Policy"), "frame-src http://127.0.0.1:47123/browser-app-assets/"+app.ReleaseID+"/") || strings.Contains(container.Header().Get("Content-Security-Policy"), "near.ai") {

@@ -17,6 +17,7 @@ Cove 0.1.0-beta.20 ships SDK 1.12. Mini Apps can record and transcribe speech lo
 | beta.18 | Managed reading (SDK 1.4), transcription, OCR and background removal (1.5), configured text and speech roles (1.6) and reviewed webpage reading (1.7). |
 | beta.19 | Local record thumbnails, two labeled saved image previews and their attachment limits (SDK 1.8). |
 | beta.20 | Local microphone recording and call turns, remembered automatic reading and pixel-model approvals, and model-specific pixel requests (SDK 1.12). |
+| beta.21 | On-device-only text generation, multilingual managed narration, and packaged MP3 audio. |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 
@@ -43,6 +44,12 @@ by import and packaging. Other hidden paths, traversal, duplicate paths and
 symlinks remain invalid. Migrations and your App resources must not use those
 metadata names. Uncaught errors are reported to the host as a category only;
 never embed credentials or private data into diagnostic messages.
+
+From beta.21, include MP3 audio in the package and use a relative URL with an
+HTML audio element. Start playback from a user control. Set
+`crossOrigin = "anonymous"` before setting the URL when using a Web Audio
+media element source. Audio counts toward the 32 MiB expanded package limit.
+Remote media URLs remain blocked.
 
 ## Build and deliver
 

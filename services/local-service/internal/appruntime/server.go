@@ -1,6 +1,7 @@
 package appruntime
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -173,7 +174,19 @@ func (host *Host) resource(w http.ResponseWriter, r *http.Request) {
 	csp := "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' " + resource + " " + origin + "/cove-sdk.js; style-src 'unsafe-inline' " + resource + "; img-src " + resource + " data:; font-src " + resource + "; media-src " + resource + "; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors " + origin
 	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+	ServeResourceContent(w, r, name, raw)
+}
+
+// ServeResourceContent serves packaged media with byte range support so that
+// browsers can open or seek audio inside the sandbox.
+func ServeResourceContent(w http.ResponseWriter, r *http.Request, name string, raw []byte) {
+	extension := path.Ext(name)
+	if strings.EqualFold(extension, ".mp3") {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(raw))
+		return
+	}
+	w.Header().Set("Content-Type", mime.TypeByExtension(extension))
 	_, _ = w.Write(raw)
 }
 

@@ -5,10 +5,8 @@ import (
 	"errors"
 	"html"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
-	"path"
 	"strings"
 	"time"
 
@@ -384,8 +382,7 @@ func (s *Server) browserResource(w http.ResponseWriter, r *http.Request) {
 	prefix := origin + "/browser-app-assets/" + release + "/"
 	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+prefix+" "+origin+"/cove-sdk.js; style-src 'unsafe-inline' "+prefix+"; img-src "+prefix+" data:; font-src "+prefix+"; media-src "+prefix+"; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors "+origin)
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
-	_, _ = w.Write(raw)
+	appruntime.ServeResourceContent(w, r, name, raw)
 }
 func (s *Server) browserContainer(w http.ResponseWriter, r *http.Request) {
 	if s.browserAppsRuntime == nil {

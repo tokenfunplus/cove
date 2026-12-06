@@ -158,7 +158,7 @@ func LoadDirectory(root string, excludedFiles ...os.FileInfo) (*Package, error) 
 			return errors.New("app package exceeds file or size limit")
 		}
 		switch strings.ToLower(path.Ext(name)) {
-		case ".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff", ".woff2", ".txt", ".md":
+		case ".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff", ".woff2", ".txt", ".md", ".mp3":
 		default:
 			return fmt.Errorf("unsupported app resource type %q", name)
 		}
@@ -217,7 +217,7 @@ func validatePackage(pkg *Package) (*Package, error) {
 			return nil, fmt.Errorf("%s loads remote code or styles; bundle dependencies locally instead of using a CDN", name)
 		}
 		switch strings.ToLower(path.Ext(name)) {
-		case ".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff", ".woff2", ".txt", ".md":
+		case ".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff", ".woff2", ".txt", ".md", ".mp3":
 		default:
 			return nil, fmt.Errorf("unsupported app resource type %q", name)
 		}
