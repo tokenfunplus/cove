@@ -21,6 +21,7 @@ import type { AppReferenceTarget } from "./AppWorkspaceContext";
 import { X } from "lucide-react";
 import { useBrowserAppHostTools } from "./BrowserAppHostTools";
 import { hostToolMethods, type HostToolMethod } from "@/lib/browser-app-host-tools";
+import { canRecordMicrophone } from "@/lib/microphone-recording";
 import { BrowserAppActions } from "@/lib/browser-app-actions";
 
 export function actionInputDefaults(
@@ -85,8 +86,10 @@ export function BrowserAppFrame({
       ),
     [],
   );
-  const hostTools = useBrowserAppHostTools(app, reload, surface, (speechPlayback, speechError) =>
-    send({type: "host-context", value: {speechPlayback, ...(speechError && {speechError})}}),
+  const hostTools = useBrowserAppHostTools(app, reload, surface,
+    (speechPlayback, speechError) => send({type: "host-context", value: {speechPlayback, ...(speechError && {speechError})}}),
+    speechAutoplay => send({type: "host-context", value: {speechAutoplay}}),
+    recording => send({type: "host-context", value: recording}),
   );
   const currentHostTools = useRef(hostTools);
   currentHostTools.current = hostTools;
@@ -149,7 +152,8 @@ export function BrowserAppFrame({
         methods.push(...hostToolMethods.filter(method => {
           if (method === "speech.speak") return deviceSpeech;
           if (method === "speech.read") return managedSpeech;
-          if (method === "speech.stop") return deviceSpeech || managedSpeech;
+          if (method === "speech.stop" || method === "speech.setAutoplay") return deviceSpeech || managedSpeech;
+          if (method === "speech.record" || method === "speech.stopRecording") return canRecordMicrophone();
           return true;
         }));
       }
@@ -162,7 +166,12 @@ export function BrowserAppFrame({
           ...(methods.includes("speech.stop") ? {
             speechPlayback: currentHostTools.current.playback.current,
             speechError: currentHostTools.current.playbackError.current,
+            speechAutoplay: !!currentHostTools.current.autoplay.current,
           } : {}),
+          ...(methods.includes("speech.record") && {
+            speechRecording: currentHostTools.current.recordingState.current,
+            speechInputLevel: currentHostTools.current.recordingLevel.current,
+          }),
           ...(hostSurface.current !== "inline" && {modelRoles: (latest.current.app.modelRoles ?? []).map(role => role.id)}),
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",

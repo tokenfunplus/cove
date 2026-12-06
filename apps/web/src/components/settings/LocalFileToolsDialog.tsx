@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TextLink } from "@/components/ui/text-link";
 import { localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
 import { readFileBase64 } from "@/lib/read-file-base64";
+import { canRecordMicrophone, recordMicrophone } from "@/lib/microphone-recording";
 import { LocalModelControl } from "./LocalModelControl";
 
 const languages = [
@@ -18,12 +19,9 @@ const languages = [
   { value: "zh", label: "Chinese" },
   { value: "ja", label: "Japanese" },
 ];
-// An MP4 container alone also permits Opus, which the macOS file decoder does not accept here.
-const microphoneFormat = "audio/mp4;codecs=mp4a.40.2";
 
 type Run = (file: { name: string; data: string }, signal: AbortSignal, language: string, model: string) => Promise<LocalProcessingResult>;
-type Recording = { recorder: MediaRecorder; stream: MediaStream; timer: number };
-const stopTracks = (stream: MediaStream) => stream.getTracks().forEach(track => track.stop());
+type Recording = {controller: AbortController; stop?: () => void};
 
 export function LocalFileToolsDialog({ tool, initialModel, onClose, onUseText, app }: {
   tool: LocalFileTool;
@@ -52,21 +50,15 @@ export function LocalFileToolsDialog({ tool, initialModel, onClose, onUseText, a
   const input = useRef<HTMLInputElement>(null);
   const active = useRef<AbortController | null>(null);
   const record = useRef<Recording | null>(null);
-  const lifetime = useRef(0);
   const ready = model?.state === "installed" && model.runtime_ready;
   const audio = tool === "transcription";
-  const canRecord = audio && Boolean(navigator.mediaDevices?.getUserMedia) &&
-    typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(microphoneFormat);
+  const canRecord = audio && canRecordMicrophone();
   const png = result?.png_base64 ? `data:image/png;base64,${result.png_base64}` : undefined;
 
   useEffect(() => () => {
-    lifetime.current++;
     active.current?.abort();
-    if (record.current) {
-      window.clearTimeout(record.current.timer);
-      stopTracks(record.current.stream);
-      record.current = null;
-    }
+    record.current?.controller.abort();
+    record.current = null;
   }, []);
 
   function choose(next: File | undefined) {
@@ -78,57 +70,35 @@ export function LocalFileToolsDialog({ tool, initialModel, onClose, onUseText, a
   }
 
   async function startRecording() {
-    const current = ++lifetime.current;
-    setError("");
+    const operation: Recording = {controller: new AbortController()};
+    record.current = operation;
+    choose(undefined);
     setRecording(true);
-    let stream: MediaStream | undefined;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (lifetime.current !== current) {
-        stopTracks(stream);
-        return;
-      }
-      const recorder = new MediaRecorder(stream, { mimeType: microphoneFormat, audioBitsPerSecond: 96_000 });
-      const parts: Blob[] = [];
-      const microphone = stream;
-      recorder.ondataavailable = event => { if (event.data.size) parts.push(event.data); };
-      recorder.onstop = () => {
-        if (record.current?.recorder === recorder) window.clearTimeout(record.current.timer);
-        stopTracks(microphone);
-        if (lifetime.current !== current) return;
-        record.current = null;
-        setRecording(false);
-        if (parts.length) choose(new File(parts, "recording.m4a", { type: "audio/mp4" }));
-      };
-      recorder.onerror = () => {
-        stopTracks(microphone);
-        if (lifetime.current !== current) return;
-        lifetime.current++;
-        if (record.current?.recorder === recorder) window.clearTimeout(record.current.timer);
-        record.current = null;
-        setRecording(false);
-        setError("The recording could not be completed.");
-      };
-      recorder.start(1000);
-      record.current = { recorder, stream, timer: window.setTimeout(() => {
-        if (recorder.state === "recording") recorder.stop();
-      }, 299_000) };
+      const capture = await recordMicrophone(operation.controller.signal);
+      operation.stop = capture.stop;
+      const file = await capture.file;
+      if (record.current !== operation) return;
+      if (file) choose(file);
+      else setError("No sound was recorded. Check the selected microphone and try again.");
     } catch {
-      if (stream) stopTracks(stream);
-      if (lifetime.current === current) {
-        setRecording(false);
+      if (record.current === operation)
         setError("Microphone access is unavailable. Check browser permissions or choose a recording.");
+    } finally {
+      if (record.current === operation) {
+        record.current = null;
+        setRecording(false);
       }
     }
   }
 
   function stopRecording() {
-    if (record.current?.recorder.state === "recording") {
-      record.current.recorder.stop();
-      return;
+    if (record.current?.stop) record.current.stop();
+    else if (record.current) {
+      record.current.controller.abort();
+      record.current = null;
+      setRecording(false);
     }
-    lifetime.current++;
-    setRecording(false);
   }
 
   async function run() {

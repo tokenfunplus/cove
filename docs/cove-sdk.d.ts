@@ -9,6 +9,10 @@ interface CoveContext {
   modelRoles?: readonly string[];
   speechPlayback?: "idle" | "preparing" | "playing" | "failed";
   speechError?: string;
+  speechAutoplay?: boolean;
+  speechRecording?: "idle" | "opening" | "recording" | "transcribing";
+  /** Quantized microphone level from 0 to 5. */
+  speechInputLevel?: number;
   snapshot?: { text?: string; items?: CoveActionItem[] };
 }
 interface CoveSDK {
@@ -34,14 +38,25 @@ interface CoveSDK {
   images: {
     recognize(options: {prompt: string}): Promise<{text: string} | null>;
     generate(options: {prompt: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;
+    /** Remembers the local pixel model the user selects for this installed App copy. */
+    generatePixel(options: {prompt: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;
+    clearPixelModel(): Promise<{cleared: boolean}>;
     extractText(): Promise<{text: string} | null>;
     removeBackground(): Promise<{mimeType: "image/png"; dataUrl: string} | null>;
   };
   speech: {
-    /** Uses a local device voice after host review; resolves when started. */
-    speak(options: {text: string; language: string; rate?: number; controls?: "app"}): Promise<{started: boolean}>;
-    /** Uses the configured role voice or Supertonic 3 Japanese when omitted. Resolves after approval, before synthesis finishes. */
-    read(options: {text: string; role?: string; rate?: number; controls?: "app"}): Promise<{accepted: boolean}>;
+    /** Uses a local device voice; resolves when started. Autoplay requires the host's current view approval. */
+    speak(options: {text: string; language: string; rate?: number; controls?: "app"; autoplay?: boolean}): Promise<{started: boolean}>;
+    /** Uses the configured role voice or Supertonic 3 Japanese when omitted. Resolves before synthesis finishes. */
+    read(options: {text: string; role?: string; rate?: number; controls?: "app"; autoplay?: boolean}): Promise<{accepted: boolean}>;
+    /** Enables or revokes reviewed automatic reading for this installed App copy. */
+    setAutoplay(options: {enabled: boolean}): Promise<{enabled: boolean}>;
+    /** Records in the host and resolves with local transcription after stopRecording. */
+    record(options?: {language?: "" | "en" | "zh" | "ja"}): Promise<{
+      text: string;
+      reason?: "no_signal" | "no_transcript" | "model_required" | "microphone_unavailable";
+    }>;
+    stopRecording(): Promise<{stopped: boolean}>;
     stop(): Promise<{stopped: boolean}>;
     transcribe(): Promise<{text: string} | null>;
   };

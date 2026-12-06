@@ -9,6 +9,28 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
 )
 
+func (s *Server) browserSpeechAutoplay(w http.ResponseWriter, r *http.Request) {
+	if s.browserAppsRuntime == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var input struct {
+		Generation uint64 `json:"generation"`
+		Revision   uint64 `json:"revision"`
+		Enabled    *bool  `json:"enabled"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	if !appInput(w, r, &input) {
+		return
+	}
+	if input.Enabled == nil {
+		writeError(w, 400, "validation", "Choose whether to enable automatic reading.")
+		return
+	}
+	err := s.browserAppsRuntime.SetSpeechAutoplay(r.Context(), r.PathValue("copy"), input.Generation, input.Revision, *input.Enabled)
+	browserReply(w, map[string]bool{"enabled": *input.Enabled}, err)
+}
+
 // Only the trusted host can request WAV data after the user approves reading.
 func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -28,14 +50,19 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		Text       string  `json:"text"`
 		Role       string  `json:"role,omitempty"`
 		Rate       float64 `json:"rate"`
+		Autoplay   bool    `json:"autoplay,omitempty"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	if !appInput(w, r, &input) {
 		return
 	}
 	ctx, copyID := r.Context(), r.PathValue("copy")
+	method := "speech.read"
+	if input.Autoplay {
+		method = "speech.autoplay"
+	}
 	rt.Store.Changes.Lock()
-	app, err := rt.ReviewedHostApp(copyID, input.Generation, input.Revision, "speech.read")
+	app, err := rt.ReviewedHostApp(copyID, input.Generation, input.Revision, method)
 	if err != nil {
 		rt.Store.Changes.Unlock()
 		browserReply(w, nil, err)
@@ -62,7 +89,7 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		writeSpeechError(w, err)
 		return
 	}
-	if err = rt.CheckHostReview(copyID, input.Generation, input.Revision, "speech.read"); err != nil {
+	if err = rt.CheckHostReview(copyID, input.Generation, input.Revision, method); err != nil {
 		browserReply(w, nil, err)
 		return
 	}

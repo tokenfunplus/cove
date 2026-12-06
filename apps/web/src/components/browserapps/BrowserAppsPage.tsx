@@ -46,6 +46,7 @@ const capabilityLabels: Record<string, string> = {
   "images.recognize": "Receive a local model’s answer about a PNG I choose",
   "images.generate": "Request a local image and use the PNG I approve",
   "speech.transcribe": "Receive text from a recording I review",
+  "speech.record": "Record microphone audio and transcribe it on this Mac",
   "images.extractText": "Receive text I approve from an image or PDF",
   "images.removeBackground": "Receive a transparent PNG I approve",
   "files.save": "Offer text files for me to download",

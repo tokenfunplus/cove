@@ -76,6 +76,25 @@ test("SDK cancels pending host tools on pagehide and reannounces the document af
  assert.equal(f.sent.filter(message => message.type === "request").length, 1);
 });
 
+test("SDK requests automatic speech only from a host that offers view approval", async () => {
+ const f = await fixture();
+ const options = {text: "A new reply", language: "en-US", autoplay: true};
+ await assert.rejects(f.cove.speech.setAutoplay({enabled: true}), /automatic reading/);
+ await assert.rejects(f.cove.speech.speak(options), /automatic reading/);
+ await f.emit({type: "host-context", value: {methods: ["speech.setAutoplay", "speech.speak"], speechAutoplay: false}});
+ const enable = f.cove.speech.setAutoplay({enabled: true});
+ assert.equal(f.sent.at(-1).method, "speech.setAutoplay");
+ assert.equal(f.sent.at(-1).documentId, f.sent[0].documentId);
+ await f.emit({type: "host-context", value: {speechAutoplay: true}});
+ await f.emit({type: "response", id: "request", value: {enabled: true}});
+ assert.equal((await enable).enabled, true);
+ assert.equal(f.cove.ui.getContext().speechAutoplay, true);
+ const pending = f.cove.speech.speak(options);
+ assert.equal(f.sent.at(-1).params.autoplay, true);
+ f.listeners.get("pagehide")();
+ await assert.rejects(pending, /cancelled/);
+});
+
 test("image methods require a foreground image host and bind results to the App document", async () => {
  const f = await fixture();
  const methods = ["images.recognize", "images.generate"];

@@ -54,7 +54,7 @@ func (server *Server) browserProcessing(writer http.ResponseWriter, request *htt
 	var model string
 	var limit int64 = 6 << 20
 	switch method {
-	case "speech.transcribe":
+	case "speech.transcribe", "speech.record":
 		model, limit = localmodels.WhisperSmallID, 22<<20
 	case "images.extractText":
 		model = localmodels.OCRModelID
@@ -77,7 +77,7 @@ func (server *Server) browserProcessing(writer http.ResponseWriter, request *htt
 	}
 	if input.Model != "" && input.Model != model {
 		entry, err := localmodels.Lookup(input.Model)
-		if method != "speech.transcribe" || err != nil || entry.Role != "transcription" {
+		if (method != "speech.transcribe" && method != "speech.record") || err != nil || entry.Role != "transcription" {
 			writeError(writer, http.StatusBadRequest, "validation", "Choose a model for this local tool.")
 			return
 		}

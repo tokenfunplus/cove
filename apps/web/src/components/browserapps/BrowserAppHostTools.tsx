@@ -1,7 +1,10 @@
 import { FilePicker } from "@/components/ui/file-input";
-import { BrowserAppImageReview } from "./BrowserAppImageReview";
+import { BrowserAppImageReview, isReadyPixelModel, type GeneratedImage } from "./BrowserAppImageReview";
 import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
 import { browserFileTools, isBrowserFileTool } from "@/lib/local-file-tools";
+import { getLocalModels } from "@/api/local-models";
+import { recordMicrophone, type MicrophoneRecording } from "@/lib/microphone-recording";
+import { readFileBase64 } from "@/lib/read-file-base64";
 import { useEffect, useRef, useState } from "react";
 import { browserApps, resolveModelRole, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
@@ -18,17 +21,34 @@ type Pending = {
   busy?: boolean;
   controller?: AbortController;
 };
+type SpeechRequest = Extract<HostToolRequest, {method: "speech.read" | "speech.speak"}>;
 let dialogOwner: symbol | undefined;
+let recordingOwner: symbol | undefined;
 
 export type SpeechPlayback = "idle" | "preparing" | "playing" | "failed";
+export type SpeechRecording = "idle" | "opening" | "recording" | "transcribing";
 
-export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface: string, onPlayback?: (state: SpeechPlayback, failure?: string) => void) {
+export function useBrowserAppHostTools(
+  app: BrowserApp, reload: number, surface: string,
+  onPlayback?: (state: SpeechPlayback, failure?: string) => void,
+  onAutoplay?: (enabled: boolean) => void,
+  onRecording?: (state: {speechRecording: SpeechRecording; speechInputLevel: number}) => void,
+) {
   const owner = useRef(Symbol("App host tools"));
   const current = useRef(app); current.current = app;
   const pending = useRef<Pending | undefined>(undefined);
   const alive = useRef(false);
   const pageHidden = useRef(false);
   const epoch = useRef(0);
+  const autoplay = useRef<{audio?: AudioContext} | undefined>(undefined);
+  const savedAutoplay = useRef(app.speechAutoplay === true);
+  const autoplayRevision = useRef(0);
+  const automaticRequest = useRef<AbortController | undefined>(undefined);
+  const pixelGeneration = useRef<AbortController | undefined>(undefined);
+  const pixelModel = useRef(app.pixelModelId ?? "");
+  const recording = useRef<{controller: AbortController; stop?: () => void} | undefined>(undefined);
+  const recordingState = useRef<SpeechRecording>("idle");
+  const recordingLevel = useRef(0);
   const lastToast = useRef(-Infinity);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [readingPage, setReadingPage] = useState(false);
@@ -62,10 +82,41 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     setReadingPage(false); setDialog(undefined); setNotice(""); setError("");
     if (playback.current !== "idle") setPlayback("idle");
   }
+  function setRecording(state: SpeechRecording) {
+    recordingState.current = state;
+    if (state !== "recording") recordingLevel.current = 0;
+    onRecording?.({speechRecording: state, speechInputLevel: recordingLevel.current});
+  }
+  function restoreAutoplay(audio?: AudioContext) {
+    if (!alive.current || surface === "inline" || !savedAutoplay.current) return;
+    if (autoplay.current) {
+      autoplay.current.audio ??= audio;
+    } else {
+      autoplay.current = {audio};
+      onAutoplay?.(true);
+    }
+  }
   function start() {
     if (pageHidden.current) return;
     alive.current = true; epoch.current++;
     clearView();
+    restoreAutoplay();
+  }
+  function stopSpeech() {
+    const request = automaticRequest.current;
+    automaticRequest.current = undefined;
+    request?.abort();
+    stopAppSpeech(owner.current);
+  }
+  function revokeAutoplay() {
+    autoplayRevision.current++;
+    const approved = autoplay.current;
+    autoplay.current = undefined;
+    if (approved) {
+      stopSpeech();
+      if (approved.audio) void approved.audio.close().catch(() => {});
+      onAutoplay?.(false);
+    }
   }
   function stop() {
     alive.current = false; epoch.current++;
@@ -78,14 +129,33 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       item.reject(new Error("App closed; the host request was cancelled."));
     }
     if (dialogOwner === owner.current) dialogOwner = undefined;
-    stopAppSpeech(owner.current);
+    pixelGeneration.current?.abort();
+    pixelGeneration.current = undefined;
+    revokeAutoplay();
+    stopSpeech();
+    cancelRecording();
     clearTimeout(noticeTimer.current);
+  }
+  function cancelRecording() {
+    if (!recording.current) return;
+    recording.current.controller.abort();
+    recording.current = undefined;
+    if (recordingOwner === owner.current) recordingOwner = undefined;
+    setRecording("idle");
   }
   function resetDocument() {
     if (!alive.current) return;
     stop();
     start();
   }
+  useEffect(() => {
+    savedAutoplay.current = app.speechAutoplay === true;
+    if (savedAutoplay.current) restoreAutoplay();
+    else revokeAutoplay();
+  }, [app.id, app.speechAutoplay]);
+  useEffect(() => {
+    pixelModel.current = app.pixelModelId ?? "";
+  }, [app.id, app.pixelModelId]);
   useEffect(() => {
     start();
     const hide = () => {
@@ -97,22 +167,28 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       pageHidden.current = false;
       if (event.persisted && !alive.current) start();
     };
+    const visibility = () => {
+      if (document.visibilityState === "hidden") cancelRecording();
+    };
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       stop(); window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
+      document.removeEventListener("visibilitychange", visibility);
     };
   }, [app.id, app.generation, app.revision, reload, surface]);
 
-  async function authorize(method: HostToolMethod) {
+  async function authorize(method: HostToolMethod | "speech.autoplay") {
     const version = epoch.current;
     const frozen = current.current;
-    const capability = method === "speech.stop" || method === "speech.read" ? "speech.speak" : method;
+    const capability = method === "speech.stop" || method === "speech.read" || method === "speech.setAutoplay" || method === "speech.autoplay" ? "speech.speak" :
+      method === "images.generatePixel" ? "images.generate" : method;
     if (!method.startsWith("ui.") && !frozen.grants.includes(capability))
       throw new Error(`Allow ${capability} in App settings first.`);
     await browserApps.rpc(frozen, method);
-    if (!alive.current || version !== epoch.current || frozen.generation !== current.current.generation)
+    if (!alive.current || version !== epoch.current || frozen.generation !== current.current.generation || frozen.revision !== current.current.revision)
       throw new Error("App changed before the host request completed.");
   }
   async function handle(method: HostToolMethod, params: unknown, onImageReviewChange?: (open: boolean) => void) {
@@ -120,18 +196,58 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
     const request = parseHostTool(method, params);
     const version = epoch.current;
     if (!alive.current) throw new Error("App closed.");
+    if (request.method === "images.clearPixelModel") {
+      await authorize("images.generatePixel");
+      await browserApps.setPixelModel(current.current, "");
+      pixelModel.current = "";
+      pixelGeneration.current?.abort();
+      if (pending.current?.request.method === "images.generatePixel") cancel();
+      return {cleared: true};
+    }
+    if (request.method === "speech.setAutoplay" && !request.enabled) {
+      const wasEnabled = savedAutoplay.current;
+      savedAutoplay.current = false;
+      revokeAutoplay();
+      if (pending.current?.request.method === "speech.setAutoplay") cancel();
+      try {
+        return await browserApps.setSpeechAutoplay(current.current, false);
+      } catch (error) {
+        if (alive.current && epoch.current === version) {
+          savedAutoplay.current = wasEnabled;
+          restoreAutoplay();
+        }
+        throw error;
+      }
+    }
+    if (request.method === "speech.record") return startRecording(request.language);
+    if (request.method === "speech.stopRecording") {
+      recording.current?.stop?.();
+      return {stopped: true};
+    }
     if (request.method === "speech.stop") {
       // Stop this frame's speech before yielding to the authorization request.
       if (pending.current?.request.method === "speech.read") settle({accepted: false});
       else if (pending.current?.request.method === "speech.speak" && pending.current.controller)
         settle(undefined, new Error("Device speech was stopped before it started."));
-      stopAppSpeech(owner.current);
+      stopSpeech();
       await authorize(method);
       return {stopped: true};
     }
     const frozen = current.current;
     if (request.method === "speech.read") resolveModelRole(frozen, request.role);
+    if ((request.method === "speech.read" || request.method === "speech.speak") && request.autoplay)
+      return startAutomaticReading(request, frozen);
+    const permissionVersion = autoplayRevision.current;
     await authorize(method);
+    if (request.method === "images.generatePixel" && pixelModel.current) {
+      const result = await generateApprovedPixel(frozen, request.prompt);
+      if (result) return result;
+      if (!alive.current || epoch.current !== version) throw new Error("App closed.");
+    }
+    if (request.method === "speech.setAutoplay") {
+      if (permissionVersion !== autoplayRevision.current) return {enabled: false};
+      if (autoplay.current) return {enabled: true};
+    }
     if (request.method === "ui.toast") {
       if (performance.now() - lastToast.current < 2000) throw new Error("Wait before showing another App notice.");
       lastToast.current = performance.now(); clearTimeout(noticeTimer.current);
@@ -150,6 +266,31 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       setError(""); setDialog(request);
     });
   }
+  async function generateApprovedPixel(app: BrowserApp, prompt: string): Promise<GeneratedImage | undefined> {
+    if (dialogOwner || pixelGeneration.current) throw new Error("Another App request is in progress.");
+    const controller = new AbortController();
+    const {signal} = controller;
+    pixelGeneration.current = controller;
+    try {
+      const model = pixelModel.current;
+      const installed = await getLocalModels(signal);
+      signal.throwIfAborted();
+      if (!installed.some(entry => entry.id === model && isReadyPixelModel(entry))) return;
+      const {png_base64, size} = await browserApps.generatePixel(app, prompt, signal);
+      signal.throwIfAborted();
+      return {mimeType:"image/png", dataUrl:"data:image/png;base64," + png_base64, width:size, height:size};
+    } finally {
+      if (pixelGeneration.current === controller) pixelGeneration.current = undefined;
+    }
+  }
+  async function rememberPixelModel(model: string, result: GeneratedImage, signal: AbortSignal) {
+    const item = pending.current;
+    if (!item || item.request.method !== "images.generatePixel") throw new Error("App request changed.");
+    const saved = await browserApps.setPixelModel(item.app, model, signal);
+    if (signal.aborted || pending.current !== item) return;
+    pixelModel.current = saved.model;
+    settle(result);
+  }
   async function act(action: (request: HostToolRequest, item: Pending) => Promise<unknown> | unknown) {
     const item = pending.current;
     if (!item || item.busy) return;
@@ -162,7 +303,8 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
       if (pending.current !== item) return;
       // Managed speech performs its final check when admitting the WAV request.
       // Creating the audio context here retains the Start reading click.
-      if (item.request.method !== "speech.read") await authorize(item.request.method);
+      if (item.request.method !== "speech.read" && item.request.method !== "speech.setAutoplay")
+        await authorize(item.request.method);
       if (pending.current !== item) return;
       const value = await action(item.request, item);
       if (pending.current !== item) return;
@@ -179,26 +321,136 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
   }
   function cancel() {
     pending.current?.controller?.abort();
-    settle(dialog?.method === "ui.confirm" ? {confirmed: false} : (dialog?.method === "web.readPage" || dialog?.method === "files.open" || dialog?.method.startsWith("images.") || dialog?.method === "speech.transcribe") ? null : dialog?.method === "files.save" ? {downloaded: false} : dialog?.method === "speech.read" ? {accepted: false} : {started: false});
+    const method = pending.current?.request.method;
+    settle(method === "speech.setAutoplay" ? {enabled: false} : method === "ui.confirm" ? {confirmed: false} : (method === "web.readPage" || method === "files.open" || method?.startsWith("images.") || method === "speech.transcribe") ? null : method === "files.save" ? {downloaded: false} : method === "speech.read" ? {accepted: false} : {started: false});
+  }
+  async function approveAutoplay(_request: HostToolRequest, item: Pending) {
+    const audio = typeof AudioContext === "function" ? new AudioContext() : undefined;
+    if (audio) void audio.resume().catch(() => {});
+    try {
+      const updated = await browserApps.setSpeechAutoplay(item.app, true);
+      if (pending.current === item) {
+        savedAutoplay.current = updated.enabled;
+        restoreAutoplay(audio);
+      }
+      return updated;
+    } finally {
+      if (audio && autoplay.current?.audio !== audio) void audio.close().catch(() => {});
+    }
+  }
+  async function startAutomaticReading(request: SpeechRequest, app: BrowserApp) {
+    const approved = autoplay.current;
+    if (!approved) throw new Error("Enable automatic reading in Cove first.");
+    if (document.visibilityState !== "visible") throw new Error("Open the App tab to play speech.");
+    if (dialogOwner || automaticRequest.current) throw new Error("Another App request is in progress.");
+    const controller = new AbortController();
+    automaticRequest.current = controller;
+    const active = () => automaticRequest.current === controller && autoplay.current === approved && !controller.signal.aborted;
+    try {
+      if (request.method === "speech.speak") await prepareLocalVoice(request.language, controller.signal);
+      if (!active()) throw new Error("Automatic reading stopped.");
+      try {
+        await authorize("speech.autoplay");
+      } catch (error) {
+        if (active()) {
+          savedAutoplay.current = false;
+          revokeAutoplay();
+        }
+        throw error;
+      }
+      if (!active() || document.visibilityState !== "visible") throw new Error("Automatic reading stopped.");
+      if (dialogOwner) throw new Error("Another App request is awaiting review.");
+      if (request.method === "speech.read") approved.audio ??= new AudioContext();
+      return await playSpeech(request, app, active, controller.signal, approved.audio);
+    } finally {
+      if (automaticRequest.current === controller) automaticRequest.current = undefined;
+    }
+  }
+  async function startRecording(language: string) {
+    if (document.visibilityState !== "visible" || navigator.userActivation?.isActive === false)
+      throw new Error("Click the App microphone button to start recording.");
+    if (dialogOwner || recordingOwner) throw new Error("Another App request is in progress.");
+    const operation = {controller: new AbortController(), stop: undefined as (() => void) | undefined};
+    const {signal} = operation.controller;
+    const app = current.current;
+    recording.current = operation;
+    recordingOwner = owner.current;
+    stopSpeech();
+    setRecording("opening");
+    try {
+      await authorize("speech.record");
+      const available = (await getLocalModels(signal)).filter(model =>
+        model.role === "transcription" && model.state === "installed" && model.runtime_ready);
+      const model = available.find(model => model.id === "sensevoice") ??
+        available.find(model => model.id === "whisper-small-int8") ?? available[0];
+      if (!model) return {text: "", reason: "model_required"};
+      let capture: MicrophoneRecording;
+      try {
+        capture = await recordMicrophone(signal, level => {
+          if (recording.current !== operation || recordingState.current !== "recording") return;
+          recordingLevel.current = level;
+          onRecording?.({speechRecording: "recording", speechInputLevel: level});
+        });
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof DOMException && ["NotAllowedError", "NotFoundError", "NotReadableError"].includes(error.name))
+          return {text: "", reason: "microphone_unavailable"};
+        throw error;
+      }
+      signal.throwIfAborted();
+      operation.stop = capture.stop;
+      setRecording("recording");
+      const file = await capture.file;
+      signal.throwIfAborted();
+      if (!file) return {text: "", reason: "no_signal"};
+      operation.stop = undefined;
+      setRecording("transcribing");
+      const data = await readFileBase64(file, signal);
+      const attachment = {name: file.name, data};
+      let result = await browserApps.processLocalFile(app, "speech.record", attachment, language, signal, model.id);
+      if (!result.text?.trim()) {
+        const alternate = available.find(entry => entry.id !== model.id);
+        if (alternate) result = await browserApps.processLocalFile(app, "speech.record", attachment, language, signal, alternate.id);
+      }
+      signal.throwIfAborted();
+      const text = result.text?.trim() ?? "";
+      return text ? {text} : {text: "", reason: "no_transcript"};
+    } finally {
+      if (recording.current === operation) cancelRecording();
+    }
   }
   async function startReading(request: HostToolRequest, item: Pending) {
+    if (request.method !== "speech.read" && request.method !== "speech.speak") throw new Error("Speech request changed.");
+    try {
+      return await playSpeech(request, item.app, () => pending.current === item, item.controller?.signal);
+    } catch (failure) {
+      if (request.method !== "speech.speak") throw failure;
+      if (pending.current === item) {
+        const error = failure instanceof Error ? failure : new Error("Device speech could not start.");
+        settle(undefined, error);
+        if (request.controls !== "app") setNotice(error.message);
+      }
+    }
+  }
+  async function playSpeech(request: SpeechRequest, app: BrowserApp, active: () => boolean, signal?: AbortSignal, audio?: AudioContext) {
     const version = epoch.current;
     clearTimeout(noticeTimer.current);
     setNotice("");
     if (request.method === "speech.read") {
       const hostControls = request.controls !== "app";
       readAppSpeech(owner.current,
-        signal => browserApps.readSpeech(item.app, request.text, request.rate, signal, request.role),
+        signal => request.autoplay
+          ? browserApps.readSpeech(app, request.text, request.rate, signal, request.role, true)
+          : browserApps.readSpeech(app, request.text, request.rate, signal, request.role),
         () => { if (alive.current && version === epoch.current) setPlayback("playing", hostControls); },
         failure => {
           if (!alive.current || version !== epoch.current) return;
           setPlayback(failure ? "failed" : "idle", false, failure);
           if (failure && hostControls) setNotice(failure);
-        });
+        }, audio);
       setPlayback("preparing", hostControls);
       return {accepted: true};
     }
-    if (request.method !== "speech.speak") throw new Error("Speech request changed.");
     let finished = false;
     try {
       await speakAppText(owner.current, request, failure => {
@@ -206,21 +458,16 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
         if (!alive.current || version !== epoch.current) return;
         setPlayback(failure ? "failed" : "idle");
         if (failure && request.controls !== "app") setNotice(failure);
-      }, item.controller?.signal);
+      }, signal);
     } catch (failure) {
-      if (pending.current === item) {
-        const error = failure instanceof Error ? failure : new Error("Device speech could not start.");
-        // A second request can fail while the current utterance continues playing.
-        if (playback.current !== "playing") setPlayback("failed");
-        settle(undefined, error);
-        if (request.controls !== "app") setNotice(error.message);
-      }
-      return;
+      // A second request can fail while the current utterance continues playing.
+      if (active() && playback.current !== "playing") setPlayback("failed");
+      throw failure;
     }
-    if (pending.current === item && !finished) setPlayback("playing", request.controls !== "app");
+    if (active() && !finished) setPlayback("playing", request.controls !== "app");
     return {started: true};
   }
-  const title = dialog?.method === "web.readPage" ? "Read a public webpage" : dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
+  const title = dialog?.method === "images.generatePixel" ? "Remember a pixel model?" : dialog?.method === "speech.setAutoplay" ? "Allow automatic reading?" : dialog?.method === "web.readPage" ? "Read a public webpage" : dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
   const fileMethod = dialog && isBrowserFileTool(dialog.method) ? dialog.method : undefined;
   const view = <>
     {notice && <div role="status" className="rounded-lg border border-border bg-muted p-3 text-sm"><strong>{app.name}</strong><p className="whitespace-pre-wrap">{notice}</p></div>}
@@ -248,8 +495,8 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
         <DialogContent className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6">
           <p className="mb-2 text-sm text-muted-foreground">Cove · Request from {app.name}</p>
           <DialogTitle>{title}</DialogTitle>
-          {(dialog?.method === "images.generate" || dialog?.method === "images.recognize") &&
-            <BrowserAppImageReview app={app} request={dialog} onShare={value => void act(() => value)} onCancel={cancel} />}
+          {(dialog?.method === "images.generate" || dialog?.method === "images.recognize" || dialog?.method === "images.generatePixel") &&
+            <BrowserAppImageReview app={app} request={dialog} onShare={value => void act(() => value)} onRemember={rememberPixelModel} onCancel={cancel} />}
           {dialog?.method === "web.readPage" && <>
             <p className="my-3 text-sm">Cove will request this URL and share the page title, final URL and readable text with {app.name}.</p>
             <p dir="ltr" className="max-h-32 overflow-auto break-all rounded-lg bg-muted p-3 text-sm">{dialog.url}</p>
@@ -264,6 +511,7 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
           {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
           {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.role ? undefined : "ja"}>{dialog.text}</pre></>}
+          {dialog?.method === "speech.setAutoplay" && <p className="my-3 text-sm">Allow {app.name} to play local speech automatically when you use this App copy. Cove remembers your choice. Turn off automatic reading in the App to revoke it.</p>}
           {error && <p role="alert" className="my-3 text-sm text-destructive">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
             <Button autoFocus variant="ghost" onClick={cancel}>Cancel</Button>
@@ -282,10 +530,11 @@ export function useBrowserAppHostTools(app: BrowserApp, reload: number, surface:
               return {downloaded: true};
             })}>Download file</Button>}
             {(dialog?.method === "speech.speak" || dialog?.method === "speech.read") && <Button onClick={() => void act(startReading)}>Start reading</Button>}
+            {dialog?.method === "speech.setAutoplay" && <Button onClick={() => void act(approveAutoplay)}>Allow automatic reading</Button>}
           </div>
         </DialogContent>
       </div>
     </Dialog>
   </>;
-  return {handle, resetDocument, playback, playbackError, view};
+  return {handle, resetDocument, playback, playbackError, autoplay, recordingState, recordingLevel, view};
 }

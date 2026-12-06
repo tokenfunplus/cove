@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 
@@ -51,6 +52,8 @@ type BrowserInstance struct {
 	Enabled           bool               `json:"enabled"`
 	Grants            []string           `json:"grants"`
 	CloudEnabled      bool               `json:"cloudEnabled"`
+	SpeechAutoplay    bool               `json:"speechAutoplay,omitempty"`
+	PixelModelID      string             `json:"pixelModelId,omitempty"`
 	ProviderID        string             `json:"providerId,omitempty"`
 	ModelID           string             `json:"modelId,omitempty"`
 }
@@ -313,6 +316,12 @@ func (store *BrowserApps) Configure(row BrowserInstance, revision uint64) (Brows
 	row.PendingUpgrade = old.PendingUpgrade
 	row.Generation = old.Generation
 	row.Revision = old.Revision + 1
+	row.SpeechAutoplay = old.SpeechAutoplay && row.Enabled && slices.Contains(row.Grants, "speech.speak")
+	if !row.Enabled || !slices.Contains(row.Grants, "images.generate") {
+		row.PixelModelID = ""
+	} else {
+		row.PixelModelID = old.PixelModelID
+	}
 	row = cloneBrowserInstance(row)
 	store.index.Instances[row.ID] = row
 	if err := store.saveLocked(); err != nil {
@@ -320,6 +329,44 @@ func (store *BrowserApps) Configure(row BrowserInstance, revision uint64) (Brows
 		return row, err
 	}
 	return cloneBrowserInstance(row), nil
+}
+func (store *BrowserApps) SetSpeechAutoplay(id string, enabled bool) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	row, ok := store.index.Instances[id]
+	if !ok {
+		return ErrBrowserAppMissing
+	}
+	if row.SpeechAutoplay == enabled {
+		return nil
+	}
+	old := row
+	row.SpeechAutoplay = enabled
+	store.index.Instances[id] = row
+	if err := store.saveLocked(); err != nil {
+		store.index.Instances[id] = old
+		return err
+	}
+	return nil
+}
+func (store *BrowserApps) SetPixelModel(id, model string) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	row, ok := store.index.Instances[id]
+	if !ok {
+		return ErrBrowserAppMissing
+	}
+	if row.PixelModelID == model {
+		return nil
+	}
+	old := row
+	row.PixelModelID = model
+	store.index.Instances[id] = row
+	if err := store.saveLocked(); err != nil {
+		store.index.Instances[id] = old
+		return err
+	}
+	return nil
 }
 func (store *BrowserApps) databaseLocked(id string) (*AppDatabase, error) {
 	row, ok := store.index.Instances[id]
@@ -436,6 +483,10 @@ func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, gra
 	row.Generation++
 	row.Revision++
 	row.Grants = append([]string{}, grants...)
+	row.SpeechAutoplay = row.SpeechAutoplay && slices.Contains(row.Grants, "speech.speak")
+	if !slices.Contains(row.Grants, "images.generate") {
+		row.PixelModelID = ""
+	}
 	store.index.Instances[id] = row
 	if err = store.saveLocked(); err != nil {
 		store.index.Instances[id] = old
@@ -486,6 +537,8 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string) (Browse
 	row.Generation++
 	row.Revision++
 	row.CloudEnabled = false
+	row.SpeechAutoplay = false
+	row.PixelModelID = ""
 	row.Grants = []string{}
 	if err = store.finishReplacementLocked(row); err != nil {
 		return old, err
@@ -614,6 +667,8 @@ func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, raw []b
 	row.Revision++
 	row.Grants = []string{}
 	row.CloudEnabled = false
+	row.SpeechAutoplay = false
+	row.PixelModelID = ""
 	if err = store.finishReplacementLocked(row); err != nil {
 		return old, err
 	}

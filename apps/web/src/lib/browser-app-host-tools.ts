@@ -1,18 +1,22 @@
 import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
 
 // Host-only validation and playback. App windows do not receive audio objects.
-export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "images.recognize", "images.generate", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
+export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "speech.setAutoplay", "speech.record", "speech.stopRecording", "images.recognize", "images.generate", "images.generatePixel", "images.clearPixelModel", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
 export type HostToolMethod = typeof hostToolMethods[number];
 export type HostToolRequest =
-  | { method: "images.recognize" | "images.generate"; prompt: string }
+  | { method: "images.recognize" | "images.generate" | "images.generatePixel"; prompt: string }
+  | { method: "images.clearPixelModel" }
   | { method: BrowserFileTool }
   | { method: "ui.confirm"; title: string; message: string }
   | { method: "ui.toast"; message: string }
   | { method: "web.readPage"; url: string }
   | { method: "files.open" }
   | { method: "files.save"; name: string; text: string }
-  | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app" }
-  | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app" }
+  | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app"; autoplay?: boolean }
+  | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app"; autoplay?: boolean }
+  | { method: "speech.setAutoplay"; enabled: boolean }
+  | { method: "speech.record"; language: string }
+  | { method: "speech.stopRecording" }
   | { method: "speech.stop" };
 export const maxTextFileBytes = 1024 * 1024;
 export const textFileAccept = ".txt,.md,.csv,.tsv,.json";
@@ -33,11 +37,13 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
   const params = value as Record<string, unknown>;
   const allowed: Record<HostToolMethod, string[]> = {
     "web.readPage": ["url"],
-    "images.generate": ["prompt"], "images.recognize": ["prompt"],
+    "images.generate": ["prompt"], "images.recognize": ["prompt"], "images.generatePixel": ["prompt"], "images.clearPixelModel": [],
     "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
     "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
-    "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls"],
-    "speech.read": ["text", "rate", "controls", "role"], "speech.stop": [],
+    "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls", "autoplay"],
+    "speech.read": ["text", "rate", "controls", "role", "autoplay"], "speech.stop": [],
+    "speech.setAutoplay": ["enabled"],
+    "speech.record": ["language"], "speech.stopRecording": [],
   };
   if (Object.keys(params).some(key => !allowed[method].includes(key))) throw new Error("Unexpected host tool parameter.");
   switch (method) {
@@ -52,14 +58,22 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       if (bytes(url.href) > 8192) throw new Error("The webpage URL is too long.");
       return {method, url: url.href};
     }
-    case "images.generate": case "images.recognize": {
+    case "images.generate": case "images.recognize": case "images.generatePixel": {
       const prompt = text(params.prompt, "Image prompt", 4000).trim();
       if ([...prompt].length > 1000) throw new Error("Enter an image prompt of up to 1,000 characters.");
       return {method, prompt};
     }
     case "ui.confirm": return {method, title: text(params.title, "Title", 160), message: text(params.message, "Message", 4096)};
     case "ui.toast": return {method, message: text(params.message, "Message", 512)};
-    case "files.open": case "speech.stop": case "speech.transcribe": case "images.extractText": case "images.removeBackground": return {method};
+    case "files.open": case "speech.stop": case "speech.stopRecording": case "speech.transcribe": case "images.extractText": case "images.removeBackground": case "images.clearPixelModel": return {method};
+    case "speech.setAutoplay":
+      if (typeof params.enabled !== "boolean") throw new Error("Choose whether to enable automatic reading.");
+      return {method, enabled: params.enabled};
+    case "speech.record": {
+      const language = params.language ?? "";
+      if (typeof language !== "string" || !["", "en", "zh", "ja"].includes(language)) throw new Error("Choose a supported transcription language.");
+      return {method, language};
+    }
     case "files.save": {
       if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");
       return {method, name: textFileName(params.name), text: params.text};
@@ -68,8 +82,9 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       const rate = params.rate === undefined ? 1 : params.rate;
       if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0.5 || rate > 2) throw new Error("Speech rate must be between 0.5 and 2.");
       if (params.controls !== undefined && params.controls !== "app") throw new Error("Unknown speech controls.");
+      if (params.autoplay !== undefined && typeof params.autoplay !== "boolean") throw new Error("Invalid automatic reading option.");
       const value = text(params.text, "Speech text", 16384);
-      const options = {text: value, rate, ...(params.controls === "app" ? {controls: "app" as const} : {})};
+      const options = {text: value, rate, ...(params.controls === "app" ? {controls: "app" as const} : {}), ...(params.autoplay === true ? {autoplay: true} : {})};
       if (method === "speech.read") {
         if ([...value].length > 2400) throw new Error("Choose up to 2,400 characters to read aloud.");
         return {method, ...options, ...(params.role !== undefined && {role: text(params.role, "Model role", 64)})};
@@ -126,16 +141,26 @@ export function readAppSpeech(
   load: (signal: AbortSignal) => Promise<{bytes: ArrayBuffer; volume: number}>,
   playing: () => void,
   ended: (error?: string) => void,
+  approvedAudio?: AudioContext,
 ): void {
   if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
-  // Resume in the trusted Start reading click, before the asynchronous synthesis.
-  const audio = new AudioContext();
+  // Manual reading opens its own context. Automatic reading reuses the one
+  // resumed by the host's approval button.
+  const audio = approvedAudio ?? new AudioContext();
   const controller = new AbortController();
+  let source: AudioBufferSourceNode | undefined;
+  let gain: GainNode | undefined;
   const finish = (error?: string) => {
     if (speechOwner !== playback) return;
     speechOwner = undefined;
     controller.abort();
-    void audio.close().catch(() => {});
+    if (source) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+    gain?.disconnect();
+    if (!approvedAudio) void audio.close().catch(() => {});
     ended(error);
   };
   const playback = {owner, stop: () => finish()};
@@ -148,14 +173,15 @@ export function readAppSpeech(
       if (controller.signal.aborted) return;
       const buffer = await audio.decodeAudioData(bytes);
       if (controller.signal.aborted) return;
-      const source = audio.createBufferSource();
-      const gain = audio.createGain();
-      source.buffer = buffer;
+      const voice = audio.createBufferSource();
+      gain = audio.createGain();
+      voice.buffer = buffer;
       gain.gain.value = volume;
-      source.connect(gain);
+      voice.connect(gain);
       gain.connect(audio.destination);
-      source.onended = () => finish();
-      source.start();
+      voice.onended = () => finish();
+      voice.start();
+      source = voice;
       playing();
     } catch (error) {
       finish(error instanceof Error ? error.message : "Local speech could not play.");

@@ -2,6 +2,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as models from "@/api/local-models";
+import * as microphone from "@/lib/microphone-recording";
 import type { LocalModelStatus } from "@cove/api-contract";
 import { BrowserAppFrame } from "./BrowserAppFrame";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
@@ -172,6 +173,99 @@ function deferred<T>() {
   const promise = new Promise<T>(done => { resolve = done; });
   return {promise, resolve};
 }
+
+test("automatic device reading uses saved app-copy approval after reopening", async () => {
+  const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const save = vi.spyOn(browserApps, "setSpeechAutoplay").mockImplementation(async (_app, enabled) => ({enabled}));
+  const synth = mockDeviceSpeech();
+  const view = render(<HostTools app={app} />);
+  const options = {text: "Test reading", language: "ja-JP", controls: "app", autoplay: true};
+  await expect(handle("speech.speak", options)).rejects.toThrow("Enable automatic reading");
+  expect(synth.speak).not.toHaveBeenCalled();
+  expect(view.queryByRole("dialog")).toBeNull();
+
+  let enable!: Promise<unknown>;
+  await act(async () => { enable = handle("speech.setAutoplay", {enabled: true}); });
+  expect(view.getByRole("dialog").textContent).toContain("Allow automatic reading?");
+  fireEvent.click(view.getByRole("button", {name: "Cancel"}));
+  await expect(enable).resolves.toEqual({enabled: false});
+  expect(save).not.toHaveBeenCalled();
+  await expect(handle("speech.speak", options)).rejects.toThrow("Enable automatic reading");
+
+  await act(async () => { enable = handle("speech.setAutoplay", {enabled: true}); });
+  fireEvent.click(view.getByRole("button", {name: "Allow automatic reading"}));
+  await expect(enable).resolves.toEqual({enabled: true});
+  for (const text of ["First reply", "Second reply"]) {
+    let reading!: Promise<unknown>;
+    await act(async () => { reading = handle("speech.speak", {...options, text}); });
+    expect(view.queryByRole("dialog")).toBeNull();
+    const [utterance] = synth.speak.mock.lastCall!;
+    expect(utterance.text).toBe(text);
+    await act(async () => utterance.onstart?.(new Event("start") as SpeechSynthesisEvent));
+    await expect(reading).resolves.toEqual({started: true});
+    if (text === "First reply") await act(async () => utterance.onend?.(new Event("end") as SpeechSynthesisEvent));
+  }
+  expect(authorize).toHaveBeenLastCalledWith(app, "speech.autoplay");
+  expect(save).toHaveBeenCalledExactlyOnceWith(app, true);
+  view.unmount();
+  expect(synth.cancel).toHaveBeenCalledOnce();
+  const reopened = render(<HostTools app={{...app, speechAutoplay: true}} />);
+  let afterReopen!: Promise<unknown>;
+  await act(async () => { afterReopen = handle("speech.speak", options); });
+  expect(reopened.queryByRole("dialog")).toBeNull();
+  const [utterance] = synth.speak.mock.lastCall!;
+  await act(async () => utterance.onstart?.(new Event("start") as SpeechSynthesisEvent));
+  await expect(afterReopen).resolves.toEqual({started: true});
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+test("disabling automatic managed reading stops synthesis and closes the shared audio context", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const save = vi.spyOn(browserApps, "setSpeechAutoplay").mockImplementation(async (_app, enabled) => ({enabled}));
+  const resume = vi.fn().mockResolvedValue(undefined);
+  const close = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("AudioContext", class { resume = resume; close = close; });
+  const load = vi.spyOn(browserApps, "readSpeech").mockImplementation((_app, _text, _rate, signal) =>
+    new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+  );
+  const view = render(<HostTools app={app} />);
+  let enable!: Promise<unknown>;
+  await act(async () => { enable = handle("speech.setAutoplay", {enabled: true}); });
+  fireEvent.click(view.getByRole("button", {name: "Allow automatic reading"}));
+  await expect(enable).resolves.toEqual({enabled: true});
+  expect(resume).toHaveBeenCalledOnce();
+
+  const options = {text: "\u6771\u4eac", autoplay: true, controls: "app"};
+  await act(async () => { await expect(handle("speech.read", options)).resolves.toEqual({accepted: true}); });
+  expect(view.queryByRole("dialog")).toBeNull();
+  const signal = load.mock.lastCall?.[3];
+  expect(signal?.aborted).toBe(false);
+  await act(async () => { await expect(handle("speech.setAutoplay", {enabled: false})).resolves.toEqual({enabled: false}); });
+  expect(signal?.aborted).toBe(true);
+  expect(close).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenLastCalledWith(app, false);
+  await expect(handle("speech.read", options)).rejects.toThrow("Enable automatic reading");
+});
+
+test("the inline microphone returns a local transcript after the App stops recording", async () => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+  const permission = {...app, grants: [...app.grants, "speech.record"]};
+  const voiceModel = {id: "sensevoice", role: "transcription", state: "installed", runtime_ready: true} as LocalModelStatus;
+  vi.spyOn(models, "getLocalModels").mockResolvedValue([voiceModel]);
+  const file = deferred<File | null>();
+  const stop = vi.fn(() => file.resolve(new File(["voice"], "recording.wav", {type: "audio/wav"})));
+  const record = vi.spyOn(microphone, "recordMicrophone").mockResolvedValue({file: file.promise, stop});
+  const transcribe = vi.spyOn(browserApps, "processLocalFile").mockResolvedValue({text: "My question"});
+  const view = render(<HostTools app={permission} />);
+  let result!: Promise<unknown>;
+  await act(async () => { result = handle("speech.record", {language:"en"}); });
+  expect(record).toHaveBeenCalledOnce();
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(view.queryByRole("dialog")).toBeNull();
+  await act(async () => { await handle("speech.stopRecording", {}); });
+  await expect(result).resolves.toEqual({text:"My question"});
+  expect(transcribe).toHaveBeenCalledWith(permission, "speech.record", {name:"recording.wav", data:"dm9pY2U="}, "en", expect.any(AbortSignal), "sensevoice");
+});
 
 test.each([true, false])("a delayed stop cancels only its original utterance (authorized: %s)", async allowed => {
   const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});

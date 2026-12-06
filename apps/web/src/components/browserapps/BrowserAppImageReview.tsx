@@ -11,12 +11,20 @@ import { readFileBase64 } from "@/lib/read-file-base64";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 
 type ImageRequest = Extract<HostToolRequest, {prompt: string}>;
-type Result = {text: string} | {mimeType: "image/png"; dataUrl: string; width: number; height: number};
+export type GeneratedImage = {mimeType: "image/png"; dataUrl: string; width: number; height: number};
+type Result = {text: string} | GeneratedImage;
 
-export function BrowserAppImageReview({app, request, onShare, onCancel}: {
+export function isReadyPixelModel(model: LocalModelStatus) {
+  return model.runtime_ready && model.state === "installed" && model.role === "text_to_image" &&
+    (model.sprite_size === 16 || model.sprite_size === 32);
+}
+
+export function BrowserAppImageReview({app, request, onShare, onRemember, onCancel}: {
   app: BrowserApp; request: ImageRequest; onShare: (value: Result) => void; onCancel: () => void;
+  onRemember: (model: string, value: GeneratedImage, signal: AbortSignal) => Promise<void>;
 }) {
   const recognize = request.method === "images.recognize";
+  const pixel = request.method === "images.generatePixel";
   const [models, setModels] = useState<LocalModelStatus[]>();
   const [model, setModel] = useState("");
   const [file, setFile] = useState<File>();
@@ -32,7 +40,7 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
     ]).then(([list, chat]) => {
       if (controller.signal.aborted) return;
       const ready = list.filter(row => row.runtime_ready && row.state === "installed" &&
-        (recognize ? row.role === "chat" && row.projector : row.role === "text_to_image"));
+        (recognize ? row.role === "chat" && row.projector : pixel ? isReadyPixelModel(row) : row.role === "text_to_image"));
       setModels(ready);
       const preferred = chat?.provider_id === "cove-local" && ready.find(row => row.id === chat.model_id);
       setModel((preferred || ready[0])?.id ?? "");
@@ -40,7 +48,7 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load local models.");
     });
     return () => { controller.abort(); running.current?.abort(); };
-  }, [recognize]);
+  }, [recognize, pixel]);
 
   async function run() {
     if (!model || running.current || (recognize && !file)) return;
@@ -57,7 +65,9 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
         const size = models?.find(row => row.id === model)?.sprite_size ?? 512;
         value = {mimeType: "image/png", dataUrl: "data:image/png;base64," + png_base64, width: size, height: size};
       }
-      if (!controller.signal.aborted) setResult(value);
+      if (controller.signal.aborted) return;
+      if (pixel && "dataUrl" in value) await onRemember(model, value, controller.signal);
+      else setResult(value);
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Local inference failed.");
     } finally {
@@ -67,11 +77,12 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
   }
 
   return <div className="mt-4 grid gap-3 text-sm">
+    {pixel && <p>Choose a local pixel model for {app.name}. Cove will remember it for future generation requests from this copy.</p>}
     <p className="whitespace-pre-wrap break-words">{request.prompt}</p>
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {!models && !error && <p role="status">Checking installed models…</p>}
     {models?.length === 0 && <>
-      <p>No installed {recognize ? "image recognition" : "text-to-image"} model is ready on this Mac.</p>
+      <p>No installed {recognize ? "image recognition" : pixel ? "pixel" : "text-to-image"} model is ready on this Mac.</p>
       <Button variant="outline" onClick={() => {
         onCancel();
         navigateWorkspace(recognize ? "/#discover-vision" : "/#discover-image-generation");
@@ -94,7 +105,7 @@ export function BrowserAppImageReview({app, request, onShare, onCancel}: {
         {file && <span className="break-all text-muted-foreground">{file.name}</span>}
       </div>}
       <Button variant="outline" disabled={busy || (recognize && !file)} onClick={() => void run()}>
-        {recognize ? "Recognize PNG" : "Generate preview"}
+        {recognize ? "Recognize PNG" : pixel ? "Generate and remember" : "Generate preview"}
       </Button>
       {busy && <p role="status">{recognize ? "Recognizing the image on this Mac…" : "Generating the image on this Mac…"}</p>}
       {result && ("text" in result ? <p className="whitespace-pre-wrap rounded-lg bg-muted p-3">{result.text}</p>

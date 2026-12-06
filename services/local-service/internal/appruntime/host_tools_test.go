@@ -9,14 +9,15 @@ import (
 )
 
 func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing.T) {
-	store, err := persistence.OpenBrowserApps(t.TempDir())
+	root := t.TempDir()
+	store, err := persistence.OpenBrowserApps(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
 	service := New(store, nil, nil, nil)
 	ctx := context.Background()
-	caps := []string{"web.readPage", "files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.transcribe", "images.extractText", "images.removeBackground"}
+	caps := []string{"web.readPage", "files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.transcribe", "speech.record", "images.extractText", "images.removeBackground"}
 	raw, _ := json.Marshal(Manifest{Format: Format, Publisher: "personal", App: "tools", Name: "Tools", Version: "1.0.0", Entry: "index.html", Capabilities: caps})
 	pkg, err := FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<!doctype html><title>Tools</title>")})
 	if err != nil {
@@ -35,7 +36,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		return copy
 	}
 	denied, allowed := install(nil), install(caps)
-	for _, method := range append([]string{"ui.confirm", "ui.toast", "speech.read", "speech.stop"}, caps...) {
+	for _, method := range append([]string{"ui.confirm", "ui.toast", "speech.read", "speech.stop", "speech.setAutoplay", "images.generatePixel"}, caps...) {
 		_, err := service.RPC(ctx, "owner", allowed.ID, Request{Generation: allowed.Generation, Revision: allowed.Revision, Method: method})
 		if err != nil {
 			t.Fatalf("%s rejected: %v", method, err)
@@ -49,13 +50,13 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 			t.Fatalf("stale generation admitted for %s", method)
 		}
 	}
-	reviews := map[string]string{"web.readPage": "web.readPage", "images.generate": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
-		"speech.transcribe": "speech.transcribe", "images.extractText": "images.extractText", "images.removeBackground": "images.removeBackground"}
+	reviews := map[string]string{"web.readPage": "web.readPage", "images.generate": "images.generate", "images.generatePixel": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
+		"speech.setAutoplay": "speech.speak", "speech.transcribe": "speech.transcribe", "speech.record": "speech.record", "images.extractText": "images.extractText", "images.removeBackground": "images.removeBackground"}
 	for reviewed, grant := range reviews {
 		copy := install([]string{grant})
 		for tool := range reviews {
 			err := service.CheckHostReview(copy.ID, copy.Generation, copy.Revision, tool)
-			if (err == nil) != (reviewed == tool) {
+			if (err == nil) != (grant == reviews[tool]) {
 				t.Fatalf("grant %s admitted %s: %v", grant, tool, err)
 			}
 		}
@@ -66,6 +67,55 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		if err = service.CheckHostReview(copy.ID, updated.Generation, copy.Revision, reviewed); err == nil {
 			t.Fatal("accepted stale settings")
 		}
+	}
+	checkAutoplay := func(app Installed) error {
+		return service.CheckHostReview(app.ID, app.Generation, app.Revision, "speech.autoplay")
+	}
+	if checkAutoplay(allowed) == nil {
+		t.Fatal("speech grant alone authorized automatic reading")
+	}
+	if err := service.SetSpeechAutoplay(ctx, denied.ID, denied.Generation, denied.Revision, true); err == nil {
+		t.Fatal("a copy without the speech grant enabled autoplay")
+	}
+	if err := service.SetSpeechAutoplay(ctx, allowed.ID, allowed.Generation, allowed.Revision, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAutoplay(allowed); err != nil || checkAutoplay(denied) == nil {
+		t.Fatal("autoplay approval did not stay scoped to the installed copy", err)
+	}
+	reopened, err := persistence.OpenBrowserApps(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := reopened.Instance(allowed.ID)
+	reopened.Close()
+	if err != nil || !persisted.SpeechAutoplay {
+		t.Fatal("autoplay approval did not survive reopening the registry", err)
+	}
+	if err := service.SetSpeechAutoplay(ctx, allowed.ID, allowed.Generation, allowed.Revision, false); err != nil {
+		t.Fatal(err)
+	}
+	if checkAutoplay(allowed) == nil {
+		t.Fatal("automatic reading survived revocation")
+	}
+	if err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, "sd-turbo"); err == nil {
+		t.Fatal("a diffusion model was accepted as a pixel model")
+	}
+	if err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, "ubanova-32"); err != nil {
+		t.Fatal(err)
+	}
+	model, err := service.ApprovedPixelModel(allowed.ID, allowed.Generation, allowed.Revision)
+	if err != nil || model.ID != "ubanova-32" || model.SpriteSize != 32 {
+		t.Fatal("wrong approved pixel model", model.ID, err)
+	}
+	if _, err := service.ApprovedPixelModel(denied.ID, denied.Generation, denied.Revision); err == nil {
+		t.Fatal("pixel approval leaked to another copy")
+	}
+	if err := service.SetPixelModel(allowed.ID, allowed.Generation, allowed.Revision, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ApprovedPixelModel(allowed.ID, allowed.Generation, allowed.Revision); err == nil {
+		t.Fatal("cleared pixel model was still authorized")
 	}
 	disabled, err := service.Configure(allowed.ID, allowed.Revision, allowed.Name, false, caps, false, "", "", nil)
 	if err != nil {

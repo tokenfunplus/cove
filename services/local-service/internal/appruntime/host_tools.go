@@ -1,6 +1,11 @@
 package appruntime
 
-import "errors"
+import (
+	"context"
+	"errors"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
+)
 
 // User-mediated effects run in the trusted browser host. Admission still checks
 // the enabled copy, current generation and grant in the Local Service.
@@ -9,10 +14,14 @@ func hostToolCapability(method string) (string, bool) {
 	case "ui.confirm", "ui.toast":
 		return "", true
 	case "web.readPage", "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
-		"speech.transcribe", "images.extractText", "images.removeBackground":
+		"speech.transcribe", "speech.record", "images.extractText", "images.removeBackground":
 		return method, true
-	case "speech.read", "speech.stop":
+	case "speech.read", "speech.stop", "speech.setAutoplay", "speech.autoplay":
 		return "speech.speak", true
+	case "speech.stopRecording":
+		return "speech.record", true
+	case "images.generatePixel":
+		return "images.generate", true
 	default:
 		return "", false
 	}
@@ -20,7 +29,8 @@ func hostToolCapability(method string) (string, bool) {
 
 func isHostReview(method string) bool {
 	switch method {
-	case "web.readPage", "images.recognize", "images.generate", "speech.read", "speech.transcribe", "images.extractText", "images.removeBackground":
+	case "web.readPage", "images.recognize", "images.generate", "speech.read", "speech.setAutoplay", "speech.autoplay",
+		"speech.transcribe", "speech.record", "images.generatePixel", "images.extractText", "images.removeBackground":
 		return true
 	default:
 		return false
@@ -45,5 +55,53 @@ func (s *Service) ReviewedHostApp(id string, generation, revision uint64, method
 	if app.Revision != revision {
 		return Installed{}, errors.New("App settings changed. Reopen the request.")
 	}
+	if method == "speech.autoplay" && !app.SpeechAutoplay {
+		return Installed{}, errors.New("Automatic reading is turned off for this app copy.")
+	}
 	return app, nil
+}
+
+func (s *Service) SetSpeechAutoplay(ctx context.Context, id string, generation, revision uint64, enabled bool) error {
+	s.Store.Changes.Lock()
+	defer s.Store.Changes.Unlock()
+	if _, err := s.ReviewedHostApp(id, generation, revision, "speech.setAutoplay"); err != nil {
+		return err
+	}
+	if err := s.Store.SetSpeechAutoplay(id, enabled); err != nil {
+		return err
+	}
+	if !enabled && s.Chat != nil {
+		s.Chat.RevokeBrowserAppSpeech(ctx, id)
+	}
+	return nil
+}
+
+func pixelModel(id string) (localmodels.Model, error) {
+	model, err := localmodels.Lookup(id)
+	if err != nil || model.Role != "text_to_image" || (model.SpriteSize != 16 && model.SpriteSize != 32) {
+		return localmodels.Model{}, errors.New("Choose a 16 or 32 pixel model in Cove first.")
+	}
+	return model, nil
+}
+
+func (s *Service) SetPixelModel(id string, generation, revision uint64, model string) error {
+	s.Store.Changes.Lock()
+	defer s.Store.Changes.Unlock()
+	if _, err := s.ReviewedHostApp(id, generation, revision, "images.generatePixel"); err != nil {
+		return err
+	}
+	if model != "" {
+		if _, err := pixelModel(model); err != nil {
+			return err
+		}
+	}
+	return s.Store.SetPixelModel(id, model)
+}
+
+func (s *Service) ApprovedPixelModel(id string, generation, revision uint64) (localmodels.Model, error) {
+	app, err := s.ReviewedHostApp(id, generation, revision, "images.generatePixel")
+	if err != nil {
+		return localmodels.Model{}, err
+	}
+	return pixelModel(app.PixelModelID)
 }
