@@ -4,6 +4,9 @@ import type { AttachmentInput, LocalDocument, LocalModelStatus, LocalImageResult
 const json = (body: unknown, signal?: AbortSignal): RequestInit => ({ method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body), signal });
 export const getLocalModels = (signal?: AbortSignal) => request<LocalModelStatus[]>("/api/local-models", {signal});
 export const installLocalModel = (id: string) => request<void>(`/api/local-models/${encodeURIComponent(id)}/install`, {method:"POST"});
+export const importPetInst = (file: File, signal?: AbortSignal) => request<void>("/api/local-models/petinst-270m/import", {
+  method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file, signal,
+});
 export const cancelLocalModel = (id: string) => request<void>(`/api/local-models/${encodeURIComponent(id)}/cancel`, {method:"POST"});
 export const removeLocalModel = (id: string) => request<void>(`/api/local-models/${encodeURIComponent(id)}`, {method:"DELETE"});
 export const generateLocalImage = (id: string, prompt: string, signal: AbortSignal) => request<LocalImageResult>(`/api/local-models/${encodeURIComponent(id)}/generate-image`, json({prompt}, signal));

@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import type { PreparedWebSource } from "@cove/api-contract";
+import type { LocalModelStatus, PreparedWebSource } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { TextLink } from "@/components/ui/text-link";
+import { importPetInst } from "@/api/local-models";
 import { useLocalModels } from "@/api/hooks/useLocalModels";
 import { LocalModelControl } from "./LocalModelControl";
 import { LocalDocumentsDialog } from "./LocalDocumentsDialog";
@@ -38,7 +41,8 @@ function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech}:P
  const models=useLocalModels();const [documents,setDocuments]=useState<string>();const [using,setUsing]=useState(false);const [error,setError]=useState("");
  const [fileTool, setFileTool] = useState<LocalFileSelection>();
  async function useChat(modelId:string){setUsing(true);setError("");try{if(!await onUseChat?.(modelId))setError("The local chat target is not ready yet. Try again after its catalog loads.");}catch{setError("The local chat model could not be selected. Try again.");}finally{setUsing(false);}}
- const installed=models.data?.filter(model=>model.state==="installed" || model.state==="downloading" || model.state==="failed")??[];
+ const petModel = models.data?.find(model => model.role === "pet_action");
+ const installed=models.data?.filter(model => model.role !== "pet_action" && model.state !== "not_installed")??[];
  return <>
   {models.isLoading&&<p role="status">Loading installed capabilities…</p>}
   {models.isError&&<p role="alert">Installed capabilities could not be loaded.</p>}
@@ -56,8 +60,55 @@ function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech}:P
         useLabel={tool ? localFileTools[tool].title : model.role === "tts" ? "Speech settings" : search ? "Open document search" : "Use in this chat"} useDisabled={using} />
     </article>;
   })}
+  {petModel && <PetInstControl model={petModel} onImported={() => models.refetch()} />}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   {documents&&<LocalDocumentsDialog initialModel={documents} onClose={()=>setDocuments(undefined)} onUseSources={onUseSources}/>}
   {fileTool && <LocalFileToolsDialog {...fileTool} onClose={() => setFileTool(undefined)} />}
  </>;
+}
+
+function PetInstControl({model, onImported}: {model: LocalModelStatus; onImported: () => Promise<unknown>}) {
+  const [importing, setImporting] = useState(false);
+  const [error, setError] = useState("");
+
+  async function selectFile(file: File | undefined) {
+    if (!file || importing) return;
+    setError("");
+    if (file.size !== model.bytes) {
+      setError("Choose the published PetInst 270M v2.2 Q8_0 GGUF file.");
+      return;
+    }
+    setImporting(true);
+    try {
+      await importPetInst(file);
+      await onImported();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "PetInst could not be imported.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  return <article className="grid gap-3 rounded-xl border border-border p-4">
+    <h4 className="font-semibold">{model.name}</h4>
+    <p className="text-sm text-muted-foreground">Selects actions for virtual pets using the on-device inference runtime.</p>
+    {model.state === "installed" ? <LocalModelControl id={model.id} /> : <>
+      <p className="text-sm text-muted-foreground">
+        Accept the model terms and download the Q8_0 GGUF on Hugging Face, then import it here.
+      </p>
+      <TextLink className="w-fit text-sm" href={model.source_url} target="_blank" rel="noopener noreferrer">Open PetInst on Hugging Face</TextLink>
+      {!model.runtime_ready && <p className="text-sm text-muted-foreground">The bundled inference runtime requires Apple Silicon with macOS 13.3 or later.</p>}
+      <label className="grid gap-2 text-sm">
+        PetInst GGUF file
+        <Input type="file" accept=".gguf" disabled={!model.runtime_ready || importing}
+          onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            void selectFile(file);
+          }} />
+      </label>
+      {importing && <p role="status" className="text-sm">Verifying and importing the model…</p>}
+    </>}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+  </article>;
 }

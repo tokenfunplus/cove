@@ -285,6 +285,9 @@ type Request struct {
 }
 
 func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, error) {
+	if in.Method == "ai.selectPetAction" {
+		return s.selectPetAction(ctx, id, in)
+	}
 	if in.Method == "ai.generate" || in.Method == "ai.generateLocal" {
 		return s.generate(ctx, owner, id, in)
 	}
@@ -350,6 +353,28 @@ func (s *Service) modelTarget(ctx context.Context, app Installed, roleID string)
 		return persistence.ActiveModelTarget{}, errors.New("choose a Chat model or a complete model override in App settings")
 	}
 	return persistence.ActiveModelTarget{ProviderID: app.ProviderID, ModelID: app.ModelID}, nil
+}
+
+func (s *Service) selectPetAction(ctx context.Context, id string, in Request) (any, error) {
+	authorize := func() error {
+		_, err := s.Check(id, in.Generation, "ai.generate")
+		return err
+	}
+	if err := authorize(); err != nil {
+		return nil, err
+	}
+	if s.Chat == nil || s.Tasks == nil {
+		return nil, errors.New("model execution unavailable")
+	}
+	if len(in.ID) < 16 || len(in.ID) > 80 || !localmodels.ValidPetContext(in.Prompt) {
+		return nil, errors.New("invalid pet action request")
+	}
+	frozen, _ := json.Marshal(map[string]string{"method": in.Method, "model": localmodels.PetInstID, "context": in.Prompt})
+	fingerprint := sha256.Sum256(frozen)
+	return s.Chat.StartPetActionTask(ctx, chat.AppTaskInput{
+		InstanceChanges: &s.Store.Changes, Instance: "browser:" + id, ID: in.ID,
+		Fingerprint: hex.EncodeToString(fingerprint[:]), Request: string(frozen), Prompt: in.Prompt, ModelID: localmodels.PetInstID,
+	}, authorize)
 }
 
 func (s *Service) generate(ctx context.Context, owner, id string, in Request) (any, error) {

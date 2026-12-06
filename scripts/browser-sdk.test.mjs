@@ -154,3 +154,16 @@ test("local-only generation requires an advertising host and sends a document-bo
   await f.emit({type: "response", id: "request", value: "A local reply"});
   assert.equal(await pending, "A local reply");
 });
+
+test("PetInst requires a supported document and returns a pet action", async () => {
+  const f = await fixture();
+  await assert.rejects(f.cove.ai.selectPetAction("The owner pets the cat."), /PetInst support/);
+  await f.emit({type:"host-context", value:{methods:["ai.selectPetAction"]}});
+  const action = f.cove.ai.selectPetAction("The owner pets the cat.");
+  const request = f.sent.at(-1);
+  assert.equal(request.method, "ai.selectPetAction");
+  assert.equal(request.documentId, f.sent[0].documentId);
+  assert.equal(request.params.prompt, "The owner pets the cat.");
+  await f.emit({type:"response", id:request.id, value:"pet_acknowledge"});
+  assert.equal(await action, "pet_acknowledge");
+});
