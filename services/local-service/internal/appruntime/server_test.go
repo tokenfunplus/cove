@@ -3,6 +3,7 @@ package appruntime
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -21,6 +22,9 @@ func testPackage(t *testing.T) *Package {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(directory, "index.html"), []byte(`<html><script src="/cove-sdk.js"></script></html>`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "theme.mp3"), []byte("test audio"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	pkg, err := LoadDirectory(directory)
@@ -69,6 +73,14 @@ func TestRuntimeDocumentHeadersAndAuthentication(t *testing.T) {
 	}
 	if response.Header().Get("Access-Control-Allow-Origin") != "*" || response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("package CORS/cache headers missing")
+	}
+	audioRequest := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4000/app-assets/"+pkg.ResourceID+"/theme.mp3", nil)
+	audioRequest.Header.Set("Range", "bytes=5-9")
+	audio := httptest.NewRecorder()
+	handler.ServeHTTP(audio, audioRequest)
+	if audio.Code != http.StatusPartialContent || audio.Header().Get("Content-Type") != "audio/mpeg" ||
+		audio.Header().Get("Content-Range") != "bytes 5-9/10" || audio.Body.String() != "audio" {
+		t.Fatalf("preview audio range failed: %d %v %q", audio.Code, audio.Header(), audio.Body.String())
 	}
 	if invoke("GET", "/app-assets/not-the-private-release/index.html", "", "", false).Code != 404 {
 		t.Fatal("resource path escaped its release")

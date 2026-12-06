@@ -5,7 +5,9 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.20 ships SDK 1.12. Mini Apps can record and transcribe speech locally, request call turns, and use a specific local pixel model with the user's approval.
+Cove 0.1.0-beta.21 ships SDK 1.13. Mini Apps can generate text with an on-device
+model, use multilingual narration with playback-level visualization, and play
+bundled MP3 audio.
 
 ## Host and author kit compatibility
 
@@ -17,6 +19,7 @@ Cove 0.1.0-beta.20 ships SDK 1.12. Mini Apps can record and transcribe speech lo
 | beta.18 | Managed reading (SDK 1.4), transcription, OCR and background removal (1.5), configured text and speech roles (1.6) and reviewed webpage reading (1.7). |
 | beta.19 | Local record thumbnails, two labeled saved image previews and their attachment limits (SDK 1.8). |
 | beta.20 | Local microphone recording and call turns, remembered automatic reading and pixel-model approvals, and model-specific pixel requests (SDK 1.12). |
+| beta.21 | On-device-only text generation, multilingual managed narration, playback-level visualization, and packaged MP3 audio (SDK 1.13). |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 
@@ -43,6 +46,12 @@ by import and packaging. Other hidden paths, traversal, duplicate paths and
 symlinks remain invalid. Migrations and your App resources must not use those
 metadata names. Uncaught errors are reported to the host as a category only;
 never embed credentials or private data into diagnostic messages.
+
+From beta.21, include MP3 audio in the package and use a relative URL with an
+HTML audio element. Start playback from a user control. Set
+`crossOrigin = "anonymous"` before setting the URL when using a Web Audio
+media element source. Audio counts toward the 32 MiB expanded package limit.
+Remote media URLs remain blocked.
 
 ## Build and deliver
 
@@ -487,17 +496,18 @@ The standalone author preview supports device speech.
 
 ### Managed speech visualization
 
-Development hosts with SDK 1.14 expose `speechOutputLevelAvailable` in live App
-context. Check it before passing `visualize: true` to `cove.speech.read`. The
-host reports the current App's managed output level as a value from 0 to 1 in
-steps of 0.05, at most 20 times per second while it plays. Use
+Cove beta.21 (SDK 1.13) exposes `speechOutputLevelAvailable` in live App context
+when managed speech is available. Check it before passing `visualize: true` to
+`cove.speech.read`. The host reports the current App's managed output level as
+a value from 0 to 1 in steps of 0.05, at most 20 times per second while it plays. Use
 `cove.ui.onContextChange` and treat a missing value as zero. The level is
 measured after playback gain. It resets on finish or stop. The host shares
 no audio samples. Device voice playback continues to expose playback state.
 
 ### Managed narration
 
-On development hosts that report `speechNarrationAvailable` in App context,
+Cove beta.21 (SDK 1.13) reports `speechNarrationAvailable` in App context when
+managed speech is available. Check it before using the narration options.
 `cove.speech.read` accepts `language: "en" | "zh" | "ja"`, `tone: "calm"` and
 up to 12 `continuation` passages after the initial `text`. Each passage is
 limited to 2,400 characters and their combined text to 32 KB of UTF-8. Use an
@@ -513,8 +523,8 @@ fades. Device speech is unchanged.
 
 ### Automatic reading
 
-Development hosts with SDK 1.10 offer saved automatic playback in installed
-App views. Check `cove.supports("speech.setAutoplay")` before showing the option.
+Cove beta.20 introduced saved automatic playback in installed App views.
+Check `cove.supports("speech.setAutoplay")` before showing the option.
 On an explicit App control, call `cove.speech.setAutoplay({enabled: true})`.
 Cove names the App and asks once for permission for that installed copy. Use
 `cove.ui.getContext().speechAutoplay` or its context-change event to reflect
@@ -775,9 +785,9 @@ A role with the default language model follows the copy's usual target. A role
 with the default speech model uses Cove's speech preferences for the passage.
 
 Starting with beta.18, installed hosts with SDK 1.6 or later publish the configured IDs in
-`cove.ui.getContext().modelRoles`. The App receives role IDs. Development hosts can also expose configured
-speech-model names, voice names and supported languages in `speechRoles`
-after loading the local catalogue. The host keeps the saved bindings.
+`cove.ui.getContext().modelRoles`. From beta.21, the installed host also exposes
+configured speech model names, voice names and supported languages in
+`speechRoles` after loading the local catalogue. The host keeps the saved bindings.
 After declaring and obtaining `ai.generate` and `speech.speak`, an App can
 address the same role for both steps of a turn:
 

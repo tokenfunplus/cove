@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.1.0-beta.21 - 2026-12-06
+
+### Added
+
+- Let Mini Apps generate text with a Cove-managed on-device model through `cove.ai.generateLocal()`. Apps use the existing text generation permission and can check whether the host supports the method.
+- Let Mini Apps narrate in English, Chinese, or Japanese with a compatible local speech model and voice, a queue of passages, and optional calm audio processing.
+- Report the managed speech output level and active model and voice to Mini Apps for playback visuals and controls.
+- Play MP3s bundled in a Mini App, including offline music for apps such as Tide.
+
+### Changed
+
+- Organize the Chat composer’s Tools menu into compact groups, with dedicated icons for transcription, OCR, background removal, and project document search.
+
 ## 0.1.0-beta.20 - 2026-12-06
 
 ### Added
