@@ -7,7 +7,7 @@ const pendingActions = new Map();
 const status = document.getElementById("status");
 const taskState = document.getElementById("taskState");
 const review = document.getElementById("review");
-const allowed = new Set(["sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.cancel", "chat.addToDraft"]);
+const allowed = new Set(["sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.generateLocal", "ai.cancel", "chat.addToDraft"]);
 const hostMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"];
 for (const method of hostMethods) allowed.add(method);
 const bytes = text => new TextEncoder().encode(text).length;
@@ -172,22 +172,23 @@ addEventListener("message", async event => {
   }
   if (data.type !== "request" || typeof data.id !== "string" || data.id.length > 80 || !allowed.has(data.method)) return;
   const isHostTool = hostMethods.includes(data.method);
-  if (isHostTool && data.documentId !== undefined && data.documentId !== hostDocument) return;
+  const tiedToDocument = isHostTool || data.method === "ai.generateLocal";
+  if (tiedToDocument && data.documentId !== undefined && data.documentId !== hostDocument) return;
   const requestDocumentEpoch = hostDocumentEpoch;
   const source = event.source, owner = frame, boundGeneration = generation;
   let value, error;
   try {
     if (isHostTool) value = await hostTools.handle(data.method, data.params);
     else if (data.method === "chat.addToDraft") { attachReference(data.params?.text); value = { ok: true }; }
-    else if (data.method === "ai.generate") {
+    else if (data.method === "ai.generate" || data.method === "ai.generateLocal") {
       await approve(data.params?.prompt);
-      if (frame !== owner) throw new Error("App closed before model admission.");
+      if (frame !== owner || requestDocumentEpoch !== hostDocumentEpoch) throw new Error("App closed before model admission.");
       const task = await api("/api/rpc", { prompt: data.params.prompt, id: crypto.randomUUID(), generation: boundGeneration, method: data.method });
       value = await observeTask(task.id);
     } else if (data.method === "ai.cancel") { cancelReview(); value = await api("/api/cancel", {}); }
     else value = await api("/api/rpc", { ...data.params, method: data.method, generation: boundGeneration });
   } catch (failure) { error = failure.message ?? "App request failed."; }
-  if (frame === owner && (!isHostTool || requestDocumentEpoch === hostDocumentEpoch))
+  if (frame === owner && (!tiedToDocument || requestDocumentEpoch === hostDocumentEpoch))
     source.postMessage({ namespace: "cove-spike", type: "response", id: data.id, value, error }, "*");
 });
 document.getElementById("runAction").addEventListener("click", async () => {

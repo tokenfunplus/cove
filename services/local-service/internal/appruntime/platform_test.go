@@ -450,3 +450,46 @@ func TestNamedRolesStayWithCopyAndResolveAtAdmission(t *testing.T) {
 		t.Fatal("role mutation leaked into stored copy")
 	}
 }
+
+func TestLocalOnlyTextRejectsExternalDestinationBeforeAdmission(t *testing.T) {
+	ctx := t.Context()
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	service := New(store, nil, nil, nil)
+	grants := []string{"ai.generate"}
+	manifest, err := json.Marshal(Manifest{
+		Format: Format, Publisher: "personal", App: "notes", Name: "Notes",
+		Version: "1.0.0", Entry: "index.html", Capabilities: grants,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := FromFiles(map[string][]byte{"manifest.json": manifest, "index.html": []byte("<title>Notes</title>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.Preview("owner", pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloud := true
+	app, err := service.Install(ctx, "owner", preview.ID, "", "Notes", grants, &cloud)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err = service.Configure(app.ID, app.Revision, app.Name, true, grants, true, "external", "chat-model", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.RPC(ctx, "owner", app.ID, Request{
+		Method: "ai.generateLocal", Generation: app.Generation, Prompt: "A line in the tavern",
+		ExpectedTarget: &persistence.ActiveModelTarget{ProviderID: "external", ModelID: "chat-model"},
+		Approved:       true, Destination: "https://example.test/v1",
+	})
+	if err == nil || !strings.Contains(err.Error(), "managed on-device model") {
+		t.Fatalf("local-only request reached external execution: %v", err)
+	}
+}

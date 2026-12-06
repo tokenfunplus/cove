@@ -339,7 +339,7 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 		value = map[string]bool{"ok": err == nil}
 	case "sql.migrate":
 		value, err = host.Database.Migrate(r.Context(), in.Generation, in.Steps)
-	case "ai.generate":
+	case "ai.generate", "ai.generateLocal":
 		if host.Model.Disabled {
 			replyError(w, errors.New("AI is disabled in this preview; install in Cove and select a model, or pass --model-endpoint"))
 			return

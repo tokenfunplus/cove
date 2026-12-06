@@ -303,3 +303,39 @@ test.each([true, false])("external model approval belongs to the requesting docu
     vi.restoreAllMocks();
   }
 });
+
+test.each(["external", "cove-local"])("local-only model requests never open cloud review (%s)", async providerId => {
+  const { browserApps } = await import("@/api/browser-apps");
+  const target = { provider_id: providerId, model_id: "chat-model" };
+  const request = vi.spyOn(client, "request").mockResolvedValue({ active_model_set: [target] });
+  const rpc = vi.spyOn(browserApps, "rpc").mockResolvedValue({ state: "completed", result: "A line in the tavern" });
+  const app = {
+    id: "copy", generation: 1, revision: 1, releaseId: "release", name: "Notes",
+    grants: ["ai.generate"], cloudEnabled: true,
+    manifest: { entry: "index.html", capabilities: ["ai.generate"] },
+  } as BrowserApp;
+  const view = render(createElement(BrowserAppFrame, { app, attach: vi.fn() }));
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const reply = vi.spyOn(source, "postMessage");
+  try {
+    window.dispatchEvent(new MessageEvent("message", {
+      source, origin: window.location.origin,
+      data: { namespace: "cove-spike", type: "request", id: "local", method: "ai.generateLocal", params: { prompt: "Dialogue" } },
+    }));
+    if (providerId === "external") {
+      await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+        id: "local", error: "Choose a managed on-device model in Chat or App settings",
+      }), window.location.origin));
+      expect(rpc).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(rpc).toHaveBeenCalledExactlyOnceWith(app, "ai.generateLocal", {
+        id: expect.any(String), expectedTarget: target, prompt: "Dialogue",
+      }));
+    }
+    expect(request.mock.calls.map(([path]) => path)).toEqual(["/api/settings"]);
+    expect(view.queryByRole("dialog")).toBeNull();
+  } finally {
+    cleanup();
+    vi.restoreAllMocks();
+  }
+});

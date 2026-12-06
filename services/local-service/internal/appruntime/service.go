@@ -284,7 +284,7 @@ type Request struct {
 }
 
 func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, error) {
-	if in.Method == "ai.generate" {
+	if in.Method == "ai.generate" || in.Method == "ai.generateLocal" {
 		return s.generate(ctx, owner, id, in)
 	}
 	// Admission and SQL execution share the lifecycle fence. A deleted or upgraded
@@ -363,7 +363,10 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	if err != nil {
 		return nil, err
 	}
-	if (in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "")) || (in.ExpectedTarget != nil && *in.ExpectedTarget != target) {
+	if in.Method == "ai.generateLocal" && target.ProviderID != "cove-local" {
+		return nil, errors.New("choose a managed on-device model in Chat or App settings")
+	}
+	if (in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "" || in.Method == "ai.generateLocal")) || (in.ExpectedTarget != nil && *in.ExpectedTarget != target) {
 		return nil, errors.New("model selection changed; request generation again")
 	}
 	if s.Chat == nil || s.Providers == nil || s.Tasks == nil {
@@ -377,6 +380,9 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 		return nil, err
 	}
 	local := profile.ID == "cove-local" // Managed local identity is checked by Chat too.
+	if in.Method == "ai.generateLocal" && !local {
+		return nil, errors.New("local-only generation cannot use an external model")
+	}
 	if !local && (!app.CloudEnabled || !in.Approved || in.Destination != profile.Endpoint) {
 		return nil, errors.New("review and approve this model destination in Cove")
 	}

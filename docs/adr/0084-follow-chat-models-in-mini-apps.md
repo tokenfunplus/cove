@@ -24,3 +24,10 @@ applies the corresponding grant, resolves the role again at admission, and keeps
 the existing prompt and speech reviews. Each role can inherit the copy's default
 language target and the user's speech preferences. The no-role speech call retains
 the Japanese compatibility behavior in [ADR 0079](0079-add-user-mediated-app-host-tools.md).
+
+## On-device-only text requests
+
+A browser App can request `ai.generateLocal` with the existing text-generation
+grant. It follows the same copy override or active Chat selection. The trusted
+host and the application service both reject external targets, even when the
+copy also has cloud permission. The request never opens external prompt review.

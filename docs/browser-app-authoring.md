@@ -343,6 +343,13 @@ not the App's persistence contract in this opaque-origin sandbox.
   AI from an explicit user control, show progress/errors, allow cancel through
   `cove.ai.cancel()`, and let users review/edit output before saving. Do not ask
   for a Key, contact a Provider directly, or silently replace the selected model.
+- On hosts that advertise `cove.supports("ai.generateLocal")`, use
+  `await cove.ai.generateLocal(prompt)` for generation restricted to Cove's
+  managed on-device language models. It uses the same `ai.generate` grant.
+  Select an on-device model in the App's settings or as the first Chat target.
+  External destinations are rejected before review or admission. Author preview
+  supports the explicitly configured loopback model or labelled simulation.
+
 - `await cove.chat.addToDraft(text)` requires `chat.attach`. It appends reference
   text, never sends it. From Chat, the target is the opening composer; standalone
   Apps use global New chat. Limit each addition to 16 KiB of UTF-8 text.
