@@ -19,8 +19,18 @@ Image generation uses installed text-to-image models.
 ## Named roles
 
 A browser App copy can bind named roles to different language targets and managed
-speech models and voices. The App receives the role IDs. Cove owns the bindings,
+speech models and voices. The App receives role IDs. Live App context can
+also carry the configured speech model and voice labels and their supported
+languages. Managed playback reports the labels that actually produced the
+audio. Cove owns the bindings,
 applies the corresponding grant, resolves the role again at admission, and keeps
 the existing prompt and speech reviews. Each role can inherit the copy's default
 language target and the user's speech preferences. The no-role speech call retains
 the Japanese compatibility behavior in [ADR 0079](0079-add-user-mediated-app-host-tools.md).
+
+## On-device-only text requests
+
+A browser App can request `ai.generateLocal` with the existing text-generation
+grant. It follows the same copy override or active Chat selection. The trusted
+host and the application service both reject external targets, even when the
+copy also has cloud permission. The request never opens external prompt review.

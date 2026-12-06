@@ -141,3 +141,16 @@ test("webpage reading uses the foreground host and passes its result to the App"
   await f.emit({type:"response", id:request.id, value:page});
   assert.deepEqual(await promise, page);
 });
+
+test("local-only generation requires an advertising host and sends a document-bound request", async () => {
+  const f = await fixture();
+  await assert.rejects(f.cove.ai.generateLocal("An Innkeeper"), /local-only text generation/);
+  assert.ok(!f.sent.some(item => item.type === "request"));
+  await f.emit({type: "host-context", value: {methods: ["ai.generateLocal"]}});
+  const pending = f.cove.ai.generateLocal("An Innkeeper");
+  assert.equal(f.sent.at(-1).method, "ai.generateLocal");
+  assert.equal(f.sent.at(-1).params.prompt, "An Innkeeper");
+  assert.equal(f.sent.at(-1).documentId, f.sent[0].documentId);
+  await f.emit({type: "response", id: "request", value: "A local reply"});
+  assert.equal(await pending, "A local reply");
+});

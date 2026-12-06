@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -448,5 +449,59 @@ func TestNamedRolesStayWithCopyAndResolveAtAdmission(t *testing.T) {
 	row, err := store.Instance(app.ID)
 	if err != nil || row.ModelRoles[0].ModelID != "alpha" {
 		t.Fatal("role mutation leaked into stored copy")
+	}
+}
+
+func TestLocalOnlyTextRejectsIneligibleTargetsBeforeAdmission(t *testing.T) {
+	ctx := t.Context()
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	service := New(store, nil, nil, nil)
+	grants := []string{"ai.generate"}
+	manifest, err := json.Marshal(Manifest{
+		Format: Format, Publisher: "personal", App: "notes", Name: "Notes",
+		Version: "1.0.0", Entry: "index.html", Capabilities: grants,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := FromFiles(map[string][]byte{"manifest.json": manifest, "index.html": []byte("<title>Notes</title>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.Preview("owner", pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloud := true
+	app, err := service.Install(ctx, "owner", preview.ID, "", "Notes", grants, &cloud)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range []struct {
+		name   string
+		target persistence.ActiveModelTarget
+	}{
+		{"external provider", persistence.ActiveModelTarget{ProviderID: "external", ModelID: "chat-model"}},
+		{"local embedding model", persistence.ActiveModelTarget{ProviderID: localmodels.ProviderID, ModelID: localmodels.EmbeddingID}},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			target := fixture.target
+			app, err = service.Configure(app.ID, app.Revision, app.Name, true, grants, true, target.ProviderID, target.ModelID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = service.RPC(ctx, "owner", app.ID, Request{
+				Method: "ai.generateLocal", Generation: app.Generation, Prompt: "A line in the tavern",
+				ID: "preview-fixture-job", ExpectedTarget: &target,
+				Approved: true, Destination: "https://example.test/v1",
+			})
+			if err == nil || !strings.Contains(err.Error(), "managed on-device model") {
+				t.Fatalf("local-only request reached model execution without a managed chat model: %v", err)
+			}
+		})
 	}
 }

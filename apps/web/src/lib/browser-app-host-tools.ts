@@ -1,3 +1,4 @@
+import type { BrowserSpeechVoice } from "@/api/browser-apps";
 import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
 import { waitForBrowserAudio } from "./browser-audio";
 
@@ -15,7 +16,8 @@ export type HostToolRequest =
   | { method: "files.open" }
   | { method: "files.save"; name: string; text: string }
   | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app"; autoplay?: boolean }
-  | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app"; autoplay?: boolean }
+  | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app"; autoplay?: boolean; visualize?: boolean;
+      language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[] }
   | { method: "speech.setAutoplay"; enabled: boolean }
   | { method: "speech.record"; language: string; mode?: "call" | "continue" }
   | { method: "speech.stopRecording" }
@@ -44,7 +46,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
     "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
     "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
     "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls", "autoplay"],
-    "speech.read": ["text", "rate", "controls", "role", "autoplay"], "speech.stop": [],
+    "speech.read": ["text", "rate", "controls", "role", "autoplay", "visualize", "language", "tone", "continuation"], "speech.stop": [],
     "speech.setAutoplay": ["enabled"],
     "speech.record": ["language", "mode"], "speech.stopRecording": [], "speech.endCall": [],
   };
@@ -95,8 +97,20 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       const value = text(params.text, "Speech text", 16384);
       const options = {text: value, rate, ...(params.controls === "app" ? {controls: "app" as const} : {}), ...(params.autoplay === true ? {autoplay: true} : {})};
       if (method === "speech.read") {
-        if ([...value].length > 2400) throw new Error("Choose up to 2,400 characters to read aloud.");
-        return {method, ...options, ...(params.role !== undefined && {role: text(params.role, "Model role", 64)})};
+        const language = params.language;
+        if (language !== undefined && language !== "en" && language !== "zh" && language !== "ja")
+          throw new Error("Choose English, Chinese, or Japanese narration.");
+        if (params.tone !== undefined && params.tone !== "calm") throw new Error("Unknown speech tone.");
+        if (params.visualize !== undefined && typeof params.visualize !== "boolean") throw new Error("Invalid speech visualization option.");
+        if (params.continuation !== undefined && (!Array.isArray(params.continuation) || params.continuation.length > 12))
+          throw new Error("Provide up to 12 additional speech passages.");
+        const continuation = (params.continuation ?? []).map((part: unknown) => text(part, "Speech passage", 9600));
+        if ([value, ...continuation].some(part => [...part].length > 2400) || bytes([value, ...continuation].join("\n")) > 32000)
+          throw new Error("Use up to 2,400 characters per passage and 32 KB in total.");
+        return {method, ...options, language, tone: params.tone,
+          ...(continuation.length && {continuation}),
+          ...(params.role !== undefined && {role: text(params.role, "Model role", 64)}),
+          ...(params.visualize === true && {visualize: true})};
       }
       const language = text(params.language, "Language", 35);
       if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(language)) throw new Error("Use a language tag such as ja-JP.");
@@ -145,53 +159,129 @@ let speechOwner: {owner: symbol; automatic: boolean; stop: () => void} | undefin
 export function stopAppSpeech(owner: symbol, automaticOnly = false): void {
   if (speechOwner?.owner === owner && (!automaticOnly || speechOwner.automatic)) speechOwner.stop();
 }
+type LoadSpeech = (signal: AbortSignal) => Promise<{bytes: ArrayBuffer; volume: number; playbackRate?: number; speechVoice?: BrowserSpeechVoice}>;
+
 export function readAppSpeech(
   owner: symbol,
-  load: (signal: AbortSignal) => Promise<{bytes: ArrayBuffer; volume: number}>,
-  playing: () => void,
+  load: LoadSpeech,
+  playing: (voice?: BrowserSpeechVoice) => void,
   ended: (error?: string) => void,
   approvedAudio?: AudioContext,
+  onOutputLevel?: (level: number) => void,
+  options?: {calm: boolean; continuation: LoadSpeech[]},
 ): void {
   if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
-  // Manual reading opens its own context. Automatic reading reuses the one
-  // resumed by the host's approval button.
   const audio = approvedAudio ?? new AudioContext();
   const controller = new AbortController();
-  let source: AudioBufferSourceNode | undefined;
-  let gain: GainNode | undefined;
+  const graph: AudioNode[] = [];
+  let sampler: ReturnType<typeof setInterval> | undefined;
+  let lastLevel = 0;
   const finish = (error?: string) => {
     if (speechOwner !== playback) return;
     speechOwner = undefined;
     controller.abort();
-    if (source) {
-      source.onended = null;
-      source.stop();
-      source.disconnect();
-    }
-    gain?.disconnect();
+    clearInterval(sampler);
+    for (const node of graph) node.disconnect();
+    if (lastLevel) onOutputLevel?.(0);
     if (!approvedAudio) void audio.close().catch(() => {});
     ended(error);
   };
   const playback = {owner, automatic: Boolean(approvedAudio), stop: () => finish()};
   speechOwner = playback;
   void (async () => {
+    const {signal} = controller;
     try {
-      await waitForBrowserAudio(audio.resume(), controller.signal, "The browser did not start audio. Click the App and try reading again.");
-      if (controller.signal.aborted) return;
-      const {bytes, volume} = await load(controller.signal);
-      if (controller.signal.aborted) return;
-      const buffer = await audio.decodeAudioData(bytes);
-      if (controller.signal.aborted) return;
-      const voice = audio.createBufferSource();
-      gain = audio.createGain();
-      voice.buffer = buffer;
-      gain.gain.value = volume;
-      voice.connect(gain);
-      gain.connect(audio.destination);
-      voice.onended = () => finish();
-      voice.start();
-      source = voice;
-      playing();
+      await waitForBrowserAudio(audio.resume(), signal, "The browser did not start audio. Click the App and try reading again.");
+      signal.throwIfAborted();
+      const passages = [load, ...(options?.continuation ?? [])];
+      const decode = (loader: LoadSpeech) => loader(signal).then(async ({bytes, volume, playbackRate, speechVoice}) => {
+        signal.throwIfAborted();
+        return {buffer: await audio.decodeAudioData(bytes), volume, playbackRate, speechVoice};
+      }).then(data => ({data} as const), error => ({error} as const));
+      let upcoming = decode(load);
+      let input: AudioNode = audio.destination;
+      if (onOutputLevel) {
+        const meter = audio.createAnalyser();
+        meter.fftSize = 1024;
+        const samples = new Float32Array(meter.fftSize);
+        meter.connect(input);
+        graph.push(meter);
+        input = meter;
+        sampler = setInterval(() => {
+          meter.getFloatTimeDomainData(samples);
+          let squares = 0;
+          for (const sample of samples) squares += sample * sample;
+          const normalized = Math.min(1, Math.sqrt(squares / samples.length) * 3);
+          const level = Math.round(normalized * 20) / 20;
+          if (level !== lastLevel) {
+            lastLevel = level;
+            onOutputLevel(level);
+          }
+        }, 50);
+      }
+      if (options?.calm) {
+        const rumble = audio.createBiquadFilter();
+        rumble.type = "highpass";
+        rumble.frequency.value = 85;
+        const soften = audio.createBiquadFilter();
+        soften.type = "lowpass";
+        soften.frequency.value = 3800;
+        const compressor = audio.createDynamicsCompressor();
+        compressor.threshold.value = -24;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 2.5;
+        compressor.attack.value = .016;
+        compressor.release.value = .34;
+        rumble.connect(soften).connect(compressor).connect(input);
+        graph.push(rumble, soften, compressor);
+        input = rumble;
+      }
+      for (const [index] of passages.entries()) {
+        const prepared = await upcoming;
+        signal.throwIfAborted();
+        if ("error" in prepared) throw prepared.error;
+        const next = passages[index + 1];
+        if (next) upcoming = decode(next);
+        const {buffer, volume, playbackRate, speechVoice} = prepared.data;
+        const voice = audio.createBufferSource();
+        const gain = audio.createGain();
+        voice.buffer = buffer;
+        const rate = playbackRate !== undefined && playbackRate >= 0.5 && playbackRate <= 2 ? playbackRate : 1;
+        if (rate !== 1) voice.playbackRate.value = rate;
+        gain.gain.value = volume;
+        if (options?.calm) {
+          const start = audio.currentTime;
+          const duration = buffer.duration / rate;
+          const fade = Math.min(.13, duration / 3);
+          const level = .7 * volume;
+          gain.gain.setValueAtTime(0, start);
+          gain.gain.linearRampToValueAtTime(level, start + fade);
+          gain.gain.setValueAtTime(level, start + duration - fade);
+          gain.gain.linearRampToValueAtTime(0, start + duration);
+        }
+        voice.connect(gain).connect(input);
+        let started = false;
+        let end: (() => void) | undefined;
+        try {
+          const completed = new Promise<void>(resolve => {
+            end = () => resolve();
+            voice.onended = end;
+            signal.addEventListener("abort", end, {once: true});
+          });
+          voice.start();
+          started = true;
+          if (index === 0 || speechVoice) playing(speechVoice);
+          await completed;
+        } finally {
+          voice.onended = null;
+          if (end) signal.removeEventListener("abort", end);
+          if (started && signal.aborted) voice.stop();
+          voice.disconnect();
+          gain.disconnect();
+        }
+        signal.throwIfAborted();
+      }
+      finish();
     } catch (error) {
       finish(error instanceof Error ? error.message : "Local speech could not play.");
     }

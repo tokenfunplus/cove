@@ -112,7 +112,16 @@ func RunDev(args []string) error {
 		defer direct.CloseIdleConnections()
 		transport = direct
 	}
-	client := &http.Client{Transport: transport, Timeout: 2 * time.Minute}
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   2 * time.Minute,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 || req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
 	setup := providerconfig.NewService(core, credentials.NewMemoryStore(), client)
 	profile, err := setup.Configure(ctx, provider.ProfileInput{Kind: provider.KindOpenAICompatible, Name: label, Endpoint: destination, AuthMethod: provider.AuthNone})
 	if err != nil {

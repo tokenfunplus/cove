@@ -29,6 +29,8 @@
   function rpc(method, params = {}) {
     if ((method === "ai.generate" || method === "speech.read") && params?.role !== undefined && !hostContext.modelRoles?.includes(params.role))
       return Promise.reject(new Error("Unknown model role. Review the roles in App settings."));
+    if (method === "ai.generateLocal" && !hostContext.methods?.includes(method))
+      return Promise.reject(new Error("Open this App in a Cove host with local-only text generation."));
     if (method === "web.readPage" && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with webpage reading."));
     if (method.startsWith("images.") && !hostContext.methods?.includes(method))
@@ -42,8 +44,8 @@
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
-      const hostTool = hostTools.has(method);
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" ? 630000 : method === "ai.generate" ? 180000 : interactive.has(method) ? 120000 : 10000);
+      const hostTool = hostTools.has(method) || method === "ai.generateLocal";
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" ? 630000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : 10000);
       pending.set(id, { resolve, reject, timer, hostTool });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
@@ -52,7 +54,7 @@
     const data = event.data;
     if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
-      hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined}), ...data.value});
+      hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});
       contextReceived = true; finishReady();
       document.documentElement.dataset.coveSurface = hostContext.surface;
       for (const listener of contextListeners) { try { listener(hostContext); } catch { /* One listener cannot block protocol responses. */ } }
@@ -75,7 +77,7 @@
   });
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.12.0",
+    sdkVersion: "1.13.0",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -116,7 +118,7 @@
       transaction: statements => rpc("sql.transaction", { statements }),
       migrate: steps => rpc("sql.migrate", { steps }),
     }),
-    ai: Object.freeze({ generate: (prompt, options) => rpc("ai.generate", { prompt, ...(options?.role !== undefined && {role: options.role}) }), cancel: () => rpc("ai.cancel") }),
+    ai: Object.freeze({ generate: (prompt, options) => rpc("ai.generate", { prompt, ...(options?.role !== undefined && {role: options.role}) }), generateLocal: prompt => rpc("ai.generateLocal", {prompt}), cancel: () => rpc("ai.cancel") }),
     chat: Object.freeze({ addToDraft: text => rpc("chat.addToDraft", { text }) }),
     actions: Object.freeze({
       thumbnailLimits: Object.freeze({ maxBytes: 49152, maxSide: 768, totalURLBytes: 163840, maxPreviews: 2, maxPreviewBytes: 163840, maxPreviewSide: 2560, totalPreviewURLBytes: 917504, totalPixels: 25165824 }),

@@ -58,6 +58,8 @@ type Request struct {
 	ModelID               string
 	Profile               *persistence.SpeechProfile
 	SpeedMultiplier       float64
+	AbsoluteSpeed         float64
+	Language              string
 	RenderedText          bool
 	PreserveOtherReadings bool
 }
@@ -153,6 +155,20 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 		selected = settings.ModelID
 	}
 	language := readingLanguage(text, selected)
+	if input.Language != "" {
+		switch input.Language {
+		case "en", "zh", "ja":
+			language = input.Language
+			if input.ModelID == "" && settings.Mode == "manual" {
+				model, lookupErr := Lookup(settings.ModelID)
+				if lookupErr != nil || !model.Supports(language) {
+					settings.Mode = "auto"
+				}
+			}
+		default:
+			return JobStatus{}, errors.New("Choose English, Chinese, or Japanese narration.")
+		}
+	}
 	var model Model
 	var voice Voice
 	var profile persistence.SpeechProfile
@@ -180,7 +196,9 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 				return JobStatus{}, err
 			}
 		}
-		if input.SpeedMultiplier != 0 {
+		if input.AbsoluteSpeed != 0 {
+			profile.Speed = math.Max(0.5, math.Min(2, input.AbsoluteSpeed))
+		} else if input.SpeedMultiplier != 0 {
 			profile.Speed = math.Max(0.5, math.Min(2, profile.Speed*input.SpeedMultiplier))
 		}
 		if input.VoiceID != "" {
@@ -190,6 +208,17 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 			profile.VoiceID = input.VoiceID
 		}
 		voice, _ = model.Voice(profile.VoiceID)
+		if input.Language != "" && voice.Language != "" && voice.Language != language {
+			for _, candidate := range model.Voices {
+				if candidate.Language == language {
+					if input.VoiceID != "" {
+						return JobStatus{}, errors.New("Choose a voice that supports the selected narration language.")
+					}
+					voice = candidate
+					break
+				}
+			}
+		}
 	}
 	if input.PreserveOtherReadings {
 		// An app cannot interrupt a reading in Chat or discard its WAV download.

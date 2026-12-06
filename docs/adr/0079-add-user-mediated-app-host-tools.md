@@ -77,6 +77,26 @@ do not advertise this method.
 The SDK returns approval immediately and reports `preparing` until audio plays.
 With App controls, `speech.stop` works during synthesis and playback.
 
+## Managed speech visualization
+
+An App may opt in to measuring its own managed speech playback after gain.
+The trusted host publishes only a quantized output level in the current App
+document context. The level is scoped to the existing reviewed or approved
+reading and clears with playback. Audio samples stay in the trusted host.
+Device voices continue to report playback state.
+
+## Managed narration queues
+
+An App may submit an explicitly selected narration language and a bounded
+sequence of passages as one foreground reading. Cove reviews the sequence
+together or checks the existing automatic reading approval. Synthesis and
+audio remain in the trusted pipeline. The host prepares the next passage
+during playback and cancels the queue when the same reading would stop.
+Explicit language requests use a compatible role first, then a compatible
+manual model, then the automatic language preferences. Requests without a language retain
+their existing selection rules. Calm tone applies the requested absolute
+rate, gentle filtering, leveling and short gain fades.
+
 ## Foreground automatic reading, 2026-12-06
 
 An installed App can request one host approval for automatic reading. Cove

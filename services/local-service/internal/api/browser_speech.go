@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
@@ -36,7 +37,7 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	rt := s.browserAppsRuntime
 	host, ok := s.chat.(interface {
-		StartBrowserAppSpeech(context.Context, string, string, string, float64, string, string) (speech.JobStatus, error)
+		StartBrowserAppSpeech(context.Context, string, string, speech.Request) (speech.JobStatus, error)
 		FinishBrowserAppSpeech(context.Context, string, string, string) ([]byte, error)
 	})
 	session, signedIn := localsecurity.SessionFromRequest(r)
@@ -51,6 +52,8 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		Role       string  `json:"role,omitempty"`
 		Rate       float64 `json:"rate"`
 		Autoplay   bool    `json:"autoplay,omitempty"`
+		Language   string  `json:"language,omitempty"`
+		Calm       bool    `json:"calm,omitempty"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	if !appInput(w, r, &input) {
@@ -68,7 +71,10 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		browserReply(w, nil, err)
 		return
 	}
-	modelID, voiceID := speech.JapaneseModelID, ""
+	modelID, voiceID := "", ""
+	if input.Language == "" {
+		modelID = speech.JapaneseModelID
+	}
 	if input.Role != "" {
 		role, err := app.ModelRole(input.Role)
 		if err != nil {
@@ -78,7 +84,15 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		}
 		modelID, voiceID = role.SpeechModelID, role.VoiceID
 	}
-	job, err := host.StartBrowserAppSpeech(ctx, copyID, session.ID, input.Text, input.Rate, modelID, voiceID)
+	request := speech.Request{
+		Text: input.Text, Language: input.Language, ModelID: modelID, VoiceID: voiceID,
+		SpeedMultiplier: input.Rate,
+	}
+	if input.Calm {
+		request.AbsoluteSpeed = input.Rate
+		request.SpeedMultiplier = 0
+	}
+	job, err := host.StartBrowserAppSpeech(ctx, copyID, session.ID, request)
 	rt.Store.Changes.Unlock()
 	if err != nil {
 		writeSpeechError(w, err)
@@ -97,5 +111,8 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(audio)))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Cove-Speech-Volume", strconv.FormatFloat(job.Volume, 'f', -1, 64))
+	w.Header().Set("X-Cove-Speech-Rate", strconv.FormatFloat(job.PlaybackRate, 'f', -1, 64))
+	w.Header().Set("X-Cove-Speech-Model", url.PathEscape(job.ModelName))
+	w.Header().Set("X-Cove-Speech-Voice", url.PathEscape(job.VoiceName))
 	_, _ = w.Write(audio)
 }

@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
 )
@@ -284,7 +285,7 @@ type Request struct {
 }
 
 func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, error) {
-	if in.Method == "ai.generate" {
+	if in.Method == "ai.generate" || in.Method == "ai.generateLocal" {
 		return s.generate(ctx, owner, id, in)
 	}
 	// Admission and SQL execution share the lifecycle fence. A deleted or upgraded
@@ -352,6 +353,7 @@ func (s *Service) modelTarget(ctx context.Context, app Installed, roleID string)
 }
 
 func (s *Service) generate(ctx context.Context, owner, id string, in Request) (any, error) {
+	localOnly := in.Method == "ai.generateLocal"
 	app, err := s.Check(id, in.Generation, "ai.generate")
 	if err != nil {
 		return nil, err
@@ -363,7 +365,10 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	if err != nil {
 		return nil, err
 	}
-	if (in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "")) || (in.ExpectedTarget != nil && *in.ExpectedTarget != target) {
+	if localOnly && (target.ProviderID != localmodels.ProviderID || !localmodels.IsChatModel(target.ModelID)) {
+		return nil, errors.New("choose a managed on-device model in Chat or App settings")
+	}
+	if (in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "" || localOnly)) || (in.ExpectedTarget != nil && *in.ExpectedTarget != target) {
 		return nil, errors.New("model selection changed; request generation again")
 	}
 	if s.Chat == nil || s.Providers == nil || s.Tasks == nil {
@@ -376,7 +381,10 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	if err != nil {
 		return nil, err
 	}
-	local := profile.ID == "cove-local" // Managed local identity is checked by Chat too.
+	local := profile.ID == localmodels.ProviderID // Chat also validates the managed model and resolved provider.
+	if localOnly && !local {
+		return nil, errors.New("local-only generation cannot use an external model")
+	}
 	if !local && (!app.CloudEnabled || !in.Approved || in.Destination != profile.Endpoint) {
 		return nil, errors.New("review and approve this model destination in Cove")
 	}
