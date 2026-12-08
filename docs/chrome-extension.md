@@ -23,7 +23,7 @@ Run `make package` in cove-extension to build `dist/Ask-Cove-Chrome.zip`. Run
 `make package-macos` in Cove to build the companion Mac app and DMG. Set
 `COVE_PACKAGE_DIR` to select a different output directory for the Mac package.
 
-The unpacked manifest carries a public key to keep the extension ID stable. Chrome reads the selection through its context menu. The extension has loopback host permission and keeps the pairing credential and drafts in Chrome session storage. The side panel calls the service only after pairing and submits selected text only on an explicit Send.
+The unpacked manifest carries a public key to keep the development extension ID stable. Chrome Web Store builds omit that key. Cove accepts the unpacked extension and the Chrome Web Store listing (`fgillimafbdjcfoaickncnjoiiffgpob`). Chrome reads the selection through its context menu. The extension has loopback host permission and keeps the pairing credential and drafts in Chrome session storage. The side panel calls the service only after pairing and submits selected text only on an explicit Send.
 
 Cove exposes a versioned extension API for pairing, model status, scoped turns, SSE and cancellation. The Chat Surface creates codes and revokes access with its existing Browser Session and CSRF checks. The extension gets its own credential and can access only extension turns in its paired conversation. Chat handles generation, idempotency, cancellation and persistence using its existing on-device-only policy. Cove's single active work slot applies across desktop and Chrome.
 

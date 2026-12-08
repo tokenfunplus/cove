@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	extensionAppAssets    = "/chrome-app-assets/"
-	extensionAppContainer = "/chrome-app-container/"
-	extensionAppHeader    = "X-Cove-App-View"
+	extensionAppAssets         = "/chrome-app-assets/"
+	extensionAppContainer      = "/chrome-app-container/"
+	storeExtensionAppContainer = extensionAppContainer + "store/"
+	extensionAppHeader         = "X-Cove-App-View"
 )
 
 func (s *Server) extensionAppRoutes(mux *http.ServeMux) {
@@ -35,10 +36,13 @@ func (s *Server) extensionAppRoutes(mux *http.ServeMux) {
 
 func (s *Server) extensionAppDocuments(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+extensionAppAssets+"{release}/{resource...}", func(w http.ResponseWriter, r *http.Request) {
-		s.serveBrowserResource(w, r, extensionAppAssets, extensionOrigin)
+		s.serveBrowserResource(w, r, extensionAppAssets, extensionOrigin+" "+storeExtensionOrigin)
 	})
 	mux.HandleFunc("GET "+extensionAppContainer+"{release}/{entry...}", func(w http.ResponseWriter, r *http.Request) {
 		s.serveBrowserContainer(w, r, extensionAppAssets, extensionOrigin)
+	})
+	mux.HandleFunc("GET "+storeExtensionAppContainer+"{release}/{entry...}", func(w http.ResponseWriter, r *http.Request) {
+		s.serveBrowserContainer(w, r, extensionAppAssets, storeExtensionOrigin)
 	})
 }
 
@@ -116,9 +120,13 @@ func (s *Server) extensionOpenApp(w http.ResponseWriter, r *http.Request, grant 
 	for _, role := range row.ModelRoles {
 		roles = append(roles, role.ID)
 	}
+	container := extensionAppContainer
+	if r.Header.Get("Origin") == storeExtensionOrigin {
+		container = storeExtensionAppContainer
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"view":       token,
-		"path":       extensionAppContainer + app.ReleaseID + "/" + appruntime.EncodeResourcePath(entry),
+		"path":       container + app.ReleaseID + "/" + appruntime.EncodeResourcePath(entry),
 		"localAI":    localAI,
 		"modelRoles": roles,
 	})

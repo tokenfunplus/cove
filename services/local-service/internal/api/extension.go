@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	extensionOrigin    = "chrome-extension://gippdbhdcjhfphgpgmkckelabfkfdjlo"
-	extensionPrefix    = "/api/extension/v1/"
-	extensionMaxPrompt = 12000
+	extensionOrigin      = "chrome-extension://gippdbhdcjhfphgpgmkckelabfkfdjlo"
+	storeExtensionOrigin = "chrome-extension://fgillimafbdjcfoaickncnjoiiffgpob"
+	extensionPrefix      = "/api/extension/v1/"
+	extensionMaxPrompt   = 12000
 )
 
 func (s *Server) extensionSettingsRoutes(mux *http.ServeMux, session func(http.Handler) http.Handler) {
@@ -53,7 +54,7 @@ func (s *Server) extensionHandler() http.Handler {
 			r.Header.Get("Sec-Fetch-Site") == "none" &&
 			r.Header.Get("Sec-Fetch-Mode") == "cors" &&
 			r.Header.Get("Sec-Fetch-Dest") == "empty"
-		if origin != extensionOrigin && !extensionRead {
+		if origin != extensionOrigin && origin != storeExtensionOrigin && !extensionRead {
 			s.writeSecurityError(w, r, localsecurity.ErrInvalidOrigin)
 			return
 		}

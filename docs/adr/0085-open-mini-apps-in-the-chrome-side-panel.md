@@ -12,8 +12,10 @@ Opening a copy issues a short-lived view credential scoped to the pairing,
 instance, generation, and settings revision. The extension keeps both
 credentials in its own context. An App document runs in the existing
 opaque-origin sandbox and talks through the release-scoped container. Separate
-container and asset routes permit the paired extension origin in the frame
-policy. Ordinary Cove frames retain their original ancestor lists. SQL calls
+container routes pin the parent for each supported Ask Cove origin, one for the
+Chrome Web Store and one for the unpacked extension. Chrome App assets permit
+both pinned origins as ancestors. Ordinary Cove frames retain their original
+ancestor lists. SQL calls
 use the existing App runtime and lifecycle fences.
 
 The Chrome surface provides App SQL, confirmation and notices, and text

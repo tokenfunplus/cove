@@ -18,6 +18,15 @@ import (
 )
 
 func TestChromeExtensionAccess(t *testing.T) {
+	t.Run("unpacked", func(t *testing.T) {
+		testChromeExtensionAccess(t, extensionOrigin)
+	})
+	t.Run("web store", func(t *testing.T) {
+		testChromeExtensionAccess(t, storeExtensionOrigin)
+	})
+}
+
+func testChromeExtensionAccess(t *testing.T, extensionOrigin string) {
 	store, err := persistence.OpenSQLite(filepath.Join(t.TempDir(), "cove.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -73,6 +82,7 @@ func TestChromeExtensionAccess(t *testing.T) {
 	}
 	payload := `{"code":"` + value + `"}`
 	call("POST", extensionPrefix+"pair", "https://example.invalid", "", "", payload, http.StatusForbidden)
+	call("POST", extensionPrefix+"pair", "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "", "", payload, http.StatusForbidden)
 	call("POST", extensionPrefix+"pair", "", "", "", payload, http.StatusForbidden)
 	paired := call("POST", extensionPrefix+"pair", extensionOrigin, "", "", payload, http.StatusCreated)
 	var grant struct{ Token string }
