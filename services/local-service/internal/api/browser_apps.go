@@ -367,6 +367,10 @@ func resourceHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 }
 func (s *Server) browserResource(w http.ResponseWriter, r *http.Request) {
+	s.serveBrowserResource(w, r, "/browser-app-assets/", "")
+}
+
+func (s *Server) serveBrowserResource(w http.ResponseWriter, r *http.Request, assetPath, embedOrigin string) {
 	if s.browserAppsRuntime == nil {
 		http.NotFound(w, r)
 		return
@@ -379,12 +383,20 @@ func (s *Server) browserResource(w http.ResponseWriter, r *http.Request) {
 	}
 	resourceHeaders(w)
 	origin := "http://" + r.Host
-	prefix := origin + "/browser-app-assets/" + release + "/"
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+prefix+" "+origin+"/cove-sdk.js; style-src 'unsafe-inline' "+prefix+"; img-src "+prefix+" data:; font-src "+prefix+"; media-src "+prefix+"; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors "+origin)
+	prefix := origin + assetPath + release + "/"
+	ancestors := origin
+	if embedOrigin != "" {
+		ancestors += " " + embedOrigin
+	}
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+prefix+" "+origin+"/cove-sdk.js; style-src 'unsafe-inline' "+prefix+"; img-src "+prefix+" data:; font-src "+prefix+"; media-src "+prefix+"; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors "+ancestors)
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	appruntime.ServeResourceContent(w, r, name, raw)
 }
 func (s *Server) browserContainer(w http.ResponseWriter, r *http.Request) {
+	s.serveBrowserContainer(w, r, "/browser-app-assets/", "")
+}
+
+func (s *Server) serveBrowserContainer(w http.ResponseWriter, r *http.Request, assetPath, embedOrigin string) {
 	if s.browserAppsRuntime == nil {
 		http.NotFound(w, r)
 		return
@@ -405,10 +417,14 @@ func (s *Server) browserContainer(w http.ResponseWriter, r *http.Request) {
 	}
 	resourceHeaders(w)
 	origin := "http://" + r.Host
-	prefix := origin + "/browser-app-assets/" + release + "/"
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src "+prefix+"; frame-ancestors "+origin+"; base-uri 'none'; form-action 'none'")
+	prefix := origin + assetPath + release + "/"
+	parentOrigin := origin
+	if embedOrigin != "" {
+		parentOrigin = embedOrigin
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src "+prefix+"; frame-ancestors "+parentOrigin+"; base-uri 'none'; form-action 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = io.WriteString(w, `<!doctype html><html><head><title>App</title><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}body{overflow:hidden}</style></head><body><iframe title="App interface" sandbox="allow-scripts" referrerpolicy="no-referrer" src="`+html.EscapeString("/browser-app-assets/"+release+"/"+appruntime.EncodeResourcePath(entry))+`"></iframe><script src="/browser-container.js"></script></body></html>`)
+	_, _ = io.WriteString(w, `<!doctype html><html data-parent-origin="`+html.EscapeString(parentOrigin)+`"><head><title>App</title><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}body{overflow:hidden}</style></head><body><iframe title="App interface" sandbox="allow-scripts" referrerpolicy="no-referrer" src="`+html.EscapeString(assetPath+release+"/"+appruntime.EncodeResourcePath(entry))+`"></iframe><script src="/browser-container.js"></script></body></html>`)
 }
 
 func (s *Server) browserTaskHistory(w http.ResponseWriter, r *http.Request) {

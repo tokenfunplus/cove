@@ -1,4 +1,5 @@
 import { SkinPicker } from "@/components/settings/SkinPicker";
+import { request } from "@/api/client";
 import { settingsStyles } from "@/styles/settings";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
@@ -240,6 +241,88 @@ export function WorkspaceSettingsPanel({
           {feedback.text}
         </p>
       ) : null}
+      <ChromeExtensionSettings />
+    </section>
+  );
+}
+
+function ChromeExtensionSettings() {
+  const [code, setCode] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!code) return;
+    const timeout = window.setTimeout(() => setCode(""), 5 * 60 * 1000);
+    return () => window.clearTimeout(timeout);
+  }, [code]);
+
+  async function createCode() {
+    setBusy(true);
+    setCode("");
+    setFeedback("");
+    try {
+      const result = await request<{ code: string }>("/api/chrome-extension", {
+        method: "POST",
+      });
+      setCode(result.code);
+    } catch {
+      setFeedback("Could not create a pairing code. Open Cove from the Launcher and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke() {
+    setBusy(true);
+    setFeedback("");
+    try {
+      await request("/api/chrome-extension", { method: "DELETE" });
+      setCode("");
+      setFeedback("Chrome access revoked.");
+    } catch {
+      setFeedback("Could not revoke Chrome access. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setFeedback("Pairing code copied.");
+    } catch {
+      setFeedback("Select and copy the pairing code.");
+    }
+  }
+
+  return (
+    <section aria-labelledby="chrome-extension-heading" className="mt-8 grid gap-3 border-t pt-5">
+      <h3 className="font-semibold" id="chrome-extension-heading">Chrome extension</h3>
+      <p className={settingsStyles.settingsSection_lede}>
+        Pair Ask Cove to send text from Chrome to the selected on-device model. Pairing a new browser replaces the previous connection.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" disabled={busy} onClick={createCode}>
+          Create pairing code
+        </Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={revoke}>
+          Revoke Chrome access
+        </Button>
+      </div>
+      {code ? (
+        <div className="grid gap-2">
+          <label className="grid gap-1">
+            Pairing code
+            <Input readOnly value={code} onFocus={(event) => event.target.select()} />
+          </label>
+          <p>Paste this code into the Ask Cove side panel within five minutes.</p>
+          <Button className="justify-self-start" type="button" variant="outline" onClick={copyCode}>
+            Copy code
+          </Button>
+        </div>
+      ) : null}
+      {feedback ? <p role="status">{feedback}</p> : null}
     </section>
   );
 }

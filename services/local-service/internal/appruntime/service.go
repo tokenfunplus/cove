@@ -284,6 +284,25 @@ type Request struct {
 	Destination    string                          `json:"destination,omitempty"`
 }
 
+// GenerateInLocalView resolves the installed copy's model before entering the
+// same admission path as other on-device App requests.
+func (s *Service) GenerateInLocalView(ctx context.Context, owner, id string, in Request) (any, error) {
+	app, err := s.Check(id, in.Generation, "ai.generate")
+	if err != nil {
+		return nil, err
+	}
+	if app.Revision != in.Revision {
+		return nil, persistence.ErrAppGeneration
+	}
+	target, err := s.modelTarget(ctx, app, in.Role)
+	if err != nil {
+		return nil, err
+	}
+	in.ExpectedTarget = &target
+	in.Method = "ai.generateLocal"
+	return s.generate(ctx, owner, id, in)
+}
+
 func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, error) {
 	if in.Method == "ai.generate" || in.Method == "ai.generateLocal" {
 		return s.generate(ctx, owner, id, in)

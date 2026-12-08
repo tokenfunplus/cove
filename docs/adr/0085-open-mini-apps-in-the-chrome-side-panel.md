@@ -1,0 +1,26 @@
+# Open Mini Apps in the Chrome side panel
+
+Date: 2026-12-08
+
+This extends [App workspaces](0076-open-app-workspaces-beside-chat.md) with a
+Chrome side panel surface. A paired Ask Cove extension lists enabled installed
+copies and opens one in a Cove-owned container. It selects the package's panel
+entry when one is declared. Each copy continues to use the same package,
+instance database, and on-device model permissions as its Cove workspace.
+
+Opening a copy issues a short-lived view credential scoped to the pairing,
+instance, generation, and settings revision. The extension keeps both
+credentials in its own context. An App document runs in the existing
+opaque-origin sandbox and talks through the release-scoped container. Separate
+container and asset routes permit the paired extension origin in the frame
+policy. Ordinary Cove frames retain their original ancestor lists. SQL calls
+use the existing App runtime and lifecycle fences.
+
+The Chrome surface provides App SQL, confirmation and notices, and text
+generation with a permitted managed Cove model. The Local Service resolves the
+copy's configured model or role and enforces on-device-only admission. Model
+task reads and cancellation are scoped to the view. Closing a view releases
+its access and observation. Admitted model results remain in Cove's task
+history. The **Open in Cove** link uses the existing Launcher handoff to open
+the same installed copy for its full tools. An App's saved workspace survives
+closing a side panel or revoking the Chrome pairing.

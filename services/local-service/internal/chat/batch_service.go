@@ -574,6 +574,13 @@ func (service *Service) activeModelSet(ctx context.Context, fallback SendInput) 
 		if err != nil {
 			return nil, "", persistence.GenerationParameters{}, err
 		}
+		if fallback.LocalModelID != "" {
+			if !fallback.LocalOnly || !localmodels.IsChatModel(fallback.LocalModelID) {
+				return nil, "", persistence.GenerationParameters{}, ErrLocalOnly
+			}
+			target := persistence.ActiveModelTarget{ProviderID: localmodels.ProviderID, ModelID: fallback.LocalModelID}
+			return []persistence.ActiveModelTarget{target}, settings.SystemPrompt, settings.GenerationParameters, nil
+		}
 		if len(settings.ActiveModelSet) == 0 {
 			return nil, "", persistence.GenerationParameters{}, ErrProviderSelectionRequired
 		}

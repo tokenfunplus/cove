@@ -185,8 +185,9 @@ Updates back up that database, preserve the instance identity and invalidate old
 pages. Conversation deletion does not remove App data.
 
 **App Workspace**:
-A visible installed-copy interface in the right-hand Chat panel or at its own
-instance address. Composer `@` suggestions open a workspace and a context review; opening alone
+A visible installed-copy interface in the right-hand Chat panel, at its own
+instance address, or in Ask Cove's Chrome side panel. Composer `@` suggestions
+open a workspace and a context review; opening alone
 does not supply App data to a Provider. Packaged author guides and explicitly
 selected records become immutable source snapshots. Optional App-owned inline
 views can display those snapshots inside answers with data-changing RPCs

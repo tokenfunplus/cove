@@ -50,6 +50,7 @@ type SendInput struct {
 	Interactive          bool
 	Card                 *interactive.Submission
 	LocalOnly            bool
+	LocalModelID         string
 	previewProject       *persistence.ProjectContext
 	previewProjectSet    bool
 	PreviewOnly          bool

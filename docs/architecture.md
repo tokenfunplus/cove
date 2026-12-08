@@ -182,6 +182,10 @@ reject busy or changed destinations. Standalone copies have stable instance URLs
 new tabs use independent one-time session handoffs. See
 [ADR 0076](adr/0076-open-app-workspaces-beside-chat.md).
 
+Ask Cove also opens installed copies in Chrome's side panel through a
+pairing-scoped view of the same sandbox and database. See
+[ADR 0085](adr/0085-open-mini-apps-in-the-chrome-side-panel.md).
+
 Foreground App host tools use the same instance-bound RPC bridge. Go admits
 current enabled copies and grants. The trusted browser host owns confirmation,
 text file selection/download and speech playback. For managed Japanese speech,
