@@ -129,7 +129,7 @@ func run() error {
 	lifecycle := chat.NewServiceWithSettings(tasks, setup, provider.NewHTTPAdapter(client), core)
 	defer lifecycle.StopAppTask("", "")
 	security := localsecurity.New(nil, nil)
-	host := &appruntime.Host{Package: pkg, Database: database, Tasks: tasks, Chat: lifecycle, Security: security, Model: appruntime.ModelConfig{ProfileID: profile.ID, ModelID: selected, Destination: destination, Label: label, Simulated: *simulate}}
+	host := &appruntime.Host{Package: pkg, Database: database, Chat: lifecycle, Security: security, Model: appruntime.ModelConfig{ProfileID: profile.ID, ModelID: selected, Destination: destination, Label: label, Simulated: *simulate}}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err

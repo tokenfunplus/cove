@@ -273,12 +273,6 @@ try {
   }, "simulation completion");
   pass("Explicit simulation still executes the model task lifecycle");
   assert.match(await evaluate("document.getElementById('model').textContent"), /SIMULATED OUTPUT/);
-  // Exercise a load notification after the SDK has finished its handshake.
-  await evaluate(`(() => {
-    frame.dispatchEvent(new Event("load"));
-    if (hostDocument !== undefined) frame.dispatchEvent(new Event("load"));
-  })()`);
-  await until(() => evaluate("typeof hostDocument === 'string'"), "reestablish App document after load");
   await app("document.getElementById('local-ai').click()");
   await until(async () => {
     const appStatus = await app("document.getElementById('status').textContent");

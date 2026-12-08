@@ -112,8 +112,18 @@ func (s *Service) ProjectAppTask(instance string, task persistence.AppTask) pers
 	return s.projectAppTaskLocked(instance, task)
 }
 
-// A replay's durable state and pending projection must share one worker-lock
-// view, otherwise a completed save can leave an obsolete running response.
+// ReadAppTask reads an authorized task after any in-flight settlement, so a
+// temporary write-ahead record does not appear to be a failed save.
+func (s *Service) ReadAppTask(ctx context.Context, instance, id string) (persistence.AppTask, bool, error) {
+	store, ok := s.store.(AppTaskStore)
+	if !ok {
+		return persistence.AppTask{}, false, errors.New("model tasks unavailable")
+	}
+	return s.findProjectedAppTask(ctx, store, instance, id)
+}
+
+// Replay and observation read the durable state and pending projection under
+// the same lock used by the worker to stage and commit a settlement.
 func (s *Service) findProjectedAppTask(ctx context.Context, store AppTaskStore, instance, id string) (persistence.AppTask, bool, error) {
 	s.appTask.Lock()
 	defer s.appTask.Unlock()

@@ -87,9 +87,6 @@ function mount() {
     if (hasLoadedDocument && loadedDocument === hostDocument) replaceHostDocument();
     hasLoadedDocument = true;
     loadedDocument = hostDocument;
-    // A document may have received its initial context before this load
-    // event. Ask the current SDK to announce itself again after the fence.
-    send({type: "host-ready"});
     theme();
   });
   document.getElementById("title").textContent = config.manifest.name;

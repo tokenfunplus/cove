@@ -88,6 +88,76 @@ func TestAppTaskReplayReadSerializesWithPendingSave(t *testing.T) {
 	}
 }
 
+type pausedRuntimeSettlementStore struct {
+	*persistence.AppRuntimeTasks
+	staged, release chan struct{}
+}
+
+func (store *pausedRuntimeSettlementStore) StageRuntimeSettlement(ctx context.Context, value persistence.RuntimeSettlement) error {
+	if err := store.AppRuntimeTasks.StageRuntimeSettlement(ctx, value); err != nil {
+		return err
+	}
+	close(store.staged)
+	select {
+	case <-store.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestReadAppTaskWaitsForRuntimeSettlementBeforeReportingFailure(t *testing.T) {
+	ctx := t.Context()
+	core := appTaskStore(t)
+	tasks, err := persistence.OpenAppRuntimeTasks(core, filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tasks.CloseTasks()
+	store := &pausedRuntimeSettlementStore{AppRuntimeTasks: tasks, staged: make(chan struct{}), release: make(chan struct{})}
+	profile := testProfile()
+	upstream := &fakeProvider{stream: &fakeStream{events: []provider.Event{
+		{Type: provider.EventDelta, Delta: "Saved answer"}, {Type: provider.EventCompleted},
+	}}}
+	service := NewServiceWithTimeout(store, fakeProviderSource{profile: profile}, upstream, time.Minute)
+	defer service.StopAppTask("", "")
+	var release sync.Once
+	defer release.Do(func() { close(store.release) })
+	input := AppTaskInput{Instance: "preview", ID: "task", Fingerprint: "frozen", Request: "{}", Prompt: "Question",
+		ProviderID: profile.ID, ModelID: profile.Model, Destination: profile.Endpoint}
+	if _, err := service.StartAppTask(ctx, input, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-store.staged:
+	case <-time.After(5 * time.Second):
+		t.Fatal("The worker did not stage its result")
+	}
+	if staged, found, err := tasks.FindAppTask(ctx, input.Instance, input.ID); err != nil || !found || !staged.PendingSave {
+		t.Fatalf("Expected a staged result before the database commit: %v", err)
+	}
+	type response struct {
+		task  persistence.AppTask
+		found bool
+		err   error
+	}
+	read := make(chan response, 1)
+	go func() {
+		task, found, err := service.ReadAppTask(ctx, input.Instance, input.ID)
+		read <- response{task, found, err}
+	}()
+	select {
+	case result := <-read:
+		t.Fatalf("The read returned before settlement: %#v", result)
+	case <-time.After(50 * time.Millisecond):
+	}
+	release.Do(func() { close(store.release) })
+	result := <-read
+	if result.err != nil || !result.found || result.task.State != "completed" || result.task.PendingSave || result.task.Result != "Saved answer" {
+		t.Fatalf("Expected the committed task result: %#v", result)
+	}
+}
+
 func (store *failingAppSettlementStore) FinishAppTask(ctx context.Context, instance, id, state, result, detail string) error {
 	if store.failFinish() {
 		return errors.New("fixture local storage unavailable")

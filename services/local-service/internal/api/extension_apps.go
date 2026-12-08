@@ -200,7 +200,7 @@ func (s *Server) extensionAppTask(w http.ResponseWriter, r *http.Request, grant 
 		return
 	}
 	instance := "browser:" + view.CopyID
-	task, found, err := rt.Tasks.FindAppTask(r.Context(), instance, id)
+	task, found, err := rt.Chat.ReadAppTask(r.Context(), instance, id)
 	if err != nil {
 		browserReply(w, nil, err)
 		return
@@ -214,7 +214,6 @@ func (s *Server) extensionAppTask(w http.ResponseWriter, r *http.Request, grant 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	task = rt.Chat.ProjectAppTask(instance, task)
 	writeJSON(w, http.StatusOK, struct {
 		State  string `json:"state"`
 		Result string `json:"result,omitempty"`

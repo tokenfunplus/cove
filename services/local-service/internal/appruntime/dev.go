@@ -146,7 +146,7 @@ func RunDev(args []string) error {
 	lifecycle := chat.NewServiceWithSettings(tasks, setup, provider.NewHTTPAdapter(client), core)
 	defer lifecycle.StopAppTask("", "")
 	security := localsecurity.New(nil, nil)
-	host := &Host{Package: pkg, Database: database, Tasks: tasks, Chat: lifecycle, Security: security, Model: ModelConfig{ProfileID: profile.ID, ModelID: selected, Destination: destination, Label: label, Simulated: *simulate, Disabled: !*simulate && *endpoint == ""}}
+	host := &Host{Package: pkg, Database: database, Chat: lifecycle, Security: security, Model: ModelConfig{ProfileID: profile.ID, ModelID: selected, Destination: destination, Label: label, Simulated: *simulate, Disabled: !*simulate && *endpoint == ""}}
 	host.sourceDirectory = appRoot
 	host.sourceStamp = initialStamp
 	watchDone := make(chan struct{})

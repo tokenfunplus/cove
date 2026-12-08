@@ -144,8 +144,10 @@ Public package previews are validated before their original bytes are returned.
 
 Chat retries a frozen App task settlement without repeating inference. If storage
 remains unavailable, one pending settlement stays in service memory and blocks
-additional App model work while ordinary Chat continues. An authenticated owner
-can retry persistence without receiving data or restoring execution grants; an
+additional App model work while ordinary Chat continues. Individual task reads
+wait until the worker has committed the outcome or confirmed that it needs
+recovery. An authenticated owner can retry persistence without receiving data
+or restoring execution grants; an
 explicit instance deletion removes that instance's pending settlement. Accepted
 verified browser receipts remain idempotent. Restart cannot recover an unsaved
 in-memory output and never automatically repeats the paid request.

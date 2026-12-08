@@ -313,11 +313,11 @@ func (s *Server) browserTask(w http.ResponseWriter, r *http.Request) {
 		browserReply(w, nil, err)
 		return
 	}
-	task, found, err := rt.Tasks.FindAppTask(r.Context(), "browser:"+row.ID, r.PathValue("task"))
+	task, found, err := rt.Chat.ReadAppTask(r.Context(), "browser:"+row.ID, r.PathValue("task"))
 	if !found && err == nil {
 		err = errors.New("task not found")
 	}
-	browserReply(w, rt.Chat.ProjectAppTask("browser:"+row.ID, task), err)
+	browserReply(w, task, err)
 }
 func (s *Server) browserVerify(w http.ResponseWriter, r *http.Request) {
 	rt := s.browserAppsRuntime
