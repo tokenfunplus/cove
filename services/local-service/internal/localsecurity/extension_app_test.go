@@ -1,6 +1,7 @@
 package localsecurity
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -50,9 +51,16 @@ func TestExtensionAppViewScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	opened, ok := access.AppView(grant, token, scope.CopyID)
+	if !ok {
+		t.Fatal("Expected the new view to be active")
+	}
 	access.CloseApp(grant, token, scope.CopyID)
 	if _, ok := access.AppView(grant, token, scope.CopyID); ok {
 		t.Fatal("closing a view must revoke it")
+	}
+	if !errors.Is(opened.Context.Err(), context.Canceled) {
+		t.Fatal("closing a view must cancel its lifetime")
 	}
 	token, err = access.OpenApp(grant, scope)
 	if err != nil {

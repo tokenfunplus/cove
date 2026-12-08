@@ -68,6 +68,8 @@ type SendInput struct {
 	WebSourceOwner       string
 	SystemPrompt         string
 	GenerationParameters persistence.GenerationParameters
+
+	ContinueAfterUnanswered bool
 }
 
 type GenerationStart struct {
@@ -119,6 +121,7 @@ type Chat interface {
 	ClearChatData(ctx context.Context) error
 	StartGenerationBatch(ctx context.Context, input SendInput) (GenerationBatchStart, error)
 	GetGenerationBatch(ctx context.Context, batchID string) (persistence.GenerationBatch, error)
+	GetGenerationBatchByClientRequestID(ctx context.Context, requestID string) (persistence.GenerationBatch, error)
 	GetGenerationBatchContext(ctx context.Context, batchID string) ([]provider.ProviderMessage, error)
 	SubscribeGenerationBatch(ctx context.Context, batchID, afterEventID string) (<-chan GenerationEvent, error)
 	CancelGenerationBatch(ctx context.Context, batchID string) (persistence.GenerationBatch, error)

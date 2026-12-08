@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -45,10 +46,14 @@ func (s *Server) extensionHandler() http.Handler {
 	mux.HandleFunc("POST "+extensionPrefix+"turns/{id}/cancel", s.requireExtension(s.extensionCancel))
 	s.extensionAppRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Chrome can omit Origin on extension GETs. Every request other than
-		// the one-time redemption still needs a dedicated bearer credential.
+		// Chrome omits Origin on extension GETs. Require browser-controlled
+		// fetch metadata for those reads in addition to the scoped bearer.
 		origin := r.Header.Get("Origin")
-		if origin != extensionOrigin && (origin != "" || r.Method != http.MethodGet) {
+		extensionRead := origin == "" && r.Method == http.MethodGet &&
+			r.Header.Get("Sec-Fetch-Site") == "none" &&
+			r.Header.Get("Sec-Fetch-Mode") == "cors" &&
+			r.Header.Get("Sec-Fetch-Dest") == "empty"
+		if origin != extensionOrigin && !extensionRead {
 			s.writeSecurityError(w, r, localsecurity.ErrInvalidOrigin)
 			return
 		}
@@ -58,8 +63,9 @@ func (s *Server) extensionHandler() http.Handler {
 }
 
 func (s *Server) extensionIssueCode(w http.ResponseWriter, r *http.Request) {
-	_, port, err := net.SplitHostPort(r.Host)
-	if err != nil {
+	_, hostPort, err := net.SplitHostPort(r.Host)
+	listener, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	if err != nil || !ok || !listener.IP.IsLoopback() || hostPort != strconv.Itoa(listener.Port) {
 		writeError(w, http.StatusBadRequest, "invalid_host", "Open Cove from the Launcher before pairing.")
 		return
 	}
@@ -69,7 +75,7 @@ func (s *Server) extensionIssueCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"code":       port + "." + code,
+		"code":       hostPort + "." + code,
 		"expires_in": int(localsecurity.ExtensionPairingTTL.Seconds()),
 	})
 }
@@ -141,8 +147,13 @@ func (s *Server) extensionStatus(w http.ResponseWriter, r *http.Request, _ local
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Cove could not read the selected model.")
 		return
 	}
+	models, err := s.extensionModelOptions()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "local_models_unavailable", "Cove could not read the installed chat models.")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"model": name, "defaultModelId": target.ModelID, "models": s.extensionModelOptions(),
+		"model": name, "defaultModelId": target.ModelID, "models": models,
 	})
 }
 
@@ -158,24 +169,24 @@ type extensionModelOption struct {
 	Name string `json:"name"`
 }
 
-func (s *Server) extensionModelOptions() []extensionModelOption {
-	options := []extensionModelOption{}
+func (s *Server) extensionModelOptions() ([]extensionModelOption, error) {
 	service, ok := s.chat.(interface {
 		LocalModels() ([]localmodels.Status, error)
 	})
 	if !ok {
-		return options
+		return nil, errors.New("local models are unavailable")
 	}
 	models, err := service.LocalModels()
 	if err != nil {
-		return options
+		return nil, err
 	}
+	options := []extensionModelOption{}
 	for _, model := range models {
 		if model.State == "installed" && model.RuntimeReady && localmodels.IsChatModel(model.ID) {
 			options = append(options, extensionModelOption{ID: model.ID, Name: model.Name})
 		}
 	}
-	return options
+	return options, nil
 }
 
 func (s *Server) extensionSubmit(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
@@ -195,6 +206,18 @@ func (s *Server) extensionSubmit(w http.ResponseWriter, r *http.Request, grant l
 		writeError(w, http.StatusBadRequest, "invalid_prompt", "Enter a prompt of up to 12,000 characters.")
 		return
 	}
+	scopedID := grant.ConversationID + "/" + requestID.String()
+	if batch, err := s.chat.GetGenerationBatchByClientRequestID(r.Context(), scopedID); err == nil {
+		if !extensionOwnsBatch(grant, batch) {
+			writeError(w, http.StatusNotFound, "not_found", "This Chrome turn is unavailable.")
+			return
+		}
+		writeJSON(w, http.StatusCreated, extensionTurn{ID: batch.ID, State: batch.State})
+		return
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		writeGenerationError(w, err)
+		return
+	}
 	target := persistence.ActiveModelTarget{ProviderID: localmodels.ProviderID, ModelID: input.ModelID}
 	if input.ModelID == "" {
 		var modelErr error
@@ -207,17 +230,25 @@ func (s *Server) extensionSubmit(w http.ResponseWriter, r *http.Request, grant l
 			writeError(w, http.StatusServiceUnavailable, "unavailable", "Cove could not read the selected model.")
 			return
 		}
-	} else if !slices.ContainsFunc(s.extensionModelOptions(), func(option extensionModelOption) bool { return option.ID == input.ModelID }) {
-		writeError(w, http.StatusConflict, "local_model_required", "Choose a chat model currently installed in Cove.")
-		return
+	} else {
+		models, modelErr := s.extensionModelOptions()
+		if modelErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "local_models_unavailable", "Cove could not read the installed chat models.")
+			return
+		}
+		if !slices.ContainsFunc(models, func(option extensionModelOption) bool { return option.ID == input.ModelID }) {
+			writeError(w, http.StatusConflict, "local_model_required", "Choose a chat model currently installed in Cove.")
+			return
+		}
 	}
 	started, err := s.chat.StartGenerationBatch(r.Context(), chat.SendInput{
-		ConversationID:  grant.ConversationID,
-		ClientRequestID: grant.ConversationID + "/" + requestID.String(),
-		Body:            body,
-		LocalOnly:       true,
-		LocalModelID:    input.ModelID,
-		ExpectedTargets: []chat.ExpectedGenerationTarget{{ProviderID: target.ProviderID, ModelID: target.ModelID}},
+		ConversationID:          grant.ConversationID,
+		ClientRequestID:         scopedID,
+		Body:                    body,
+		LocalOnly:               true,
+		ContinueAfterUnanswered: true,
+		LocalModelID:            input.ModelID,
+		ExpectedTargets:         []chat.ExpectedGenerationTarget{{ProviderID: target.ProviderID, ModelID: target.ModelID}},
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusConflict, "conversation_removed", "The Chrome conversation is unavailable. Pair again in Cove to create a new one.")
@@ -232,8 +263,7 @@ func (s *Server) extensionSubmit(w http.ResponseWriter, r *http.Request, grant l
 
 func (s *Server) extensionBatch(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) (persistence.GenerationBatch, bool) {
 	batch, err := s.chat.GetGenerationBatch(r.Context(), r.PathValue("id"))
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (batch.ConversationID != grant.ConversationID ||
-		!batch.LocalOnly || !strings.HasPrefix(batch.ClientRequestID, grant.ConversationID+"/")) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !extensionOwnsBatch(grant, batch) {
 		writeError(w, http.StatusNotFound, "not_found", "This Chrome turn is unavailable.")
 		return persistence.GenerationBatch{}, false
 	}
@@ -242,6 +272,11 @@ func (s *Server) extensionBatch(w http.ResponseWriter, r *http.Request, grant lo
 		return persistence.GenerationBatch{}, false
 	}
 	return batch, true
+}
+
+func extensionOwnsBatch(grant localsecurity.ExtensionGrant, batch persistence.GenerationBatch) bool {
+	return batch.ConversationID == grant.ConversationID && batch.LocalOnly &&
+		strings.HasPrefix(batch.ClientRequestID, grant.ConversationID+"/")
 }
 
 func (s *Server) extensionRead(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {

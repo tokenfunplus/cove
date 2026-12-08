@@ -288,6 +288,67 @@ func TestSQLiteStoreFreezesABatchDispositionWhenALaterBatchCapturesItsContext(t 
 	}
 }
 
+func TestLocalFollowUpSkipsOnlyUnansweredTurnsInItsRequestScope(t *testing.T) {
+	store, err := OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	conversation, err := store.CreateConversation(ctx, "Chrome chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := BeginGenerationBatchInput{
+		ConversationID: conversation.ID, LocalOnly: true, ContinueAfterUnanswered: true, Body: "Question",
+		Targets: []GenerationTargetInput{{ProviderID: "local", ModelID: "chat", Snapshot: ProviderSnapshot{ProviderID: "local", ModelID: "chat"}}},
+	}
+	begin := func(request string) GenerationBatch {
+		t.Helper()
+		input.ClientRequestID = request
+		batch, err := store.BeginGenerationBatch(ctx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return batch
+	}
+	prefix := conversation.ID + "/"
+	answered := begin(prefix + "answered")
+	if err := store.CompleteGeneration(ctx, CompleteGenerationInput{GenerationID: answered.Targets[0].Generation.ID, Body: "Answer"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []GenerationState{GenerationStopped, GenerationFailed} {
+		unanswered := begin(prefix + string(state))
+		if err := store.TerminateGeneration(ctx, TerminateGenerationInput{GenerationID: unanswered.Targets[0].Generation.ID, State: state}); err != nil {
+			t.Fatal(err)
+		}
+		follow := begin(prefix + string(state) + "-follow-up")
+		if len(follow.ContextItems) != 1 || follow.ContextItems[0].SelectedGenerationID != answered.Targets[0].Generation.ID {
+			t.Fatal("The selected answer should remain in context")
+		}
+		prior, err := store.GetGenerationBatch(ctx, unanswered.ID)
+		if err != nil || !prior.ContextSkipped {
+			t.Fatalf("Unanswered turn should be skipped: %v", err)
+		}
+		if err := store.TerminateGeneration(ctx, TerminateGenerationInput{GenerationID: follow.Targets[0].Generation.ID, State: state}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other, err := store.CreateConversation(ctx, "Shared chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.ConversationID = other.ID
+	unscoped := begin("unscoped")
+	if err := store.TerminateGeneration(ctx, TerminateGenerationInput{GenerationID: unscoped.Targets[0].Generation.ID, State: GenerationFailed}); err != nil {
+		t.Fatal(err)
+	}
+	input.ClientRequestID = other.ID + "/blocked"
+	if _, err := store.BeginGenerationBatch(ctx, input); !errors.Is(err, ErrContextDispositionRequired) {
+		t.Fatalf("An unanswered turn from another client still needs an explicit disposition: %v", err)
+	}
+}
+
 func TestSQLiteStoreMakesAnInFlightTargetRetryIdempotent(t *testing.T) {
 	store, err := OpenSQLite(":memory:")
 	if err != nil {

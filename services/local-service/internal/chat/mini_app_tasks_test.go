@@ -6,11 +6,10 @@ import (
 	"errors"
 	"path/filepath"
 	"sync"
-
-	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
 	"testing"
 	"time"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 )
@@ -90,6 +89,34 @@ func TestAppTaskAdmissionReplayAndCancellationAreIndependentOfChat(t *testing.T)
 	history, err := store.ListConversations(ctx)
 	if err != nil || len(history) != 0 {
 		t.Fatal("app job created a conversation", err)
+	}
+}
+
+func TestClosingAppViewCancelsAdmittedTask(t *testing.T) {
+	ctx := t.Context()
+	view, closeView := context.WithCancel(ctx)
+	defer closeView()
+	store := appTaskStore(t)
+	profile := testProfile()
+	s := NewServiceWithTimeout(store, fakeProviderSource{profile: profile}, &fakeProvider{stream: &timeoutStream{}}, time.Minute)
+	defer s.StopAppTask("", "")
+	in := AppTaskInput{ViewLifetime: view, Instance: "book", ID: "job", Fingerprint: "a", Request: "{}", Prompt: "sample",
+		ProviderID: profile.ID, ModelID: profile.Model, Destination: profile.Endpoint}
+	allow := func() error { return nil }
+	if task, err := s.StartAppTask(ctx, in, allow); err != nil || task.State != "running" {
+		t.Fatal(task, err)
+	}
+	closeView()
+	deadline := time.Now().Add(5 * time.Second)
+	for s.HasActiveGenerationBatch() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if s.HasActiveGenerationBatch() {
+		t.Fatal("Closing the view should release Chat admission")
+	}
+	task, err := store.AppTask(ctx, "book", "job")
+	if err != nil || task.State != "cancelled" {
+		t.Fatal(task, err)
 	}
 }
 

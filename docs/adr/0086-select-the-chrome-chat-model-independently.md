@@ -12,3 +12,8 @@ prompt, generation settings, and shared admission. Choosing a model in the
 extension leaves the workspace Active Model Set intact. Earlier extension
 clients can continue sending with the workspace target. Mini Apps retain their
 own configured model roles and grants.
+
+Retrying a previously accepted Chrome request returns its saved turn even
+when the model inventory changes. A new Chrome turn continues past earlier
+stopped or failed Chrome turns that have no selected answer. Selected
+answers remain in the next turn's context.

@@ -19,8 +19,9 @@ use the existing App runtime and lifecycle fences.
 The Chrome surface provides App SQL, confirmation and notices, and text
 generation with a permitted managed Cove model. The Local Service resolves the
 copy's configured model or role and enforces on-device-only admission. Model
-task reads and cancellation are scoped to the view. Closing a view releases
-its access and observation. Admitted model results remain in Cove's task
-history. The **Open in Cove** link uses the existing Launcher handoff to open
-the same installed copy for its full tools. An App's saved workspace survives
-closing a side panel or revoking the Chrome pairing.
+task reads and cancellation are scoped to the view and use the request UUID.
+Closing a view revokes its access and cancels its in-flight model task.
+Completed results remain in Cove's task history. The **Open in Cove** link
+uses the existing Launcher handoff to open the same installed copy for its
+full tools. An App's saved workspace survives closing a side panel or
+revoking the Chrome pairing.

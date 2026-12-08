@@ -619,6 +619,13 @@ func (fake *fakeChat) StartGenerationBatch(ctx context.Context, input chat.SendI
 	return chat.GenerationBatchStart{Batch: persistence.GenerationBatch{ID: "batch-1", ConversationID: started.Generation.ConversationID, ClientRequestID: started.Generation.ClientRequestID, UserMessageID: started.Generation.UserMessageID, State: persistence.GenerationBatchPending, Targets: []persistence.GenerationTarget{{ID: "target-1", BatchID: "batch-1", Generation: started.Generation}}}}, nil
 }
 
+func (fake *fakeChat) GetGenerationBatchByClientRequestID(ctx context.Context, id string) (persistence.GenerationBatch, error) {
+	if id != fake.batch.ClientRequestID || fake.batch.ID == "" {
+		return persistence.GenerationBatch{}, sql.ErrNoRows
+	}
+	return fake.GetGenerationBatch(ctx, fake.batch.ID)
+}
+
 func (fake *fakeChat) GetGenerationBatch(context.Context, string) (persistence.GenerationBatch, error) {
 	return persistence.GenerationBatch{ID: "batch-1", ConversationID: fake.generation.ConversationID, State: persistence.GenerationBatchCompleted, Targets: []persistence.GenerationTarget{{ID: "target-1", BatchID: "batch-1", Generation: fake.generation}}}, nil
 }

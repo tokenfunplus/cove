@@ -282,25 +282,30 @@ type Request struct {
 	ID             string                          `json:"id,omitempty"`
 	Approved       bool                            `json:"approved,omitempty"`
 	Destination    string                          `json:"destination,omitempty"`
+	viewLifetime   context.Context
 }
 
-// GenerateInLocalView resolves the installed copy's model before entering the
-// same admission path as other on-device App requests.
-func (s *Service) GenerateInLocalView(ctx context.Context, owner, id string, in Request) (any, error) {
-	app, err := s.Check(id, in.Generation, "ai.generate")
-	if err != nil {
-		return nil, err
+// RPCInLocalView binds the request to the open view and admits model work only
+// on device, using the same execution path as other App requests.
+func (s *Service) RPCInLocalView(ctx, lifetime context.Context, owner, id string, in Request) (any, error) {
+	in.viewLifetime = lifetime
+	if in.Method == "ai.generate" || in.Method == "ai.generateLocal" {
+		in.Method = "ai.generateLocal"
+	}
+	return s.RPC(ctx, owner, id, in)
+}
+
+func (in Request) checkLocalView(app Installed) error {
+	if in.viewLifetime == nil {
+		return nil
+	}
+	if err := in.viewLifetime.Err(); err != nil {
+		return err
 	}
 	if app.Revision != in.Revision {
-		return nil, persistence.ErrAppGeneration
+		return persistence.ErrAppGeneration
 	}
-	target, err := s.modelTarget(ctx, app, in.Role)
-	if err != nil {
-		return nil, err
-	}
-	in.ExpectedTarget = &target
-	in.Method = "ai.generateLocal"
-	return s.generate(ctx, owner, id, in)
+	return nil
 }
 
 func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, error) {
@@ -311,7 +316,11 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 	// copy cannot continue through a previously obtained database pointer.
 	s.Store.Changes.Lock()
 	defer s.Store.Changes.Unlock()
-	if _, err := s.Check(id, in.Generation, ""); err != nil {
+	app, err := s.Check(id, in.Generation, "")
+	if err != nil {
+		return nil, err
+	}
+	if err = in.checkLocalView(app); err != nil {
 		return nil, err
 	}
 	if isHostReview(in.Method) {
@@ -377,6 +386,9 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	if err != nil {
 		return nil, err
 	}
+	if err = in.checkLocalView(app); err != nil {
+		return nil, err
+	}
 	if in.Role != "" && app.Revision != in.Revision {
 		return nil, errors.New("App roles changed; reopen the request")
 	}
@@ -387,7 +399,8 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	if localOnly && (target.ProviderID != localmodels.ProviderID || !localmodels.IsChatModel(target.ModelID)) {
 		return nil, errors.New("choose a managed on-device model in Chat or App settings")
 	}
-	if (in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "" || localOnly)) || (in.ExpectedTarget != nil && *in.ExpectedTarget != target) {
+	if in.viewLifetime == nil && ((in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "" || localOnly)) ||
+		(in.ExpectedTarget != nil && *in.ExpectedTarget != target)) {
 		return nil, errors.New("model selection changed; request generation again")
 	}
 	if s.Chat == nil || s.Providers == nil || s.Tasks == nil {
@@ -409,9 +422,12 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	}
 	frozen, _ := json.Marshal(map[string]any{"prompt": in.Prompt, "provider": profile.ID, "model": target.ModelID, "destination": profile.Endpoint})
 	fingerprint := sha256.Sum256(frozen)
-	return s.Chat.StartAppTask(ctx, chat.AppTaskInput{InstanceChanges: &s.Store.Changes, BrowserOwner: owner, Instance: "browser:" + id, ID: in.ID, Fingerprint: hex.EncodeToString(fingerprint[:]), Request: string(frozen), Prompt: in.Prompt, ProviderID: profile.ID, ModelID: target.ModelID, Destination: profile.Endpoint, LocalOnly: local}, func() error {
+	return s.Chat.StartAppTask(ctx, chat.AppTaskInput{InstanceChanges: &s.Store.Changes, ViewLifetime: in.viewLifetime, BrowserOwner: owner, Instance: "browser:" + id, ID: in.ID, Fingerprint: hex.EncodeToString(fingerprint[:]), Request: string(frozen), Prompt: in.Prompt, ProviderID: profile.ID, ModelID: target.ModelID, Destination: profile.Endpoint, LocalOnly: local}, func() error {
 		current, err := s.Check(id, in.Generation, "ai.generate")
 		if err != nil {
+			return err
+		}
+		if err = in.checkLocalView(current); err != nil {
 			return err
 		}
 		currentTarget, err := s.modelTarget(ctx, current, in.Role)

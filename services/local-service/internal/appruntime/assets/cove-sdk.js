@@ -53,6 +53,7 @@
   addEventListener("message", async event => {
     const data = event.data;
     if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
+    if (data.type === "host-ready") { announce(); return; }
     if (data.type === "host-context") {
       hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});
       contextReceived = true; finishReady();

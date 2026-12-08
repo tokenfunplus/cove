@@ -100,6 +100,16 @@ func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginG
 	if input.Card != nil && !cardEligible(ctx, tx, input.Card.GenerationID) {
 		return GenerationBatch{}, ErrCardConflict
 	}
+	requestPrefix := input.ConversationID + "/"
+	if input.ContinueAfterUnanswered && input.LocalOnly && strings.HasPrefix(input.ClientRequestID, requestPrefix) {
+		// Preserve selected answers and commit the disposition only if the follow-up is admitted.
+		if _, err := tx.ExecContext(ctx, `UPDATE generation_batches SET context_skipped = 1, updated_at = ?
+WHERE conversation_id = ? AND substr(client_request_id, 1, ?) = ? AND local_only = 1
+  AND state IN (?, ?) AND selected_generation_id IS NULL AND context_skipped = 0 AND context_frozen = 0`,
+			time.Now().UTC().UnixNano(), input.ConversationID, len(requestPrefix), requestPrefix, GenerationBatchStopped, GenerationBatchFailed); err != nil {
+			return GenerationBatch{}, fmt.Errorf("skip unanswered generation batches: %w", err)
+		}
+	}
 	if err := ensureContextDispositionTx(ctx, tx, input.ConversationID); err != nil {
 		return GenerationBatch{}, err
 	}

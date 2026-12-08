@@ -28,6 +28,8 @@ type ExtensionAppView struct {
 	CopyID     string
 	Generation uint64
 	Revision   uint64
+	Context    context.Context
+	cancel     context.CancelFunc
 	expiresAt  time.Time
 }
 
@@ -118,15 +120,16 @@ func (access *ExtensionAccess) OpenApp(grant ExtensionGrant, view ExtensionAppVi
 	var oldest time.Time
 	for key, existing := range access.appViews {
 		if !now.Before(existing.expiresAt) {
-			delete(access.appViews, key)
+			access.closeApp(key)
 		} else if oldest.IsZero() || existing.expiresAt.Before(oldest) {
 			oldestToken, oldest = key, existing.expiresAt
 		}
 	}
 	if len(access.appViews) >= maxExtensionAppViews {
-		delete(access.appViews, oldestToken)
+		access.closeApp(oldestToken)
 	}
 	view.expiresAt = now.Add(extensionAppViewTTL)
+	view.Context, view.cancel = context.WithCancel(access.grant.Context)
 	access.appViews[token] = view
 	return token, nil
 }
@@ -136,7 +139,11 @@ func (access *ExtensionAccess) AppView(grant ExtensionGrant, token, copyID strin
 	defer access.mu.Unlock()
 	now := access.clock()
 	view, ok := access.appViews[token]
-	if !ok || !access.currentGrant(grant, now) || view.CopyID != copyID || !now.Before(view.expiresAt) {
+	if !ok || !access.currentGrant(grant, now) || view.CopyID != copyID {
+		return ExtensionAppView{}, false
+	}
+	if !now.Before(view.expiresAt) {
+		access.closeApp(token)
 		return ExtensionAppView{}, false
 	}
 	view.expiresAt = now.Add(extensionAppViewTTL)
@@ -147,9 +154,14 @@ func (access *ExtensionAccess) AppView(grant ExtensionGrant, token, copyID strin
 func (access *ExtensionAccess) CloseApp(grant ExtensionGrant, token, copyID string) {
 	access.mu.Lock()
 	defer access.mu.Unlock()
-	if access.currentGrant(grant, access.clock()) && access.appViews[token].CopyID == copyID {
-		delete(access.appViews, token)
+	if view, ok := access.appViews[token]; ok && view.CopyID == copyID && access.currentGrant(grant, access.clock()) {
+		access.closeApp(token)
 	}
+}
+
+func (access *ExtensionAccess) closeApp(token string) {
+	access.appViews[token].cancel()
+	delete(access.appViews, token)
 }
 
 func (access *ExtensionAccess) currentGrant(grant ExtensionGrant, now time.Time) bool {

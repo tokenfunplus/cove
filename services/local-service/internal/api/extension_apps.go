@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
 const (
@@ -150,19 +152,28 @@ func (s *Server) extensionAppRPC(w http.ResponseWriter, r *http.Request, grant l
 		return
 	}
 	in.Generation, in.Revision = view.Generation, view.Revision
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	stop := context.AfterFunc(view.Context, cancel)
+	defer stop()
 	key := r.Header.Get(extensionAppHeader)
 	switch in.Method {
 	case "sql.query", "sql.execute", "sql.transaction", "sql.migrate":
-		value, err := rt.RPC(r.Context(), grant.ConversationID, view.CopyID, in)
+		value, err := rt.RPCInLocalView(ctx, view.Context, grant.ConversationID, view.CopyID, in)
 		browserReply(w, value, err)
 	case "ai.generate", "ai.generateLocal":
-		taskID, ok := extensionAppTaskID(key, in.ID)
+		requestID := in.ID
+		taskID, ok := extensionAppTaskID(key, requestID)
 		if !ok {
 			writeError(w, http.StatusBadRequest, "validation", "Invalid Mini App task identifier.")
 			return
 		}
 		in.ID = taskID
-		value, err := rt.GenerateInLocalView(r.Context(), grant.ConversationID, view.CopyID, in)
+		value, err := rt.RPCInLocalView(ctx, view.Context, grant.ConversationID, view.CopyID, in)
+		if task, ok := value.(persistence.AppTask); ok && err == nil {
+			task.ID = requestID
+			value = task
+		}
 		browserReply(w, value, err)
 	default:
 		writeError(w, http.StatusForbidden, "app_operation_unavailable", "Open the Mini App in Cove to use this feature.")

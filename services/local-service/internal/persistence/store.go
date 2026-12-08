@@ -366,6 +366,10 @@ type BeginGenerationBatchInput struct {
 	SystemPrompt         string
 	GenerationParameters GenerationParameters
 	Targets              []GenerationTargetInput
+
+	// ContinueAfterUnanswered skips stopped or failed turns from this local
+	// client's conversation-scoped request namespace when admitting a new turn.
+	ContinueAfterUnanswered bool
 }
 
 type BeginGenerationAttemptInput struct {

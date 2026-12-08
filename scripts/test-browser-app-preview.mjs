@@ -273,8 +273,19 @@ try {
   }, "simulation completion");
   pass("Explicit simulation still executes the model task lifecycle");
   assert.match(await evaluate("document.getElementById('model').textContent"), /SIMULATED OUTPUT/);
+  // Exercise a load notification after the SDK has finished its handshake.
+  await evaluate(`(() => {
+    frame.dispatchEvent(new Event("load"));
+    if (hostDocument !== undefined) frame.dispatchEvent(new Event("load"));
+  })()`);
+  await until(() => evaluate("typeof hostDocument === 'string'"), "reestablish App document after load");
   await app("document.getElementById('local-ai').click()");
-  await until(() => app("document.getElementById('status').textContent.includes('SIMULATED RESPONSE')"), "local simulation without prompt review");
+  await until(async () => {
+    const appStatus = await app("document.getElementById('status').textContent");
+    if (appStatus.includes("SIMULATED RESPONSE")) return true;
+    const taskStatus = await evaluate("document.getElementById('taskState').textContent");
+    throw new Error(JSON.stringify({appStatus, taskStatus}));
+  }, "local simulation without prompt review");
   assert.equal(await evaluate("document.getElementById('review').open"), false);
   assert.equal(await evaluate("document.getElementById('taskState').textContent.startsWith('completed')"), true);
   pass("Local generation runs with explicitly labeled simulation and no prompt review");

@@ -1,5 +1,6 @@
 import { SkinPicker } from "@/components/settings/SkinPicker";
-import { request } from "@/api/client";
+import { type ChromePairing } from "@/api/chrome-extension";
+import { useChromeExtension } from "@/api/hooks/useChromeExtension";
 import { settingsStyles } from "@/styles/settings";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
@@ -247,47 +248,40 @@ export function WorkspaceSettingsPanel({
 }
 
 function ChromeExtensionSettings() {
-  const [code, setCode] = useState("");
+  const [pairing, setPairing] = useState<ChromePairing>();
   const [feedback, setFeedback] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, createPairing, revokeAccess } = useChromeExtension();
+  const code = pairing?.code;
 
   useEffect(() => {
-    if (!code) return;
-    const timeout = window.setTimeout(() => setCode(""), 5 * 60 * 1000);
+    if (!pairing) return;
+    const timeout = window.setTimeout(() => setPairing(undefined), pairing.expires_in * 1000);
     return () => window.clearTimeout(timeout);
-  }, [code]);
+  }, [pairing]);
 
   async function createCode() {
-    setBusy(true);
-    setCode("");
+    setPairing(undefined);
     setFeedback("");
     try {
-      const result = await request<{ code: string }>("/api/chrome-extension", {
-        method: "POST",
-      });
-      setCode(result.code);
+      setPairing(await createPairing());
     } catch {
       setFeedback("Could not create a pairing code. Open Cove from the Launcher and try again.");
-    } finally {
-      setBusy(false);
     }
   }
 
   async function revoke() {
-    setBusy(true);
     setFeedback("");
     try {
-      await request("/api/chrome-extension", { method: "DELETE" });
-      setCode("");
+      await revokeAccess();
+      setPairing(undefined);
       setFeedback("Chrome access revoked.");
     } catch {
       setFeedback("Could not revoke Chrome access. Try again.");
-    } finally {
-      setBusy(false);
     }
   }
 
   async function copyCode() {
+    if (!code) return;
     try {
       await navigator.clipboard.writeText(code);
       setFeedback("Pairing code copied.");
