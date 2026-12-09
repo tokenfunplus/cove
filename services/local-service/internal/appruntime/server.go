@@ -37,7 +37,6 @@ type ModelConfig struct {
 type Host struct {
 	Package         *Package
 	Database        *persistence.AppDatabase
-	Tasks           *persistence.AppRuntimeTasks
 	Chat            *chat.Service
 	Security        *localsecurity.Manager
 	Model           ModelConfig
@@ -219,7 +218,7 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 			host.packageMu.RUnlock()
 			writeJSON(w, 200, value)
 		case "/api/task":
-			task, found, err := host.Tasks.FindAppTask(r.Context(), "preview", r.URL.Query().Get("id"))
+			task, found, err := host.Chat.ReadAppTask(r.Context(), "preview", r.URL.Query().Get("id"))
 			if err != nil {
 				replyError(w, err)
 				return
@@ -228,7 +227,7 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 				http.NotFound(w, r)
 				return
 			}
-			writeJSON(w, 200, host.Chat.ProjectAppTask("preview", task))
+			writeJSON(w, 200, task)
 		default:
 			http.NotFound(w, r)
 		}

@@ -19,7 +19,9 @@ import (
 type AppTaskInput struct {
 	// InstanceChanges protects the final grant check and worker registration
 	// against instance revocation. Catalog discovery runs outside this lock.
-	InstanceChanges                                                              sync.Locker
+	InstanceChanges sync.Locker
+	// ViewLifetime, when supplied, also owns the admitted worker after the request returns.
+	ViewLifetime                                                                 context.Context
 	BrowserOwner                                                                 string
 	CandidateSchema                                                              json.RawMessage
 	Instance, ID, Fingerprint, Request, Prompt, ProviderID, ModelID, Destination string
@@ -51,6 +53,11 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 		return persistence.AppTask{}, errors.New("model tasks unavailable")
 	}
 	check := func() (persistence.AppTask, error) {
+		if in.ViewLifetime != nil {
+			if err := in.ViewLifetime.Err(); err != nil {
+				return persistence.AppTask{}, err
+			}
+		}
 		if err := authorize(); err != nil {
 			return persistence.AppTask{}, err
 		}
@@ -120,7 +127,11 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 	if err := store.BeginAppTask(ctx, in.Instance, in.ID, in.Fingerprint, in.Request); err != nil {
 		return persistence.AppTask{}, err
 	}
-	run, cancel := context.WithTimeout(context.Background(), s.timeout)
+	lifetime := in.ViewLifetime
+	if lifetime == nil {
+		lifetime = context.Background()
+	}
+	run, cancel := context.WithTimeout(lifetime, s.timeout)
 	done := make(chan struct{})
 	w := &s.appTask
 	w.Lock()

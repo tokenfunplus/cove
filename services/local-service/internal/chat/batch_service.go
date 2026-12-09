@@ -174,10 +174,11 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	batch, err := service.store.BeginGenerationBatch(ctx, persistence.BeginGenerationBatchInput{
 		AllowImages: targetsAllowImages(resolved),
 		MiniApp:     input.MiniApp, Interactive: input.Interactive, Card: input.Card, CardFingerprint: cardFingerprint,
-		LocalOnly:       input.LocalOnly,
-		ExpectedProject: input.ExpectedProject,
-		WebSearch:       searchPolicy,
-		EditOfBatchID:   input.EditOfBatchID, ConversationID: input.ConversationID, ClientRequestID: input.ClientRequestID, Body: input.Body, InputContent: inputContent, Attachments: attachments, SystemPrompt: systemPrompt, GenerationParameters: parameters, Targets: batchTargets,
+		LocalOnly:               input.LocalOnly,
+		ContinueAfterUnanswered: input.ContinueAfterUnanswered,
+		ExpectedProject:         input.ExpectedProject,
+		WebSearch:               searchPolicy,
+		EditOfBatchID:           input.EditOfBatchID, ConversationID: input.ConversationID, ClientRequestID: input.ClientRequestID, Body: input.Body, InputContent: inputContent, Attachments: attachments, SystemPrompt: systemPrompt, GenerationParameters: parameters, Targets: batchTargets,
 	})
 	if err != nil {
 		return GenerationBatchStart{}, err
@@ -246,11 +247,15 @@ func (service *Service) checkCardBatchStart(ctx context.Context, input SendInput
 }
 
 func (service *Service) checkBatchStart(ctx context.Context, requestID string) (persistence.GenerationBatch, error) {
-	batch, err := service.store.GetGenerationBatchByClientRequestID(ctx, requestID)
+	batch, err := service.GetGenerationBatchByClientRequestID(ctx, requestID)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return batch, err
 	}
 	return persistence.GenerationBatch{}, service.requireGenerationIdle(ctx)
+}
+
+func (service *Service) GetGenerationBatchByClientRequestID(ctx context.Context, requestID string) (persistence.GenerationBatch, error) {
+	return service.store.GetGenerationBatchByClientRequestID(ctx, requestID)
 }
 
 func (service *Service) requireGenerationIdle(ctx context.Context) error {
@@ -573,6 +578,13 @@ func (service *Service) activeModelSet(ctx context.Context, fallback SendInput) 
 		settings, err := service.settings.GetSettings(ctx)
 		if err != nil {
 			return nil, "", persistence.GenerationParameters{}, err
+		}
+		if fallback.LocalModelID != "" {
+			if !fallback.LocalOnly || !localmodels.IsChatModel(fallback.LocalModelID) {
+				return nil, "", persistence.GenerationParameters{}, ErrLocalOnly
+			}
+			target := persistence.ActiveModelTarget{ProviderID: localmodels.ProviderID, ModelID: fallback.LocalModelID}
+			return []persistence.ActiveModelTarget{target}, settings.SystemPrompt, settings.GenerationParameters, nil
 		}
 		if len(settings.ActiveModelSet) == 0 {
 			return nil, "", persistence.GenerationParameters{}, ErrProviderSelectionRequired

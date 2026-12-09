@@ -155,6 +155,39 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if container.Code != 200 || !strings.Contains(container.Header().Get("Content-Security-Policy"), "frame-src http://127.0.0.1:47123/browser-app-assets/"+app.ReleaseID+"/") || strings.Contains(container.Header().Get("Content-Security-Policy"), "near.ai") {
 		t.Fatal("container admits another frame origin")
 	}
+	code, err := server.extensionAccess.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := server.extensionAccess.Redeem(code, func() (string, error) { return "chrome-conversation", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, surface := range []struct{ origin, prefix string }{
+		{extensionOrigin, extensionAppContainer},
+		{storeExtensionOrigin, storeExtensionAppContainer},
+	} {
+		path := surface.prefix + app.ReleaseID + "/index.html"
+		request := httptest.NewRequest("POST", "http://127.0.0.1:47123"+extensionPrefix+"apps/"+app.ID+"/open", nil)
+		request.Header.Set("Origin", surface.origin)
+		request.Header.Set("Authorization", "Bearer "+grant)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		var opened struct{ Path string }
+		if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &opened) != nil || opened.Path != path {
+			t.Fatalf("Chrome App open did not return its container for %s: %d, path %q", surface.origin, response.Code, opened.Path)
+		}
+		doc := call("GET", path, "", "")
+		if doc.Code != http.StatusOK || !strings.Contains(doc.Header().Get("Content-Security-Policy"), "frame-ancestors "+surface.origin+";") ||
+			!strings.Contains(doc.Body.String(), `data-parent-origin="`+surface.origin+`"`) {
+			t.Fatalf("Chrome App container did not pin its parent for %s", surface.origin)
+		}
+	}
+	chromeResource := call("GET", extensionAppAssets+app.ReleaseID+"/index.html", "", "")
+	if chromeResource.Code != http.StatusOK || !strings.Contains(chromeResource.Header().Get("Content-Security-Policy"),
+		"frame-ancestors http://127.0.0.1:47123 "+extensionOrigin+" "+storeExtensionOrigin) {
+		t.Fatal("Chrome App assets do not admit both extension ancestors")
+	}
 	guessed := call("GET", "/browser-app-assets/000000000000000000000000000000000000000000000000/index.html", "", "")
 	if guessed.Code != http.StatusNotFound {
 		t.Fatal("unknown release resource exposed")

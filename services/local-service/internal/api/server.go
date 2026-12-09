@@ -64,6 +64,7 @@ type Server struct {
 	searchService          *websearch.Service
 	downloadNetwork        *downloadnetwork.Service
 	security               *localsecurity.Manager
+	extensionAccess        *localsecurity.ExtensionAccess
 	controlToken           string
 	shutdown               func()
 	settings               persistence.SettingsStore
@@ -119,14 +120,16 @@ func NewServer(config Config) *Server {
 	if config.AppCatalog == nil {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
-	return &Server{browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	browserSession := server.security.RequireBrowserSession(server.writeSecurityError)
+	server.extensionSettingsRoutes(mux, browserSession)
 	server.miniAppRoutes(mux, browserSession)
 	server.browserAppRoutes(mux, browserSession)
+	server.extensionAppDocuments(mux)
 	mux.HandleFunc("GET /launch", server.launch)
 	mux.Handle("GET /api/session", browserSession(http.HandlerFunc(server.session)))
 	mux.HandleFunc("GET /api/health", server.health)
@@ -233,7 +236,10 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/", server.apiNotFound)
 	mux.HandleFunc("GET /assets/{path...}", server.assets)
 	mux.HandleFunc("GET /{$}", server.shell)
-	return localsecurity.RequireLoopbackHost(server.writeSecurityError)(server.security.RequireBrowserMutations(server.writeSecurityError)(mux))
+	root := http.NewServeMux()
+	root.Handle(extensionPrefix, server.extensionHandler())
+	root.Handle("/", server.security.RequireBrowserMutations(server.writeSecurityError)(mux))
+	return localsecurity.RequireLoopbackHost(server.writeSecurityError)(root)
 }
 
 func (server *Server) forwardNvidiaEvidence(writer http.ResponseWriter, request *http.Request) {

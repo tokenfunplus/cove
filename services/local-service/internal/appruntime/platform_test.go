@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -503,5 +504,18 @@ func TestLocalOnlyTextRejectsIneligibleTargetsBeforeAdmission(t *testing.T) {
 				t.Fatalf("local-only request reached model execution without a managed chat model: %v", err)
 			}
 		})
+	}
+	stale := app
+	app, err = service.Configure(app.ID, app.Revision, "Renamed Notes", true, grants, true, app.ProviderID, app.ModelID, nil)
+	if err != nil || stale.Generation != app.Generation || stale.Revision == app.Revision {
+		t.Fatalf("Expected a settings-only change: %v", err)
+	}
+	for _, method := range []string{"sql.query", "ai.generate"} {
+		_, err := service.RPCInLocalView(ctx, ctx, "owner", app.ID, Request{
+			Method: method, Generation: stale.Generation, Revision: stale.Revision,
+		})
+		if !errors.Is(err, persistence.ErrAppGeneration) {
+			t.Fatalf("%s accepted the old view revision: %v", method, err)
+		}
 	}
 }
