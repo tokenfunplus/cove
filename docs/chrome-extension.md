@@ -1,13 +1,13 @@
 # Ask Cove for Chrome
 
-Ask Cove sends selected text and an optional question to an installed on-device chat model chosen in the Chrome side panel. Chrome 123 or newer and the matching Cove build for Apple Silicon are required.
+Ask Cove sends selected text and an optional question to an installed on-device chat model chosen in the Chrome side panel. Chrome 123 or later and Cove 0.1.0-beta.22 or later for Apple Silicon are required.
 
 The browser client source and its packaging instructions are in the
 [cove-extension repository](https://github.com/tokenfunplus/cove-extension).
 
 ## Try it locally
 
-1. Quit the running Cove instance and open the trial build. In Cove, install a chat model under **Settings → On this Mac**.
+1. Open Cove and install a chat model under **Settings → On this Mac**.
 2. Extract `Ask-Cove-Chrome.zip`. Open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**. Select the directory containing `manifest.json`.
 3. Open **Settings → General → Chrome extension** in Cove, choose **Create pairing code**, and copy the code. Open **Ask Cove** from the Chrome toolbar, paste the code, and choose **Connect to Cove**.
 4. On an HTTP or HTTPS page, select text and choose **Ask Cove** in the right-click menu. Review the editable selection and question, choose an installed model, and choose **Send**. **Stop** cancels the active turn. Reopening the side panel in the same Chrome session restores the latest turn.

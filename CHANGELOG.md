@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.1.0-beta.22 - 2026-12-09
+
+### Added
+
+- Pair Ask Cove for Chrome with the Cove Local Service using a one-time code in Settings. Send selected webpage text to an installed on-device chat model and choose the model from the Chrome side panel.
+- Open enabled Mini Apps in the Chrome side panel. Use their existing local databases and supported tools, or open the same copy in Cove.
+
+### Fixed
+
+- Continue an Ask Cove conversation after a stopped or failed turn while keeping completed answers in context.
+- Report a Mini App task's saved result consistently when its status is read during settlement.
+
 ## 0.1.0-beta.21 - 2026-12-06
 
 ### Added
