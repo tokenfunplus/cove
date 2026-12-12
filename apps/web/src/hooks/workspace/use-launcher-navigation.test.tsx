@@ -70,6 +70,18 @@ test("unrecognized fragments never dispatch launcher commands", () => {
   expect(window.location.hash).toBe("#delete-history");
 });
 
+test("Model Downloads opens On this Mac settings", () => {
+  window.history.replaceState(null, "", "/#local-models");
+  const onOpenSettings = vi.fn();
+  renderHook(() => useLauncherNavigation({
+    connection: "ready",
+    onNewChat: vi.fn(),
+    onOpenSettings,
+  }));
+  expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("local-models");
+  expect(window.location.hash).toBe("");
+});
+
 test("a continued conversation opens once after authorization", () => {
   const id = "12345678-1234-4234-9234-123456789abc";
   window.history.replaceState(null, "", `/#conversation=${id}`);

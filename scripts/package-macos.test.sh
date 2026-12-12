@@ -90,6 +90,18 @@ cove_dmg="$cove_package_dir/Cove-$cove_version-arm64.dmg"
 cove_mount="$cove_package_dir/mount"
 
 test -x "$cove_app/Contents/MacOS/Cove"
+test -x "$cove_app/Contents/Helpers/cove"
+if [ "$cove_app/Contents/Helpers/cove" -ef "$cove_app/Contents/MacOS/Cove" ]; then
+  printf '%s\n' 'The terminal command must be a separate executable from the Launcher.' >&2
+  exit 1
+fi
+"$cove_app/Contents/Helpers/cove" draft --help | grep -q 'Usage: cove draft'
+cove_preview="$cove_app/Contents/PlugIns/CoveQuickLook.appex"
+test -x "$cove_preview/Contents/MacOS/CoveQuickLook"
+test "$(plutil -extract CFBundleVersion raw -o - "$cove_preview/Contents/Info.plist")" = "$(plutil -extract CFBundleVersion raw -o - "$cove_app/Contents/Info.plist")"
+test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw -o - "$cove_preview/Contents/Info.plist")" = "com.apple.quicklook.preview"
+test "$(plutil -extract NSExtension.NSExtensionAttributes.QLSupportedContentTypes.0 raw -o - "$cove_preview/Contents/Info.plist")" = "io.github.tokenfunplus.cove.app-package"
+codesign --verify --strict "$cove_preview"
 cove_kit="$cove_app/Contents/Resources/mini-apps"
 "$cove_app/Contents/MacOS/coveapp" validate "$cove_kit/examples/starter" >/dev/null
 "$cove_app/Contents/MacOS/coveapp" pack "$cove_kit/examples/starter" "$cove_package_dir/starter.coveapp" >/dev/null

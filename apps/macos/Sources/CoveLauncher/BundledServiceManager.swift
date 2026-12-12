@@ -151,33 +151,68 @@ public final class BundledServiceManager: ServiceManaging, ServiceStatusReading,
 
     public func miniAppFileRequest(_ id: UUID, reply: Data? = nil) async throws -> Data {
         let path = "/internal/control/mini-app-files/" + id.uuidString.lowercased() + (reply == nil ? "/claim" : "/finish")
-        return try await miniAppControl(path, body: reply)
+        return try await postLauncherControl(path, body: reply)
     }
 
     public func renewMiniAppPicker(_ id: UUID) async throws {
-        _ = try await miniAppControl("/internal/control/mini-app-files/" + id.uuidString.lowercased() + "/renew", body: nil)
+        _ = try await postLauncherControl("/internal/control/mini-app-files/" + id.uuidString.lowercased() + "/renew")
     }
 
     public func miniAppSelectionTargets() async throws -> Data {
-        return try await miniAppControl("/internal/control/mini-app-selection/targets", body: nil)
+        return try await postLauncherControl("/internal/control/mini-app-selection/targets")
     }
 
     public func stageMiniAppSelection(_ body: Data) async throws -> Data {
-        return try await miniAppControl("/internal/control/mini-app-selection/stage", body: body)
+        return try await postLauncherControl("/internal/control/mini-app-selection/stage", body: body)
     }
 
-    private func miniAppControl(_ path: String, body: Data?) async throws -> Data {
+    public func stageMiniAppPackage(_ archive: Data) async throws -> Data {
+        try await postLauncherControl(
+            "/internal/control/browser-app-import",
+            body: archive,
+            contentType: "application/zip",
+            timeout: 15
+        )
+    }
+
+    private func postLauncherControl(
+        _ path: String,
+        body: Data? = nil,
+        contentType: String = "application/json",
+        timeout: TimeInterval = 5,
+        expectedStatus: Int = 200
+    ) async throws -> Data {
         guard let base = runningBaseURL() else { throw LauncherError.serviceDidNotBecomeReady }
-        var request = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 5)
+        var request = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue(controlToken, forHTTPHeaderField: "X-Cove-Control-Token")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: request, delegate: LaunchRedirectObserver())
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw LauncherError.invalidReadiness }
+        guard (response as? HTTPURLResponse)?.statusCode == expectedStatus else { throw LauncherError.invalidReadiness }
         return data
+    }
+
+    public func modelTasks() async throws -> LauncherModelTasks {
+        let data = try await postLauncherControl("/internal/control/desktop-model-tasks")
+        return try JSONDecoder().decode(LauncherModelTasks.self, from: data)
+    }
+
+    public func cancelModelDownload(_ id: String) async throws {
+        _ = try await postLauncherControl("/internal/control/desktop-model-tasks/" + id + "/cancel", expectedStatus: 204)
+    }
+
+    public func transcribeVoiceNote(_ audio: Data, modelID: String) async throws -> String {
+        let data = try await postLauncherControl(
+            "/internal/control/voice-note/" + modelID,
+            body: audio, contentType: "audio/mp4", timeout: 315
+        )
+        struct Transcript: Decodable {
+            let text: String?
+        }
+        return try JSONDecoder().decode(Transcript.self, from: data).text ?? ""
     }
 
     public func fetchStatus(completion: @escaping @Sendable (Result<LauncherServiceStatus, Error>) -> Void) {

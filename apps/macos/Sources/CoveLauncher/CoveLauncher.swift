@@ -49,6 +49,7 @@ public enum ChatLaunchDestination: String {
     case chat
     case newChat = "new-chat"
     case settings
+    case localModels = "local-models"
     case apps
     case providerSetup = "provider-setup"
 }
@@ -112,11 +113,31 @@ public final class LauncherStateMachine: ObservableObject {
         case let .install(publisher, app, version):
             items = [.init(name: "publisher", value: publisher), .init(name: "app", value: app)]
             if let version { items.append(.init(name: "version", value: version)) }
-        case .pick: return false
+        case .pick, .window: return false
         }
         if let selection { items.append(.init(name: "selection", value: selection.uuidString.lowercased())) }
         guard ensureReady(), let url = launchURL(intent: "apps", additionalItems: items) else { return false }
         browser.open(url)
+        return true
+    }
+
+    public func miniAppWindowLaunchURL(_ id: UUID, view: String) -> URL? {
+        guard view == "main", ensureReady() else { return nil }
+        return launchURL(intent: "apps", additionalItems: [
+            URLQueryItem(name: "instance", value: id.uuidString.lowercased()),
+            URLQueryItem(name: "view", value: view),
+            URLQueryItem(name: "surface", value: "app-window"),
+        ])
+    }
+
+    public func openMiniAppPackageReview(_ address: String) -> Bool {
+        guard case let .ready(readiness) = state,
+              let parts = URLComponents(string: address), parts.scheme == nil,
+              parts.host == nil, parts.user == nil, parts.password == nil,
+              parts.port == nil, parts.fragment == nil, parts.path == "/launch",
+              let url = parts.url(relativeTo: readiness.baseURL)
+        else { return false }
+        browser.open(url.absoluteURL)
         return true
     }
 

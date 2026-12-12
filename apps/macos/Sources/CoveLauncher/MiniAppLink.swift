@@ -4,6 +4,7 @@ import Foundation
 public enum MiniAppLink: Equatable {
     case apps
     case open(UUID, String)
+    case window(UUID, String)
     case install(String, String, String?)
     case pick(UUID)
 
@@ -21,10 +22,11 @@ public enum MiniAppLink: Equatable {
             value.range(of: pattern, options: .regularExpression) != nil
         }
         switch parts.host {
-        case "open":
+        case "open", "window":
             guard parts.query == nil, path.count == 2, let id = UUID(uuidString: path[0]),
                   matches(path[1], #"^[A-Za-z][A-Za-z0-9_-]{0,63}$"#) else { return nil }
-            self = .open(id, path[1])
+            if parts.host == "window" && path[1] != "main" { return nil }
+            self = parts.host == "window" ? .window(id, path[1]) : .open(id, path[1])
         case "install":
             guard path.count == 2, path.allSatisfy({ matches($0, #"^[a-z][a-z0-9-]{0,63}$"#) }) else { return nil }
             let query = parts.queryItems ?? []

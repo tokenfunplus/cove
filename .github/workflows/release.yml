@@ -19,6 +19,8 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     outputs:
       artifact_name: ${{ steps.metadata.outputs.artifact_name }}
       dmg_name: ${{ steps.metadata.outputs.dmg_name }}

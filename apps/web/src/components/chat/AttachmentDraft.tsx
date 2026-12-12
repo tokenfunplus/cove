@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { Tooltip } from "@/components/ui/tooltip";
 import { DocumentPreview } from "@/components/chat/SourceDocuments";
+import { ScreenshotAnalysisDialog } from "@/components/chat/ScreenshotAnalysisDialog";
 import { cn } from "@/lib/utils";
 import { englishConversationCopy as copy } from "@/messages";
 
@@ -32,6 +33,7 @@ export function AttachmentDraft({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<AttachmentSnapshot>();
+  const [analysisKey, setAnalysisKey] = useState<string>();
   const [webOpen, setWebOpen] = useState(false);
   const [webUrl, setWebUrl] = useState("");
   const webpageDisabled =
@@ -117,6 +119,7 @@ export function AttachmentDraft({
   const ordinarySources = state.attachments.filter(
     (item) => !item.snapshot?.app_context,
   );
+  const screenshot = ordinarySources.find(item => item.key === analysisKey)?.input?.data;
   const hasDocuments = ordinarySources.some(item =>
     item.snapshot ? item.snapshot.media_type !== "image/png" : !item.name.toLowerCase().endsWith(".png"),
   );
@@ -239,6 +242,16 @@ export function AttachmentDraft({
                 {item.sourceUrl ? copy.readingWebpage : copy.parsingFile}
               </p>
             )}
+            {quickPanel && item.input && item.snapshot?.media_type === "image/png" && (
+              <Button
+                type="button"
+                variant="link"
+                className="ml-2 h-auto p-0 text-xs"
+                onClick={() => setAnalysisKey(item.key)}
+              >
+                Analyze screenshot
+              </Button>
+            )}
           </div>
           <Button
             type="button"
@@ -285,6 +298,9 @@ export function AttachmentDraft({
         details
       )}
       {children(actions, { open: openWebpage, disabled: webpageDisabled })}
+      {quickPanel && screenshot && (
+        <ScreenshotAnalysisDialog key={analysisKey} imagePNG={screenshot} onClose={() => setAnalysisKey(undefined)} />
+      )}
       {selected && (
         <DocumentPreview
           document={selected}

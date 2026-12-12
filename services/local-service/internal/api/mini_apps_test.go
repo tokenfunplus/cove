@@ -162,10 +162,12 @@ func TestMiniAppInstallationNativeImportAndChatSnapshot(t *testing.T) {
 func TestMiniAppLaunchTargetIsLocal(t *testing.T) {
 	id := uuid.NewString()
 	for raw, want := range map[string]string{
-		"instance=" + id + "&view=home":           "/apps/" + id + "/home",
-		"publisher=cove&app=review&version=1.0.0": "/apps/install/cove/review?version=1.0.0",
-		"instance=" + id + "&view=..%2Fescape":    "/apps",
-		"publisher=https%3A%2F%2Foutside&app=bad": "/apps",
+		"instance=" + id + "&view=home":                           "/apps/" + id + "/home",
+		"instance=" + id + "&view=main&surface=app-window":        "/apps/" + id + "/main?surface=app-window",
+		"instance=" + id + "&view=..%2Fescape&surface=app-window": "/apps",
+		"publisher=cove&app=review&version=1.0.0":                 "/apps/install/cove/review?version=1.0.0",
+		"instance=" + id + "&view=..%2Fescape":                    "/apps",
+		"publisher=https%3A%2F%2Foutside&app=bad":                 "/apps",
 	} {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/launch?"+raw, nil)
 		if got := appDestination(r); got != want {

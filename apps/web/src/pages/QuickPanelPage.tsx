@@ -6,6 +6,7 @@ import { WorkspaceOverlays } from "@/components/layout/WorkspaceOverlays";
 import { WorkspaceToast } from "@/components/layout/WorkspaceToast";
 import { ModelSelector } from "@/components/providers/ModelSelector";
 import { secureInferenceTargetSelected } from "@/components/providers/model-selection";
+import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,6 +21,7 @@ import { useQuickPanelImport } from "@/hooks/workspace/use-quick-panel-import";
 import { postQuickPanelMessage } from "@/lib/quick-panel";
 
 const composerId = "quick-panel-input";
+type PhotoTool = "ocr" | "background_removal";
 const emptyConversation: ConversationView = {
   id: "",
   title: "Quick chat",
@@ -36,6 +38,7 @@ export function QuickPanelPage() {
     catalogsEnabled: hasShown,
   });
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [photoTool, setPhotoTool] = useState<{ id: string; tool: PhotoTool; file: File }>();
   const panelRef = useRef<HTMLElement>(null);
   useQuickPanelHeight(
     panelRef,
@@ -84,7 +87,9 @@ export function QuickPanelPage() {
   }, [focusComposer, selectedId, workspace.confirmation]);
 
   useLayoutEffect(() => {
-    if (pending && canImport && !selectedId && !hasDraft) applyImport(false);
+    if (pending && pending.attachment?.source !== "photo" && canImport && !selectedId && !hasDraft) {
+      applyImport(false);
+    }
   });
 
   function dismissImport() {
@@ -99,6 +104,13 @@ export function QuickPanelPage() {
           workspace.setFeedback("Remove an attachment before adding the screenshot.");
           return false;
         }
+        if (incoming.attachment) {
+          const { name, data } = incoming.attachment;
+          if (!workspace.attachmentDraft.addDesktopAttachment({ name, data })) {
+            workspace.setFeedback("Remove an attachment before adding this file.");
+            return false;
+          }
+        }
         if (incoming.text) {
           workspace.setDraft(body => body ? `${body}\n\n${incoming.text}` : incoming.text);
         }
@@ -111,6 +123,20 @@ export function QuickPanelPage() {
     } else {
       apply();
     }
+  }
+
+  function openPhotoTool(tool: PhotoTool) {
+    if (!canImport || pending?.attachment?.source !== "photo") return;
+    const { id, attachment } = pending;
+    const data = Uint8Array.from(atob(attachment.data), character => character.charCodeAt(0));
+    setPhotoTool({ id, tool, file: new File([data], attachment.name, { type: "image/png" }) });
+  }
+
+  function usePhotoText(id: string, text: string) {
+    if (!canImport || !take(id)) return false;
+    workspace.setDraft(body => body ? `${body}\n\n${text}` : text);
+    focusComposer();
+    return true;
   }
 
   function handleDrop(event: DragEvent<HTMLElement>) {
@@ -217,6 +243,16 @@ export function QuickPanelPage() {
               className="max-h-20 max-w-full rounded border border-border object-contain"
             />
           )}
+          {pending.attachment && (
+            <p className="break-all">{pending.attachment.name}</p>
+          )}
+          {pending.attachment?.source === "photo" && (
+            <img
+              alt="Selected photo awaiting review"
+              src={`data:image/png;base64,${pending.attachment.data}`}
+              className="max-h-20 max-w-full rounded border border-border object-contain"
+            />
+          )}
           {pending.text && (
             <p className="max-h-14 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
               {pending.text}
@@ -230,6 +266,12 @@ export function QuickPanelPage() {
             </p>
           )}
           <div className="flex flex-wrap gap-1.5">
+            {pending.attachment?.source === "photo" && <>
+              <Button type="button" size="xs" variant="outline" disabled={!canImport}
+                onClick={() => openPhotoTool("ocr")}>Extract Text</Button>
+              <Button type="button" size="xs" variant="outline" disabled={!canImport}
+                onClick={() => openPhotoTool("background_removal")}>Remove Background</Button>
+            </>}
             <Button
               type="button"
               size="xs"
@@ -342,6 +384,15 @@ export function QuickPanelPage() {
         isSending={isSending}
         navigationBusy={isNavigating}
       />
+      {photoTool && photoTool.id === pending?.id && (
+        <LocalFileToolsDialog
+          tool={photoTool.tool}
+          initialFile={photoTool.file}
+          onClose={() => setPhotoTool(undefined)}
+          onUseText={text => usePhotoText(photoTool.id, text)}
+          onSavePNG={png => postQuickPanelMessage({ action: "save-photo-result", png })}
+        />
+      )}
       <WorkspaceOverlays workspace={workspace} />
       <Dialog
         open={modelsOpen}
