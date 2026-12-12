@@ -30,6 +30,7 @@ func (s *Server) extensionAppRoutes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/rpc", s.requireExtension(s.extensionAppRPC))
+	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/actions/{action}", s.requireExtension(s.extensionAppAction))
 	mux.HandleFunc("GET "+extensionPrefix+"apps/{copy}/tasks/{task}", s.requireExtension(s.extensionAppTask))
 	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/tasks/{task}/cancel", s.requireExtension(s.extensionAppTask))
 }
@@ -47,12 +48,13 @@ func (s *Server) extensionAppDocuments(mux *http.ServeMux) {
 }
 
 type extensionAppItem struct {
-	Accepts     appruntime.InputDeclarations `json:"accepts"`
-	ReleaseID   string                       `json:"releaseId"`
-	ID          string                       `json:"id"`
-	Name        string                       `json:"name"`
-	Description string                       `json:"description,omitempty"`
-	IconPath    string                       `json:"iconPath,omitempty"`
+	Accepts          appruntime.InputDeclarations `json:"accepts"`
+	ReleaseID        string                       `json:"releaseId"`
+	ID               string                       `json:"id"`
+	Name             string                       `json:"name"`
+	Description      string                       `json:"description,omitempty"`
+	IconPath         string                       `json:"iconPath,omitempty"`
+	BrowserClippings bool                         `json:"browserClippings,omitempty"`
 }
 
 func (s *Server) extensionAppRuntime(w http.ResponseWriter) *appruntime.Service {
@@ -79,13 +81,63 @@ func (s *Server) extensionApps(w http.ResponseWriter, _ *http.Request, _ localse
 		if err == nil && json.Unmarshal(release.Manifest, &manifest) == nil {
 			item.Accepts = append(item.Accepts, manifest.Accepts...)
 			item.Description = manifest.Description
+			item.BrowserClippings = browserClippingAction(manifest) != nil
 			if manifest.Icon != "" {
 				item.IconPath = extensionAppAssets + row.ReleaseID + "/" + appruntime.EncodeResourcePath(manifest.Icon)
 			}
 		}
 		items = append(items, item)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"apps": items, "supportedInputTypes": appruntime.SupportedInputTypes()})
+	// Report host capabilities even when no apps are enabled.
+	writeJSON(w, http.StatusOK, map[string]any{
+		"supportsBrowserClippings": true,
+		"supportedInputTypes":      appruntime.SupportedInputTypes(),
+		"apps":                     items,
+	})
+}
+
+func browserClippingAction(manifest appruntime.Manifest) *appruntime.Action {
+	if manifest.Publisher == "bookshelf" && manifest.App == "reading-inbox" {
+		for _, action := range manifest.Actions {
+			if action.Name == "inbox.browserClippings" {
+				return &action
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Server) extensionAppAction(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
+	rt, view := s.requireExtensionAppView(w, r, grant)
+	if rt == nil {
+		return
+	}
+	app, err := rt.Check(view.CopyID, view.Generation, "")
+	if err != nil {
+		browserReply(w, nil, err)
+		return
+	}
+	action := browserClippingAction(app.Manifest)
+	if action == nil || action.Name != r.PathValue("action") {
+		writeError(w, http.StatusNotFound, "action_unavailable", "This Reading Inbox copy does not support browser clippings.")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 80<<10)
+	var input struct {
+		Input  map[string]any  `json:"input"`
+		Result json.RawMessage `json:"result"`
+	}
+	if decodeJSON(r, &input) != nil || (input.Input == nil) == (input.Result == nil) {
+		writeError(w, http.StatusBadRequest, "invalid_app_action", "Send either an action input or an action result.")
+		return
+	}
+	if input.Input != nil {
+		err := appruntime.ValidateInputs(*action, input.Input)
+		browserReply(w, map[string]bool{"ok": err == nil}, err)
+		return
+	}
+	result, err := appruntime.ValidateResult(input.Result, app.Manifest)
+	browserReply(w, result, err)
 }
 
 func (s *Server) extensionOpenApp(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {

@@ -41,3 +41,45 @@ tools include confirmation, notices, and text generation with a permitted
 managed model. Use the full Cove workspace for file, speech, image, or
 chat-handoff workflows. Closing the side panel or leaving **Apps** closes the
 view. Reopen the view after a package or permissions change in Cove.
+
+## Save and revisit Highlights
+
+Use Ask Cove 0.3.3 or later with a Cove build that supports browser clippings
+and an enabled Reading Inbox copy that declares `inbox.browserClippings`.
+Reading Inbox 3.2.2 paginates the shelf within the encoded response limit.
+Cove 0.1.0-beta.22 supports opening Mini Apps and predates Highlights.
+If Highlights asks you to update Cove, open a compatible Mac build and pair
+again. If it asks for Reading Inbox, install, update, or enable a copy in Cove
+and reopen **Highlights**.
+
+The paired Apps response includes `supportsBrowserClippings` for the Local
+Service and `browserClippings` for each eligible copy. The extension can
+distinguish a host update from a missing or disabled copy even with an empty
+Apps list.
+
+In Chrome, select up to 2,400
+characters and choose **Save to Reading Inbox**. Choose a copy in **Highlights**
+the first time. A pending selection can be saved after pairing. Saved entries are
+available in that copy's desktop shelf, and the side panel can search them, add a
+note, change color, or undo a new save. Highlighting works without a chat model.
+
+Choose **This page** to restore highlights in a tab that has granted access.
+**Locate** finds a saved excerpt in its original page. For an ambiguous or
+changed passage, the saved excerpt remains readable. Select the matching text
+again and choose **Relocate** to refresh its location. **Auto-restore on this
+site** requests optional host access for the site and restores highlights on
+navigation while Highlights is open and paired.
+
+Choose multiple highlights and **Ask Cove** to review them in a
+Chat draft. **Send** starts the on-device turn. The answer panel links the
+numbered references back to the selected clippings. **Add to Project** copies the
+selected highlights into one Markdown Project Source. The existing Project
+limits apply, including at most three fixed sources and 60,000 extracted
+characters across them.
+
+**Open PDF** opens text from a selected local PDF using Cove's existing PDF
+parser. Select text in the extracted page to save a clipping linked to its page
+number and document fingerprint. Reopen the same PDF to locate it. On a YouTube
+watch page, use **Save YouTube time to Reading Inbox** to store the current
+timestamp. Markdown exports the selected highlights. JSON backs up browser
+highlights, including their locations, and imports merge by highlight ID.
