@@ -229,6 +229,52 @@ async function excerptFixture(t, seed) {
   };
 }
 
+test("the SDK only accepts suggested text addressed to its document", async () => {
+  const f = await fixture();
+  const documentId = f.sent[0].documentId;
+  const suggestedText = {origin: "passage", text: "Selected meeting notes"};
+  const value = {surface: "panel", suggestedText};
+  await f.emit({type: "host-context", value});
+  await f.emit({type: "host-context", documentId: "previous-document", value});
+  assert.equal(f.cove.ui.getContext().suggestedText, undefined);
+  await f.emit({type: "host-context", documentId, value});
+  assert.equal(f.cove.ui.getContext().suggestedText, suggestedText);
+  await f.emit({type: "host-context", value: {suggestedText: undefined}});
+  assert.equal(f.cove.ui.getContext().suggestedText, suggestedText);
+  await f.emit({type: "host-context", documentId, value: {suggestedText: undefined}});
+  assert.equal(f.cove.ui.getContext().suggestedText, undefined);
+});
+
+test("the container drops queued suggested text when its recipient navigates", async () => {
+  const source = await readFile(new URL("../services/local-service/internal/appruntime/assets/container.js", import.meta.url), "utf8");
+  const received = [];
+  let onMessage, onLoad;
+  const origin = "http://127.0.0.1:19520";
+  const parent = {postMessage() {}};
+  const contentWindow = {postMessage: message => received.push(message)};
+  const frame = {contentWindow, addEventListener: (_, listener) => { onLoad = listener; }};
+  const document = {querySelector: () => frame, documentElement: {dataset: {}}};
+  vm.runInNewContext(source, {document, location: {origin}, parent, addEventListener: (_, listener) => { onMessage = listener; }});
+
+  const message = (source, data) => onMessage({source, origin, data: {namespace: "cove-spike", ...data}});
+  const value = {suggestedText: {origin: "passage", text: "Selected meeting notes"}};
+  const handoff = {type: "host-context", documentId: "recipient", value};
+  message(parent, handoff);
+  message(contentWindow, {type: "sdk-ready", documentId: "recipient"});
+  onLoad();
+  message(parent, handoff);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].value, value);
+  message(contentWindow, {type: "sdk-pagehide", documentId: "recipient"});
+  message(parent, handoff);
+  onLoad();
+  message(contentWindow, {type: "sdk-ready", documentId: "replacement"});
+  message(parent, handoff);
+  message(parent, {type: "host-context", documentId: "replacement", value: {surface: "panel"}});
+  assert.equal(received.length, 2);
+  assert.equal(received[1].value.surface, "panel");
+});
+
 test("excerpt fixture saves one row when contexts repeat or an acknowledgment is lost", async t => {
   const {cove, database, main, status, start, deliver} = await excerptFixture(t);
   const saved = {id: "same-delivery", format: "cove.browser-selection/1", text: "A\nB", domain: "example.test"};

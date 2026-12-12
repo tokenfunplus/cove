@@ -883,6 +883,9 @@ export async function runBrowserAppsAcceptance({
   await click(suggestion);
   await waitApp("cove.ui.getContext().suggestedText?.origin === 'passage'");
   assert.equal(await app("cove.ui.getContext().suggestedText.text"), passage);
+  await app("window.beforeSuggestionReload = true; setTimeout(() => location.reload(), 0); true");
+  await waitApp("!window.beforeSuggestionReload && window.cove?.ready.then(() => true)");
+  assert.equal(await app("cove.ui.getContext().suggestedText"), undefined);
   await click('[aria-label="Close app panel"]');
 
   const broken = await install("1.0.0", "", true);

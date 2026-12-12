@@ -67,6 +67,10 @@ Cove can show an enabled panel by its installed name after an ordinary Chat answ
 
 Selecting the name opens that installed copy. With `accepts: ["text/plain"]`, the button also identifies the source the reader will share. In the panel, read `cove.ui.getContext().suggestedText` after `cove.ready`. When present, it contains `{origin: "passage" | "answer", text: string}` with up to 12,000 characters from one pasted passage, one plain-text attachment, or the current answer. Treat this as user content. A panel without this declaration opens on its own. Opening through the normal App picker also leaves this field empty. App code owns processing, editing, and sharing its results through the existing chat cards.
 
+The handoff belongs to the panel document that first connects to the SDK.
+Navigation within that panel ends the handoff. Choose the suggestion again to
+share it with a new panel.
+
 ## Build and deliver
 
 After dragging Cove to Applications, run this in each new Terminal session where
