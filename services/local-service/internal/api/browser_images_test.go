@@ -101,7 +101,8 @@ func TestBrowserPixelGenerationChecksApprovalAfterInference(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, err = rt.Store.ImportDatabase(ctx, app.ID, snapshot)
+			expected := persistence.BrowserDatabaseVersion{Generation: app.Generation, ReleaseID: app.ReleaseID}
+			_, err = rt.Store.ImportDatabase(ctx, app.ID, expected, snapshot)
 			return err
 		}},
 		{"replaced approval", "stale_pixel_approval", func(_ context.Context, rt *appruntime.Service, app appruntime.Installed, approval uint64) error {

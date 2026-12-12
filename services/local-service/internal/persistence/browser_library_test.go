@@ -51,7 +51,7 @@ func TestBrowserTaskCountsOnlyActiveAndRetainedWork(t *testing.T) {
 	if err := store.FinishAppTask(ctx, "browser:one", "done", "completed", "saved", ""); err != nil {
 		t.Fatal(err)
 	}
-	counts, err := store.BrowserTaskCounts(ctx)
+	counts, err := store.BrowserTaskCounts(ctx, "", "")
 	if err != nil || len(counts) != 1 || counts["one"] != (BrowserTaskCounts{Background: 1, Waiting: 1}) {
 		t.Fatalf("unexpected task counts: %+v %v", counts, err)
 	}

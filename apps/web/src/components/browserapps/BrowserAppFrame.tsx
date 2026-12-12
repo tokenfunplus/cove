@@ -124,8 +124,8 @@ export function BrowserAppFrame({
     return () => controller.abort();
   }, [app.modelRoles, app.revision, hasSpeechGrant, send, startup, surface]);
   const [runtimeIssue, setRuntimeIssue] = useState("");
-  const activity = startup === "failed" || runtimeIssue ? "failed"
-    : approvalDialog || hostTools.awaitingApproval ? "approval" : startup;
+  const awaitingApproval = Boolean(approvalDialog) || hostTools.awaitingApproval;
+  const activity = awaitingApproval ? "approval" : runtimeIssue ? "failed" : startup;
   useEffect(() => {
     if (surface === "inline" || activity === "loading") return;
     const id = crypto.randomUUID();

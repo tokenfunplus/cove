@@ -20,9 +20,13 @@ type Panel = { kind: CardAction | "groups"; id?: string };
 const titles = { rename: "Rename app", storage: "Storage and backups", updates: "App updates", groups: "Manage groups", group: "Move to group" };
 const hour = 60 * 60 * 1000;
 
-export function AppLibrary({ installed, busy, open, choose, drop, error, reload, failed }: {
+export function AppLibrary({ installed, busy, view, setView, searchText, setSearchText, open, choose, drop, error, reload, failed }: {
   installed: BrowserApp[];
   busy: boolean;
+  view: LibraryView;
+  setView: (view: LibraryView) => void;
+  searchText: string;
+  setSearchText: (text: string) => void;
   open: (app: BrowserApp, settings: boolean) => void;
   choose: () => void;
   drop: (file: File) => void;
@@ -31,8 +35,6 @@ export function AppLibrary({ installed, busy, open, choose, drop, error, reload,
   failed: Record<string, string>;
 }) {
   const active = useWorkspaceActive();
-  const [view, setView] = useState<LibraryView>("all");
-  const [text, setText] = useState("");
   const [prefs, setPrefs] = useState(readAppPreferences);
   const [layout, setLayout] = useState(readLayout);
   const [groupsOpen, setGroupsOpen] = useState(false);
@@ -71,7 +73,7 @@ export function AppLibrary({ installed, busy, open, choose, drop, error, reload,
   }
   const all = orderedApps(installed, prefs, layout, "all");
   const selected = installed.find(app => app.id === panel?.id);
-  const query = text.trim().toLocaleLowerCase();
+  const query = searchText.trim().toLocaleLowerCase();
   const current = typeof view === "object" && !layout.groups.includes(view.group) ? "all" : view;
   const counts = {
     all: installed.length,
@@ -207,8 +209,8 @@ export function AppLibrary({ installed, busy, open, choose, drop, error, reload,
             <label className="browser-library-search">
               <Search size={16} aria-hidden="true" />
               <Input ref={search} type="search" aria-label="Find an installed app" aria-keyshortcuts="/" placeholder="Search apps or publishers"
-                value={text} onChange={event => setText(event.target.value)} />
-              {!text && <kbd aria-hidden="true">/</kbd>}
+                value={searchText} onChange={event => setSearchText(event.target.value)} />
+              {!searchText && <kbd aria-hidden="true">/</kbd>}
             </label>
           </div>
           {status.isError && <p className="mb-2 text-xs text-muted-foreground">Live app status is unavailable.</p>}
@@ -247,7 +249,7 @@ export function AppLibrary({ installed, busy, open, choose, drop, error, reload,
             <h3 role="status">{emptyTitle}</h3>
             <p>{query ? "Try another app name or publisher." : current === "recent" ? "Open an app to find it here." :
               current === "pinned" ? "Pin an app from All apps to find it here." : "Choose Move to group from an app’s options."}</p>
-            <Button size="sm" variant="outline" onClick={() => query ? setText("") : setView("all")}>{query ? "Clear search" : "Show all apps"}</Button>
+            <Button size="sm" variant="outline" onClick={() => query ? setSearchText("") : setView("all")}>{query ? "Clear search" : "Show all apps"}</Button>
           </div>}
         </section>
       )}

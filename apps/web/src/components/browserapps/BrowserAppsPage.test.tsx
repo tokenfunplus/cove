@@ -297,6 +297,28 @@ test("Custom groups and manual order are preserved across library visits", async
   expect(screen.getByRole("link", { name: ledger.name })).toBeTruthy();
 });
 
+test.each(["Pinned", "Finance"])("Opening an app and returning keeps search and the %s view", async view => {
+  localStorage.setItem("cove.app-workspace.v1", JSON.stringify({ pinned: [ledger.id] }));
+  renderLibrary();
+  if (view === "Finance") {
+    await cardAction("Move to group");
+    fireEvent.change(screen.getByLabelText("Group name"), { target: { value: view } });
+    fireEvent.click(screen.getByRole("button", { name: "New group" }));
+    fireEvent.click(screen.getByRole("button", { name: "Groups" }));
+  }
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(view + ".*1") }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ledg" } });
+  fireEvent.click(screen.getByRole("link", { name: ledger.name }));
+  expect(screen.getByText("App interface")).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "My apps" }));
+
+  const selectedView = screen.getByRole("button", { name: view === "Pinned" ? "Pinned 1" : view });
+  expect(selectedView.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("searchbox")).toHaveProperty("value", "ledg");
+  expect(screen.getByRole("link", { name: ledger.name })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: escapedApp.name })).toBeNull();
+});
+
 test("Rename changes only the copy name and stays in the library", async () => {
   const configure = vi.spyOn(browserApps, "configure").mockResolvedValue(ledger);
   renderLibrary();
@@ -345,7 +367,30 @@ test("Storage is measured on demand and restore requires explicit confirmation",
   const confirm = await screen.findByRole("button", { name: "Restore database" });
   expect(restore).not.toHaveBeenCalled();
   fireEvent.click(confirm);
-  await waitFor(() => expect(restore).toHaveBeenCalledWith(ledger.id, file));
+  await waitFor(() => expect(restore).toHaveBeenCalledWith(ledger, file));
+});
+
+test.each(["library", "settings"])("A pending database restore blocks version recovery in %s", async surface => {
+  const app = { ...ledger, previousReleaseId: "previous" };
+  vi.spyOn(browserApps, "storage").mockResolvedValue({ database: 2048, backups: 128, package: 512 });
+  let finish!: () => void;
+  const restore = vi.spyOn(browserApps, "restore").mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const recover = vi.spyOn(browserApps, "recover");
+  renderLibrary([app]);
+  if (surface === "library") {
+    await cardAction("Storage and backups");
+  } else {
+    await cardAction("Manage");
+  }
+  const file = new File(["fixture"], "ledger.sqlite");
+  fireEvent.change(screen.getByLabelText("Restore an exported database"), { target: { files: [file] } });
+  fireEvent.click(await screen.findByRole("button", { name: "Restore database" }));
+  await waitFor(() => expect(restore).toHaveBeenCalledWith(app, file));
+  const recovery = screen.getByRole<HTMLButtonElement>("button", { name: "Recover previous version" });
+  expect(recovery.disabled).toBe(true);
+  fireEvent.click(recovery);
+  expect(recover).not.toHaveBeenCalled();
+  await act(async () => finish());
 });
 
 test("Checks can be disabled across visits and retried manually after an offline error", async () => {

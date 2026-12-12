@@ -73,10 +73,13 @@ type BrowserTaskCounts struct {
 	Waiting    int `json:"waiting"`
 }
 
-// Count active work across the library without reading prompts or results.
-func (store *AppRuntimeTasks) BrowserTaskCounts(ctx context.Context) (map[string]BrowserTaskCounts, error) {
+// BrowserTaskCounts reads only task status. Chat may supply an active settlement
+// to count as waiting even if its journal write or commit acknowledgment failed.
+func (store *AppRuntimeTasks) BrowserTaskCounts(ctx context.Context, pendingOwner, pendingID string) (map[string]BrowserTaskCounts, error) {
 	rows, err := store.tasks.QueryContext(ctx, `SELECT instance,id,detail=? FROM app_runtime_tasks
- WHERE state='running' AND instance GLOB 'browser:*'`, interruptedBrowserTask)
+ WHERE instance GLOB 'browser:*'
+ AND (state='running' OR (instance=? AND id=? AND created_at>=unixepoch()-7*86400))`,
+		interruptedBrowserTask, pendingOwner, pendingID)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +94,7 @@ func (store *AppRuntimeTasks) BrowserTaskCounts(ctx context.Context) (map[string
 		copyID := strings.TrimPrefix(owner, "browser:")
 		count := counts[copyID]
 		_, err := os.Stat(store.settlementPath(owner, id))
-		if interrupted || !errors.Is(err, fs.ErrNotExist) {
+		if (owner == pendingOwner && id == pendingID) || interrupted || !errors.Is(err, fs.ErrNotExist) {
 			count.Waiting++
 		} else {
 			count.Background++

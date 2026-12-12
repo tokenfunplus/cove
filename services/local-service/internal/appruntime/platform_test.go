@@ -87,7 +87,7 @@ func TestInstallUpdateRecoverAndIsolation(t *testing.T) {
 	if _, err = service.Install(ctx, "other", preview.ID, "", "Notes", nil, nil); err == nil {
 		t.Fatal("preview owner mismatch accepted")
 	}
-	recovered, err := store.RecoverUpgrade(ctx, first.ID)
+	recovered, err := store.RecoverUpgrade(ctx, first.ID, persistence.BrowserDatabaseVersion{Generation: updated.Generation, ReleaseID: updated.ReleaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,8 @@ func TestDatabaseExportImportInvalidatesPagesAndPreservesOtherCopy(t *testing.T)
 	if err != nil || len(empty.Rows) != 0 {
 		t.Fatal("live database was not emptied", empty, err)
 	}
-	restored, err := store.ImportDatabase(ctx, app.ID, snapshot)
+	expected := persistence.BrowserDatabaseVersion{Generation: app.Generation, ReleaseID: app.ReleaseID}
+	restored, err := store.ImportDatabase(ctx, app.ID, expected, snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +219,8 @@ func TestDatabaseExportImportInvalidatesPagesAndPreservesOtherCopy(t *testing.T)
 	if err != nil || len(out.Rows) != 1 || out.Rows[0]["text"] != "original" {
 		t.Fatal("restore lost exported data", err)
 	}
-	if _, err = store.ImportDatabase(ctx, app.ID, []byte("not SQLite")); err == nil {
+	expected.Generation = restored.Generation
+	if _, err = store.ImportDatabase(ctx, app.ID, expected, []byte("not SQLite")); err == nil {
 		t.Fatal("invalid backup accepted")
 	}
 }
@@ -268,7 +270,11 @@ func TestConsecutiveFailedUpdatesKeepLastWorkingRecoveryAcrossRestart(t *testing
 		service = New(store, nil, nil, nil)
 	}
 	defer store.Close()
-	restored, err := store.RecoverUpgrade(ctx, first.ID)
+	current, err := store.Instance(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.RecoverUpgrade(ctx, first.ID, persistence.BrowserDatabaseVersion{Generation: current.Generation, ReleaseID: current.ReleaseID})
 	if err != nil {
 		t.Fatal(err)
 	}

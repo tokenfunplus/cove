@@ -68,6 +68,19 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	}
 	const host = "http://127.0.0.1:47123"
 	prefix := "/api/browser-apps/instances/" + app.ID
+	if w := call("POST", prefix+"/database", host, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("database restore without a version: %d", w.Code)
+	}
+	snapshot, err := runtime.Snapshot(t.Context(), app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := call("POST", prefix+"/database?generation=2&releaseId="+app.ReleaseID, host, string(snapshot)); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "refresh_required") {
+		t.Fatalf("stale database restore: %d %s", w.Code, w.Body)
+	}
+	if w := call("POST", prefix, host, `{"operation":"recover","generation":2,"releaseId":"`+app.ReleaseID+`"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "refresh_required") {
+		t.Fatalf("stale version recovery: %d %s", w.Code, w.Body)
+	}
 	if w := call("POST", prefix+"/activity", host, `{"frame":"win","generation":1,"state":"ready"}`); w.Code != 200 {
 		t.Fatalf("frame lease rejected: %d", w.Code)
 	}

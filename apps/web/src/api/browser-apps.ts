@@ -124,9 +124,9 @@ export const browserApps = {
     request(base + "/instances/" + id + "/activity", {
       method: "POST", keepalive: state === "closed", body: JSON.stringify({ generation, frame, state }),
     }),
-  async restore(id: string, file: File) {
-    const response = await fetchLocalService(base + "/instances/" + id + "/database", { method: "POST", body: file });
-    if (!response.ok) throw new Error("Database import failed. Current data was not accepted as a restore.");
+  async restore(app: BrowserApp, file: File) {
+    const version = new URLSearchParams({ generation: String(app.generation), releaseId: app.releaseId });
+    await request(base + "/instances/" + app.id + "/database?" + version, { method: "POST", body: file });
     announceMiniAppInventoryChange();
   },
   async openTab(app: BrowserApp) {
@@ -185,11 +185,13 @@ export const browserApps = {
     announceMiniAppInventoryChange();
     return result;
   },
-  recover: (app: BrowserApp) =>
-    request(base + "/instances/" + app.id, {
+  async recover(app: BrowserApp) {
+    await request(base + "/instances/" + app.id, {
       method: "POST",
-      body: JSON.stringify({ operation: "recover" }),
-    }),
+      body: JSON.stringify({ operation: "recover", generation: app.generation, releaseId: app.releaseId }),
+    });
+    announceMiniAppInventoryChange();
+  },
   remove: (app: BrowserApp) =>
     request(base + "/instances/" + app.id, { method: "DELETE" }),
   rpc: <T>(

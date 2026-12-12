@@ -1,5 +1,5 @@
 import { AppLibrary } from "./AppLibrary";
-import { RestoreDatabase } from "./AppStorage";
+import { RestoreDatabase, useAppStorageActions } from "./AppStorage";
 import { useConfirmation } from "@/components/ui/use-confirmation";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { FrontSelect } from "@/components/ui/front-select";
@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { TextLink } from "@/components/ui/text-link";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { LibraryView } from "@/lib/app-library";
 import { installGrants } from "@/lib/mini-app-grants";
 import { AppModelRoles } from "./AppModelRoles";
 import { AppIcon } from "./AppIcon";
@@ -87,6 +88,8 @@ export function BrowserAppsPage({
     return mounted.current && window.location.pathname === path;
   }
   const [menuOpen, setMenuOpen] = useState(false);
+  const [libraryView, setLibraryView] = useState<LibraryView>("all");
+  const [librarySearch, setLibrarySearch] = useState("");
   const [failed, setFailed] = useState<Record<string, string>>({});
   const archive = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null);
@@ -309,25 +312,10 @@ export function BrowserAppsPage({
               app={current}
               save={saveSettings}
               busy={busy}
-              download={(kind) =>
-                void browserApps
-                  .download(current, kind)
-                  .catch((e) => setError(String(e)))
-              }
               restored={async () => {
                 setCurrent(undefined);
                 setSettings(false);
                 await reload();
-              }}
-              recover={async () => {
-                try {
-                  await browserApps.recover(current);
-                  await reload();
-                  setCurrent(undefined);
-                  setSettings(false);
-                } catch (e) {
-                  setError(String(e));
-                }
               }}
               remove={async () => {
                 try {
@@ -358,6 +346,7 @@ export function BrowserAppsPage({
           </div>
         ) : (
           <AppLibrary installed={installed} busy={busy || !!preview} failed={failed}
+            view={libraryView} setView={setLibraryView} searchText={librarySearch} setSearchText={setLibrarySearch}
             open={(app, manage) => { setCurrent(app, manage); setSettings(manage); }}
             choose={() => archive.current?.click()} drop={file => void importFiles([file], false)}
             error={setError} reload={reload} />
@@ -461,19 +450,16 @@ function AppSettings({
   save,
   busy,
   remove,
-  recover,
   restored,
-  download,
 }: {
   app: BrowserApp;
   save: (app: BrowserApp) => void;
   busy: boolean;
-  remove: () => void;
-  recover: () => void;
+  remove: () => Promise<void>;
   restored: () => Promise<void>;
-  download: (kind: "package" | "database") => void;
 }) {
   const { ask, dialog } = useConfirmation();
+  const storage = useAppStorageActions(app, restored, busy);
   const [value, setValue] = useState(app);
   const profiles = useQuery({
     queryKey: ["browser-app-providers"],
@@ -519,6 +505,7 @@ function AppSettings({
   return (
     <section className="browser-app-settings">
       {dialog}
+      {storage.dialog}
       <h2>App settings</h2>
       <label>
         Name
@@ -588,7 +575,7 @@ function AppSettings({
         <AppModelRoles app={value} providers={profiles.data ?? []}
           change={modelRoles => setValue({...value, modelRoles})} />
       )}
-      <Button disabled={busy} onClick={() => save(value)}>
+      <Button disabled={storage.busy} onClick={() => save(value)}>
         Save settings
       </Button>
       <hr />
@@ -629,29 +616,28 @@ function AppSettings({
       ))}
       <div className="grid gap-2 text-sm">
         Restore an exported database
-        <RestoreDatabase app={app} restored={restored} disabled={busy} />
+        <RestoreDatabase restore={storage.restore} disabled={storage.busy} />
       </div>
       <h3>Keep a copy</h3>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => download("database")}>
+        <Button variant="outline" disabled={storage.busy} onClick={() => void storage.download("database")}>
           Export database
         </Button>
-        <Button variant="outline" onClick={() => download("package")}>
+        <Button variant="outline" disabled={storage.busy} onClick={() => void storage.download("package")}>
           Export app
         </Button>
         {app.previousReleaseId && (
-          <Button variant="outline" onClick={async () => {
-            if (await ask({ title: "Recover previous version?", confirmLabel: "Recover previous version", destructive: true, description: "Restore the previous app version and its pre-update data? Current data will be retained as a recovery file." })) recover();
-          }}>
+          <Button variant="outline" disabled={storage.busy} onClick={() => void storage.recover()}>
             Recover previous version
           </Button>
         )}
-        <Button variant="outline" onClick={async () => {
-            if (await ask({ title: "Delete app copy?", confirmLabel: "Delete app copy", destructive: true, description: "Delete this app copy, its local database and backups? Export your data first." })) remove();
-          }}>
+        <Button variant="outline" disabled={storage.busy} onClick={() => void storage.run(async () => {
+            if (await ask({ title: "Delete app copy?", confirmLabel: "Delete app copy", destructive: true, description: "Delete this app copy, its local database and backups? Export your data first." })) await remove();
+          })}>
           Delete app copy
         </Button>
       </div>
+      {storage.error && <p role="alert">{storage.error}</p>}
       <p>
         Updates back up this copy before switching versions. Deleting a copy
         removes its database and local backups.

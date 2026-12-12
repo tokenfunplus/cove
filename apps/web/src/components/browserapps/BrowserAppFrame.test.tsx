@@ -180,6 +180,7 @@ test("early SDK readiness supplies data-theme and surface-specific capabilities"
 test("App document navigation cancels old host tools and preserves requests from the new document", async () => {
   const { browserApps } = await import("@/api/browser-apps");
   vi.spyOn(browserApps, "rpc").mockResolvedValue({ ok: true });
+  const activity = vi.spyOn(browserApps, "activity").mockResolvedValue({});
   const app: BrowserApp = {
     id: "copy", generation: 1, revision: 1, enabled: true, cloudEnabled: false,
     releaseId: "release", name: "Notes", grants: [],
@@ -209,14 +210,18 @@ test("App document navigation cancels old host tools and preserves requests from
     send({ type: "sdk-pagehide", documentId: "old" });
     expect(view.queryByRole("dialog")).toBeNull();
     send({ type: "sdk-ready", documentId: "new" });
+    send({ type: "sdk-error", kind: "resource_error" });
+    expect(activity.mock.lastCall?.[3]).toBe("failed");
     confirm("new", "New request");
     await view.findByText("New request");
+    expect(activity.mock.lastCall?.[3]).toBe("approval");
     send({ type: "loaded" });
     fireEvent.click(view.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(reply).toHaveBeenCalledWith(
       expect.objectContaining({ id: "New request", value: { confirmed: true } }),
       window.location.origin,
     ));
+    expect(activity.mock.lastCall?.[3]).toBe("failed");
     expect(reply).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "response", id: "Old request" }),
       window.location.origin,

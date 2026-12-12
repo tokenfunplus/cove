@@ -35,7 +35,8 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
     fn();
   }
   const failed = updateFailed || (status?.failed && status.pendingUpgrade);
-  const attention = failed ? "Update failed" : status?.waiting ? "Waiting to save" : status?.approval ? "Waiting for approval"
+  const waitingToSave = (status?.waiting ?? 0) > 0;
+  const attention = failed ? "Update failed"
     : status?.failed ? "Needs attention" : status?.pendingUpgrade ? "Check update" : "";
   const running = status?.background ? status.background + (status.background === 1 ? " task" : " tasks") : status?.running ? "Running" : "";
   const available = update && update.from === app.manifest.version;
@@ -86,14 +87,16 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
         </Popover>
       </div>
       <p title={app.manifest.description}>{app.manifest.description}</p>
-      {(attention || running || available) && <div className="browser-library-badges">
-        {status?.approval && !failed && !status.waiting ? (
+      {(status?.approval || waitingToSave || attention || running || available) && <div className="browser-library-badges">
+        {status?.approval && (
           <Popover>
-            <PopoverTrigger asChild><Button size="sm" variant="ghost" className="text-primary">{attention}</Button></PopoverTrigger>
+            <PopoverTrigger asChild><Button size="sm" variant="ghost" className="text-primary">Waiting for approval</Button></PopoverTrigger>
             <PopoverContent className="text-sm">Return to the tab or Mac window that requested approval to review it.</PopoverContent>
           </Popover>
-        ) : attention && <Button size="sm" variant="ghost" className="text-destructive"
-          onClick={() => failed && app.previousReleaseId ? show("storage") : open(!!status?.waiting || failed)}>{attention}</Button>}
+        )}
+        {waitingToSave && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => open(true)}>Waiting to save</Button>}
+        {attention && <Button size="sm" variant="ghost" className="text-destructive"
+          onClick={() => failed && app.previousReleaseId ? show("storage") : open(failed)}>{attention}</Button>}
         {running && <Button size="sm" variant="ghost" onClick={() => open(!!status?.background)}>{running}</Button>}
         {available && <Button size="sm" variant="ghost" className="text-primary" onClick={() => show("updates")}>Update to v{update.version}</Button>}
       </div>}
