@@ -43,19 +43,20 @@ type Views struct {
 }
 
 type Manifest struct {
-	MinHostVersion string     `json:"min_host_version,omitempty"`
-	Assistant      *Assistant `json:"assistant,omitempty"`
-	Views          *Views     `json:"views,omitempty"`
-	Format         string     `json:"format"`
-	Publisher      string     `json:"publisher"`
-	App            string     `json:"app"`
-	Name           string     `json:"name"`
-	Description    string     `json:"description,omitempty"`
-	Icon           string     `json:"icon,omitempty"`
-	Actions        []Action   `json:"actions,omitempty"`
-	Version        string     `json:"version"`
-	Entry          string     `json:"entry"`
-	Capabilities   []string   `json:"capabilities"`
+	Accepts        InputDeclarations `json:"accepts,omitempty"`
+	MinHostVersion string            `json:"min_host_version,omitempty"`
+	Assistant      *Assistant        `json:"assistant,omitempty"`
+	Views          *Views            `json:"views,omitempty"`
+	Format         string            `json:"format"`
+	Publisher      string            `json:"publisher"`
+	App            string            `json:"app"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description,omitempty"`
+	Icon           string            `json:"icon,omitempty"`
+	Actions        []Action          `json:"actions,omitempty"`
+	Version        string            `json:"version"`
+	Entry          string            `json:"entry"`
+	Capabilities   []string          `json:"capabilities"`
 }
 
 type Package struct {
@@ -226,6 +227,19 @@ func validatePackage(pkg *Package) (*Package, error) {
 	}
 	if err := decodeStrict(pkg.Files["manifest.json"], &pkg.Manifest); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
+	}
+	// encoding/json matches struct fields case-insensitively. Keep the input
+	// declaration spelling identical to the public manifest schema.
+	if pkg.Manifest.Accepts != nil {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(pkg.Files["manifest.json"], &fields); err != nil {
+			return nil, err
+		}
+		for key := range fields {
+			if key != "accepts" && strings.EqualFold(key, "accepts") {
+				return nil, fmt.Errorf("manifest: unknown field %q, use accepts", key)
+			}
+		}
 	}
 	m := pkg.Manifest
 	if m.Format != Format || !identifier.MatchString(m.Publisher) || !identifier.MatchString(m.App) || !version.MatchString(m.Version) || len(m.Name) == 0 || utf8.RuneCountInString(m.Name) > 120 || !safeResource(m.Entry) || path.Ext(m.Entry) != ".html" {

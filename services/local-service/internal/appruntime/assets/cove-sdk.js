@@ -3,7 +3,7 @@
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
   const interactive = new Set(["web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
-  const hostTools = new Set([...interactive, "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
+  const hostTools = new Set([...interactive, "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
   let contextReceived = false, themeReceived = false, attempts = 0;
@@ -54,6 +54,9 @@
     const data = event.data;
     if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
+      if (!data.value || typeof data.value !== "object") return;
+      const needsDocument = data.documentId !== undefined || Object.hasOwn(data.value, "browserSelection");
+      if (needsDocument && data.documentId !== documentId) return;
       hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});
       contextReceived = true; finishReady();
       document.documentElement.dataset.coveSurface = hostContext.surface;
@@ -77,7 +80,7 @@
   });
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.13.0",
+    sdkVersion: "1.14.0",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -87,6 +90,9 @@
         contextListeners.add(listener); listener(hostContext);
         return () => contextListeners.delete(listener);
       },
+      acceptBrowserSelection: id => hostContext.methods?.includes("ui.acceptBrowserSelection")
+        ? rpc("ui.acceptBrowserSelection", {id})
+        : Promise.reject(new Error("No browser selection is awaiting acceptance.")),
       requestExpand: () => rpc("ui.requestExpand"),
       openPanel: () => rpc("ui.openPanel"),
       confirm: options => rpc("ui.confirm", options),

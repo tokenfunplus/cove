@@ -48,11 +48,13 @@ func (s *Server) extensionAppDocuments(mux *http.ServeMux) {
 }
 
 type extensionAppItem struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	Description      string `json:"description,omitempty"`
-	IconPath         string `json:"iconPath,omitempty"`
-	BrowserClippings bool   `json:"browserClippings,omitempty"`
+	Accepts          appruntime.InputDeclarations `json:"accepts"`
+	ReleaseID        string                       `json:"releaseId"`
+	ID               string                       `json:"id"`
+	Name             string                       `json:"name"`
+	Description      string                       `json:"description,omitempty"`
+	IconPath         string                       `json:"iconPath,omitempty"`
+	BrowserClippings bool                         `json:"browserClippings,omitempty"`
 }
 
 func (s *Server) extensionAppRuntime(w http.ResponseWriter) *appruntime.Service {
@@ -73,10 +75,11 @@ func (s *Server) extensionApps(w http.ResponseWriter, _ *http.Request, _ localse
 		if !row.Enabled {
 			continue
 		}
-		item := extensionAppItem{ID: row.ID, Name: row.Name}
+		item := extensionAppItem{ID: row.ID, Name: row.Name, ReleaseID: row.ReleaseID, Accepts: appruntime.InputDeclarations{}}
 		release, err := rt.Store.Release(row.ReleaseID)
 		var manifest appruntime.Manifest
 		if err == nil && json.Unmarshal(release.Manifest, &manifest) == nil {
+			item.Accepts = append(item.Accepts, manifest.Accepts...)
 			item.Description = manifest.Description
 			item.BrowserClippings = browserClippingAction(manifest) != nil
 			if manifest.Icon != "" {
@@ -85,9 +88,10 @@ func (s *Server) extensionApps(w http.ResponseWriter, _ *http.Request, _ localse
 		}
 		items = append(items, item)
 	}
-	// Report host support even when no enabled copy declares the action.
+	// Report host capabilities even when no apps are enabled.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"supportsBrowserClippings": true,
+		"supportedInputTypes":      appruntime.SupportedInputTypes(),
 		"apps":                     items,
 	})
 }
@@ -177,6 +181,8 @@ func (s *Server) extensionOpenApp(w http.ResponseWriter, r *http.Request, grant 
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"view":       token,
+		"releaseId":  row.ReleaseID,
+		"accepts":    append(appruntime.InputDeclarations{}, app.Manifest.Accepts...),
 		"path":       container + app.ReleaseID + "/" + appruntime.EncodeResourcePath(entry),
 		"localAI":    localAI,
 		"modelRoles": roles,

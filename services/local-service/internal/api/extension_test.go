@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,6 +54,7 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 		t.Helper()
 		var result struct {
 			SupportsBrowserClippings bool               `json:"supportsBrowserClippings"`
+			SupportedInputTypes      []string           `json:"supportedInputTypes"`
 			Apps                     []extensionAppItem `json:"apps"`
 		}
 		if err := json.Unmarshal(call("GET", "apps", "", "", http.StatusOK), &result); err != nil {
@@ -60,6 +62,9 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 		}
 		if !result.SupportsBrowserClippings {
 			t.Fatal("Host clipping support must be discoverable independently of installed copies")
+		}
+		if !slices.Contains(result.SupportedInputTypes, appruntime.BrowserSelection) {
+			t.Fatal("Host selection support must be discoverable independently of installed copies")
 		}
 		return result.Apps
 	}
@@ -70,6 +75,7 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 		"manifest.json": []byte(`{
 			"format":"cove.browser-app/1","publisher":"bookshelf","app":"reading-inbox",
 			"name":"Reading Inbox","version":"3.2.1","entry":"index.html",
+			"accepts":[{"type":"cove.browser-selection/1"}],
 			"actions":[{"name":"inbox.browserClippings","description":"Manage highlights",
 				"inputSchema":{"type":"object","required":["operation"],
 				"properties":{"operation":{"type":"string","enum":["list"]}}}}]
@@ -87,13 +93,25 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if items := catalog(); len(items) != 1 || items[0].ID != app.ID || !items[0].BrowserClippings {
+	items := catalog()
+	if len(items) != 1 || items[0].ID != app.ID || !items[0].BrowserClippings {
 		t.Fatal("An enabled, renamed Reading Inbox 3.2.1 copy must advertise its declared action")
 	}
+	wantInputs := appruntime.InputDeclarations{{Type: appruntime.BrowserSelection}}
+	if items[0].ReleaseID != app.ReleaseID || !slices.Equal(items[0].Accepts, wantInputs) {
+		t.Fatal("The catalog must also report the installed release and its selection input")
+	}
 	prefix := "apps/" + app.ID + "/"
-	var opened struct{ View string }
+	var opened struct {
+		View      string
+		ReleaseID string `json:"releaseId"`
+		Accepts   appruntime.InputDeclarations
+	}
 	if err := json.Unmarshal(call("POST", prefix+"open", "", "", http.StatusCreated), &opened); err != nil {
 		t.Fatal(err)
+	}
+	if opened.ReleaseID != items[0].ReleaseID || !slices.Equal(opened.Accepts, items[0].Accepts) {
+		t.Fatal("Opening the same release must return the advertised selection input")
 	}
 	action := prefix + "actions/inbox.browserClippings"
 	input := `{"input":{"operation":"list"}}`

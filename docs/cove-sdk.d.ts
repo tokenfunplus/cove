@@ -1,7 +1,16 @@
 /** Host-provided API. Feature availability does not imply permission. */
 interface CoveStatement { sql: string; params?: (string | number | boolean | null)[] }
 interface CoveActionItem { label: string; detail?: string; content: string; thumbnail?: string; previews?: {label: string; image: string; selected?: boolean}[] }
+interface CoveBrowserSelection {
+  format: "cove.browser-selection/1";
+  id: string;
+  text: string;
+  domain: string;
+  url?: string;
+}
 interface CoveContext {
+  /** Present only for the chosen receiver during an Ask Cove side-panel delivery. */
+  browserSelection?: CoveBrowserSelection;
   surface: "panel" | "page" | "inline";
   width: number;
   height: number;
@@ -32,6 +41,8 @@ interface CoveSDK {
   readonly ready: Promise<void>;
   supports(method: string): boolean;
   ui: {
+    /** Acknowledge the pending delivery after saving it. Check supports("ui.acceptBrowserSelection") first. */
+    acceptBrowserSelection(id: string): Promise<{ok: boolean}>;
     getContext(): CoveContext;
     onContextChange(listener: (context: CoveContext) => void): () => void;
     requestExpand(): Promise<{ok: boolean}>;
