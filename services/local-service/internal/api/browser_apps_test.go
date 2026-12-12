@@ -56,9 +56,25 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 		return w
 	}
 	for _, origin := range []string{"null", "http://127.0.0.1:47124"} {
+		for _, path := range []string{"/api/browser-apps/updates", "/api/browser-apps/instances/" + app.ID + "/activity"} {
+			if response := call("POST", path, origin, "{}"); response.Code != 403 {
+				t.Fatalf("bad library origin admitted: %d", response.Code)
+			}
+		}
 		response := call("POST", "/api/browser-apps/instances/"+app.ID+"/rpc", origin, `{"generation":1,"method":"chat.attach"}`)
 		if response.Code != 403 {
 			t.Fatalf("bad origin admitted: %d", response.Code)
+		}
+	}
+	const host = "http://127.0.0.1:47123"
+	prefix := "/api/browser-apps/instances/" + app.ID
+	if w := call("POST", prefix+"/activity", host, `{"frame":"win","generation":1,"state":"ready"}`); w.Code != 200 {
+		t.Fatalf("frame lease rejected: %d", w.Code)
+	}
+	for path, field := range map[string]string{"/api/browser-apps/status": `"running":true`, prefix + "/storage": `"package":`} {
+		w := call("GET", path, host, "")
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), field) {
+			t.Fatalf("missing library information for %s: %d", path, w.Code)
 		}
 	}
 	denied := call("POST", "/api/browser-apps/instances/"+app.ID+"/rpc", "http://127.0.0.1:47123", `{"generation":1,"method":"chat.attach"}`)

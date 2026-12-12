@@ -30,11 +30,12 @@ Cove author kits as described in
 Local Cove owns **My apps**, file and folder import, installation review,
 permissions, installed-copy data, backups and the App workspace. Users download
 a `.coveapp` from CoveWeb and import it locally. Installed copies remain usable
-offline, and CoveWeb does not receive their inventory or data. The current browser
-App runtime has no remote catalog installation or automatic update protocol;
-the old `cove://install` and `/api/mini-apps/catalog` paths belong to the retired
-declarative runtime. A future browser App deep link or update protocol needs its
-own host contract and review boundary.
+offline, and CoveWeb does not receive their inventory or data. My apps compares
+versions locally using the public stable metadata feed described in
+[ADR 0089](adr/0089-check-browser-app-updates-from-my-apps.md). Checks are
+advisory. Downloads and installation still require user action. The old
+`cove://install` and `/api/mini-apps/catalog` paths belong to the retired
+declarative runtime.
 
 ## Publishing a release
 

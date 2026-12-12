@@ -20,6 +20,32 @@ Troubleshooting contains Restart Local Service, Open Data Folder, and Copy Diagn
 
 Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. Requested access is preselected, including optional permissions. Clear any you do not want. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
 
+You can also drop one `.coveapp` file onto **My apps** to open the same review.
+Click a card to open it, or choose **Mac window** or **Use in Chat**.
+Press `/` to search, use the arrow keys to focus an app and press Enter to open it.
+
+![My apps with sample tasks, approval requests and an available update](images/my-apps-library.png)
+
+Use **All apps**, **Pinned**, **Recent** or **Groups** to find an app. Open a
+card's **•••** menu to pin, rename, manage, open in a new tab or move the app
+to a group. Drag cards or choose **Earlier** or **Later** to reorder them.
+**Recent** always follows opening time. Choose **Groups → Reset app order**
+to return to pins first, then recent apps. Groups, ordering and pins are
+saved in this browser profile.
+
+**Updates** checks public release metadata from hicove.io when you open a
+nonempty library and hourly while it stays open. Your app list stays on this
+Mac. You can turn automatic checks off or choose **Check now**. Review the
+version, feature and permission changes, then open the catalog to download
+the package. Check the source before importing.
+
+Cards show active windows, background tasks and requests awaiting approval.
+Return to the requesting window to approve a prompt. Select **Waiting to save**
+to retry saving a result. **••• → Storage and backups** shows the database,
+backups and current package size. You can back up the database, export the
+app, restore a matching database or recover a previous version when available.
+Restoring a database clears optional permissions.
+
 When an app is open, its toolbar has **My apps**, **Use in Chat**, and **App settings**. Open **More app options** (•••) to see the version, open the app in another tab, or import another app.
 
 In browser Chat, type `@` and choose an installed copy to open it beside your conversation. In **Review App context**, you can attach the App guide or choose **Load records for review** if the App offers it. Select the records you want, attach them to the draft and click **Send** when ready. To run a manual action, open **App actions** in the panel. You can also open the App in its own tab.

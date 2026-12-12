@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
@@ -25,6 +26,7 @@ vi.mock("@/api/client", () => ({
 }));
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 beforeEach(() => window.history.replaceState(null, "", "/apps"));
@@ -96,6 +98,7 @@ test("The library searches publishers within the pinned view and recovers from e
       <BrowserAppsPage attach={vi.fn()} />
     </QueryClientProvider>,
   );
+  fireEvent.click(await screen.findByRole("button", { name: "Options for Ledger" }));
   fireEvent.click(await screen.findByRole("button", { name: "Pin Ledger" }));
   fireEvent.click(screen.getByRole("button", { name: "Pinned 1" }));
   const search = screen.getByRole("searchbox");
@@ -105,7 +108,8 @@ test("The library searches publishers within the pinned view and recovers from e
   fireEvent.change(search, { target: { value: "missing" } });
   expect(screen.getByRole("status").textContent).toBe("No matching apps");
   fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-  fireEvent.click(screen.getByRole("button", { name: "Pin Ledger" }));
+  fireEvent.click(screen.getByRole("button", { name: "Options for Ledger" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Unpin Ledger" }));
   expect(screen.getByRole("status").textContent).toBe("No pinned apps yet");
   fireEvent.click(screen.getByRole("button", { name: "Show all apps" }));
   expect(screen.getByRole("heading", { name: "Escaped App" })).toBeTruthy();
@@ -225,3 +229,151 @@ test.each([
       ).toBeNull();
   },
 );
+
+const ledger = { ...escapedApp, id: "22222222-2222-4222-8222-222222222222", name: "Ledger" };
+
+function renderLibrary(apps = [escapedApp, ledger]) {
+  vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps });
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+      <BrowserAppsPage attach={vi.fn()} />
+    </QueryClientProvider>,
+  );
+}
+
+async function cardAction(action: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "Options for Ledger" }));
+  fireEvent.click(await screen.findByRole("button", { name: action }));
+}
+
+test("Recent, slash, arrows and Enter open the selected app and keep native actions available", async () => {
+  localStorage.setItem("cove.app-workspace.v1", JSON.stringify({ recent: [ledger.id] }));
+  renderLibrary();
+  fireEvent.click(await screen.findByRole("button", { name: "Recent 1" }));
+  expect(screen.queryByRole("link", { name: escapedApp.name })).toBeNull();
+  expect(screen.getByRole("link", { name: "Mac window" }).getAttribute("href")).toBe("cove://window/" + ledger.id + "/main");
+  expect(screen.getByRole("button", { name: "Use in Chat" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "All apps 2" }));
+  fireEvent.keyDown(document, { key: "/" });
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: ledger.name }));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: escapedApp.name }));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
+  expect(location.pathname).toBe("/apps/" + ledger.id);
+});
+
+test("Dropping a single archive on an empty library always opens review before installation", async () => {
+  const updates = vi.spyOn(browserApps, "updates");
+  const preview = vi.spyOn(browserApps, "preview").mockResolvedValue({ id: "review", manifest: ledger.manifest, matches: [] });
+  const install = vi.spyOn(browserApps, "install");
+  renderLibrary([]);
+  await screen.findByText("No installed apps yet");
+  const file = new File(["fixture"], "ledger.coveapp");
+  fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [file, file] } });
+  expect(preview).not.toHaveBeenCalled();
+  fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [file] } });
+  await screen.findByRole("dialog", { name: "Install app" });
+  expect(preview).toHaveBeenCalledWith([file], false);
+  expect(install).not.toHaveBeenCalled();
+  expect(updates).not.toHaveBeenCalled();
+});
+
+test("Custom groups and manual order are preserved across library visits", async () => {
+  const first = renderLibrary();
+  await cardAction("Move to group");
+  fireEvent.change(screen.getByLabelText("Group name"), { target: { value: "Finance" } });
+  fireEvent.click(screen.getByRole("button", { name: "New group" }));
+  await cardAction("Earlier");
+  first.unmount();
+  renderLibrary();
+  await screen.findByRole("link", { name: "Ledger" });
+  expect(screen.getAllByRole("heading", { level: 3 })[0].textContent).toBe("Ledger");
+  fireEvent.click(screen.getByRole("button", { name: "Groups" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Finance/ }));
+  expect(screen.queryByRole("link", { name: escapedApp.name })).toBeNull();
+  expect(screen.getByRole("link", { name: ledger.name })).toBeTruthy();
+});
+
+test("Rename changes only the copy name and stays in the library", async () => {
+  const configure = vi.spyOn(browserApps, "configure").mockResolvedValue(ledger);
+  renderLibrary();
+  await cardAction("Rename");
+  fireEvent.change(screen.getByLabelText("App name"), { target: { value: " Daily ledger " } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(configure).toHaveBeenCalledWith({ ...ledger, name: "Daily ledger" });
+  expect(location.pathname).toBe("/apps");
+});
+
+test("Update review shows the compatible version, changed permissions and local task status", async () => {
+  const updates = vi.spyOn(browserApps, "updates").mockResolvedValue({
+    [ledger.id]: { from: "1.0.0", version: "2.0.0", features: ["Export totals"], added: ["files.save"], removed: ["files.open"] },
+  });
+  vi.spyOn(browserApps, "status").mockResolvedValue({
+    [ledger.id]: { running: false, background: 2, waiting: 1, approval: false, failed: false, pendingUpgrade: false },
+    [escapedApp.id]: { running: true, background: 0, waiting: 0, approval: false, failed: false, pendingUpgrade: false },
+  });
+  renderLibrary();
+  fireEvent.click(await screen.findByRole("button", { name: "Update to v2.0.0" }));
+  expect(updates).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Export totals")).toBeTruthy();
+  expect(screen.getByText(/New permissions requested: files.save/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "View release in catalog" }).getAttribute("href")).toBe("https://www.hicove.io/apps/test/escaped?version=2.0.0");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.getByText("2 tasks")).toBeTruthy();
+  expect(screen.getByText("Waiting to save")).toBeTruthy();
+  expect(screen.getByText("Running")).toBeTruthy();
+});
+
+test("Storage is measured on demand and restore requires explicit confirmation", async () => {
+  const storage = vi.spyOn(browserApps, "storage").mockResolvedValue({ database: 2048, backups: 0, package: 512 });
+  const restore = vi.spyOn(browserApps, "restore").mockResolvedValue();
+  const download = vi.spyOn(browserApps, "download").mockResolvedValue();
+  renderLibrary();
+  await screen.findByText("Ledger");
+  expect(storage).not.toHaveBeenCalled();
+  await cardAction("Storage and backups");
+  await screen.findByText("2.0 KB");
+  expect(storage).toHaveBeenCalledWith(ledger.id);
+  fireEvent.click(screen.getByRole("button", { name: "Back up database" }));
+  await waitFor(() => expect(download).toHaveBeenCalledWith(ledger, "database"));
+  const file = new File(["fixture"], "ledger.sqlite");
+  fireEvent.change(screen.getByLabelText("Restore an exported database"), { target: { files: [file] } });
+  const confirm = await screen.findByRole("button", { name: "Restore database" });
+  expect(restore).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(restore).toHaveBeenCalledWith(ledger.id, file));
+});
+
+test("Checks can be disabled across visits and retried manually after an offline error", async () => {
+  const updates = vi.spyOn(browserApps, "updates").mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({});
+  const first = renderLibrary();
+  fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+  await screen.findByText("Could not check for updates.");
+  fireEvent.click(screen.getByRole("checkbox", { name: /Check automatically/ }));
+  first.unmount();
+  renderLibrary();
+  fireEvent.click(await screen.findByRole("button", { name: "Updates" }));
+  expect(updates).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+  await screen.findByText("No newer compatible stable releases found.");
+  expect(updates).toHaveBeenCalledTimes(2);
+});
+
+test("An update failure is visible in review and on the affected card only", async () => {
+  vi.spyOn(browserApps, "preview").mockResolvedValue({
+    id: "preview", manifest: { ...ledger.manifest, version: "1.1.0" }, matches: [ledger],
+  });
+  vi.spyOn(browserApps, "install").mockRejectedValue(new Error("Signature mismatch"));
+  renderLibrary();
+  await screen.findByText("Ledger");
+  fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [new File(["test"], "ledger.coveapp")] } });
+  fireEvent.click(await screen.findByRole("button", { name: "Back up & update" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Signature mismatch");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  const badge = await screen.findByRole("button", { name: "Update failed" });
+  expect(badge.closest("article")?.querySelector("h3")?.textContent).toBe(ledger.name);
+});

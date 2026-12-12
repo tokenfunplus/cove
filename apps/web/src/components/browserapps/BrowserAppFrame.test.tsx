@@ -328,6 +328,8 @@ test.each(["external", "cove-local"])("local-only model requests never open clou
   try {
     send({ type: "sdk-ready", documentId: "previous" });
     send({ type: "sdk-ready", documentId: "current" });
+    expect(request.mock.calls.map(([path]) => path)).toEqual(["/api/browser-apps/instances/copy/activity"]);
+    request.mockClear();
     generate("missing-document");
     generate("previous-document", "previous");
     expect(request).not.toHaveBeenCalled();
