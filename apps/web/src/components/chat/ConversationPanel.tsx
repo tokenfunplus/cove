@@ -161,9 +161,9 @@ export function ConversationPanel({
   const lastAnswer = view?.messages.at(-1);
   const appSuggestion = useMemo(() => {
     if (!view || !lastBatch || !lastAnswer || quickPanel || isSending || navigationBusy ||
-        view.archived || view.debate_id || webSearch?.enabled) return;
-    return suggestionForAnswer(view.messages, lastBatch, lastAnswer);
-  }, [view, lastBatch, lastAnswer, quickPanel, isSending, navigationBusy, webSearch?.enabled]);
+        view.archived || view.debate_id) return;
+    return suggestionForAnswer(lastBatch, lastAnswer);
+  }, [view, lastBatch, lastAnswer, quickPanel, isSending, navigationBusy]);
   const promptsWithAppSources = useMemo(() => {
     const prompts = new Map<string, string>();
     for (const message of view?.messages ?? []) {

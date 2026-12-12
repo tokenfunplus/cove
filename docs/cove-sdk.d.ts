@@ -22,6 +22,7 @@ interface CoveContext {
   speechInputLevel?: number;
   speechCallActive?: boolean;
   speechVoiceActivity?: "waiting" | "speaking" | "pause";
+  suggestedText?: { origin: "passage" | "answer"; text: string };
   snapshot?: { text?: string; items?: CoveActionItem[] };
 }
 interface CoveSDK {

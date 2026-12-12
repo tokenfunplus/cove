@@ -109,7 +109,7 @@ export function AnswerActions({
         {children}
         {!!appReferences.length && <Suspense fallback={<p role="status">Loading App references…</p>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
       </div>
-      {(tools || speech) && (
+      {(tools || speech || suggestion) && (
         <div className={styles.actions}>
           <ReadAloudButton source={source}/>
           {tools && <>
@@ -121,7 +121,7 @@ export function AnswerActions({
             onClick={() => tools.ask(source, source.body.slice(0, 8000))}
           >
             <MessageSquarePlus aria-hidden="true" />
-            <span className="answer-action-label">{askLabel}</span>
+            <span className={styles.actionLabel}>{askLabel}</span>
           </Button>
           <Button
             size="xs"
@@ -131,10 +131,10 @@ export function AnswerActions({
             onClick={() => tools.edit(source)}
           >
             <SquarePen aria-hidden="true" />
-            <span className="answer-action-label">{toolCopy.editAnswer}</span>
+            <span className={styles.actionLabel}>{toolCopy.editAnswer}</span>
           </Button>
-          {suggestion && !tools.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} />}
           </>}
+          {suggestion && !tools?.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} />}
         </div>
       )}
       {tools && selection && (

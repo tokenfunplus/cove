@@ -307,6 +307,7 @@ type GenerationBatch struct {
 	ConversationID  string               `json:"conversation_id"`
 	ClientRequestID string               `json:"client_request_id"`
 	UserMessageID   string               `json:"user_message_id"`
+	SubmittedPrompt string               `json:"submitted_prompt,omitempty"`
 	InputContent    string               `json:"input_content,omitempty"`
 	Attachments     []documents.Snapshot `json:"attachments,omitempty"`
 	// Retained for the Batch's original request record and for compatibility with

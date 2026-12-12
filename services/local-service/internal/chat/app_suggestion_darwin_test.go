@@ -33,3 +33,18 @@ func TestSuggestApps(t *testing.T) {
 		}
 	}
 }
+
+func TestSuggestAppsMatchesParaphrasesWithoutLexicalEvidence(t *testing.T) {
+	for _, tc := range []struct{ request, example string }{
+		{"Make a workout plan.", "Make a training schedule."},
+		{"Build a shopping list for dinner.", "Build a grocery checklist for dinner."},
+	} {
+		panels := [][]string{{tc.example}}
+		if distance := appOutputDistance(requestedAppTerms(tc.request), panels[0]); distance >= 0 {
+			t.Fatalf("expected paraphrase %q to require the native matcher", tc.request)
+		}
+		if matches := SuggestApps(tc.request, panels); len(matches) != 1 || matches[0].Panel != 0 {
+			t.Errorf("native paraphrase %q did not match %q", tc.request, tc.example)
+		}
+	}
+}

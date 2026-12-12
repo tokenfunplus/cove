@@ -121,8 +121,8 @@ export function WorkspaceSettingsPanel({
       </p>
       <form className="workspace-settings__form" onSubmit={save}>
         <div className={settingsStyles.workspaceSettings_row}>
-          <label className={settingsStyles.workspaceSettings_rowKey} htmlFor="chat-app-suggestions">App suggestions</label>
-          <p className={settingsStyles.workspaceSettings_rowDetail}>Suggest an installed app when it can help with a chat answer.</p>
+          <label className={settingsStyles.workspaceSettings_rowKey} htmlFor="chat-app-suggestions">{copy.appSuggestions}</label>
+          <p className={settingsStyles.workspaceSettings_rowDetail}>{copy.appSuggestionsDetail}</p>
           <div className={settingsStyles.workspaceSettings_rowControl}>
             <Checkbox id="chat-app-suggestions" checked={suggestApps} onCheckedChange={checked => setAppSuggestionsPreference(checked === true)} />
           </div>

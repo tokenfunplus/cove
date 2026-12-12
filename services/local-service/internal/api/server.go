@@ -1035,6 +1035,7 @@ type generationBatchEnvelope struct {
 	ConversationID       string                           `json:"conversation_id"`
 	ClientRequestID      string                           `json:"client_request_id"`
 	UserMessageID        string                           `json:"user_message_id,omitempty"`
+	SubmittedPrompt      string                           `json:"submitted_prompt,omitempty"`
 	InputContent         string                           `json:"input_content,omitempty"`
 	Attachments          []documents.Snapshot             `json:"attachments,omitempty"`
 	State                persistence.GenerationBatchState `json:"state"`
@@ -1102,7 +1103,7 @@ func generationBatchEnvelopeFor(batch persistence.GenerationBatch) generationBat
 	}
 	return generationBatchEnvelope{
 		Interactive: batch.Interactive, LocalOnly: batch.LocalOnly,
-		ProjectContext: batch.ProjectContext, InputContent: batch.InputContent, Attachments: batch.Attachments, WebSearch: batch.WebSearch,
+		ProjectContext: batch.ProjectContext, SubmittedPrompt: batch.SubmittedPrompt, InputContent: batch.InputContent, Attachments: batch.Attachments, WebSearch: batch.WebSearch,
 		ID: batch.ID, ConversationID: batch.ConversationID, ClientRequestID: batch.ClientRequestID, UserMessageID: batch.UserMessageID,
 		State: batch.State, Targets: targets, EventsURL: "/api/generation-batches/" + batch.ID + "/events",
 		SelectedGenerationID: batch.SelectedGenerationID, SelectedAnswer: batch.SelectedAnswer, ContextSkipped: batch.ContextSkipped, ContextFrozen: batch.ContextFrozen, CreatedAt: batch.CreatedAt, UpdatedAt: batch.UpdatedAt,

@@ -83,7 +83,6 @@ export function appSuggestionInput(
 }
 
 export function suggestionForAnswer(
-  messages: Message[],
   batch: GenerationBatch,
   answer: Message,
 ) {
@@ -104,12 +103,9 @@ export function suggestionForAnswer(
     generation.configuration_snapshot.mini_app
   )
     return;
-  const prompt = messages.find(
-    (message) => message.id === batch.user_message_id,
-  );
-  return prompt?.role === "user"
-    ? appSuggestionInput(prompt.body, answer.body, batch.attachments ?? [])
-    : undefined;
+  if (batch.submitted_prompt) {
+    return appSuggestionInput(batch.submitted_prompt, answer.body, batch.attachments ?? []);
+  }
 }
 
 export function suggestedPanels(apps: BrowserApp[]) {

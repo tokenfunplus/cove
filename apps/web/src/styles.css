@@ -48,18 +48,6 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-@container (max-width: 26rem) {
-  .answer-actions:has([data-app-suggestion="single"]) .answer-action-label {
-    @apply sr-only;
-  }
-}
-
-@container (max-width: 20rem) {
-  .answer-actions:has([data-app-suggestion="multiple"]) .answer-action-label {
-    @apply sr-only;
-  }
-}
-
 @layer base {
   * {
     @apply border-border;

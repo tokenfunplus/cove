@@ -15,8 +15,8 @@ test("hand off a single bounded source, leaving ambiguous and oversized input ou
   }
   const attachment = {media_type:"text/plain", characters:text.length, sections:[{text}]} as AttachmentSnapshot;
   expect(appSuggestionInput(q, "Answer.", [attachment])?.source?.text).toBe(text);
-  expect(appSuggestionInput(q, "Answer.", [attachment, attachment])?.source).toBeUndefined();
-  expect(appSuggestionInput(q, "Answer.", [{...attachment,retrieval:{}} as AttachmentSnapshot])?.source).toBeUndefined();
-  expect(appSuggestionInput(q, "A".repeat(12001), [])?.source).toBeUndefined();
+  expect(appSuggestionInput(q, "Answer.", [attachment, attachment])).toEqual({instruction:q});
+  expect(appSuggestionInput(q, "Answer.", [{...attachment,retrieval:{}} as AttachmentSnapshot])).toEqual({instruction:q});
+  expect(appSuggestionInput(q, "A".repeat(12001), [])).toEqual({instruction:q});
   expect(appSuggestionInput(q, "Answer.", [])?.source).toEqual({origin:"answer",text:"Answer."});
 });
