@@ -125,6 +125,24 @@ export function BrowserAppFrame({
     return () => controller.abort();
   }, [app.modelRoles, app.revision, hasSpeechGrant, send, startup, surface]);
   const [runtimeIssue, setRuntimeIssue] = useState("");
+  const awaitingApproval = Boolean(approvalDialog) || hostTools.awaitingApproval;
+  const activity = awaitingApproval ? "approval" : runtimeIssue ? "failed" : startup;
+  useEffect(() => {
+    if (surface === "inline" || activity === "loading") return;
+    const id = crypto.randomUUID();
+    const report = () => void browserApps.activity(app.id, app.generation, id, activity).catch(() => {});
+    const close = () => void browserApps.activity(app.id, app.generation, id, "closed").catch(() => {});
+    report();
+    const interval = window.setInterval(report, 20000);
+    window.addEventListener("pagehide", close);
+    window.addEventListener("pageshow", report);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("pagehide", close);
+      window.removeEventListener("pageshow", report);
+      close();
+    };
+  }, [activity, app.id, app.generation, surface]);
   const hostSurface = useRef(surface);
   hostSurface.current = surface;
   const lifetime = useRef(0);

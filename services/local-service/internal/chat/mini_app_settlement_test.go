@@ -158,6 +158,68 @@ func TestReadAppTaskWaitsForRuntimeSettlementBeforeReportingFailure(t *testing.T
 	}
 }
 
+type failingRuntimeSettlementStore struct {
+	*persistence.AppRuntimeTasks
+}
+
+func (store failingRuntimeSettlementStore) StageRuntimeSettlement(context.Context, persistence.RuntimeSettlement) error {
+	return errors.New("fixture journal write unavailable")
+}
+
+func (store failingRuntimeSettlementStore) FinishAppTask(context.Context, string, string, string, string, string) error {
+	return errors.New("fixture terminal SQL write unavailable")
+}
+
+func TestBrowserTaskCountsIncludesMemoryOnlySettlement(t *testing.T) {
+	ctx := t.Context()
+	tasks, err := persistence.OpenAppRuntimeTasks(appTaskStore(t), filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tasks.CloseTasks()
+	store := failingRuntimeSettlementStore{tasks}
+	service := NewService(store, nil, nil)
+	saved := appTaskSettlement{instance: "browser:notes", id: "task", fingerprint: "frozen", state: "completed", result: "Test output"}
+	for _, owner := range []string{saved.instance, "browser:other", "preview"} {
+		if err := tasks.BeginAppTask(ctx, owner, saved.id, saved.fingerprint, "{}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service.appTask.Lock()
+	err = service.settleAppTaskLocked(store, saved)
+	service.appTask.Unlock()
+	if err == nil {
+		t.Fatal("expected an unsaved result")
+	}
+	task, found, err := service.ReadAppTask(ctx, saved.instance, saved.id)
+	if err != nil || !found || !task.PendingSave {
+		t.Fatalf("expected a pending save in task details: found=%t err=%v", found, err)
+	}
+
+	assertCounts := func() {
+		t.Helper()
+		counts, err := service.BrowserTaskCounts(ctx)
+		if err != nil || len(counts) != 2 ||
+			counts["notes"] != (persistence.BrowserTaskCounts{Waiting: 1}) ||
+			counts["other"] != (persistence.BrowserTaskCounts{Background: 1}) {
+			t.Fatalf("incorrect library task counts: %v (%v)", counts, err)
+		}
+	}
+	assertCounts()
+
+	// A journal for the same operation must not add another waiting task.
+	if err := stageRuntimeSettlement(ctx, tasks, saved); err != nil {
+		t.Fatal(err)
+	}
+	assertCounts()
+
+	// Simulate a successful commit whose acknowledgment was lost.
+	if err := tasks.FinishAppTask(ctx, saved.instance, saved.id, saved.state, saved.result, ""); err != nil {
+		t.Fatal(err)
+	}
+	assertCounts()
+}
+
 func (store *failingAppSettlementStore) FinishAppTask(ctx context.Context, instance, id, state, result, detail string) error {
 	if store.failFinish() {
 		return errors.New("fixture local storage unavailable")

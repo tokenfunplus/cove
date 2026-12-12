@@ -81,7 +81,9 @@ there is no automatic data reset or in-process recovery coordinator.
 
 Before replacing an installed database for recovery or import, persistence saves
 an intent with the original copy metadata and a SQLite rollback snapshot. The
-final registry rename switches the metadata and clears the intent together.
+restore or recovery request must still match the app release and database
+generation the user reviewed. The final registry rename switches the metadata
+and clears the intent together.
 Startup rolls back an incomplete replacement before admitting App operations.
 Version 1 deliberately fences an interrupted copy until restart rather than
 adding an in-process rollback/retry coordinator. Unaffected copies remain usable.

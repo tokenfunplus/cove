@@ -180,6 +180,7 @@ test("early SDK readiness supplies data-theme and surface-specific capabilities"
 test("App document navigation cancels old host tools and preserves requests from the new document", async () => {
   const { browserApps } = await import("@/api/browser-apps");
   vi.spyOn(browserApps, "rpc").mockResolvedValue({ ok: true });
+  const activity = vi.spyOn(browserApps, "activity").mockResolvedValue({});
   const app: BrowserApp = {
     id: "copy", generation: 1, revision: 1, enabled: true, cloudEnabled: false,
     releaseId: "release", name: "Notes", grants: [],
@@ -202,7 +203,10 @@ test("App document navigation cancels old host tools and preserves requests from
   });
   try {
     send({ type: "sdk-ready", documentId: "old" });
-    expect(reply).toHaveBeenCalledWith(expect.objectContaining({type: "host-context", documentId: "old"}), window.location.origin);
+    expect(reply).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "host-context", documentId: "old" }),
+      window.location.origin,
+    );
     send({ type: "loaded" });
     confirm("old", "Old request");
     await view.findByText("Old request");
@@ -210,15 +214,22 @@ test("App document navigation cancels old host tools and preserves requests from
     send({ type: "sdk-pagehide", documentId: "old" });
     expect(view.queryByRole("dialog")).toBeNull();
     send({ type: "sdk-ready", documentId: "new" });
-    expect(reply).toHaveBeenCalledWith(expect.objectContaining({type: "host-context", documentId: "new"}), window.location.origin);
+    expect(reply).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "host-context", documentId: "new" }),
+      window.location.origin,
+    );
+    send({ type: "sdk-error", kind: "resource_error" });
+    expect(activity.mock.lastCall?.[3]).toBe("failed");
     confirm("new", "New request");
     await view.findByText("New request");
+    expect(activity.mock.lastCall?.[3]).toBe("approval");
     send({ type: "loaded" });
     fireEvent.click(view.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(reply).toHaveBeenCalledWith(
       expect.objectContaining({ id: "New request", value: { confirmed: true } }),
       window.location.origin,
     ));
+    expect(activity.mock.lastCall?.[3]).toBe("failed");
     expect(reply).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "response", id: "Old request" }),
       window.location.origin,
@@ -330,6 +341,8 @@ test.each(["external", "cove-local"])("local-only model requests never open clou
   try {
     send({ type: "sdk-ready", documentId: "previous" });
     send({ type: "sdk-ready", documentId: "current" });
+    expect(request.mock.calls.map(([path]) => path)).toEqual(["/api/browser-apps/instances/copy/activity"]);
+    request.mockClear();
     generate("missing-document");
     generate("previous-document", "previous");
     expect(request).not.toHaveBeenCalled();
