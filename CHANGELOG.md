@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Send selected webpage text to a compatible Mini App from Ask Cove for Chrome 0.5.0. Review the excerpt, choose an installed copy, and optionally include the page link. Mini App authors can declare `cove.browser-selection/1` and acknowledge a saved excerpt through the SDK.
+
 ## 0.1.0-beta.22 - 2026-12-09
 
 ### Added

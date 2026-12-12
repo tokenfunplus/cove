@@ -159,7 +159,10 @@ test("browser selection is observable on startup and changes, and acknowledgment
   const f = await fixture();
   const s = {format: "cove.browser-selection/1", id: "delivery", text: "First\nSecond", domain: "example.test"};
   await assert.rejects(f.cove.ui.acceptBrowserSelection(s.id), /No browser selection/);
-  await f.emit({type: "host-context", value: {surface: "panel", methods: ["ui.acceptBrowserSelection"], browserSelection: s}});
+  const context = {surface: "panel", methods: ["ui.acceptBrowserSelection"], browserSelection: s};
+  await f.emit({type: "host-context", documentId: "previous-document", value: context});
+  assert.equal(f.cove.ui.getContext().browserSelection, undefined);
+  await f.emit({type: "host-context", documentId: f.sent[0].documentId, value: context});
   await f.emit({type: "theme", value: "light"});
   await f.cove.ready;
   const seen = [];

@@ -1,6 +1,7 @@
 package appruntime
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"reflect"
@@ -12,6 +13,11 @@ func TestBrowserSelectionDeclaration(t *testing.T) {
 	pkg, err := LoadDirectory("testdata/excerpt")
 	if err != nil || !reflect.DeepEqual(pkg.Manifest.Accepts, InputDeclarations{{BrowserSelection}}) {
 		t.Fatalf("fixture: %v", err)
+	}
+	manifest := pkg.Files["manifest.json"]
+	pkg.Files["manifest.json"] = bytes.Replace(manifest, []byte(`"accepts"`), []byte(`"Accepts"`), 1)
+	if _, err := validatePackage(pkg); err == nil || !strings.Contains(err.Error(), "use accepts") {
+		t.Fatalf("misspelled declaration: %v", err)
 	}
 	for _, tt := range []struct{ value, diagnostic string }{
 		{"null", "accepts must be an array"},

@@ -226,6 +226,19 @@ func validatePackage(pkg *Package) (*Package, error) {
 	if err := decodeStrict(pkg.Files["manifest.json"], &pkg.Manifest); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
+	// encoding/json matches struct fields case-insensitively. Keep the input
+	// declaration spelling identical to the public manifest schema.
+	if pkg.Manifest.Accepts != nil {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(pkg.Files["manifest.json"], &fields); err != nil {
+			return nil, err
+		}
+		for key := range fields {
+			if key != "accepts" && strings.EqualFold(key, "accepts") {
+				return nil, fmt.Errorf("manifest: unknown field %q, use accepts", key)
+			}
+		}
+	}
 	m := pkg.Manifest
 	if m.Format != Format || !identifier.MatchString(m.Publisher) || !identifier.MatchString(m.App) || !version.MatchString(m.Version) || len(m.Name) == 0 || utf8.RuneCountInString(m.Name) > 120 || !safeResource(m.Entry) || path.Ext(m.Entry) != ".html" {
 		return nil, errors.New("invalid browser App manifest")
