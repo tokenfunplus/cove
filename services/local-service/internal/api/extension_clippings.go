@@ -3,7 +3,6 @@ package api
 import (
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
@@ -66,9 +65,10 @@ func (s *Server) extensionAddClippingProjectSource(w http.ResponseWriter, r *htt
 		Revision int64  `json:"revision"`
 		Markdown string `json:"markdown"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 128<<10)
-	if decodeJSON(r, &input) != nil || input.Revision < 1 || strings.TrimSpace(input.Markdown) == "" ||
-		utf8.RuneCountInString(input.Markdown) > 24_000 {
+	// JSON escapes can use six bytes per character. The document parser and
+	// project store apply the same text and source limits as Cove.
+	r.Body = http.MaxBytesReader(w, r.Body, 6*documents.MaxTextCharacters+1024)
+	if decodeJSON(r, &input) != nil || input.Revision < 1 || strings.TrimSpace(input.Markdown) == "" {
 		writeProjectError(w, persistence.ErrInvalidProject)
 		return
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
+	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
@@ -109,6 +110,58 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 		t.Fatal("Disabled copies must leave the catalog")
 	}
 	call("POST", action, opened.View, input, http.StatusConflict)
+}
+
+func TestChromeClippingProjectSourceUsesProjectLimits(t *testing.T) {
+	store, err := persistence.OpenSQLite(filepath.Join(t.TempDir(), "cove.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	service := chat.NewService(store, nil, nil)
+	server := NewServer(Config{Store: store, Chat: service})
+	project, err := service.SaveProject(t.Context(), "", persistence.ProjectInput{Name: "Highlights"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := server.extensionAccess.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := server.extensionAccess.Redeem(code, func() (string, error) { return "chrome", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := server.extensionHandler()
+	add := func(revision int64, markdown string, want int) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"revision": revision, "markdown": markdown})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", extensionPrefix+"clippings/projects/"+project.ID, strings.NewReader(string(body)))
+		req.Header.Set("Origin", extensionOrigin)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("Add source returned %d, want %d: %s", w.Code, want, w.Body)
+		}
+	}
+
+	// A valid source can exceed the old character and encoded body limits.
+	markdown := strings.Repeat("\U0001f642", documents.MaxTextCharacters-1)
+	add(project.Revision, markdown+"x", http.StatusNoContent)
+	add(project.Revision, "A stale addition", http.StatusConflict)
+	add(project.Revision+1, "Over the combined source limit", http.StatusBadRequest)
+	add(project.Revision+1, markdown+"xx", http.StatusBadRequest)
+	got, err := service.GetProject(t.Context(), project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Sources) != 1 || got.Sources[0].Snapshot.Characters != documents.MaxTextCharacters {
+		t.Fatalf("Expected one source containing %d characters", documents.MaxTextCharacters)
+	}
 }
 
 func TestChromeExtensionAccess(t *testing.T) {
