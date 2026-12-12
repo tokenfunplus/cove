@@ -197,6 +197,8 @@ that opened the panel. See [ADR 0076](docs/adr/0076-open-app-workspaces-beside-c
 **App Suggestion**:
 An optional installed App name beneath the latest ordinary Chat answer. Cove matches the user's instruction to enabled panel descriptions or author-supplied examples on the device. Choosing a name opens that copy. A panel that declares text input can receive the single passage or answer named by the suggestion. The App owns the resulting interaction. See [App authoring](docs/browser-app-authoring.md#suggestions-in-chat-development-host).
 
+Cove can build, test, and release App suggestions with zero Mini Apps installed. Chat omits the suggestion row when the inventory is empty. Any compatible App can serve as an optional integration example.
+
 **Mini App Action**:
 An explicitly declared, manually selected function registered by application
 code. It runs in a visible App frame. Chat displays only bounded text or selectable
