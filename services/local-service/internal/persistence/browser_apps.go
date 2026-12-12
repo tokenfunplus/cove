@@ -512,12 +512,27 @@ func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, gra
 	delete(store.ready, id)
 	return cloneBrowserInstance(row), nil
 }
-func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string) (BrowserInstance, error) {
+
+// BrowserDatabaseVersion identifies the app and database generation reviewed by
+// the user before a replacement.
+type BrowserDatabaseVersion struct {
+	Generation uint64 `json:"generation"`
+	ReleaseID  string `json:"releaseId"`
+}
+
+func (expected BrowserDatabaseVersion) matches(row BrowserInstance) bool {
+	return expected.Generation == row.Generation && expected.ReleaseID == row.ReleaseID
+}
+
+func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string, expected BrowserDatabaseVersion) (BrowserInstance, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	row, ok := store.index.Instances[id]
 	if !ok {
 		return row, ErrBrowserAppMissing
+	}
+	if !expected.matches(row) {
+		return row, ErrAppGeneration
 	}
 	if row.PreviousReleaseID == "" || !validBrowserBackup(row.PreviousBackup) {
 		return row, errors.New("no valid previous app version and backup are available")
@@ -630,7 +645,7 @@ func (store *BrowserApps) Close() error {
 // ImportDatabase validates a standalone SQLite snapshot before touching a copy.
 // WAL-consistent exports come from Snapshot; arbitrary live database files may
 // omit recent WAL changes and should not be used as backups.
-func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, raw []byte) (BrowserInstance, error) {
+func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, expected BrowserDatabaseVersion, raw []byte) (BrowserInstance, error) {
 	if len(raw) < 100 || len(raw) > appDatabaseBytes || string(raw[:16]) != "SQLite format 3\x00" {
 		return BrowserInstance{}, errors.New("choose a SQLite snapshot exported by Cove (up to 16 MiB)")
 	}
@@ -657,6 +672,9 @@ func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, raw []b
 	row, ok := store.index.Instances[id]
 	if !ok {
 		return row, ErrBrowserAppMissing
+	}
+	if !expected.matches(row) {
+		return row, ErrAppGeneration
 	}
 	db, err := store.databaseLocked(id)
 	if err != nil {

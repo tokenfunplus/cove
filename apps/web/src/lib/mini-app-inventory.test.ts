@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
+import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { request } from "@/api/client";
 import { miniApps } from "@/api/mini-apps";
 import {
@@ -77,6 +78,30 @@ test("preview, draft validation and failed mutations do not announce inventory c
   );
   expect(changed).not.toHaveBeenCalled();
   stop();
+});
+
+test("recovery sends the reviewed app version and both mutations refresh the inventory", async () => {
+  vi.stubGlobal("BroadcastChannel", Channel);
+  const send = vi.mocked(request).mockClear().mockResolvedValue({});
+  const app = { id: "copy", generation: 7, releaseId: "current-release" } as BrowserApp;
+  const changed = vi.fn();
+  const stop = observeMiniAppInventoryChanges(changed);
+  try {
+    await browserApps.recover(app);
+    expect(send).toHaveBeenNthCalledWith(1, "/api/browser-apps/instances/copy", {
+      method: "POST",
+      body: JSON.stringify({ operation: "recover", generation: 7, releaseId: "current-release" }),
+    });
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    await browserApps.remove(app);
+    expect(send).toHaveBeenNthCalledWith(2, "/api/browser-apps/instances/copy", {
+      method: "DELETE",
+    });
+    expect(changed).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+  }
 });
 
 test("storage fallback accepts only inventory notices and cleans up listeners", () => {

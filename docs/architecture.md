@@ -167,7 +167,9 @@ storefront images use a public Blob store. CoveWeb commits a verified metadata
 snapshot from `cove-apps` for public discovery and details. Its stable download
 route requires website sign-in before issuing short-lived access to a private
 package; it does not own new package bytes. Cove imports folders/packages and
-opens local copies.
+opens local copies. My apps can check a common public metadata feed for
+compatible updates. The Local Service compares versions locally. See
+[ADR 0089](adr/0089-check-browser-app-updates-from-my-apps.md).
 The browser runtime has no remote catalog installation contract. Previous
 declarative routes are retired in the normal service; legacy source fixtures
 remain during cleanup. See [ADR 0074](adr/0074-run-app-owned-mini-app-interfaces.md),

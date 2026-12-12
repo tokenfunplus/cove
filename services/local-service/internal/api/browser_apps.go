@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,10 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 		}))
 	}
 	mux.Handle("GET /api/browser-apps", middleware(http.HandlerFunc(s.browserApps)))
+	mux.Handle("GET /api/browser-apps/status", middleware(http.HandlerFunc(s.browserStatus)))
+	mux.Handle("POST /api/browser-apps/updates", middleware(http.HandlerFunc(s.browserUpdates)))
+	mux.Handle("GET /api/browser-apps/instances/{copy}/storage", middleware(http.HandlerFunc(s.browserStorage)))
+	mux.Handle("POST /api/browser-apps/instances/{copy}/activity", middleware(http.HandlerFunc(s.browserActivity)))
 	mux.Handle("POST /api/browser-apps/import", middleware(http.HandlerFunc(s.browserImport)))
 	mux.Handle("GET /api/browser-apps/import/{review}", middleware(http.HandlerFunc(s.browserImportReview)))
 	control := localsecurity.RequireControlToken(s.controlToken, s.writeSecurityError)
@@ -54,6 +59,45 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 	mux.HandleFunc("GET /browser-app-container/{release}/{entry...}", s.browserContainer)
 	mux.HandleFunc("GET /cove-sdk.js", appruntime.ServeSDK)
 	mux.HandleFunc("GET /browser-container.js", appruntime.ServeContainerScript)
+}
+
+func (s *Server) browserStatus(w http.ResponseWriter, r *http.Request) {
+	if s.browserAppsRuntime == nil {
+		http.NotFound(w, r)
+		return
+	}
+	result, err := s.browserAppsRuntime.LibraryStatus(r.Context())
+	browserReply(w, result, err)
+}
+
+func (s *Server) browserUpdates(w http.ResponseWriter, r *http.Request) {
+	if s.browserAppsRuntime == nil {
+		http.NotFound(w, r)
+		return
+	}
+	result, err := s.browserAppsRuntime.Updates(r.Context())
+	browserReply(w, result, err)
+}
+
+func (s *Server) browserStorage(w http.ResponseWriter, r *http.Request) {
+	if s.browserAppsRuntime == nil {
+		http.NotFound(w, r)
+		return
+	}
+	result, err := s.browserAppsRuntime.Store.BrowserStorage(r.PathValue("copy"))
+	browserReply(w, result, err)
+}
+
+func (s *Server) browserActivity(w http.ResponseWriter, r *http.Request) {
+	if s.browserAppsRuntime == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var input appruntime.Activity
+	if !appInput(w, r, &input) {
+		return
+	}
+	browserReply(w, struct{}{}, s.browserAppsRuntime.ReportActivity(r.PathValue("copy"), input))
 }
 
 func (s *Server) browserOpen(w http.ResponseWriter, r *http.Request) {
@@ -235,6 +279,7 @@ func (s *Server) browserCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
+		persistence.BrowserDatabaseVersion
 		Operation       string
 		Revision        uint64
 		Name            string
@@ -250,7 +295,7 @@ func (s *Server) browserCopy(w http.ResponseWriter, r *http.Request) {
 	if in.Operation == "recover" {
 		srt.Store.Changes.Lock()
 		defer srt.Store.Changes.Unlock()
-		value, err := srt.Store.RecoverUpgrade(r.Context(), id)
+		value, err := srt.Store.RecoverUpgrade(r.Context(), id, in.BrowserDatabaseVersion)
 		if err == nil && srt.Chat != nil {
 			srt.Chat.RevokeBrowserAppSpeech(r.Context(), id)
 		}
@@ -474,6 +519,13 @@ func (s *Server) browserImportDatabase(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	query := r.URL.Query()
+	generation, err := strconv.ParseUint(query.Get("generation"), 10, 64)
+	expected := persistence.BrowserDatabaseVersion{Generation: generation, ReleaseID: query.Get("releaseId")}
+	if err != nil || expected.Generation == 0 || expected.ReleaseID == "" {
+		writeError(w, http.StatusBadRequest, "invalid_app_version", "Refresh the app and review the database restore again.")
+		return
+	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
 	if err != nil {
 		browserReply(w, nil, err)
@@ -481,7 +533,7 @@ func (s *Server) browserImportDatabase(w http.ResponseWriter, r *http.Request) {
 	}
 	rt.Store.Changes.Lock()
 	defer rt.Store.Changes.Unlock()
-	value, err := rt.Store.ImportDatabase(r.Context(), r.PathValue("copy"), raw)
+	value, err := rt.Store.ImportDatabase(r.Context(), r.PathValue("copy"), expected, raw)
 	browserReply(w, value, err)
 }
 
