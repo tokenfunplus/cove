@@ -885,6 +885,8 @@ cove.ui.onContextChange(context => {
 });
 ```
 
+Register the listener after migrating the database, independently of history
+reads. For long excerpts, use small pages that fit the 256 KiB SQL result limit.
 Render saved text using `textContent` and preserve its line breaks. Start
 generation only after the user asks. Opening the ordinary Apps list, resizing
 the panel or reopening the notebook should simply display its saved records.

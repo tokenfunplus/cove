@@ -185,13 +185,12 @@ test("browser selection is observable on startup and changes, and acknowledgment
   assert.equal(f.cove.supports("ui.acceptBrowserSelection"), false);
 });
 
-test("excerpt fixture saves one row when contexts repeat or an acknowledgment is lost", async () => {
+async function excerptFixture(t, seed) {
   const { DatabaseSync } = await import("node:sqlite");
   const database = new DatabaseSync(":memory:");
-  const saved = {id: "same-delivery", format: "cove.browser-selection/1", text: "A\nB", domain: "example.test"};
-  const context = {surface: "panel", browserSelection: saved};
-  let deliver, acknowledgments = 0;
-  const firstAck = Promise.withResolvers();
+  t.after(() => database.close());
+  const source = await readFile(new URL("../services/local-service/internal/appruntime/testdata/excerpt/shelf.js", import.meta.url), "utf8");
+  let initialContext, deliver;
   const main = {replaceChildren(...articles) { this.articles = articles; }};
   const status = {};
   const document = {
@@ -201,35 +200,93 @@ test("excerpt fixture saves one row when contexts repeat or an acknowledgment is
   const cove = {
     ready: Promise.resolve(), supports: () => true,
     sql: {
-      migrate: steps => steps.flat().forEach(step => database.exec(step.sql)),
+      migrate(steps) {
+        for (const step of steps.flat()) database.exec(step.sql);
+        seed?.(database);
+      },
       execute: (sql, args) => database.prepare(sql).run(...args),
-      query: sql => database.prepare(sql).all(),
-    },
-    ui: {
-      onContextChange(listener) { deliver = listener; listener(context); },
-      async acceptBrowserSelection(id) {
-        assert.equal(id, saved.id);
-        assert.equal(database.prepare("SELECT COUNT(*) AS n FROM excerpts").get().n, 1);
-        if (++acknowledgments === 1) await firstAck.promise;
-        if (acknowledgments === 2) throw new Error("Test retry interrupted");
+      query(sql, args = []) {
+        const rows = database.prepare(sql).all(...args);
+        // Match the host's encoded row budget, including Go's JSON escaping.
+        const bytes = rows.reduce((total, row) => total + Buffer.byteLength(
+          JSON.stringify(row).replace(/[&<>\u2028\u2029]/gu, "\\u0000"),
+        ), 0);
+        if (bytes > 256 * 1024) throw new Error("App query result is too large");
+        return rows;
       },
     },
+    ui: {
+      onContextChange(listener) { deliver = listener; listener(initialContext); },
+    },
   };
-  try {
-    const source = await readFile(new URL("../services/local-service/internal/appruntime/testdata/excerpt/shelf.js", import.meta.url), "utf8");
-    vm.runInNewContext(source, {cove, document});
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(acknowledgments, 1);
-    const repeated = [deliver(context), deliver(context)];
-    firstAck.reject(new Error("Test acknowledgment lost"));
-    await Promise.all(repeated);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(acknowledgments, 2);
-    assert.equal(main.articles[0]?.children[0].textContent, saved.text);
-    assert.equal(status.textContent, "Test retry interrupted");
-    await deliver(context);
-    assert.equal(acknowledgments, 3);
-    assert.equal(status.textContent, "Saved excerpts");
-    assert.equal(database.prepare("SELECT body FROM excerpts").get().body, saved.text);
-  } finally { database.close(); }
+  return {
+    cove, database, main, status,
+    start(context = {surface: "panel"}) {
+      initialContext = context;
+      return vm.runInNewContext(source, {cove, document});
+    },
+    deliver: context => deliver(context),
+  };
+}
+
+test("excerpt fixture saves one row when contexts repeat or an acknowledgment is lost", async t => {
+  const {cove, database, main, status, start, deliver} = await excerptFixture(t);
+  const saved = {id: "same-delivery", format: "cove.browser-selection/1", text: "A\nB", domain: "example.test"};
+  const context = {surface: "panel", browserSelection: saved};
+  let acknowledgments = 0;
+  const firstAck = Promise.withResolvers();
+  cove.ui.acceptBrowserSelection = async id => {
+    assert.equal(id, saved.id);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM excerpts").get().n, 1);
+    if (++acknowledgments === 1) await firstAck.promise;
+    if (acknowledgments === 2) throw new Error("Test retry interrupted");
+  };
+  await start(context);
+  assert.equal(acknowledgments, 1);
+  const repeated = [deliver(context), deliver(context)];
+  firstAck.reject(new Error("Test acknowledgment lost"));
+  await Promise.all(repeated);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(acknowledgments, 2);
+  assert.equal(main.articles[0]?.children[0].textContent, saved.text);
+  assert.equal(status.textContent, "Test retry interrupted");
+  await deliver(context);
+  assert.equal(acknowledgments, 3);
+  assert.equal(status.textContent, "Saved excerpts");
+  assert.equal(database.prepare("SELECT body FROM excerpts").get().body, saved.text);
+});
+
+test("excerpt fixture reads the newest 50 long selections in bounded queries", async t => {
+  const body = index => String(index).padStart(2, "0") + "&".repeat(11998);
+  const url = "https://example.test/" + "&".repeat(2500);
+  const {database, main, status, start} = await excerptFixture(t, db => {
+    const insert = db.prepare("INSERT INTO excerpts(id, body, domain, url) VALUES (?, ?, ?, ?)");
+    for (let index = 1; index <= 52; index++) {
+      insert.run(String(index), body(index), "example.test", url);
+    }
+  });
+  await start();
+  assert.equal(status.textContent, "Saved excerpts");
+  assert.deepEqual(main.articles.map(article => article.children[0].textContent),
+    Array.from({length: 50}, (_, index) => body(52 - index)));
+  assert.equal(main.articles[0].children[1].textContent, url.slice(0, 2048) + "…");
+  assert.equal(database.prepare("SELECT url FROM excerpts WHERE id = '52'").get().url, url);
+});
+
+test("excerpt fixture saves and acknowledges a selection while history reads fail", async t => {
+  const {cove, database, status, start} = await excerptFixture(t);
+  const saved = {id: "pending-delivery", format: "cove.browser-selection/1", text: "New excerpt", domain: "example.test"};
+  const historyRead = Promise.withResolvers();
+  cove.sql.query = () => historyRead.promise;
+  const acknowledgments = [];
+  cove.ui.acceptBrowserSelection = async id => {
+    assert.equal(database.prepare("SELECT body FROM excerpts WHERE id = ?").get(id).body, saved.text);
+    acknowledgments.push(id);
+  };
+  const started = start({surface: "panel", browserSelection: saved});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(acknowledgments, [saved.id]);
+  historyRead.reject(new Error("History read failed"));
+  await started;
+  assert.equal(status.textContent, "History read failed");
 });
