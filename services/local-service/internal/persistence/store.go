@@ -144,6 +144,7 @@ type Conversation struct {
 }
 
 type Message struct {
+	MindMapExcerpts    []string             `json:"mind_map_excerpts,omitempty"`
 	MindMapProse       *string              `json:"mind_map_prose,omitempty"`
 	MindMapNeedsSource bool                 `json:"mind_map_needs_source,omitempty"`
 	MindMapFallback    *mindmap.Map         `json:"mind_map_fallback,omitempty"`
@@ -927,9 +928,10 @@ func (store *SQLiteStore) LoadConversation(ctx context.Context, id string) (Conv
 	if err != nil {
 		return ConversationView{}, fmt.Errorf("load conversation: %w", err)
 	}
-	rows, err := store.db.QueryContext(ctx, `SELECT m.id, m.conversation_id, m.role, m.body, m.provider_snapshot, m.created_at, COALESCE(g.generation_batch_id, ''), m.reasoning, m.web_sources, mm.snapshot
+	rows, err := store.db.QueryContext(ctx, `SELECT m.id, m.conversation_id, m.role, m.body, m.provider_snapshot, m.created_at, COALESCE(g.generation_batch_id, ''), m.reasoning, m.web_sources, mm.snapshot, ms.excerpts
 FROM messages m LEFT JOIN generations g ON g.assistant_message_id = m.id
 LEFT JOIN mind_map_results mm ON mm.message_id=m.id
+LEFT JOIN mind_map_sources ms ON ms.batch_id=g.generation_batch_id AND mm.message_id IS NOT NULL
 WHERE m.conversation_id = ? ORDER BY m.created_at ASC, m.id ASC`, id)
 	if err != nil {
 		return ConversationView{}, fmt.Errorf("load conversation messages: %w", err)
@@ -940,9 +942,9 @@ WHERE m.conversation_id = ? ORDER BY m.created_at ASC, m.id ASC`, id)
 		var message Message
 		var snapshot sql.NullString
 		var webSources string
-		var mapData sql.NullString
+		var mapData, excerpts sql.NullString
 		var createdAt int64
-		if err := rows.Scan(&message.ID, &message.ConversationID, &message.Role, &message.Body, &snapshot, &createdAt, &message.GenerationBatchID, &message.Reasoning, &webSources, &mapData); err != nil {
+		if err := rows.Scan(&message.ID, &message.ConversationID, &message.Role, &message.Body, &snapshot, &createdAt, &message.GenerationBatchID, &message.Reasoning, &webSources, &mapData, &excerpts); err != nil {
 			return ConversationView{}, fmt.Errorf("scan message: %w", err)
 		}
 		if mapData.Valid {
@@ -955,6 +957,13 @@ WHERE m.conversation_id = ? ORDER BY m.created_at ASC, m.id ASC`, id)
 			message.MindMapNeedsSource = saved.NeedsSource
 			message.MindMapFallback = saved.Fallback
 			message.MindMapError = saved.Fallback != nil
+			if saved.Result != nil && excerpts.Valid {
+				var source mindmap.Source
+				if err := json.Unmarshal([]byte(excerpts.String), &source); err != nil {
+					return ConversationView{}, fmt.Errorf("decode mind map source: %w", err)
+				}
+				message.MindMapExcerpts = source.Excerpts
+			}
 		}
 		if err := json.Unmarshal([]byte(webSources), &message.WebSources); err != nil {
 			return ConversationView{}, err

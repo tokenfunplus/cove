@@ -221,6 +221,8 @@ export interface MindMapSnapshot {
 
 export interface Message {
   mind_map?: MindMapSnapshot;
+  /** Bounded source excerpts captured with this answer, including unused ones. */
+  mind_map_excerpts?: string[];
   /** Visible prose after removing the exact admitted result block. */
   mind_map_prose?: string;
   mind_map_error?: boolean;

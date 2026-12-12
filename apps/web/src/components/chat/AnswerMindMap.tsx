@@ -28,6 +28,7 @@ interface Props {
   map: MindMapSnapshot;
   scope?: "answer" | "shared";
   instance?: string;
+  excerpts?: string[];
 }
 
 function OpenMapPanel({
@@ -36,6 +37,7 @@ function OpenMapPanel({
   stop,
   scope = "answer",
   instance,
+  excerpts,
 }: Props & { branch: number; stop: number }) {
   const workspace = useAppWorkspace(),
     bind = useAppDraftScope();
@@ -82,6 +84,7 @@ function OpenMapPanel({
           if (target)
             workspace.open(bind(), target.id, false, {
               map,
+              excerpts: scope === "answer" ? excerpts : undefined,
               branch,
               stop,
               scope,
@@ -121,7 +124,7 @@ function groupIdeas(stops: MindMapSnapshot["branches"][number]["stops"]) {
   return [...groups];
 }
 
-export function AnswerMindMap({ map, scope = "answer", instance }: Props) {
+export function AnswerMindMap({ map, scope = "answer", instance, excerpts }: Props) {
   const [branch, setBranch] = useState(0),
     [stop, setStop] = useState(0),
     [all, setAll] = useState(false);
@@ -327,6 +330,7 @@ export function AnswerMindMap({ map, scope = "answer", instance }: Props) {
         <footer>
           <OpenMapPanel
             map={map}
+            excerpts={excerpts}
             branch={branch}
             stop={stop}
             scope={scope}

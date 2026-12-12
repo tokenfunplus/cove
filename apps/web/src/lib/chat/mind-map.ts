@@ -3,6 +3,7 @@ import type { BrowserApp } from "@/api/browser-apps";
 
 export type MapPanelSource = {
   map: MindMapSnapshot;
+  excerpts?: string[];
   branch: number;
   stop: number;
   scope: "answer" | "shared";

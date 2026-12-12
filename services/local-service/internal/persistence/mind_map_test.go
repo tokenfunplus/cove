@@ -20,7 +20,7 @@ func TestMindMapBranchesFreezeTheirOwnHistory(t *testing.T) {
 		t.Fatal(e)
 	}
 	targets := []GenerationTargetInput{{ProviderID: "fixture", ModelID: "one", Snapshot: ProviderSnapshot{ProviderID: "fixture", ModelID: "one"}}}
-	first := BeginGenerationBatchInput{ConversationID: c.ID, ClientRequestID: "map", Body: "Map this", Targets: targets, MapSource: mindmap.Capture("Notes", []string{"Original source."})}
+	first := BeginGenerationBatchInput{ConversationID: c.ID, ClientRequestID: "map", Body: "Map this", Targets: targets, MapSource: mindmap.Capture("Notes", []string{"Original source. Another unused excerpt."})}
 	stale := first
 	stale.MapHistoryGeneration = "not-the-selected-generation"
 	if _, err := store.BeginGenerationBatch(ctx, stale); !errors.Is(err, ErrContextDispositionRequired) {
@@ -57,5 +57,8 @@ func TestMindMapBranchesFreezeTheirOwnHistory(t *testing.T) {
 	}
 	if m := view.Messages[1]; m.MindMap == nil || m.MindMapProse == nil || *m.MindMapProse != "About the original." || m.MindMap.Branches[0].Stops[0].Quote != "Original source." {
 		t.Fatal("branched history lost its map after source deletion")
+	}
+	if got := view.Messages[1].MindMapExcerpts; len(got) != 2 || got[1] != "Another unused excerpt." {
+		t.Fatalf("branched source excerpts = %q", got)
 	}
 }

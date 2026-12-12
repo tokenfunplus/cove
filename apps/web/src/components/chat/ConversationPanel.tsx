@@ -658,7 +658,7 @@ export function ConversationPanel({
                                 {message.mind_map || message.mind_map_error || message.mind_map_needs_source ? (
                                   <>
                                     <AssistantMessage content={message.mind_map_prose ?? mindMapProse(message.body)} reasoning={message.reasoning}/>
-                                    {message.mind_map ? <AnswerMindMap map={message.mind_map}/> : (
+                                    {message.mind_map ? <AnswerMindMap map={message.mind_map} excerpts={message.mind_map_excerpts}/> : (
                                       <div className="my-3 text-sm text-muted-foreground">
                                         <p role="status">{message.mind_map_needs_source ? "Choose Make a mind map on one answer, or paste the passage you want to map." : "The model could not produce a map supported by this source. Retry this answer to try again."}</p>
                                         {message.mind_map_fallback && <Disclosure className="mt-2"><DisclosureTrigger>Show source outline</DisclosureTrigger><DisclosureContent><AnswerMindMap map={message.mind_map_fallback}/></DisclosureContent></Disclosure>}
