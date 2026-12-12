@@ -1,6 +1,6 @@
 import { useContext, useId, useMemo, useState } from "react";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
-import { Lightbulb, PanelRightOpen } from "lucide-react";
+import { Lightbulb } from "lucide-react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { useAppDraftScope, useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
@@ -51,31 +51,38 @@ function MatchingPanels({ messageId, input, open }: Props & {
   if (!apps.length) return null;
   const visible = expanded ? apps : apps.slice(0, 2);
   return (
-    <div role="group" aria-label="App ideas" className="mt-3 flex min-w-0 items-start gap-2">
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-100/70 text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">
-        <Lightbulb aria-hidden="true" className="size-3.5" />
-      </span>
-      <div className="min-w-0">
+    <div role="group" aria-label="App ideas" className="mt-2 flex min-w-0 items-center gap-1.5 text-xs">
+      <Lightbulb aria-hidden="true" strokeWidth={1.5}
+        className="size-3.5 shrink-0 text-amber-800/50 dark:text-amber-300/55" />
+      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap p-0.5">
         {visible.map((app, index) => {
           const source = app.manifest.views?.accepts?.includes("text/plain") ? input.source : undefined;
           const duplicate = apps.some(other => other.id !== app.id && other.name === app.name);
-          const descriptionId = rowId + "-" + index;
+          const label = duplicate ? `${app.name} · ${app.id.slice(-6)}` : app.name;
+          const descriptionId = source ? rowId + "-" + index : undefined;
           return (
-            <div key={app.id} className="flex flex-wrap items-baseline gap-x-2 text-xs leading-5">
-              <Button type="button" variant="link" size="none" aria-describedby={descriptionId}
-                className="min-h-6 max-w-full gap-1 rounded-sm text-left text-xs font-semibold whitespace-normal text-foreground"
-                onClick={() => open(app, source)}>
-                <span className="[overflow-wrap:anywhere]">{app.name}{duplicate && " · " + app.id.slice(-6)}</span>
-                <PanelRightOpen aria-hidden="true" className="size-3 text-muted-foreground" />
+            <div key={app.id} className="flex max-w-full shrink-0 items-center gap-1">
+              {index > 0 && <span aria-hidden="true" className="mr-0.5 text-muted-foreground/60">·</span>}
+              <Button
+                type="button"
+                variant="link"
+                size="none"
+                aria-describedby={descriptionId}
+                className="min-h-6 min-w-0 shrink rounded-sm px-0.5 text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:ring-2"
+                onClick={() => open(app, source)}
+              >
+                <span className="truncate" title={label}>{label}</span>
               </Button>
-              <span id={descriptionId} className="text-muted-foreground">
-                {source ? `Open with this ${source.origin}` : "Open beside chat"}
-              </span>
+              {source && (
+                <span id={descriptionId} className="shrink-0 text-muted-foreground">
+                  (with this {source.origin})
+                </span>
+              )}
             </div>
           );
         })}
         {apps.length > 2 && <Button type="button" variant="link" size="none" aria-expanded={expanded}
-          className="min-h-6 rounded-sm text-xs text-muted-foreground" onClick={() => setExpanded(!expanded)}>
+          className="min-h-6 rounded-sm px-0.5 text-xs font-normal text-muted-foreground focus-visible:ring-2" onClick={() => setExpanded(!expanded)}>
           {expanded ? "Show fewer" : `+${apps.length - visible.length} more`}
         </Button>}
       </div>

@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { AppDraftScope, AppWorkspaceProvider, useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
 import { setAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
+import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { SuggestedAppAction } from "./SuggestedAppAction";
 
 const source = { origin: "passage" as const, text: "Buy rice for the recipe." };
@@ -16,7 +17,7 @@ const panel = {
 } as BrowserApp;
 afterEach(() => { cleanup(); vi.restoreAllMocks(); setAppSuggestionsPreference(true); });
 
-function renderIdeas(apps: BrowserApp[]) {
+function renderIdeas(apps: BrowserApp[], suggestion: AppSuggestionInput = input) {
   const cache = new QueryClient();
   cache.setQueryData(["browser-apps"], { enabled: true, apps });
   const match = vi.spyOn(browserApps, "suggestPanels").mockResolvedValue([0]);
@@ -27,7 +28,7 @@ function renderIdeas(apps: BrowserApp[]) {
   }
   render(<QueryClientProvider client={cache}><AppWorkspaceProvider><AppDraftScope value={bind}>
     <textarea aria-label="Draft" />
-    <SuggestedAppAction messageId="answer" input={input} />
+    <SuggestedAppAction messageId="answer" input={suggestion} />
     <CurrentPanel />
   </AppDraftScope></AppWorkspaceProvider></QueryClientProvider>);
   return { cache, match, bind };
@@ -50,11 +51,21 @@ test("show named apps, keep focus and open only the clicked text receiver", asyn
   expect(document.activeElement).toBe(draft);
   expect(match).toHaveBeenCalledWith(input.instruction, [examples], expect.any(AbortSignal));
   expect(bind).not.toHaveBeenCalled();
-  expect(ideas.getByRole("button", {name: "Pantry", description: "Open beside chat"})).toBeTruthy();
-  fireEvent.click(ideas.getByRole("button", {name: "Recipe notes", description: "Open with this passage"}));
+  expect(ideas.getByRole("button", {name: "Pantry", description: ""})).toBeTruthy();
+  expect(ideas.queryByText("Open beside chat")).toBeNull();
+  fireEvent.click(ideas.getByRole("button", {name: "Recipe notes", description: "(with this passage)"}));
   const opened = JSON.parse(screen.getByRole("status").textContent!);
   expect(opened.id).toBe(receiver.id);
   expect(opened.handoff).toEqual({instanceId: receiver.id, releaseId: receiver.releaseId, source});
+});
+
+test("a text receiver has only its name when there is no source to share", async () => {
+  const receiver = { ...panel, manifest: { ...panel.manifest, views: { ...panel.manifest.views, accepts: ["text/plain"] } } };
+  renderIdeas([receiver], { instruction: input.instruction });
+  const ideas = await screen.findByRole("group", { name: "App ideas" });
+  expect(ideas.textContent).toBe("Pantry");
+  fireEvent.click(within(ideas).getByRole("button", { name: "Pantry", description: "" }));
+  expect(JSON.parse(screen.getByRole("status").textContent!)).not.toHaveProperty("handoff");
 });
 
 test("plain panels receive no text and the inventory drops removed copies", async () => {
