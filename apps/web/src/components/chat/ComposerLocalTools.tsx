@@ -13,7 +13,7 @@ type Props = {
   disabled: boolean;
   onManage?: () => void;
   onApps?: () => void;
-  onUseText?: (text: string) => void;
+  onUseText?: (text: string) => boolean;
   compact?: boolean;
   actions?: ReactNode;
 };

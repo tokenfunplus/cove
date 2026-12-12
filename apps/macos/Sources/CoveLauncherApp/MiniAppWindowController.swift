@@ -37,7 +37,7 @@ final class MiniAppWindows {
 }
 
 @MainActor
-private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, WKDownloadDelegate {
+private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, WKDownloadDelegate {
     private static let bridge = "coveMiniAppWindow"
     private let id: UUID
     private let viewName: String
@@ -74,6 +74,7 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         super.init()
         webView.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: Self.bridge)
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         window.title = "Cove Mini App"
         window.minSize = NSSize(width: 360, height: 350)
         window.isReleasedWhenClosed = false
@@ -109,6 +110,7 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         webView.configuration.userContentController.removeScriptMessageHandler(forName: Self.bridge, contentWorld: .page)
         webView.stopLoading()
         webView.navigationDelegate = nil
+        webView.uiDelegate = nil
         for item in downloads.values {
             item.download.cancel(nil)
             try? FileManager.default.removeItem(at: item.directory)
@@ -220,6 +222,22 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         let securityOrigin = frame.securityOrigin
         return frame.isMainFrame && securityOrigin.protocol == "http" && securityOrigin.host == "127.0.0.1"
             && securityOrigin.port == origin?.port && frame.request.url.map(isAppPage) == true
+    }
+
+    func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void
+    ) {
+        guard webView === self.webView, isTrusted(frame), window.isKeyWindow, window.attachedSheet == nil else {
+            completionHandler(nil)
+            return
+        }
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = parameters.allowsMultipleSelection
+        picker.beginSheetModal(for: window) { response in
+            completionHandler(response == .OK ? picker.urls : nil)
+        }
     }
 
     private func isLocalBlob(_ address: URL) -> Bool {

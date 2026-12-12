@@ -41,7 +41,7 @@ do {
       assert.match(output.stdout, /Declared publisher: test-publisher/);
       assert.match(output.stdout, /Version: 1\.2\.3/);
       assert.match(output.stdout, /files\.open/);
-      assert.doesNotMatch(output.stdout, /<script>/);
+      assert.doesNotMatch(output.stdout, /app code must stay unopened/);
     }
     assert.equal(run(binary, ["invalid.coveapp"]).status, 1);
   } finally {

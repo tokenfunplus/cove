@@ -133,12 +133,10 @@ export function QuickPanelPage() {
   }
 
   function usePhotoText(id: string, text: string) {
-    if (!canImport || !take(id)) {
-      workspace.setFeedback("Wait until the current chat is ready, then try adding the text again.");
-      return;
-    }
+    if (!canImport || !take(id)) return false;
     workspace.setDraft(body => body ? `${body}\n\n${text}` : text);
     focusComposer();
+    return true;
   }
 
   function handleDrop(event: DragEvent<HTMLElement>) {

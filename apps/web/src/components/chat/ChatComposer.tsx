@@ -321,7 +321,10 @@ export function ChatComposer({
         disabled={toolsDisabled}
         onApps={() => openApps()}
         onManage={execution?.openLocalModels}
-        onUseText={text => onDraftChange(draft.trim() ? draft + "\n\n" + text : text)}
+        onUseText={text => {
+          onDraftChange(draft.trim() ? draft + "\n\n" + text : text);
+          return true;
+        }}
         compact={compact}
         actions={
           compact ? (

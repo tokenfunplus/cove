@@ -11,12 +11,38 @@ vi.mock("@/api/hooks/useLocalModels", () => ({
     { id: "whisper-small-int8", name: "Small", role: "transcription", state: "not_installed", runtime_ready: true },
     { id: "whisper-tiny", name: "Tiny", role: "transcription", state: "installed", runtime_ready: true },
     { id: "sensevoice", name: "SenseVoice", role: "transcription", state: "installed", runtime_ready: true },
+    { id: "pp-ocrv6-small", name: "OCR Small", role: "ocr", state: "installed", runtime_ready: true },
   ] }),
 }));
 vi.mock("@/api/local-models", () => ({ processLocalFile: vi.fn() }));
 
 setupControlTests();
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.mocked(processLocalFile).mockClear();
+});
+
+test("keeps edited OCR text until the draft accepts it", async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  const onUseText = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.mocked(processLocalFile).mockResolvedValue({ text: "Recognized text" });
+  const initialFile = new File(["image"], "Photo.png", { type: "image/png" });
+  render(<LocalFileToolsDialog tool="ocr" initialFile={initialFile} onClose={onClose} onUseText={onUseText} />);
+
+  await user.click(screen.getByRole("button", { name: "Extract text" }));
+  const text = await screen.findByDisplayValue("Recognized text");
+  await user.clear(text);
+  await user.type(text, "Edited text");
+  const add = screen.getByRole("button", { name: "Add to draft" });
+  await user.click(add);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("Edited text")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toContain("try adding the text again");
+  await user.click(add);
+  expect(onUseText.mock.calls).toEqual([["Edited text"], ["Edited text"]]);
+  expect(onClose).toHaveBeenCalledOnce();
+});
 
 test("uses an installed model and keeps the recording when switching recognizers", async () => {
   const user = userEvent.setup();

@@ -28,7 +28,7 @@ export function LocalFileToolsDialog({ tool, initialModel, initialFile, onClose,
   initialModel?: string;
   initialFile?: File;
   onClose: () => void;
-  onUseText?: (text: string) => void;
+  onUseText?: (text: string) => boolean;
   onSavePNG?: (data: string) => void;
   app?: { name: string; run: Run; share: (result: LocalProcessingResult) => Promise<void> };
 }) {
@@ -201,7 +201,10 @@ export function LocalFileToolsDialog({ tool, initialModel, initialFile, onClose,
       {result && (app ? <Button disabled={sharing || (!png && !text.trim())} onClick={() => void share()}>Share with {app.name}</Button> :
         !png && <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={!text.trim()} onClick={() => void copyText()}>Copy text</Button>
-          {onUseText && <Button disabled={!text.trim()} onClick={() => { onUseText(text.trim()); onClose(); }}>Add to draft</Button>}
+          {onUseText && <Button disabled={!text.trim()} onClick={() => {
+            if (onUseText(text.trim())) onClose();
+            else setNotice("Wait until the current chat is ready, then try adding the text again.");
+          }}>Add to draft</Button>}
         </div>)}
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
     </DialogContent>

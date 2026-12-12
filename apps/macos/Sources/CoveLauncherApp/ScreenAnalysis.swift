@@ -180,7 +180,7 @@ private enum ScreenAnalyzer {
             while let range = text.range(of: query, options: options, range: remaining) {
                 remaining = range.upperBound..<text.endIndex
                 // A short Latin label must not match inside a different word.
-                guard !touchesASCIIWord(query: query, text: text, match: range),
+                guard !touchesLatinWord(query: query, text: text, match: range),
                       let bounds = try line.boundingBox(for: range)?.boundingBox else { continue }
                 let rect = bounds.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
                 guard !rect.isEmpty, !rect.isNull else { continue }
@@ -194,10 +194,10 @@ private enum ScreenAnalyzer {
         return .failure("Cove could not find that label. Enter the exact text or capture a clearer area.")
     }
 
-    private static func touchesASCIIWord(query: String, text: String, match: Range<String.Index>) -> Bool {
+    private static func touchesLatinWord(query: String, text: String, match: Range<String.Index>) -> Bool {
         func word(_ character: Character?) -> Bool {
             guard let character else { return false }
-            return character.isASCII && (character.isLetter || character.isNumber)
+            return character.isNumber || (character.isLetter && String(character).range(of: #"\p{Latin}"#, options: .regularExpression) != nil)
         }
         let precededByWord = match.lowerBound > text.startIndex && word(text[text.index(before: match.lowerBound)])
         let followedByWord = match.upperBound < text.endIndex && word(text[match.upperBound])

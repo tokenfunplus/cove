@@ -33,8 +33,9 @@ export function ScreenshotAnalysisDialog({
   const [location, setLocation] = useState<{ label: string; rect: Rect }>();
   const [rows, setRows] = useState<string[][]>();
   const [feedback, setFeedback] = useState("");
+  const [imageSize, setImageSize] = useState<{ width: number; height: number }>();
   const [busy, setBusy] = useState<"locate" | "table" | "save">();
-  const pending = useRef<{ id: string; timer: number; kind: typeof busy } | undefined>(undefined);
+  const pending = useRef<{ id: string; timer?: number; kind: NonNullable<typeof busy> } | undefined>(undefined);
 
   useEffect(() => {
     function receive(event: Event) {
@@ -88,17 +89,18 @@ export function ScreenshotAnalysisDialog({
     if (kind === "locate") setLocation(undefined);
     setBusy(kind);
     const id = crypto.randomUUID();
-    const timer = window.setTimeout(() => {
-      if (pending.current?.id !== id) return;
-      pending.current = undefined;
-      if (kind !== "save") postQuickPanelMessage({ action: "cancel-screenshot-analysis", id });
-      setBusy(undefined);
-      setFeedback("The Quick Panel did not respond. Try again.");
-    }, kind === "save" ? 180_000 : 30_000);
-    pending.current = { id, timer, kind };
     if (kind === "save") {
+      pending.current = { id, kind };
       postQuickPanelMessage({ action: "save-screenshot-csv", id, csv: screenshotTableCSV(rows!) });
     } else {
+      const timer = window.setTimeout(() => {
+        if (pending.current?.id !== id) return;
+        pending.current = undefined;
+        postQuickPanelMessage({ action: "cancel-screenshot-analysis", id });
+        setBusy(undefined);
+        setFeedback("The Quick Panel did not respond. Try again.");
+      }, 30_000);
+      pending.current = { id, timer, kind };
       postQuickPanelMessage({ action: "analyze-screenshot", id, operation: kind, imagePNG, label: kind === "locate" ? query.trim() : undefined });
     }
   }
@@ -111,9 +113,14 @@ export function ScreenshotAnalysisDialog({
           <h2 className="font-semibold">Analyze screenshot</h2>
           <Button type="button" size="xs" variant="ghost" disabled={busy === "save"} onClick={onClose}>Close</Button>
         </div>
-        <div className="relative mx-auto w-fit max-w-full">
-          <img alt="Screenshot to analyze" src={`data:image/png;base64,${imagePNG}`} className="block h-auto max-h-[32dvh] max-w-full rounded-md object-contain" />
-          {location && (
+        <div className="relative mx-auto w-fit max-w-full"
+          style={imageSize ? { width: `min(100%, ${imageSize.width}px, ${32 * imageSize.width / imageSize.height}dvh)` } : undefined}>
+          <img alt="Screenshot to analyze" src={`data:image/png;base64,${imagePNG}`} className="block h-auto w-full rounded-md"
+            onLoad={event => {
+              const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+              if (width && height) setImageSize({ width, height });
+            }} />
+          {location && imageSize && (
             <span
               aria-hidden="true"
               className="pointer-events-none absolute rounded-sm border-2 border-amber-400 outline outline-1 outline-black/70"

@@ -68,7 +68,9 @@ export function BrowserAppsPage({
     [name, setName] = useState(""),
     [grants, setGrants] = useState<string[]>([]),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [operationBusy, setBusy] = useState(false),
+    [reviewLoading, setReviewLoading] = useState(false);
+  const busy = operationBusy || reviewLoading;
   const path = useSyncExternalStore(
     subscribeAddress,
     () => window.location.pathname,
@@ -158,20 +160,23 @@ export function BrowserAppsPage({
     if (session.status !== "success" || path !== "/apps" || !review) return;
     const controller = new AbortController();
     const isCurrent = () => !controller.signal.aborted && window.location.pathname === path && requestedReview() === review;
-    setBusy(true);
+    setReviewLoading(true);
     setError("");
     void browserApps.importReview(review, controller.signal).then(incoming => {
       if (isCurrent()) showImportReview(incoming);
     }).catch(error => {
       if (isCurrent()) setError(String(error));
     }).finally(() => {
+      if (!controller.signal.aborted) setReviewLoading(false);
       if (!isCurrent()) return;
       const address = new URL(window.location.href);
       address.searchParams.delete("review");
       window.history.replaceState(window.history.state, "", address);
-      setBusy(false);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      setReviewLoading(false);
+    };
   }, [path, session.status]);
 
   async function importFiles(files: FileList | null, isFolder: boolean) {
