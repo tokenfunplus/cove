@@ -68,6 +68,19 @@ The Quick Panel shows the selected area as a PNG attachment. Text recognized on 
 
 Choose a local vision model or an image-capable model on an OpenAI-compatible connection to send the screenshot. Each request supports up to four images, including images from earlier turns in the selected context. To use a text-only model or the NearAI preset, remove the image and send the text in a chat without earlier images in context.
 
+Enable **Launcher Settings > Capture Area Shortcut: ⌃⌥⇧C** to open the same region picker with **Control-Option-Shift-C**. On a prepared screenshot attachment, choose **Analyze screenshot** to outline one visible label. On macOS 26 or later you can extract one table, edit its cells, and choose **Save CSV**.
+
+### Bring in files, photos, and voice notes
+
+- In Finder, select one PDF, PNG, TXT, or Markdown file and choose **Services > Ask Cove About File**. Cove previews the file in a Quick Panel draft and applies the normal attachment limits.
+- Choose **Import from Photos…** in the menu bar and select one photo. In Quick Panel, add it to a draft for an image-capable model, extract its text, or remove its background. Local processing tools require a compatible installed model.
+- Install a transcription model in **On this Mac**. Choose **Record Voice Note…**, grant microphone access when prompted, then choose **Stop Recording and Transcribe**. Review the editable transcript in Quick Panel. Use **Model Downloads** to see progress and stop downloads directly from the menu bar.
+- From Terminal, pipe text into the bundled command with `/Applications/Cove.app/Contents/Helpers/cove draft < test.log`. Review the result before sending. The command accepts up to 60,000 UTF-8 bytes.
+
+### Open a Mini App from Finder or in a Mac window
+
+Select a `.coveapp` file and press Space to inspect its declared metadata and permissions. Double-click the file to open Cove's installation or upgrade review. From an installed copy in **My apps**, open it in a Mac window to use that copy and its saved data outside your Chat tabs.
+
 ## Connect a Provider
 
 Open **Settings → Provider settings**, choose a Provider, enter its API key, click **Test connection**, choose a model target for initial setup, then click **Save Provider**. A connection test alone does not save the key or profile. Provider Profiles describe connections; model targets belong to the Active Model Set. Setup initializes the chosen target only when no targets are selected. Saving Provider edits leaves an existing set unchanged; use the workspace's model controls to change its targets.

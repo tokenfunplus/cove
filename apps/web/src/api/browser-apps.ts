@@ -132,6 +132,8 @@ export const browserApps = {
     }
     return request<ImportPreview>(base + "/import", { method: "POST", body });
   },
+  importReview: (id: string, signal: AbortSignal) =>
+    request<ImportPreview>(base + "/import/" + encodeURIComponent(id), { signal }),
   install: (preview: string, target: string, name: string, grants: string[], cloud: boolean) =>
     request<BrowserApp>(base + "/install", {
       method: "POST",

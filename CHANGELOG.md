@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- Watch and stop model downloads from the macOS menu bar. Start a screen-area capture with an optional global shortcut, ask about a Finder file, or record and transcribe a voice note into a Quick Panel draft.
+- Open a `.coveapp` file in the installation review or inspect its declared metadata in Finder Quick Look. Send UTF-8 terminal output to a draft with the bundled `cove draft` command.
+- Import a photo from the system photo picker for Chat, local OCR, or local background removal.
+- Open an installed Mini App in its own macOS window. Locate a label in a screenshot and, on macOS 26 or later, edit and save a recognized table as CSV.
+
 ## 0.1.0-beta.22 - 2026-12-09
 
 ### Added

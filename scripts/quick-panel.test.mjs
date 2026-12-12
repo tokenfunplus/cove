@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const appSources = path.join(root, "apps/macos/Sources/CoveLauncherApp");
-const controllerSources = ["QuickPanelController.swift", "DesktopImport.swift"].map(file => path.join(appSources, file));
+const controllerSources = ["QuickPanelController.swift", "DesktopImport.swift", "ScreenAnalysis.swift"].map(file => path.join(appSources, file));
 const skipNative = process.platform !== "darwin" || process.arch !== "arm64" || process.env.COVE_TEST_QUICK_PANEL !== "1";
 
 async function launcherLinkArguments(directory) {
@@ -58,6 +58,17 @@ MainActor.assumeIsolated {
     let selection = "Selected \\u{4F60} text\\nSecond line"
     let pending = try! DesktopImport(text: selection)
     precondition(pending.bridgeValue["text"] == selection, "The bridge must preserve the selection verbatim")
+    let fixtureFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try! FileManager.default.createDirectory(at: fixtureFolder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: fixtureFolder) }
+    let file = fixtureFolder.appendingPathComponent("Fixture.txt")
+    let alias = fixtureFolder.appendingPathComponent("Link.txt")
+    try! Data(selection.utf8).write(to: file)
+    try! FileManager.default.createSymbolicLink(at: alias, withDestinationURL: file)
+    let imported = try! DesktopImport(text: "", file: DesktopDraftFile(url: file))
+    precondition(imported.bridgeValue["fileName"] == "Fixture.txt", "The bridge must carry only the original filename")
+    precondition(imported.bridgeValue["fileData"] == Data(selection.utf8).base64EncodedString(), "The bridge must preserve file bytes")
+    precondition((try? DesktopDraftFile(url: alias)) == nil, "Desktop intake must reject symbolic links")
     try! controller.stageImport(pending)
     try! controller.stageImport(pending)
     for _ in 1..<4 {

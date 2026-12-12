@@ -48,6 +48,29 @@ final class LauncherStateMachineTests: XCTestCase {
         XCTAssertEqual(launcher.state, .stopped)
     }
 
+    func testNativeMiniAppWindowColdLaunchMintsItsOwnSessionWithoutOpeningBrowser() throws {
+        let readiness = try ServiceReadiness.parse(
+            #"{"url":"http://127.0.0.1:47123","launch_token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#
+        )
+        let service = FakeService(readiness: readiness)
+        let browser = RecordingBrowser()
+        let launcher = LauncherStateMachine(service: service, browser: browser)
+        let id = UUID()
+        XCTAssertNil(launcher.miniAppWindowLaunchURL(id, view: "elsewhere"))
+        XCTAssertEqual(service.startCount, 0)
+        let address = try XCTUnwrap(launcher.miniAppWindowLaunchURL(id, view: "main"))
+        let parts = try XCTUnwrap(URLComponents(url: address, resolvingAgainstBaseURL: false))
+        let items = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value) })
+        XCTAssertEqual(parts.path, "/launch")
+        XCTAssertEqual(items["intent"], "apps")
+        XCTAssertEqual(items["instance"], id.uuidString.lowercased())
+        XCTAssertEqual(items["view"], "main")
+        XCTAssertEqual(items["surface"], "app-window")
+        XCTAssertEqual(service.startCount, 1)
+        XCTAssertEqual(service.mintLaunchTokenCount, 1)
+        XCTAssertTrue(browser.openedURLs.isEmpty)
+    }
+
     func testBundledServiceManagerUsesInjectedProcessAndControlDependencies() throws {
         let readiness = try ServiceReadiness.parse(
             #"{"url":"http://127.0.0.1:47123","launch_token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#

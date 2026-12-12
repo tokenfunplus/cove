@@ -22,6 +22,36 @@
   <string>13.0</string>
   <key>LSUIElement</key>
   <true/>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Cove Mini App</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSItemContentTypes</key><array><string>io.github.tokenfunplus.cove.app-package</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Cove Terminal Draft</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSItemContentTypes</key><array><string>io.github.tokenfunplus.cove.terminal-draft</string></array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>io.github.tokenfunplus.cove.app-package</string>
+      <key>UTTypeDescription</key><string>Cove Mini App</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>coveapp</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>io.github.tokenfunplus.cove.terminal-draft</string>
+      <key>UTTypeDescription</key><string>Cove Terminal Draft</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>covedraft</string></array></dict>
+    </dict>
+  </array>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
@@ -31,8 +61,18 @@
   </array>
   <key>NSScreenCaptureUsageDescription</key>
   <string>Cove captures the area you select so you can review the screenshot and its text in the Quick Panel.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Cove records your voice when you start a voice note so it can transcribe it on this Mac.</string>
   <key>NSServices</key>
   <array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Ask Cove About File</string></dict>
+      <key>NSMessage</key><string>askCoveAboutFile</string>
+      <key>NSPortName</key><string>Cove</string>
+      <key>NSRequiredContext</key><dict><key>NSApplicationIdentifier</key><string>com.apple.finder</string></dict>
+      <key>NSRestricted</key><true/>
+      <key>NSSendFileTypes</key><array><string>com.adobe.pdf</string><string>public.png</string><string>public.plain-text</string><string>net.daringfireball.markdown</string></array>
+    </dict>
     <dict>
       <key>NSMenuItem</key><dict><key>default</key><string>Send to Cove Mini App</string></dict>
       <key>NSMessage</key><string>sendToMiniApp</string>

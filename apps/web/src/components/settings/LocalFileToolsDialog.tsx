@@ -23,11 +23,13 @@ const languages = [
 type Run = (file: { name: string; data: string }, signal: AbortSignal, language: string, model: string) => Promise<LocalProcessingResult>;
 type Recording = {controller: AbortController; stop?: () => void};
 
-export function LocalFileToolsDialog({ tool, initialModel, onClose, onUseText, app }: {
+export function LocalFileToolsDialog({ tool, initialModel, initialFile, onClose, onUseText, onSavePNG, app }: {
   tool: LocalFileTool;
   initialModel?: string;
+  initialFile?: File;
   onClose: () => void;
   onUseText?: (text: string) => void;
+  onSavePNG?: (data: string) => void;
   app?: { name: string; run: Run; share: (result: LocalProcessingResult) => Promise<void> };
 }) {
   const config = localFileTools[tool];
@@ -38,7 +40,7 @@ export function LocalFileToolsDialog({ tool, initialModel, onClose, onUseText, a
     ?? candidates.find(item => item.state === "installed");
   const modelId = selection ?? preferred?.id ?? config.defaultModel;
   const model = candidates.find(item => item.id === modelId);
-  const [file, setFile] = useState<File>();
+  const [file, setFile] = useState(initialFile);
   const [language, setLanguage] = useState("");
   const [result, setResult] = useState<LocalProcessingResult>();
   const [text, setText] = useState("");
@@ -189,7 +191,9 @@ export function LocalFileToolsDialog({ tool, initialModel, onClose, onUseText, a
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {result && (png ? <figure className="grid gap-2">
         <img src={png} alt="Image with its background removed" className="max-h-80 w-full rounded-lg border border-border bg-muted object-contain" />
-        {!app && <figcaption><TextLink href={png} download="foreground.png">Save PNG</TextLink></figcaption>}
+        {!app && <figcaption>{onSavePNG && result.png_base64
+          ? <Button variant="outline" onClick={() => onSavePNG(result.png_base64!)}>Save PNG</Button>
+          : <TextLink href={png} download="foreground.png">Save PNG</TextLink>}</figcaption>}
       </figure> : <label className="grid gap-2 text-sm">
         {audio ? "Transcript" : "Recognized text"}
         <Textarea rows={7} value={text} placeholder="No text was recognized." maxLength={60_000} onChange={event => setText(event.target.value)} />

@@ -229,11 +229,15 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     }
   }
 
-  function addScreenCapture(data: string, textIssue?: string) {
+  function addDesktopAttachment(input: AttachmentInput, textIssue?: string) {
     if (count.current >= 4) return false;
     setSelectionError(undefined);
-    void prepareFile({ name: "Screenshot.png", data }, textIssue);
+    void prepareFile(input, textIssue);
     return true;
+  }
+
+  function addScreenCapture(data: string, textIssue?: string) {
+    return addDesktopAttachment({ name: "Screenshot.png", data }, textIssue);
   }
 
   async function addAttachments(files: File[]) {
@@ -270,6 +274,7 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     addRetrievedSources,
     restoreAttachments,
     addAttachments,
+    addDesktopAttachment,
     addScreenCapture,
     hasImage: attachments.some(item => item.snapshot?.media_type === "image/png"),
     addAppContext,

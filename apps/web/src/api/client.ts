@@ -13,6 +13,7 @@ function loadBrowserSession(): string | undefined {
     let action =
       intent === "settings" ||
       intent === "new-chat" ||
+      intent === "local-models" ||
       intent === "provider-setup"
         ? "#" + intent
         : "";

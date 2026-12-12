@@ -81,6 +81,7 @@ require_command pnpm
 require_command file
 require_command plutil
 require_command swift
+require_command xcrun
 require_command "$cove_root/scripts/go"
 require_command hdiutil
 require_command iconutil
@@ -102,13 +103,15 @@ fi
 
 mkdir -p "$cove_package_dir"
 rm -rf "$cove_app"
-mkdir -p "$cove_app/Contents/MacOS" "$cove_app/Contents/Resources"
+mkdir -p "$cove_app/Contents/MacOS" "$cove_app/Contents/Helpers" "$cove_app/Contents/Resources"
 
 cove_version="$(plist_value "$cove_root/apps/macos/Resources/Info.plist" CoveReleaseVersion)"
 cove_marketing_version="$(plist_value "$cove_root/apps/macos/Resources/Info.plist" CFBundleShortVersionString)"
+cove_build_number="$(plist_value "$cove_root/apps/macos/Resources/Info.plist" CFBundleVersion)"
 cove_minimum="$(plist_value "$cove_root/apps/macos/Resources/Info.plist" LSMinimumSystemVersion)"
 test -n "$cove_version" || fail 'CoveReleaseVersion is empty'
 test -n "$cove_marketing_version" || fail 'CFBundleShortVersionString is empty'
+test -n "$cove_build_number" || fail 'CFBundleVersion is empty'
 case "$cove_version" in
   "$cove_marketing_version"|"$cove_marketing_version"-alpha.*|"$cove_marketing_version"-beta.*|"$cove_marketing_version"-rc.*) ;;
   *) fail "CoveReleaseVersion $cove_version must use CFBundleShortVersionString $cove_marketing_version as its base" ;;
@@ -134,6 +137,7 @@ MACOSX_DEPLOYMENT_TARGET="$cove_minimum" \
       "$cove_root/docs/browser-app-authoring.md" > "$cove_author_kit/authoring.md"
   cd "$cove_root/apps/macos"
   swift build -c release --product CoveLauncherApp
+  swift build -c release --product cove
 )
 cove_swift_build="$(cd "$cove_root/apps/macos" && swift build -c release --show-bin-path)"
 
@@ -141,8 +145,23 @@ test -x "$cove_swift_build/CoveLauncherApp" || fail "Swift Launcher executable w
 cove_resource_bundle="$cove_swift_build/CoveLauncher_CoveLauncherApp.bundle"
 test -d "$cove_resource_bundle" || fail "Swift Launcher resources were not built"
 cp "$cove_swift_build/CoveLauncherApp" "$cove_app/Contents/MacOS/Cove"
+cp "$cove_swift_build/cove" "$cove_app/Contents/Helpers/cove"
 cp -R "$cove_resource_bundle" "$cove_app/Contents/Resources/"
 cp "$cove_root/apps/macos/Resources/Info.plist" "$cove_app/Contents/Info.plist"
+
+cove_quick_look="$cove_app/Contents/PlugIns/CoveQuickLook.appex"
+cove_quick_look_source="$cove_root/apps/macos/QuickLook"
+mkdir -p "$cove_quick_look/Contents/MacOS"
+xcrun swiftc -target "arm64-apple-macos$cove_minimum" -O -application-extension -parse-as-library \
+  -emit-executable -module-name CoveQuickLook -Xlinker -e -Xlinker _NSExtensionMain \
+  -module-cache-path "$cove_root/apps/macos/.build/quick-look-module-cache" \
+  -o "$cove_quick_look/Contents/MacOS/CoveQuickLook" \
+  "$cove_quick_look_source/PreviewProvider.swift" "$cove_quick_look_source/PackagePreviewMetadata.swift"
+cp "$cove_quick_look_source/Info.plist" "$cove_quick_look/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$cove_marketing_version" "$cove_quick_look/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$cove_build_number" "$cove_quick_look/Contents/Info.plist"
+plutil -replace LSMinimumSystemVersion -string "$cove_minimum" "$cove_quick_look/Contents/Info.plist"
+
 cp "$cove_root/LICENSE" "$cove_app/Contents/Resources/LICENSE"
 cp "$cove_root/THIRD_PARTY_NOTICES.md" "$cove_app/Contents/Resources/THIRD_PARTY_NOTICES.md"
 node "$cove_root/scripts/prepare-inference-runtime.mjs"
@@ -184,6 +203,10 @@ test -d "$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle" || fa
 test -f "$cove_app/Contents/Info.plist" || fail "Cove app Info.plist is missing"
 assert_arm64 "$cove_app/Contents/MacOS/coveapp"
 assert_deployment_target "$cove_app/Contents/MacOS/coveapp"
+assert_arm64 "$cove_app/Contents/Helpers/cove"
+assert_deployment_target "$cove_app/Contents/Helpers/cove"
+assert_arm64 "$cove_quick_look/Contents/MacOS/CoveQuickLook"
+assert_deployment_target "$cove_quick_look/Contents/MacOS/CoveQuickLook"
 assert_arm64 "$cove_app/Contents/MacOS/Cove"
 assert_arm64 "$cove_app/Contents/Resources/cove-local-service"
 assert_deployment_target "$cove_app/Contents/MacOS/Cove"
@@ -212,7 +235,11 @@ if [ -n "$cove_signing_identity" ]; then
   find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
   codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Resources/cove-local-service"
   codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/MacOS/coveapp"
-  codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app"
+  codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Helpers/cove"
+  codesign --force --options runtime --timestamp --entitlements "$cove_quick_look_source/Preview.entitlements" \
+    --sign "$cove_signing_identity" "$cove_quick_look"
+  codesign --force --options runtime --timestamp --entitlements "$cove_root/apps/macos/Resources/Cove.entitlements" \
+    --sign "$cove_signing_identity" "$cove_app"
   codesign --verify --deep --strict "$cove_app"
 else
   require_command codesign
@@ -223,7 +250,9 @@ else
     --identifier io.github.tokenfunplus.cove.local-service \
     "$cove_app/Contents/Resources/cove-local-service"
   codesign --force --sign - --timestamp=none "$cove_app/Contents/MacOS/coveapp"
-  codesign --force --sign - --timestamp=none "$cove_app"
+  codesign --force --sign - --timestamp=none "$cove_app/Contents/Helpers/cove"
+  codesign --force --sign - --timestamp=none --entitlements "$cove_quick_look_source/Preview.entitlements" "$cove_quick_look"
+  codesign --force --sign - --timestamp=none --entitlements "$cove_root/apps/macos/Resources/Cove.entitlements" "$cove_app"
   codesign --verify --deep --strict "$cove_app"
   printf '%s\n' 'package-macos: no COVE_SIGNING_IDENTITY configured; built an ad-hoc signed package'
 fi
