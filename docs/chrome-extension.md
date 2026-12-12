@@ -41,3 +41,27 @@ tools include confirmation, notices, and text generation with a permitted
 managed model. Use the full Cove workspace for file, speech, image, or
 chat-handoff workflows. Closing the side panel or leaving **Apps** closes the
 view. Reopen the view after a package or permissions change in Cove.
+
+## Map a selected passage in Cove
+
+Pair the updated Ask Cove extension with a Local Service that supports browser
+captures. On an HTTP or HTTPS page, highlight a passage and choose **Map in
+Cove**. The extension keeps the selected words and source domain available for
+review. **Include page link** is optional and shows the exact address after
+removing credentials, the query and the fragment. Keep a continuous excerpt of
+up to 12,000 UTF-16 code units.
+
+**Continue in Cove** opens a trusted local Chat Surface to choose a conversation
+and review the draft. Select **Send** there to submit it to that conversation's
+selected model. The capture endpoint does not start a Generation. An unsuccessful
+handoff can be retried with the same selection ID. **Copy selected text** also
+works while Cove is unavailable. The explicit menu action can read the selected
+words once from the clicked frame to preserve paragraph breaks. If the frame
+is inaccessible or the words changed, the side panel shows Chrome's original
+menu selection.
+
+The Local Service keeps pending content in memory for 15 minutes. Accepting or
+dismissing the selection releases its text. A receipt remains for 30 minutes
+to deduplicate retries. Restarting the service clears both and invalidates the
+pairing. Select an idea in the resulting map to read its original passage.
+See [reviewed selections and answer maps](adr/0087-map-reviewed-passages-in-chat.md).

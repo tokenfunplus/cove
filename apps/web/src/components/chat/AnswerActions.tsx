@@ -13,6 +13,7 @@ import type { ProviderSnapshot } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
 import { MessageSquarePlus, SquarePen } from "lucide-react";
+import { GitFork } from "lucide-react";
 import { ReadAloudButton, useLocalSpeech } from "./LocalSpeech";
 
 import { useSourceNavigation } from "./SourceDocuments";
@@ -28,6 +29,8 @@ export interface AnswerSource {
 export const AnswerToolsContext = createContext<
   | {
       busy: boolean;
+      stageMap?: (source: AnswerSource) => void;
+      mapUnavailable?: string;
       ask: (source: AnswerSource, quote: string, question?: string) => void;
       edit: (source: AnswerSource) => void;
     }
@@ -128,6 +131,10 @@ export function AnswerActions({
             <SquarePen aria-hidden="true" />
             {toolCopy.editAnswer}
           </Button>
+          {tools.stageMap && <Button size="xs" variant="ghost" type="button"
+            title={tools.mapUnavailable ?? (source.body.length>12000 ? "Select an answer of up to 12,000 characters." : undefined)}
+            disabled={tools.busy || !!tools.mapUnavailable || !source.body.trim() || source.body.length>12000}
+            onClick={()=>tools.stageMap?.(source)}><GitFork aria-hidden="true"/>Make a mind map</Button>}
           </>}
         </div>
       )}

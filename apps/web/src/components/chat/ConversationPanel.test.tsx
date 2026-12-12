@@ -49,6 +49,22 @@ test("conversation composer communicates the NearAI-inspired private mode", () =
   expect(markup).toContain("Private mode");
 });
 
+test("a prepared draft remains visible while its provider is unavailable", () => {
+  const markup = renderToStaticMarkup(
+    <ConversationPanel
+      view={{ id: "book-fair", title: "Book fair", created_at: "", updated_at: "", messages: [] }}
+      draft="Make a mind map of this web selection."
+      providerStatus="unconfigured"
+      onSend={() => {}}
+      onDraftChange={() => {}}
+    />,
+  );
+  expect(markup).toContain("Make a mind map of this web selection.");
+  expect(markup).toContain('data-provider-status="unconfigured"');
+  const submit = markup.match(/<button[^>]+aria-label="Send message"[^>]*>/)?.[0];
+  expect(submit).toContain("disabled");
+});
+
 test("conversation workspace gives an empty state a direct create action", () => {
   const markup = renderToStaticMarkup(
     <ConversationPanel view={undefined} onCreateConversation={() => {}} />,

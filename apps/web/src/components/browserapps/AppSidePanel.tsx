@@ -213,11 +213,14 @@ export function AppSidePanel() {
           <Button onClick={() => void apps.refetch()}>Try again</Button>
         </div>
       ) : panel.id ? (
-        current?.enabled ? (
+        current?.enabled && panel.mapSource && panel.mapSource.releaseId !== current.releaseId ? (
+          <p role="status" className="p-4">This app copy changed. Reopen the saved map from Chat.</p>
+        ) : current?.enabled ? (
           <BrowserAppFrame
-            key={current.id + ":" + current.generation}
+            key={current.id + ":" + current.generation + (panel.mapSource ? ":map:" + panel.activation : "")}
             app={current}
             surface="panel"
+            mapSource={panel.mapSource}
             attach={panel.attach}
             actions
             contextOpen={panel.review}

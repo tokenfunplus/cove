@@ -16,13 +16,14 @@ import (
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
+	"github.com/tokenfunplus/cove/services/local-service/internal/mindmap"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
 
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 33
+const schemaVersion = 34
 
 const defaultConversationTitle = "New conversation"
 
@@ -143,15 +144,20 @@ type Conversation struct {
 }
 
 type Message struct {
-	WebSources        []documents.Snapshot `json:"web_sources,omitempty"`
-	Reasoning         string               `json:"reasoning,omitempty"`
-	ID                string               `json:"id"`
-	GenerationBatchID string               `json:"generation_batch_id,omitempty"`
-	ConversationID    string               `json:"conversation_id"`
-	Role              string               `json:"role"`
-	Body              string               `json:"body"`
-	ProviderSnapshot  *ProviderSnapshot    `json:"provider_snapshot,omitempty"`
-	CreatedAt         time.Time            `json:"created_at"`
+	MindMapProse       *string              `json:"mind_map_prose,omitempty"`
+	MindMapNeedsSource bool                 `json:"mind_map_needs_source,omitempty"`
+	MindMapFallback    *mindmap.Map         `json:"mind_map_fallback,omitempty"`
+	MindMap            *mindmap.Map         `json:"mind_map,omitempty"`
+	MindMapError       bool                 `json:"mind_map_error,omitempty"`
+	WebSources         []documents.Snapshot `json:"web_sources,omitempty"`
+	Reasoning          string               `json:"reasoning,omitempty"`
+	ID                 string               `json:"id"`
+	GenerationBatchID  string               `json:"generation_batch_id,omitempty"`
+	ConversationID     string               `json:"conversation_id"`
+	Role               string               `json:"role"`
+	Body               string               `json:"body"`
+	ProviderSnapshot   *ProviderSnapshot    `json:"provider_snapshot,omitempty"`
+	CreatedAt          time.Time            `json:"created_at"`
 }
 
 type MessageInput struct {
@@ -349,6 +355,8 @@ type GenerationTargetInput struct {
 }
 
 type BeginGenerationBatchInput struct {
+	MapSource            *mindmap.Source
+	MapHistoryGeneration string
 	AllowImages          bool
 	MiniApp              *MiniAppScope
 	Interactive          bool
@@ -386,6 +394,7 @@ type GenerationAttemptFailure struct {
 }
 
 type ContextItem struct {
+	MindMap              bool
 	Interactive          bool
 	UserMessageID        string
 	SelectedGenerationID string
@@ -847,6 +856,12 @@ PRAGMA user_version=22;`); err != nil {
 		if _, err := tx.Exec(imageTurnSearchMigration); err != nil {
 			return fmt.Errorf("apply SQLite migration 33: %w", err)
 		}
+		version = 33
+	}
+	if version == 33 {
+		if _, err := tx.Exec(mindMapMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 34: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit SQLite migration: %w", err)
@@ -912,8 +927,9 @@ func (store *SQLiteStore) LoadConversation(ctx context.Context, id string) (Conv
 	if err != nil {
 		return ConversationView{}, fmt.Errorf("load conversation: %w", err)
 	}
-	rows, err := store.db.QueryContext(ctx, `SELECT m.id, m.conversation_id, m.role, m.body, m.provider_snapshot, m.created_at, COALESCE(g.generation_batch_id, ''), m.reasoning, m.web_sources
+	rows, err := store.db.QueryContext(ctx, `SELECT m.id, m.conversation_id, m.role, m.body, m.provider_snapshot, m.created_at, COALESCE(g.generation_batch_id, ''), m.reasoning, m.web_sources, mm.snapshot
 FROM messages m LEFT JOIN generations g ON g.assistant_message_id = m.id
+LEFT JOIN mind_map_results mm ON mm.message_id=m.id
 WHERE m.conversation_id = ? ORDER BY m.created_at ASC, m.id ASC`, id)
 	if err != nil {
 		return ConversationView{}, fmt.Errorf("load conversation messages: %w", err)
@@ -924,9 +940,21 @@ WHERE m.conversation_id = ? ORDER BY m.created_at ASC, m.id ASC`, id)
 		var message Message
 		var snapshot sql.NullString
 		var webSources string
+		var mapData sql.NullString
 		var createdAt int64
-		if err := rows.Scan(&message.ID, &message.ConversationID, &message.Role, &message.Body, &snapshot, &createdAt, &message.GenerationBatchID, &message.Reasoning, &webSources); err != nil {
+		if err := rows.Scan(&message.ID, &message.ConversationID, &message.Role, &message.Body, &snapshot, &createdAt, &message.GenerationBatchID, &message.Reasoning, &webSources, &mapData); err != nil {
 			return ConversationView{}, fmt.Errorf("scan message: %w", err)
+		}
+		if mapData.Valid {
+			var saved savedMindMap
+			if err := json.Unmarshal([]byte(mapData.String), &saved); err != nil {
+				return ConversationView{}, err
+			}
+			message.MindMapProse = saved.Prose
+			message.MindMap = saved.Result
+			message.MindMapNeedsSource = saved.NeedsSource
+			message.MindMapFallback = saved.Fallback
+			message.MindMapError = saved.Fallback != nil
 		}
 		if err := json.Unmarshal([]byte(webSources), &message.WebSources); err != nil {
 			return ConversationView{}, err
@@ -1364,6 +1392,11 @@ func (store *SQLiteStore) SettleSecureGeneration(ctx context.Context, input Secu
 		}
 	}
 	if assistantID != "" {
+		if input.Verification.Status == VerificationGateway || input.Verification.Status == VerificationModel {
+			if err := freezeMindMap(ctx, tx, generation.GenerationBatchID, assistantID, input.Body); err != nil {
+				return err
+			}
+		}
 		if err := attachWebSourcesTx(ctx, tx, input.GenerationID, assistantID, input.Body); err != nil {
 			return err
 		}
@@ -1437,6 +1470,9 @@ func (store *SQLiteStore) CompleteGeneration(ctx context.Context, input Complete
 	now := time.Now().UTC()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO messages (id, conversation_id, role, body, provider_snapshot, created_at, reasoning) VALUES (?, ?, 'assistant', ?, ?, ?, ?)`, messageID, generation.ConversationID, input.Body, snapshot, now.UnixNano(), input.Reasoning); err != nil {
 		return fmt.Errorf("save assistant message: %w", err)
+	}
+	if err := freezeMindMap(ctx, tx, generation.GenerationBatchID, messageID, input.Body); err != nil {
+		return err
 	}
 	if err := attachWebSourcesTx(ctx, tx, input.GenerationID, messageID, input.Body); err != nil {
 		return err

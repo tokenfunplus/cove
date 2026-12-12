@@ -16,6 +16,10 @@ import {
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { WorkspaceActiveContext } from "@/lib/workspace-active";
 
+import { isConversationId } from "@/lib/launcher-intent";
+import type { BrowserCaptureDraft } from "@/api/browser-captures";
+
+const BrowserCapturePage = lazy(() => import("@/pages/BrowserCapturePage").then(module => ({ default: module.BrowserCapturePage })));
 const MiniAppsPage = lazy(() => import("@/pages/MiniAppsPage"));
 const address = () => window.location.pathname + window.location.search;
 const isApps = (path: string) => /^\/apps(?:\/|$)/.test(path.split("?")[0]!);
@@ -25,6 +29,14 @@ const isQuickPanel = (path: string) =>
 
 export function App() {
   const [location, setLocation] = useState(address);
+  const [capture, setCapture] = useState<BrowserCaptureDraft>();
+  const captureId = new URL(location, window.location.origin).searchParams.get("capture");
+  const finishCapture = useCallback(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("capture");
+    navigateWorkspace(url.pathname + url.search, true);
+    setCapture(undefined);
+  }, []);
   const [chatOpened, setChatOpened] = useState(
     () => !isApps(address()) && !isQuickPanel(address()),
   );
@@ -66,6 +78,13 @@ export function App() {
     };
   }, []);
 
+  if (!apps && isConversationId(captureId) && capture?.id !== captureId) {
+    return (
+      <Suspense fallback={<p role="status">Opening your selection…</p>}>
+        <BrowserCapturePage key={captureId} id={captureId} onOpen={setCapture} onClose={finishCapture} />
+      </Suspense>
+    );
+  }
   if (isQuickPanel(location)) return <QuickPanelPage />;
   return (
     <>
@@ -78,7 +97,7 @@ export function App() {
         >
           <Portal.Group target={chatSurface}>
             {chatOpened && (
-              <ChatPage registerAppDraftBridge={registerAppDraftBridge} />
+              <ChatPage registerAppDraftBridge={registerAppDraftBridge} capture={capture} onCaptureReady={finishCapture} />
             )}
           </Portal.Group>
         </div>

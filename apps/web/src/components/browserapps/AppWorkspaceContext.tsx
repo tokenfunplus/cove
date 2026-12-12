@@ -8,12 +8,14 @@ import {
 } from "react";
 import type { AppReference } from "@cove/api-contract";
 import { rememberApp } from "@/lib/browser-app-workspace";
+import type { MapPanelSource } from "@/lib/chat/mind-map";
 
 export type AppReferenceTarget = (
   text: string,
   reference?: AppReference,
 ) => void | Promise<void>;
 type Panel = {
+  mapSource?: MapPanelSource;
   id?: string;
   attach: AppReferenceTarget;
   activation: number;
@@ -23,7 +25,7 @@ type Workspace = {
   panel?: Panel;
   expanded: boolean;
   expand: (value: boolean) => void;
-  open: (attach: AppReferenceTarget, id?: string, review?: boolean) => void;
+  open: (attach: AppReferenceTarget, id?: string, review?: boolean, mapSource?: MapPanelSource) => void;
   review: (value: boolean) => void;
   select: (id: string) => void;
   close: () => void;
@@ -35,11 +37,12 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<Panel>();
   const [expanded, expand] = useState(false);
   const open = useCallback(
-    (attach: AppReferenceTarget, id?: string, review = false) => {
+    (attach: AppReferenceTarget, id?: string, review = false, mapSource?: MapPanelSource) => {
       if (id) rememberApp(id);
       setPanel((current) => ({
         id,
         review,
+        mapSource,
         attach,
         activation: (current?.activation ?? 0) + 1,
       }));
@@ -50,7 +53,7 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
     rememberApp(id);
     setPanel((current) =>
       current
-        ? { ...current, id, review: false, activation: current.activation + 1 }
+        ? { ...current, id, review: false, mapSource: undefined, activation: current.activation + 1 }
         : undefined,
     );
   }, []);

@@ -208,7 +208,24 @@ export interface ConversationSearchFilter {
   updatedAfter?: string;
 }
 
+export interface MindMapSnapshot {
+  version: 1;
+  title: string;
+  source_name?: string;
+  total_excerpts?: number;
+  branches: {
+    label: string;
+    stops: { label: string; quote: string; subtopic?: string }[];
+  }[];
+}
+
 export interface Message {
+  mind_map?: MindMapSnapshot;
+  /** Visible prose after removing the exact admitted result block. */
+  mind_map_prose?: string;
+  mind_map_error?: boolean;
+  mind_map_needs_source?: boolean;
+  mind_map_fallback?: MindMapSnapshot;
   web_sources?: AttachmentSnapshot[];
   /** Provider-labelled reasoning, separate from the answer used for future context. */
   reasoning?: string;

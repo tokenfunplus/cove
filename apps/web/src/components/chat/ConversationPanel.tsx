@@ -1,3 +1,6 @@
+import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
+import { mindMapProse } from "@/lib/chat/mind-map";
+import { AnswerMindMap } from "./AnswerMindMap";
 import {
   InteractiveAnswer,
   type CardContinue,
@@ -240,9 +243,10 @@ export function ConversationPanel({
   }
 
   const catalogLoading = providerStatus === "catalog-loading";
+  const hasWorkingDraft = Boolean(draft || attachmentDraft?.attachments.length);
   const showComposer =
     !view.archived &&
-    (quickPanel || providerStatus === "ready" || catalogLoading) &&
+    (quickPanel || hasWorkingDraft || providerStatus === "ready" || catalogLoading) &&
     onSend &&
     onDraftChange;
   const canStopFromComposer = showComposer && isSending && onCancel;
@@ -647,11 +651,21 @@ export function ConversationPanel({
                                 source={{
                                   messageId: message.id,
                                   conversationId: message.conversation_id,
-                                  body: message.body,
+                                  body: message.mind_map || message.mind_map_error || message.mind_map_needs_source ? (message.mind_map_prose ?? mindMapProse(message.body)) : message.body,
                                   snapshot,
                                 }}
                               >
-                                {generationTarget?.target.generation.configuration_snapshot.mini_app ? (
+                                {message.mind_map || message.mind_map_error || message.mind_map_needs_source ? (
+                                  <>
+                                    <AssistantMessage content={message.mind_map_prose ?? mindMapProse(message.body)} reasoning={message.reasoning}/>
+                                    {message.mind_map ? <AnswerMindMap map={message.mind_map}/> : (
+                                      <div className="my-3 text-sm text-muted-foreground">
+                                        <p role="status">{message.mind_map_needs_source ? "Choose Make a mind map on one answer, or paste the passage you want to map." : "The model could not produce a map supported by this source. Retry this answer to try again."}</p>
+                                        {message.mind_map_fallback && <Disclosure className="mt-2"><DisclosureTrigger>Show source outline</DisclosureTrigger><DisclosureContent><AnswerMindMap map={message.mind_map_fallback}/></DisclosureContent></Disclosure>}
+                                      </div>
+                                    )}
+                                  </>
+                                ) : generationTarget?.target.generation.configuration_snapshot.mini_app ? (
                                   <Suspense fallback={<p role="status">Opening app response…</p>}>
                                     <AppTurnAnswer
                                       key={message.id}
@@ -1182,9 +1196,7 @@ export function ConversationPanel({
                 onCancel={onCancel}
                 isSending={isSending}
                 navigationBusy={navigationBusy}
-                catalogLoading={
-                  quickPanel ? providerStatus !== "ready" : catalogLoading
-                }
+                catalogLoading={providerStatus !== "ready"}
                 privateMode={privateMode}
                 composerRef={composerRef}
                 requiresContextChoice={Boolean(contextDispositionBatch)}

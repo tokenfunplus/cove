@@ -6,6 +6,8 @@ import type { AppReference } from "@cove/api-contract";
 import { browserApps } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { BrowserAppFrame } from "./BrowserAppFrame";
+import { sharedBranchMap, supportsMapPanel } from "@/lib/chat/mind-map";
+import { AnswerMindMap } from "@/components/chat/AnswerMindMap";
 import { useAppDraftScope, useAppWorkspace } from "./AppWorkspaceContext";
 import "./browser-apps.css";
 
@@ -41,9 +43,16 @@ function ReplyView({ reference }: { reference: AppReference }) {
   );
   const sameRelease = current?.releaseId === reference.release;
   const canRender = sameRelease && !!current?.manifest.views?.inline;
+  const shared = sharedBranchMap(reference);
+  const branchRecord = reference.publisher === "cove" && reference.app === "branchline";
+  const canOpenPanel = current && workspace && bind && (!branchRecord || (shared && supportsMapPanel(current)));
   function open() {
-    if (current && workspace && bind) workspace.open(bind(), current.id);
+    if (canOpenPanel) workspace.open(bind(), current.id, false, shared ? {map:shared, branch:0, stop:0, scope:"shared", releaseId:current.releaseId}:undefined);
   }
+  if (shared && (!canRender || !active)) return <>
+    <AnswerMindMap map={shared} scope="shared" instance={reference.instance}/>
+    {canRender && <Button variant="ghost" size="xs" onClick={()=>setActive(true)}>Open interactive view</Button>}
+  </>;
   if (
     (!active || !canRender) &&
     reference.result.items?.some((item) => item.previews?.length)
@@ -52,7 +61,7 @@ function ReplyView({ reference }: { reference: AppReference }) {
       <SavedVisualRecord
         reference={reference}
         onOpen={canRender ? () => setActive(true) : undefined}
-        onPanel={current && bind && workspace ? open : undefined}
+        onPanel={canOpenPanel ? open : undefined}
       />
     );
   }
@@ -78,7 +87,7 @@ function ReplyView({ reference }: { reference: AppReference }) {
               {active ? "Close interactive view" : "Open interactive view"}
             </Button>
           )}
-          {current && bind && workspace && (
+          {canOpenPanel && (
             <Button variant="ghost" size="xs" onClick={open}>
               Open beside Chat
             </Button>
@@ -96,7 +105,7 @@ function ReplyView({ reference }: { reference: AppReference }) {
               throw new Error("Open the App panel to add a new reference");
             }}
             requestExpand={() => setExpanded((value) => !value)}
-            openPanel={open}
+            openPanel={canOpenPanel ? open : undefined}
           />
         </div>
       ) : (

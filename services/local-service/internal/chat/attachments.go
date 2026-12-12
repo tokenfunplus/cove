@@ -8,6 +8,7 @@ import (
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
+
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 )
@@ -60,9 +61,6 @@ func (service *Service) PreviewGenerationContext(ctx context.Context, input Send
 			input.Interactive = false
 		}
 	}
-	if input.Interactive {
-		systemPrompt += interactive.Prompt()
-	}
 	body, cardInput, err := service.prepareCardInput(ctx, input)
 	if err != nil {
 		return nil, err
@@ -73,6 +71,22 @@ func (service *Service) PreviewGenerationContext(ctx context.Context, input Send
 		return nil, err
 	}
 	content = mergeCardInput(input.Body, content, cardInput)
+	if req, requested := requestedMap(input.Body); requested && input.Card == nil && input.MiniApp == nil && !input.WebSearchEnabled {
+		targets, _, _, e := service.activeModelSet(ctx, input)
+		if e == nil && len(targets) == 1 {
+			src, _, e := service.prepareMindMap(ctx, input, req, attachments)
+			if e != nil {
+				return nil, e
+			}
+			if src != nil {
+				systemPrompt, content = src.Augment(systemPrompt, content)
+				input.Interactive = false
+			}
+		}
+	}
+	if input.Interactive {
+		systemPrompt += interactive.Prompt()
+	}
 	var items []persistence.ContextItem
 	if input.EditOfBatchID != "" {
 		items, err = service.store.LoadGenerationBatchContext(ctx, input.EditOfBatchID)

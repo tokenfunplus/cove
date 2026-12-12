@@ -198,3 +198,6 @@ that opened the panel. See [ADR 0076](docs/adr/0076-open-app-workspaces-beside-c
 An explicitly declared, manually selected function registered by application
 code. It runs in a visible App frame. Chat displays only bounded text or selectable
 reference items; the model does not automatically call it in this iteration.
+
+**Mind Map Answer**:
+A saved tree of topics and short idea labels linked to exact excerpts of the source admitted to a Chat turn. Selecting an idea reveals its captured passage. The Chat Surface can open the result in a compatible Branchline workspace. A browser capture stages selected text in a reviewed Chat draft before Send. See [map answers](docs/adr/0087-map-reviewed-passages-in-chat.md).

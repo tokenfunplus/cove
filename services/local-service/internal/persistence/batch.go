@@ -165,12 +165,15 @@ WHERE conversation_id = ? AND substr(client_request_id, 1, ?) = ? AND local_only
 			return GenerationBatch{}, fmt.Errorf("save attachment snapshots: %w", err)
 		}
 	}
-	if input.Card != nil {
+	if input.Card != nil || input.MapSource != nil {
 		if _, e := tx.ExecContext(ctx, `UPDATE generation_batches SET input_content=? WHERE id=?`, input.InputContent, batchID); e != nil {
 			return GenerationBatch{}, e
 		}
 	}
 	if err := saveContextItemsTx(ctx, tx, batchID, input.ConversationID); err != nil {
+		return GenerationBatch{}, err
+	}
+	if err := saveMapSource(ctx, tx, batchID, input); err != nil {
 		return GenerationBatch{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE generation_batches SET context_frozen = 1 WHERE conversation_id = ? AND id != ?`, input.ConversationID, batchID); err != nil {
@@ -472,7 +475,7 @@ func (store *SQLiteStore) SkipGenerationBatchContext(ctx context.Context, batchI
 
 func (store *SQLiteStore) LoadBatchContext(ctx context.Context, conversationID string) ([]ContextItem, error) {
 	rows, err := store.db.QueryContext(ctx, `
-SELECT b.user_message_id, b.selected_generation_id, COALESCE(NULLIF(b.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), b.interactive
+SELECT b.user_message_id, b.selected_generation_id, COALESCE(NULLIF(b.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), b.interactive, EXISTS(SELECT 1 FROM mind_map_sources ms WHERE ms.batch_id=b.id)
 FROM generation_batches b
 JOIN messages user_message ON user_message.id = b.user_message_id
 JOIN generations selected_generation ON selected_generation.id = b.selected_generation_id
@@ -486,7 +489,7 @@ ORDER BY b.created_at ASC, b.id ASC`, conversationID)
 	items := make([]ContextItem, 0)
 	for rows.Next() {
 		var item ContextItem
-		if err := rows.Scan(&item.UserMessageID, &item.SelectedGenerationID, &item.UserBody, &item.AssistantBody, &item.Interactive); err != nil {
+		if err := rows.Scan(&item.UserMessageID, &item.SelectedGenerationID, &item.UserBody, &item.AssistantBody, &item.Interactive, &item.MindMap); err != nil {
 			return nil, fmt.Errorf("scan batch context: %w", err)
 		}
 		items = append(items, item)
@@ -500,7 +503,7 @@ func (store *SQLiteStore) LoadGenerationBatchContext(ctx context.Context, batchI
 
 func loadGenerationBatchContext(ctx context.Context, db batchReader, batchID string) ([]ContextItem, error) {
 	rows, err := db.QueryContext(ctx, `
-SELECT item.user_message_id, item.selected_generation_id, COALESCE(NULLIF(source_batch.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), COALESCE(source_batch.interactive,0)
+SELECT item.user_message_id, item.selected_generation_id, COALESCE(NULLIF(source_batch.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), COALESCE(source_batch.interactive,0), EXISTS(SELECT 1 FROM mind_map_sources ms WHERE ms.batch_id=source_batch.id)
 FROM batch_context_items item
 JOIN messages user_message ON user_message.id = item.user_message_id
 LEFT JOIN generation_batches source_batch ON source_batch.user_message_id = item.user_message_id
@@ -515,7 +518,7 @@ ORDER BY item.position ASC`, batchID)
 	items := make([]ContextItem, 0)
 	for rows.Next() {
 		var item ContextItem
-		if err := rows.Scan(&item.UserMessageID, &item.SelectedGenerationID, &item.UserBody, &item.AssistantBody, &item.Interactive); err != nil {
+		if err := rows.Scan(&item.UserMessageID, &item.SelectedGenerationID, &item.UserBody, &item.AssistantBody, &item.Interactive, &item.MindMap); err != nil {
 			return nil, fmt.Errorf("scan saved generation batch context: %w", err)
 		}
 		items = append(items, item)

@@ -17,6 +17,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
+	"github.com/tokenfunplus/cove/services/local-service/internal/mindmap"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
@@ -160,18 +161,30 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	if err != nil {
 		return GenerationBatchStart{}, err
 	}
-	if input.Interactive {
-		systemPrompt += interactive.Prompt()
-	}
 	attachments, inputContent, err := service.prepareAttachments(ctx, input)
 	if err != nil {
 		return GenerationBatchStart{}, err
 	}
 	inputContent = mergeCardInput(input.Body, inputContent, cardInput)
+	var mapSource *mindmap.Source
+	var mapHistoryID string
+	if req, requested := requestedMap(input.Body); requested && len(activeModelSet) == 1 && input.Card == nil && input.MiniApp == nil && !input.WebSearchEnabled {
+		mapSource, mapHistoryID, err = service.prepareMindMap(ctx, input, req, attachments)
+		if err != nil {
+			return GenerationBatchStart{}, err
+		}
+	}
+	if mapSource != nil {
+		input.Interactive = false
+		systemPrompt, inputContent = mapSource.Augment(systemPrompt, inputContent)
+	} else if input.Interactive {
+		systemPrompt += interactive.Prompt()
+	}
 	if _, err := service.projectForInput(ctx, input, attachments, inputContent, systemPrompt); err != nil {
 		return GenerationBatchStart{}, err
 	}
 	batch, err := service.store.BeginGenerationBatch(ctx, persistence.BeginGenerationBatchInput{
+		MapSource: mapSource, MapHistoryGeneration: mapHistoryID,
 		AllowImages: targetsAllowImages(resolved),
 		MiniApp:     input.MiniApp, Interactive: input.Interactive, Card: input.Card, CardFingerprint: cardFingerprint,
 		LocalOnly:               input.LocalOnly,
@@ -438,6 +451,14 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 		}
 		configuration = persistence.GenerationConfigurationSnapshot{SystemPrompt: settings.SystemPrompt, GenerationParameters: settings.GenerationParameters}
 	}
+	if service.settings != nil {
+		for _, policy := range []string{mindmap.Instruction, mindmap.Clarification} {
+			if strings.HasSuffix(batch.SystemPrompt, policy) {
+				configuration.SystemPrompt += policy
+				break
+			}
+		}
+	}
 	if batch.Interactive && service.settings != nil && interactiveResolvedTargets(resolved) {
 		configuration.SystemPrompt += interactive.Prompt()
 	}
@@ -630,6 +651,9 @@ func (service *Service) messagesForBatch(ctx context.Context, batch persistence.
 
 func historyMessages(item persistence.ContextItem) []provider.ProviderMessage {
 	user, assistant := item.UserBody, item.AssistantBody
+	if item.MindMap {
+		user = mindmap.HistoryInput(user)
+	}
 	if item.Interactive {
 		user, assistant = interactive.CompactReference(user), interactive.HistoryText(assistant)
 	}

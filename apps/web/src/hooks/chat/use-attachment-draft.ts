@@ -1,3 +1,4 @@
+import type { BrowserCaptureDraft } from "@/api/browser-captures";
 import { usePreviewAttachment } from "@/api/hooks/useGenerations";
 import { LocalServiceError, prepareWebSource, releaseWebSource } from "@/api";
 import type { AppReference, AttachmentInput, AttachmentSnapshot, PreparedWebSource } from "@cove/api-contract";
@@ -32,7 +33,7 @@ function expireAttachments(items: DraftAttachment[]) {
     : item);
 }
 
-export function useAttachmentDraft(conversationId?: string, localOnly = false) {
+export function useAttachmentDraft(conversationId?: string, localOnly = false, capture?: BrowserCaptureDraft) {
   const [attachments, setAttachmentState] = useState<DraftAttachment[]>([]);
   const attachmentsRef = useRef(attachments);
   function setAttachments(update: SetStateAction<DraftAttachment[]>) {
@@ -41,7 +42,12 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     setAttachmentState(next);
   }
   const [selectionError, setSelectionError] = useState<string>();
-  const transfer=useRef<{id:string;items:DraftAttachment[]}|undefined>(undefined);
+  const transfer = useRef<{ id: string; items: DraftAttachment[] } | undefined>(
+    capture ? {
+      id: capture.conversationId,
+      items: [{ key: capture.id, name: capture.input.name, input: capture.input, snapshot: capture.snapshot }],
+    } : undefined,
+  );
   const epoch = useRef(0);
   const currentLocalOnly = useRef(localOnly);
   currentLocalOnly.current=localOnly;

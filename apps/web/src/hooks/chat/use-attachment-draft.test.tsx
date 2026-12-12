@@ -143,3 +143,19 @@ test("removing a pending App source cannot revive it after preparation", async (
   await act(async()=>{finish(snapshot);await rejected;});
   expect(result.current.attachments).toEqual([]);
 });
+
+test("a Chrome capture enters its bound conversation once and does not follow subsequent navigation", () => {
+  const capture = {
+    id: "capture", conversationId: "destination", input: { name: "Web selection.txt", data: "RXZpZGVuY2U=" },
+    snapshot, body: "Make a mind map of this web selection.",
+  };
+  const { result, rerender } = renderHook(({ id }: { id?: string }) => useAttachmentDraft(id, false, capture), {
+    initialProps: { id: undefined } as { id?: string },
+  });
+  expect(result.current.attachments).toHaveLength(0);
+  rerender({ id: "destination" });
+  expect(result.current.attachments.map(item => item.key)).toEqual(["capture"]);
+  rerender({ id: "elsewhere" });
+  rerender({ id: "destination" });
+  expect(result.current.attachments).toHaveLength(0);
+});

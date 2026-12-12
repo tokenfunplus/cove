@@ -1,4 +1,5 @@
 import { inlineSnapshot } from "@/lib/app-inline-snapshot";
+import { supportsMapPanel, type MapPanelSource } from "@/lib/chat/mind-map";
 import { useConfirmation } from "@/components/ui/use-confirmation";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Input } from "@/components/ui/input";
@@ -61,6 +62,7 @@ export function BrowserAppFrame({
   contextOpen = false,
   onContextClose,
   snapshot,
+  mapSource,
   openPanel,
 }: {
   app: BrowserApp;
@@ -68,6 +70,7 @@ export function BrowserAppFrame({
   contextOpen?: boolean;
   onContextClose?: () => void;
   snapshot?: AppReference;
+  mapSource?: MapPanelSource;
   openPanel?: () => void;
   actions?: boolean;
   surface?: "page" | "panel" | "inline";
@@ -76,8 +79,8 @@ export function BrowserAppFrame({
   onActionsClose?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null),
-    latest = useRef({ app, attach, requestExpand, snapshot, openPanel });
-  latest.current = { app, attach, requestExpand, snapshot, openPanel };
+    latest = useRef({ app, attach, requestExpand, snapshot, openPanel, mapSource });
+  latest.current = { app, attach, requestExpand, snapshot, openPanel, mapSource };
   const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
   useEffect(() => cancelApproval, [app.revision, cancelApproval]);
   const [reload, setReload] = useState(0);
@@ -200,6 +203,9 @@ export function BrowserAppFrame({
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
           snapshot: inlineSnapshot(latest.current.snapshot),
+          ...(hostSurface.current === "panel" && supportsMapPanel(latest.current.app) &&
+            latest.current.mapSource?.releaseId === latest.current.app.releaseId &&
+            {mindMap: latest.current.mapSource}),
           width: frame.current?.clientWidth ?? 0,
           height: frame.current?.clientHeight ?? 0,
         },

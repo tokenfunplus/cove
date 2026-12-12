@@ -1,3 +1,5 @@
+import { pastAnswerFilename, pastAnswerRequest } from "@/lib/chat/mind-map";
+import { updateBrowserCapture, type BrowserCaptureDraft } from "@/api/browser-captures";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
@@ -46,12 +48,33 @@ import { MessagesSquare } from "lucide-react";
 
 function ChatWorkspacePage({
   registerAppDraftBridge,
+  capture,
+  onCaptureReady,
 }: {
+  capture?: BrowserCaptureDraft;
+  onCaptureReady?: () => void;
   registerAppDraftBridge?: (bridge: AppDraftBridge | undefined) => void;
 } = {}) {
   const appWorkspace = useAppWorkspace()!;
   const [debateSetupOpen, setDebateSetupOpen] = useState(false);
-  const workspace = useChatWorkspace();
+  const workspace = useChatWorkspace({ capture });
+  const [captureRetry, setCaptureRetry] = useState(0);
+  const [captureError, setCaptureError] = useState("");
+  const [deliveredId, setDeliveredId] = useState<string>();
+  const inDraft = !!capture && workspace.selectedId === capture.conversationId &&
+    workspace.attachmentDraft.attachments.some(item => item.key === capture.id);
+  useEffect(() => {
+    if (capture && inDraft) setDeliveredId(capture.id);
+  }, [capture, inDraft]);
+  useEffect(() => {
+    if (!capture || deliveredId !== capture.id) return;
+    let active = true;
+    void updateBrowserCapture(capture.id, "accepted", capture.conversationId).then(
+      () => { if (active) { setCaptureError(""); onCaptureReady?.(); } },
+      () => { if (active) setCaptureError("The selection is in your draft. Cove could not confirm delivery."); },
+    );
+    return () => { active = false; };
+  }, [capture, deliveredId, captureRetry, onCaptureReady]);
   useLayoutEffect(() => {
     registerAppDraftBridge?.(
       workspace.appDraftReady
@@ -194,6 +217,10 @@ function ChatWorkspacePage({
         aria-label={copy.chatSurface}
         data-focus-mode={focusMode ? "true" : undefined}
       >
+        {captureError && <div role="alert" className="flex items-center gap-2 p-2 text-sm">
+          {captureError}
+          <Button variant="outline" size="sm" onClick={() => setCaptureRetry(value => value + 1)}>Retry confirmation</Button>
+        </div>}
         <section
           className={cn(
             focusMode
@@ -341,6 +368,19 @@ function ChatWorkspacePage({
                       <AnswerToolsContext.Provider
                         value={{
                           busy: isSending || isNavigating,
+                          mapUnavailable: conversationView?.archived || activeModelSet.length !== 1
+                            ? "Open an active conversation with one model."
+                            : workspace.attachmentDraft.attachments.length >= 4
+                              ? "Remove an attachment to add this answer."
+                              : workspace.attachmentDraft.attachments.some(item => item.name === pastAnswerFilename)
+                                ? "Remove the previous answer attachment first."
+                                : undefined,
+                          stageMap: (source) => {
+                            if (source.conversationId !== conversationView?.id || isNavigating || isSending) return;
+                            void workspace.attachmentDraft.addAttachments([new File([source.body], pastAnswerFilename, {type:"text/plain"})]);
+                            setDraft(draft.trim() ? pastAnswerRequest+"\n\n"+draft : pastAnswerRequest);
+                            requestAnimationFrame(()=>document.getElementById("generation-input")?.focus());
+                          },
                           ask: (...args) => {
                             appWorkspace.close();
                             workspace.answerTools.openAsk(...args);

@@ -55,6 +55,7 @@ type Config struct {
 }
 
 type Server struct {
+	captures               captureBroker
 	browserAppsUnavailable bool
 	browserAppsRuntime     *appruntime.Service
 	apps                   *miniapps.Service
@@ -120,13 +121,15 @@ func NewServer(config Config) *Server {
 	if config.AppCatalog == nil {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
-	return &Server{browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{captures: newCaptureBroker(config.Clock), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	browserSession := server.security.RequireBrowserSession(server.writeSecurityError)
 	server.extensionSettingsRoutes(mux, browserSession)
+	mux.Handle("GET /api/browser-captures/{id}", browserSession(http.HandlerFunc(server.reviewBrowserCapture)))
+	mux.Handle("POST /api/browser-captures/{id}", browserSession(http.HandlerFunc(server.resolveBrowserCapture)))
 	server.miniAppRoutes(mux, browserSession)
 	server.browserAppRoutes(mux, browserSession)
 	server.extensionAppDocuments(mux)
@@ -319,6 +322,13 @@ func (server *Server) launch(writer http.ResponseWriter, request *http.Request) 
 	query := request.URL.Query()
 	destination := "/"
 	switch intent := query.Get("intent"); intent {
+	case "browser-capture":
+		id := query.Get("capture")
+		if !server.captures.claim(id, query.Get("token"), session.ID) {
+			writeError(writer, 404, "capture_expired", "This selection is no longer available.")
+			return
+		}
+		destination = "/?capture=" + id
 	case "settings", "new-chat", "provider-setup":
 		fragment.Set("intent", intent)
 	case "apps":

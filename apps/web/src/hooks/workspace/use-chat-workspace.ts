@@ -1,3 +1,4 @@
+import type { BrowserCaptureDraft } from "@/api/browser-captures";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useCreateConversation } from "@/api/hooks/useConversations";
@@ -30,7 +31,8 @@ import { useWebSearch } from "@/hooks/chat/use-web-search";
 export function useChatWorkspace({
   quickPanel = false,
   catalogsEnabled = true,
-} = {}) {
+  capture,
+}: { quickPanel?: boolean; catalogsEnabled?: boolean; capture?: BrowserCaptureDraft } = {}) {
   const createConversation = useCreateConversation().mutateAsync;
   const interactiveDirty = useInteractiveDraftWarning();
 
@@ -38,6 +40,7 @@ export function useChatWorkspace({
   const workspaceState = useWorkspaceState(
     workspaceUi.showingArchived,
     quickPanel,
+    capture?.conversationId,
   );
   const conversationSearch = useConversationSearch(
     workspaceUi.conversationSearchQuery,
@@ -58,6 +61,7 @@ export function useChatWorkspace({
   const attachmentDraft = useAttachmentDraft(
     quickPanel ? undefined : selectedId,
     workspaceUi.localOnly,
+    capture,
   );
   const webSearch = useWebSearch(
     selectedId,
@@ -76,7 +80,7 @@ export function useChatWorkspace({
   } = generationState;
 
   const pendingDraftTransfer = useRef<{ id: string; body: string } | undefined>(
-    undefined,
+    capture ? { id: capture.conversationId, body: capture.body } : undefined,
   );
   const quickChatDraftWasReset = useRef(false);
   const continuingProjectDraft = useRef(false);

@@ -16,7 +16,7 @@ import type { ConversationView, WorkspaceSettings } from "@cove/api-contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-export function useWorkspaceState(showingArchived: boolean, quickPanel = false) {
+export function useWorkspaceState(showingArchived: boolean, quickPanel = false, initialId?: string) {
   const cache = useQueryClient();
   const [selectedId, setSelectedId] = useState<string>();
   const [activeModelSet, setActiveModelSet] = useState<ActiveModelSet>([]);
@@ -49,12 +49,12 @@ export function useWorkspaceState(showingArchived: boolean, quickPanel = false) 
     )
       return;
     initialized.current = true;
-    setSelectedId(list.data.find(conversation => !conversation.project_id)?.id);
+    setSelectedId(initialId ?? list.data.find(conversation => !conversation.project_id)?.id);
     setActiveModelSet(
       activeModelSetFromWorkspaceSettings(preferences.data, providers.data),
     );
     setInitialSelectionReady(true);
-  }, [connection, list.data, providers.data, preferences.data, quickPanel]);
+  }, [connection, list.data, providers.data, preferences.data, quickPanel, initialId]);
 
   useEffect(() => {
     if (

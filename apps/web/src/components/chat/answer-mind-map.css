@@ -1,0 +1,167 @@
+.answer-mind-map {
+  --map-paper: color-mix(in srgb, var(--card) 94%, #b290b1);
+  --map-selected: color-mix(in srgb, var(--foreground) 72%, #a75895);
+  --map-tint: color-mix(in srgb, var(--card) 89%, #be91bd);
+  container-type: inline-size;
+  margin-block: 1rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  color: var(--foreground);
+  background: var(--card);
+}
+.answer-mind-map .map-heading {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  padding: 0.9rem 1rem 0.5rem;
+}
+.answer-mind-map .map-heading > svg {
+  flex: none;
+  color: var(--map-selected);
+}
+.answer-mind-map h3 {
+  font-size: 1rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.answer-mind-map .map-heading p,
+.answer-mind-map .map-evidence p,
+.answer-mind-map .map-subtopic {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.answer-mind-map .map-tree {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: clamp(18px, 6cqi, 62px);
+  padding: 0.75rem 1rem;
+  align-items: center;
+}
+.answer-mind-map .map-connectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: -1;
+}
+.answer-mind-map .map-connectors path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--foreground) 25%, var(--card));
+  stroke-width: 1.25;
+}
+.answer-mind-map .map-connectors path.active {
+  stroke: var(--map-selected);
+  stroke-width: 2.3;
+}
+.answer-mind-map .map-branches,
+.answer-mind-map .map-ideas {
+  display: grid;
+  gap: 0.38rem;
+  align-content: center;
+  min-width: 0;
+}
+.answer-mind-map .map-branches {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.65rem;
+}
+.answer-mind-map .map-idea-layers {
+  display: grid;
+  min-width: 0;
+}
+.answer-mind-map .map-idea-layers > .map-ideas {
+  grid-area: 1 / 1;
+}
+.answer-mind-map .map-ideas[aria-hidden="true"] {
+  visibility: hidden;
+  pointer-events: none;
+}
+.answer-mind-map .map-tree button {
+  transition: none;
+  position: relative;
+  display: block;
+  max-width: 100%;
+  text-align: start;
+  font-size: 0.82rem;
+  line-height: 1.25;
+  padding: 0.35rem 0.58rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+.answer-mind-map .map-tree button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.answer-mind-map .map-tree button:hover {
+  background: var(--accent);
+}
+.answer-mind-map .map-tree button[aria-pressed="true"] {
+  color: var(--map-selected);
+  border-color: var(--map-selected);
+  background: var(--map-tint);
+  font-weight: 600;
+}
+.answer-mind-map .map-branches button::before {
+  content: "";
+  position: absolute;
+  width: 0.65rem;
+  height: 1px;
+  background: var(--border);
+  left: calc(-0.65rem - 1px);
+  top: 50%;
+}
+.answer-mind-map .map-subtopic {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 0 0.25rem;
+  overflow-wrap: anywhere;
+}
+.answer-mind-map .map-group-stops,
+.answer-mind-map .map-direct-stops {
+  display: grid;
+  justify-items: start;
+  gap: 0.3rem;
+}
+.answer-mind-map .map-group-stops {
+  padding-inline-start: 0.85rem;
+}
+.answer-mind-map .map-evidence {
+  padding: 0.65rem 1rem;
+  border-top: 1px solid var(--border);
+  background: var(--map-paper);
+}
+.answer-mind-map .map-evidence p {
+  overflow-wrap: anywhere;
+  height: 2.5em;
+  overflow: auto;
+}
+.answer-mind-map blockquote {
+  margin: 0.22rem 0 0;
+  height: 4.35em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.91rem;
+  line-height: 1.45;
+}
+.answer-mind-map footer:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0.5rem 0.8rem;
+  border-top: 1px solid var(--border);
+}
+@container (max-width: 380px) {
+  .answer-mind-map .map-tree {
+    padding: 0.55rem 0.6rem;
+    gap: 16px;
+  }
+  .answer-mind-map .map-tree button {
+    padding: 0.32rem 0.4rem;
+  }
+}

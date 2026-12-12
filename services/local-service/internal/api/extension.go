@@ -45,6 +45,7 @@ func (s *Server) extensionHandler() http.Handler {
 	mux.HandleFunc("GET "+extensionPrefix+"turns/{id}", s.requireExtension(s.extensionRead))
 	mux.HandleFunc("GET "+extensionPrefix+"turns/{id}/events", s.requireExtension(s.extensionEvents))
 	mux.HandleFunc("POST "+extensionPrefix+"turns/{id}/cancel", s.requireExtension(s.extensionCancel))
+	mux.HandleFunc("POST "+extensionPrefix+"browser-captures", s.requireExtension(s.stageBrowserCapture))
 	s.extensionAppRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Chrome omits Origin on extension GETs. Require browser-controlled
