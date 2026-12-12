@@ -41,19 +41,20 @@ type Views struct {
 }
 
 type Manifest struct {
-	MinHostVersion string     `json:"min_host_version,omitempty"`
-	Assistant      *Assistant `json:"assistant,omitempty"`
-	Views          *Views     `json:"views,omitempty"`
-	Format         string     `json:"format"`
-	Publisher      string     `json:"publisher"`
-	App            string     `json:"app"`
-	Name           string     `json:"name"`
-	Description    string     `json:"description,omitempty"`
-	Icon           string     `json:"icon,omitempty"`
-	Actions        []Action   `json:"actions,omitempty"`
-	Version        string     `json:"version"`
-	Entry          string     `json:"entry"`
-	Capabilities   []string   `json:"capabilities"`
+	Accepts        InputDeclarations `json:"accepts,omitempty"`
+	MinHostVersion string            `json:"min_host_version,omitempty"`
+	Assistant      *Assistant        `json:"assistant,omitempty"`
+	Views          *Views            `json:"views,omitempty"`
+	Format         string            `json:"format"`
+	Publisher      string            `json:"publisher"`
+	App            string            `json:"app"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description,omitempty"`
+	Icon           string            `json:"icon,omitempty"`
+	Actions        []Action          `json:"actions,omitempty"`
+	Version        string            `json:"version"`
+	Entry          string            `json:"entry"`
+	Capabilities   []string          `json:"capabilities"`
 }
 
 type Package struct {

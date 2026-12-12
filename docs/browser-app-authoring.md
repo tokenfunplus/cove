@@ -827,3 +827,49 @@ reader as Chat, with a 15-second fetch timeout, up to three redirects, a 4 MiB
 download limit, and a leading excerpt of up to 60,000 characters and 4,000 lines.
 It supports static HTML and
 plain text. The website receives a credential-free request from the Mac.
+
+## Receive selected browser text
+
+Ask Cove 0.5.0 lets a user choose an installed copy after reviewing text in the
+Chrome side panel. For this preview, set `min_host_version` to `0.1.0-beta.23`
+and add `"accepts": [{"type": "cove.browser-selection/1"}]` to the manifest.
+Use the first supporting release's version from the matching kit for published
+packages. The declaration makes the copy discoverable and requires no permission
+in `capabilities`. Ordinary launches still open the app with its saved content.
+
+The payload has a delivery UUID, the reviewed text (up to 12,000 UTF-16 code
+units), a source domain and an optional HTTP(S) link with the origin and path.
+Users choose whether to include the link. Treat all fields as user content.
+
+For an excerpt notebook, run this after loading the host SDK. The context
+listener immediately receives the current context and runs again when it
+changes. A unique database key keeps a retry after an interrupted save or
+acknowledgment from creating another excerpt.
+
+```js
+await cove.ready;
+await cove.sql.migrate([[{sql: "CREATE TABLE excerpts(id TEXT PRIMARY KEY, body TEXT NOT NULL, domain TEXT, url TEXT)"}]]);
+const saving = new Set();
+async function receive(context) {
+  const input = context.browserSelection;
+  if (context.surface !== "panel" || input?.format !== "cove.browser-selection/1" ||
+      !cove.supports("ui.acceptBrowserSelection") || saving.has(input.id)) return;
+  saving.add(input.id);
+  try {
+    await cove.sql.execute(
+      "INSERT INTO excerpts(id,body,domain,url) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+      [input.id, input.text, input.domain, input.url ?? null]
+    );
+    await cove.ui.acceptBrowserSelection(input.id);
+  } finally {
+    saving.delete(input.id);
+  }
+}
+cove.ui.onContextChange(context => {
+  receive(context).catch(error => { document.querySelector("[role=status]").textContent = error.message; });
+});
+```
+
+Render saved text using `textContent` and preserve its line breaks. Start
+generation only after the user asks. Opening the ordinary Apps list, resizing
+the panel or reopening the notebook should simply display its saved records.

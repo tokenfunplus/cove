@@ -27,3 +27,12 @@ Completed results remain in Cove's task history. The **Open in Cove** link
 uses the existing Launcher handoff to open the same installed copy for its
 full tools. An App's saved workspace survives closing a side panel or
 revoking the Chrome pairing.
+
+An installed copy can declare a supported input with an object in its manifest's
+`accepts` array. The paired list reports host input types even when empty, and
+opening a copy reports the current release and its declarations. For
+`cove.browser-selection/1`, Ask Cove retains a window-local snapshot for 15
+minutes. It offers the reviewed text and domain to the explicitly chosen view,
+including the sanitized page link only on request. That document acknowledges
+the delivery UUID after saving. Retrying the same delivery reuses the UUID.
+Ordinary App launches receive the usual context.
