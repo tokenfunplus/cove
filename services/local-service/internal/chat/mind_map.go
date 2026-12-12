@@ -11,8 +11,8 @@ import (
 )
 
 const englishMapName = `(?:mind[ -]?map|knowledge graph)`
-const englishMapTarget = `(?:(?:a|an|the) +)?(?:(?:simple|detailed|short|compact|visual|interactive|editable|hierarchical|source-linked|sample|example|[[:alnum:]]+-level) +)*` + englishMapName +
-	`(?:[.!?]?$|[,;]| +(?:of|for|from|about|on|using|with|that|showing|summari[sz]ing|grouping|covering|capturing)\b)`
+const englishMapTarget = `(?:(?:a|an|the) +)?(?:(?:simple|detailed|short|compact|visual|interactive|editable|hierarchical|source-linked|sample|example|[[:alnum:]]+(?:-[[:alnum:]]+)*-level) +)*` + englishMapName +
+	`(?:[.!?]?$|[,;]| +(?:of|for|from|about|on|based on|using|with|that|and|please|showing|summari[sz]ing|grouping|covering|capturing)\b)`
 
 var englishMapRequest = regexp.MustCompile(`(?i)^(?:(?:please|can you|could you|would you|help me)[ ,]+)*(?:` +
 	`(?:make|build|create|draw|generate|show|give|produce) +(?:me +)?` + englishMapTarget +
@@ -21,7 +21,7 @@ var englishMapRequest = regexp.MustCompile(`(?i)^(?:(?:please|can you|could you|
 	`|` + englishMapName + `(?:[.!]?$| +(?:of|for) +))`)
 
 const chineseMapName = `(?:\x{601D}\x{7EF4}\x{5BFC}\x{56FE}|\x{77E5}\x{8BC6}\x{56FE}\x{8C31}|\x{5BFC}\x{56FE}|\x{8111}\x{56FE})`
-const chineseMapTarget = `\s*(?:(?:\x{4E00}|\x{4E24})?[\x{5F20}\x{4EFD}\x{4E2A}\x{5E45}\x{5957}])?(?:\x{7B80}\x{5355}|\x{8BE6}\x{7EC6}|\x{6E05}\x{6670}|\x{7B80}\x{660E}|\x{5206}\x{5C42}|\x{53EF}\x{4EA4}\x{4E92}|[\x{4E00}\x{4E8C}\x{4E09}\x{56DB}\x{4E94}\x{516D}\x{4E03}\x{516B}\x{4E5D}\x{5341}0-9]+\x{5C42})*` + chineseMapName
+const chineseMapTarget = `\s*(?:(?:\x{4E00}|\x{4E24})?[\x{5F20}\x{4EFD}\x{4E2A}\x{5E45}\x{5957}])?(?:\x{7B80}\x{5355}|\x{8BE6}\x{7EC6}|\x{6E05}\x{6670}|\x{7B80}\x{660E}|\x{5206}\x{5C42}|\x{53EF}\x{4EA4}\x{4E92}|\x{53EF}\x{7F16}\x{8F91}|[\x{4E00}\x{4E8C}\x{4E09}\x{56DB}\x{4E94}\x{516D}\x{4E03}\x{516B}\x{4E5D}\x{5341}0-9]+\x{5C42})*(?:\x{7684})?\s*` + chineseMapName
 const chineseMapOutput = chineseMapTarget + `\s*(?:[\x{3002}\x{FF01}!\x{FF1F}?]?$|[\x{FF0C},\x{FF1B};]|(?:\x{5E76}|\x{4FDD}\x{7559}|\x{5305}\x{62EC}|\x{5305}\x{542B}|\x{8986}\x{76D6}|\x{7A81}\x{51FA}|\x{7ED9}\x{6211}))`
 const chineseMapVerb = `(?:\x{751F}\x{6210}|\x{5236}\x{4F5C}|\x{753B}\x{51FA}|\x{7ED8}\x{5236}|\x{521B}\x{5EFA}|\x{6784}\x{5EFA}|\x{8F93}\x{51FA}|\x{505A}|\x{753B})`
 

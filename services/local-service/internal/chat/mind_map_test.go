@@ -101,11 +101,13 @@ func TestGroundedMapEnglishAndChineseIntent(t *testing.T) {
 		"Make a mind map of the following passage:\n\nPlan A.",
 		"Could you create a detailed four-level mind map: Plan A.",
 		"Turn these notes into a source-linked mind map: Plan A.",
+		"Generate a 3-4-level mind map based on this passage: Plan A.",
 		"Mind map: Plan A.",
 		"Plan A.\n\nMap these notes.",
 		"\u628a\u4e0b\u9762\u7684\u7b14\u8bb0\u6574\u7406\u6210\u601d\u7ef4\u5bfc\u56fe\uff1aPlan A.",
 		"\u80fd\u4e0d\u80fd\u628a\u4e0b\u9762\u7684\u8bb0\u5f55\u6574\u7406\u6210\u56db\u5c42\u601d\u7ef4\u5bfc\u56fe\uff1aPlan A.",
 		"\u8bf7\u751f\u6210\u4e00\u5f20\u56db\u5c42\u601d\u7ef4\u5bfc\u56fe\uff1aPlan A.",
+		"\u7528\u521a\u624d\u7684\u8bb0\u5f55\u505a\u4e00\u4e2a\u4e09\u56db\u5c42\u7684\u5bfc\u56fe\uff1aPlan A.",
 	} {
 		r, ok := requestedMap(body)
 		if !ok || r.passage != "Plan A." {
