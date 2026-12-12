@@ -110,6 +110,14 @@ export function BrowserAppFrame({
   const currentHostTools = useRef(hostTools);
   currentHostTools.current = hostTools;
   const [startup, setStartup] = useState<"loading" | "ready" | "failed">("loading");
+  const publishedSuggestion = useRef<SuggestedText | undefined>(undefined);
+  const panelSuggestion = surface === "panel" ? suggestedText : undefined;
+  useEffect(() => {
+    if (startup !== "ready" || (publishedSuggestion.current?.text === panelSuggestion?.text &&
+        publishedSuggestion.current?.origin === panelSuggestion?.origin)) return;
+    publishedSuggestion.current = panelSuggestion;
+    send({ type: "host-context", value: { suggestedText: panelSuggestion } });
+  }, [panelSuggestion, send, startup]);
   const speechRoles = useRef<BrowserSpeechRole[]>([]);
   const hasSpeechGrant = app.grants.includes("speech.speak");
   useEffect(() => {
@@ -188,6 +196,7 @@ export function BrowserAppFrame({
       }
       if (latest.current.requestExpand && hostSurface.current !== "inline") methods.push("ui.requestExpand");
       if (latest.current.openPanel) methods.push("ui.openPanel");
+      publishedSuggestion.current = hostSurface.current === "panel" ? latest.current.suggestedText : undefined;
       send({
         type: "host-context",
         value: {
@@ -203,7 +212,7 @@ export function BrowserAppFrame({
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
           snapshot: inlineSnapshot(latest.current.snapshot),
-          suggestedText: hostSurface.current === "panel" ? latest.current.suggestedText : undefined,
+          suggestedText: publishedSuggestion.current,
           width: frame.current?.clientWidth ?? 0,
           height: frame.current?.clientHeight ?? 0,
         },

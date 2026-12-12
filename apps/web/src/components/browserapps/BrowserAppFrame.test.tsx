@@ -349,3 +349,40 @@ test.each(["external", "cove-local"])("local-only model requests never open clou
     vi.restoreAllMocks();
   }
 });
+
+test("a ready panel receives and clears a recovered text handoff in the same document", async () => {
+  const app: BrowserApp = {
+    id: "notes", releaseId: "release", generation: 1, revision: 1, name: "Notes",
+    enabled: true, cloudEnabled: false, grants: [],
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes", name: "Notes",
+      version: "1.0.0", capabilities: [], entry: "panel.html",
+      views: { panel: "panel.html", accepts: ["text/plain"] },
+    },
+  };
+  const initial = { app, surface: "panel" as const, attach: vi.fn() };
+  const { container, rerender } = render(createElement(BrowserAppFrame, initial));
+  const frame = container.querySelector("iframe")!;
+  const send = vi.spyOn(frame.contentWindow!, "postMessage");
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent("message", {
+      source: frame.contentWindow, origin: window.location.origin,
+      data: { namespace: "cove-spike", type: "sdk-ready" },
+    }));
+  });
+  const handoff = { origin: "passage" as const, text: "The selected meeting notes." };
+  send.mockClear();
+  rerender(createElement(BrowserAppFrame, { ...initial, suggestedText: handoff }));
+  expect(container.querySelector("iframe")).toBe(frame);
+  expect(send).toHaveBeenCalledWith({
+    namespace: "cove-spike", type: "host-context", value: { suggestedText: handoff },
+  }, window.location.origin);
+  send.mockClear();
+  rerender(createElement(BrowserAppFrame, { ...initial, suggestedText: { ...handoff } }));
+  expect(send).not.toHaveBeenCalled();
+  rerender(createElement(BrowserAppFrame, initial));
+  expect(send).toHaveBeenCalledWith({
+    namespace: "cove-spike", type: "host-context", value: { suggestedText: undefined },
+  }, window.location.origin);
+  cleanup();
+});

@@ -11,6 +11,15 @@ test("public version schema rejects leading zeros and oversized components", asy
  for(const value of ["01.0.0","1000000.0.0","1x0x0","1.0"])assert(!pattern.test(value));
 });
 
+test("suggestion examples allow multiline text but reject whitespace and embedded NUL", async () => {
+  const schema = JSON.parse(await readFile(new URL("../docs/browser-app-manifest.schema.json", import.meta.url), "utf8"));
+  const pattern = new RegExp(schema.properties.views.properties.suggestFor.items.pattern);
+  assert(pattern.test("Build a timeline.\nInclude milestones."));
+  for (const example of ["", " \n ", "Build\0timeline", "\0", "Ready.\n\0"]) {
+    assert.equal(pattern.test(example), false);
+  }
+});
+
 async function openStarter(sql, files = {}) {
  const html=await readFile(new URL("../docs/browser-app-starter/index.html",import.meta.url),"utf8");
  const script=html.match(/<\/main><script>([\s\S]*?)<\/script>/)[1];

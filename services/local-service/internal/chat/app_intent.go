@@ -49,18 +49,27 @@ var appActionRequest = regexp.MustCompile(`(?i)^(?:(?:please|can you|could you|w
 	`^i (?:want|need|could use)\b|^i['’]d like\b|` +
 	`^(?:\x{8bf7}|\x{8acb}|\x{5e2e}\x{6211}|\x{5e6b}\x{6211}|\x{6211}\x{60f3}|\x{6211}\x{8981}|\x{6211}\x{9700}\x{8981}|\x{9ebb}\x{70e6}|\x{9ebb}\x{7169}|\x{80fd}\x{5426}|\x{80fd}\x{4e0d}\x{80fd}|\x{80fd}\x{5e2e}|\x{80fd}\x{5e6b}|\x{53ef}\x{4ee5}|\x{53ef}\x{5426}|\x{628a}|\x{5c06}|\x{5c07}|\x{7ed9}|\x{7d66}|\x{6839}\x{636e}|\x{6839}\x{64da}|\x{7528}|\x{505a}|\x{753b}|\x{756b}|\x{751f}\x{6210}|\x{6574}\x{7406}|\x{521b}\x{5efa}|\x{5efa}\x{7acb}|\x{88fd}\x{4f5c}|\x{5236}\x{4f5c})`)
 var appTargetStart = regexp.MustCompile(`(?i)\b(?:into|as)\s+|(?:\x{505a}\x{6210}|\x{5236}\x{6210}|\x{88fd}\x{6210}|\x{53d8}\x{6210}|\x{8b8a}\x{6210}|\x{753b}\x{6210}|\x{756b}\x{6210}|\x{6574}\x{7406}\x{6210}|\x{8f6c}\x{6362}\x{6210}|\x{8f49}\x{63db}\x{6210}|\x{8f6c}\x{6210}|\x{8f49}\x{6210}|\x{751f}\x{6210}|\x{8f6c}\x{6362}\x{4e3a}|\x{8f49}\x{63db}\x{70ba}|\x{6574}\x{7406}\x{4e3a}|\x{6574}\x{7406}\x{70ba})|\x{4e00}[\x{4efd}\x{4e2a}\x{500b}\x{5f20}\x{5f35}\x{5957}\x{7ec4}\x{7d44}]`)
+var appConversionVerb = regexp.MustCompile(`(?i)\b(?:turn|convert|organize|format)\z`)
+var appInto = regexp.MustCompile(`(?i)\binto\s+`)
 var appTargetEnd = regexp.MustCompile(`(?i)\s+(?:from|of|for|with|using|based on|out of)\s+`)
 var appSentenceEnd = regexp.MustCompile(`[。！？.!?;；\n]+`)
 var appWords = regexp.MustCompile(`[\p{Latin}\p{N}]+|[\p{Han}]+`)
 
 // Treat the requested output separately from its input, e.g. "convert X into Y"
 // and "make Y from X". Apply the same rule to the App author's descriptions.
-func appOutput(text string) string {
-	if starts := appTargetStart.FindAllStringIndex(text, -1); len(starts) > 0 {
-		text = text[starts[len(starts)-1][1]:]
+func appOutput(text, action string) string {
+	// In "turn notes from a meeting into flashcards", the input can have its
+	// own qualifier before the conversion. Start at the explicit destination.
+	if appConversionVerb.MatchString(action) {
+		if into := appInto.FindStringIndex(text); into != nil {
+			text = text[into[1]:]
+		}
 	}
 	if end := appTargetEnd.FindStringIndex(text); end != nil {
 		text = text[:end[0]]
+	}
+	if starts := appTargetStart.FindAllStringIndex(text, -1); len(starts) > 0 {
+		text = text[starts[len(starts)-1][1]:]
 	}
 	return text
 }
@@ -125,7 +134,7 @@ func requestedAppTerms(text string) []appTerm {
 	if end := appSentenceEnd.FindStringIndex(clause); end != nil {
 		clause = clause[:end[0]]
 	}
-	terms := appOutputTerms(appOutput(clause))
+	terms := appOutputTerms(appOutput(clause, text[:request[1]]))
 	result := terms[:0]
 	for _, term := range terms {
 		if !slices.Contains(appFiller, term[0]) {
@@ -153,7 +162,7 @@ func appOutputDistance(request []appTerm, examples []string) float64 {
 			if clause == "" {
 				continue
 			}
-			distance := matchAppOutput(request, appOutput(clause))
+			distance := matchAppOutput(request, appOutput(clause, appActionRequest.FindString(strings.TrimSpace(clause))))
 			if distance >= 0 && (best < 0 || distance < best) {
 				best = distance
 			}
