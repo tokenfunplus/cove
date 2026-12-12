@@ -12,10 +12,157 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
+	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
+
+func TestChromeReadingInboxClippings(t *testing.T) {
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	runtime := appruntime.New(store, nil, nil, nil)
+	server := NewServer(Config{BrowserApps: runtime})
+	code, err := server.extensionAccess.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := server.extensionAccess.Redeem(code, func() (string, error) { return "chrome", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := server.extensionHandler()
+	call := func(method, path, view, body string, want int) []byte {
+		t.Helper()
+		req := httptest.NewRequest(method, extensionPrefix+path, strings.NewReader(body))
+		req.Header.Set("Origin", extensionOrigin)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(extensionAppHeader, view)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s %s returned %d, want %d", method, path, w.Code, want)
+		}
+		return w.Body.Bytes()
+	}
+	catalog := func() []extensionAppItem {
+		t.Helper()
+		var result struct {
+			SupportsBrowserClippings bool               `json:"supportsBrowserClippings"`
+			Apps                     []extensionAppItem `json:"apps"`
+		}
+		if err := json.Unmarshal(call("GET", "apps", "", "", http.StatusOK), &result); err != nil {
+			t.Fatal(err)
+		}
+		if !result.SupportsBrowserClippings {
+			t.Fatal("Host clipping support must be discoverable independently of installed copies")
+		}
+		return result.Apps
+	}
+	if len(catalog()) != 0 {
+		t.Fatal("Expected an empty catalog before installation")
+	}
+	pkg, err := appruntime.FromFiles(map[string][]byte{
+		"manifest.json": []byte(`{
+			"format":"cove.browser-app/1","publisher":"bookshelf","app":"reading-inbox",
+			"name":"Reading Inbox","version":"3.2.1","entry":"index.html",
+			"actions":[{"name":"inbox.browserClippings","description":"Manage highlights",
+				"inputSchema":{"type":"object","required":["operation"],
+				"properties":{"operation":{"type":"string","enum":["list"]}}}}]
+		}`),
+		"index.html": []byte("<title>Reading Inbox</title>"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := runtime.Preview("owner", pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := runtime.Install(t.Context(), "owner", preview.ID, "", "My shelf", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items := catalog(); len(items) != 1 || items[0].ID != app.ID || !items[0].BrowserClippings {
+		t.Fatal("An enabled, renamed Reading Inbox 3.2.1 copy must advertise its declared action")
+	}
+	prefix := "apps/" + app.ID + "/"
+	var opened struct{ View string }
+	if err := json.Unmarshal(call("POST", prefix+"open", "", "", http.StatusCreated), &opened); err != nil {
+		t.Fatal(err)
+	}
+	action := prefix + "actions/inbox.browserClippings"
+	input := `{"input":{"operation":"list"}}`
+	call("POST", action, "", input, http.StatusForbidden)
+	call("POST", action, opened.View, input, http.StatusOK)
+	call("POST", action, opened.View, `{"input":{"operation":"unknown"}}`, http.StatusBadRequest)
+	call("POST", action, opened.View, `{"result":{"text":"{}"}}`, http.StatusOK)
+	call("POST", action, opened.View, `{"result":{"unexpected":true}}`, http.StatusBadRequest)
+	call("POST", prefix+"actions/inbox.shelf", opened.View, input, http.StatusNotFound)
+	if _, err := runtime.Configure(app.ID, app.Revision, app.Name, false, nil, false, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog()) != 0 {
+		t.Fatal("Disabled copies must leave the catalog")
+	}
+	call("POST", action, opened.View, input, http.StatusConflict)
+}
+
+func TestChromeClippingProjectSourceUsesProjectLimits(t *testing.T) {
+	store, err := persistence.OpenSQLite(filepath.Join(t.TempDir(), "cove.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	service := chat.NewService(store, nil, nil)
+	server := NewServer(Config{Store: store, Chat: service})
+	project, err := service.SaveProject(t.Context(), "", persistence.ProjectInput{Name: "Highlights"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := server.extensionAccess.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := server.extensionAccess.Redeem(code, func() (string, error) { return "chrome", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := server.extensionHandler()
+	add := func(revision int64, markdown string, want int) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"revision": revision, "markdown": markdown})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", extensionPrefix+"clippings/projects/"+project.ID, strings.NewReader(string(body)))
+		req.Header.Set("Origin", extensionOrigin)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("Add source returned %d, want %d: %s", w.Code, want, w.Body)
+		}
+	}
+
+	// A valid source can exceed the old character and encoded body limits.
+	markdown := strings.Repeat("\U0001f642", documents.MaxTextCharacters-1)
+	add(project.Revision, markdown+"x", http.StatusNoContent)
+	add(project.Revision, "A stale addition", http.StatusConflict)
+	add(project.Revision+1, "Over the combined source limit", http.StatusBadRequest)
+	add(project.Revision+1, markdown+"xx", http.StatusBadRequest)
+	got, err := service.GetProject(t.Context(), project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Sources) != 1 || got.Sources[0].Snapshot.Characters != documents.MaxTextCharacters {
+		t.Fatalf("Expected one source containing %d characters", documents.MaxTextCharacters)
+	}
+}
 
 func TestChromeExtensionAccess(t *testing.T) {
 	t.Run("unpacked", func(t *testing.T) {
@@ -92,6 +239,11 @@ func testChromeExtensionAccess(t *testing.T, extensionOrigin string) {
 	call("POST", extensionPrefix+"pair", extensionOrigin, "", "", payload, http.StatusUnauthorized)
 	call("GET", extensionPrefix+"status", extensionOrigin, browserToken, "", "", http.StatusUnauthorized)
 	call("GET", extensionPrefix+"apps", extensionOrigin, browserToken, "", "", http.StatusUnauthorized)
+	call("POST", extensionPrefix+"apps/copy/actions/inbox.browserClippings", extensionOrigin, browserToken, "", `{}`, http.StatusUnauthorized)
+	call("POST", extensionPrefix+"clippings/pdf", extensionOrigin, browserToken, "", `{}`, http.StatusUnauthorized)
+	call("GET", extensionPrefix+"clippings/projects", extensionOrigin, browserToken, "", "", http.StatusUnauthorized)
+	call("POST", extensionPrefix+"clippings/projects/project", extensionOrigin, browserToken, "", `{}`, http.StatusUnauthorized)
+	call("POST", extensionPrefix+"clippings/pdf", extensionOrigin, grant.Token, "", `{"name":"source.md","data":"dGVzdA=="}`, http.StatusBadRequest)
 	call("GET", extensionPrefix+"status", "", grant.Token, "", "", http.StatusForbidden)
 	call("GET", extensionPrefix+"status", "https://example.invalid", grant.Token, "", "", http.StatusForbidden)
 	read := httptest.NewRequest("GET", browserOrigin+extensionPrefix+"status", nil)
