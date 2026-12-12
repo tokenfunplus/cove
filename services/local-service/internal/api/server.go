@@ -133,6 +133,7 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /launch", server.launch)
 	mux.Handle("GET /api/session", browserSession(http.HandlerFunc(server.session)))
 	mux.HandleFunc("GET /api/health", server.health)
+	mux.Handle("POST /api/chat/app-suggestions", browserSession(http.HandlerFunc(server.suggestChatApps)))
 	mux.Handle("GET /api/conversations", browserSession(http.HandlerFunc(server.listConversations)))
 	mux.Handle("GET /api/conversations/search", browserSession(http.HandlerFunc(server.searchConversations)))
 	mux.Handle("GET /api/projects", browserSession(http.HandlerFunc(server.projects)))

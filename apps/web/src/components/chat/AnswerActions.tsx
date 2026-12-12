@@ -1,3 +1,5 @@
+import { SuggestedAppAction } from "./SuggestedAppAction";
+import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import {
   createContext,
@@ -36,9 +38,11 @@ export const AnswerToolsContext = createContext<
 
 export function AnswerActions({
   source,
+  suggestion,
   children,
 }: {
   source: AnswerSource;
+  suggestion?: AppSuggestionInput;
   children: ReactNode;
 }) {
   const sources=useSourceNavigation();
@@ -104,6 +108,7 @@ export function AnswerActions({
         {children}
         {!!appReferences.length && <Suspense fallback={<p role="status">Loading App references…</p>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
       </div>
+      {suggestion && tools && !tools.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} />}
       {(tools || speech) && (
         <div className={styles.actions}>
           <ReadAloudButton source={source}/>

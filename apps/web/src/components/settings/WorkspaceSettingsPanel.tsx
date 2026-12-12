@@ -1,3 +1,5 @@
+import { setAppSuggestionsPreference, useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
+import { Checkbox } from "@/components/ui/checkbox";
 import { SkinPicker } from "@/components/settings/SkinPicker";
 import { type ChromePairing } from "@/api/chrome-extension";
 import { useChromeExtension } from "@/api/hooks/useChromeExtension";
@@ -33,6 +35,7 @@ export function WorkspaceSettingsPanel({
   onSave: (settings: WorkspaceSettings) => Promise<void>;
   copy?: ApplicationCopy;
 }) {
+  const suggestApps = useAppSuggestionsPreference();
   const [theme, setTheme] = useState<ThemePreference>(settings.theme);
   const locale = "en" as const;
   const [systemPrompt, setSystemPrompt] = useState(settings.system_prompt);
@@ -117,6 +120,13 @@ export function WorkspaceSettingsPanel({
         {copy.settingsGeneralLede}
       </p>
       <form className="workspace-settings__form" onSubmit={save}>
+        <div className={settingsStyles.workspaceSettings_row}>
+          <label className={settingsStyles.workspaceSettings_rowKey} htmlFor="chat-app-suggestions">App suggestions</label>
+          <p className={settingsStyles.workspaceSettings_rowDetail}>Suggest an installed app when it can help with a chat answer.</p>
+          <div className={settingsStyles.workspaceSettings_rowControl}>
+            <Checkbox id="chat-app-suggestions" checked={suggestApps} onCheckedChange={checked => setAppSuggestionsPreference(checked === true)} />
+          </div>
+        </div>
         <div className={settingsStyles.workspaceSettings_row}>
           <div className={settingsStyles.workspaceSettings_rowKey}>
             <span>{copy.language}</span>

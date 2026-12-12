@@ -1,3 +1,4 @@
+import type { SuggestedText } from "@/lib/chat/app-suggestions";
 import { inlineSnapshot } from "@/lib/app-inline-snapshot";
 import { useConfirmation } from "@/components/ui/use-confirmation";
 import { FrontSelect } from "@/components/ui/front-select";
@@ -58,6 +59,7 @@ export function BrowserAppFrame({
   requestExpand,
   actionsOpen,
   onActionsClose,
+  suggestedText,
   contextOpen = false,
   onContextClose,
   snapshot,
@@ -65,6 +67,7 @@ export function BrowserAppFrame({
 }: {
   app: BrowserApp;
   attach: AppReferenceTarget;
+  suggestedText?: SuggestedText;
   contextOpen?: boolean;
   onContextClose?: () => void;
   snapshot?: AppReference;
@@ -76,8 +79,8 @@ export function BrowserAppFrame({
   onActionsClose?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null),
-    latest = useRef({ app, attach, requestExpand, snapshot, openPanel });
-  latest.current = { app, attach, requestExpand, snapshot, openPanel };
+    latest = useRef({ app, attach, requestExpand, snapshot, openPanel, suggestedText });
+  latest.current = { app, attach, requestExpand, snapshot, openPanel, suggestedText };
   const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
   useEffect(() => cancelApproval, [app.revision, cancelApproval]);
   const [reload, setReload] = useState(0);
@@ -200,6 +203,7 @@ export function BrowserAppFrame({
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
           snapshot: inlineSnapshot(latest.current.snapshot),
+          suggestedText: hostSurface.current === "panel" ? latest.current.suggestedText : undefined,
           width: frame.current?.clientWidth ?? 0,
           height: frame.current?.clientHeight ?? 0,
         },

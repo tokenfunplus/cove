@@ -1,3 +1,4 @@
+import type { SuggestedText } from "@/lib/chat/app-suggestions";
 import {
   createContext,
   useCallback,
@@ -13,7 +14,9 @@ export type AppReferenceTarget = (
   text: string,
   reference?: AppReference,
 ) => void | Promise<void>;
+export type AppTextHandoff = { instanceId: string; releaseId: string; source: SuggestedText };
 type Panel = {
+  handoff?: AppTextHandoff;
   id?: string;
   attach: AppReferenceTarget;
   activation: number;
@@ -23,7 +26,7 @@ type Workspace = {
   panel?: Panel;
   expanded: boolean;
   expand: (value: boolean) => void;
-  open: (attach: AppReferenceTarget, id?: string, review?: boolean) => void;
+  open: (attach: AppReferenceTarget, id?: string, review?: boolean, handoff?: AppTextHandoff) => void;
   review: (value: boolean) => void;
   select: (id: string) => void;
   close: () => void;
@@ -35,10 +38,11 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<Panel>();
   const [expanded, expand] = useState(false);
   const open = useCallback(
-    (attach: AppReferenceTarget, id?: string, review = false) => {
+    (attach: AppReferenceTarget, id?: string, review = false, handoff?: AppTextHandoff) => {
       if (id) rememberApp(id);
       setPanel((current) => ({
         id,
+        handoff,
         review,
         attach,
         activation: (current?.activation ?? 0) + 1,
@@ -50,7 +54,7 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
     rememberApp(id);
     setPanel((current) =>
       current
-        ? { ...current, id, review: false, activation: current.activation + 1 }
+        ? { ...current, id, handoff: undefined, review: false, activation: current.activation + 1 }
         : undefined,
     );
   }, []);

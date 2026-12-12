@@ -194,6 +194,9 @@ views can display those snapshots inside answers with data-changing RPCs
 disabled. Explicit reference handoffs target the chat
 that opened the panel. See [ADR 0076](docs/adr/0076-open-app-workspaces-beside-chat.md).
 
+**App Suggestion**:
+An optional installed App name beneath the latest ordinary Chat answer. Cove matches the user's instruction to enabled panel descriptions or author-supplied examples on the device. Choosing a name opens that copy. A panel that declares text input can receive the single passage or answer named by the suggestion. The App owns the resulting interaction. See [App authoring](docs/browser-app-authoring.md#suggestions-in-chat-development-host).
+
 **Mini App Action**:
 An explicitly declared, manually selected function registered by application
 code. It runs in a visible App frame. Chat displays only bounded text or selectable

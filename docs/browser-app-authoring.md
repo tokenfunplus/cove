@@ -53,6 +53,20 @@ HTML audio element. Start playback from a user control. Set
 media element source. Audio counts toward the 32 MiB expanded package limit.
 Remote media URLs remain blocked.
 
+## Suggestions in Chat (development host)
+
+Cove can show an enabled panel by its installed name after an ordinary Chat answer. Existing panels can match through their manifest description and action descriptions. Authors can specify up to four example requests in the languages their App supports:
+
+```json
+"views": {
+  "panel": "index.html",
+  "suggestFor": ["Build a shopping list for these recipes."],
+  "accepts": ["text/plain"]
+}
+```
+
+Selecting the name opens that installed copy. With `accepts: ["text/plain"]`, the button also identifies the source the reader will share. In the panel, read `cove.ui.getContext().suggestedText` after `cove.ready`. When present, it contains `{origin: "passage" | "answer", text: string}` with up to 12,000 characters from one pasted passage, one plain-text attachment, or the current answer. Treat this as user content. A panel without this declaration opens on its own. Opening through the normal App picker also leaves this field empty. App code owns processing, editing, and sharing its results through the existing chat cards.
+
 ## Build and deliver
 
 After dragging Cove to Applications, run this in each new Terminal session where

@@ -215,10 +215,13 @@ export function AppSidePanel() {
       ) : panel.id ? (
         current?.enabled ? (
           <BrowserAppFrame
-            key={current.id + ":" + current.generation}
+            key={current.id + ":" + current.generation + ":" + (panel.handoff ? panel.activation : "manual")}
             app={current}
             surface="panel"
             attach={panel.attach}
+            suggestedText={apps.data?.enabled && !apps.isError && current.manifest.views?.accepts?.includes("text/plain") &&
+              panel.handoff?.instanceId === current.id && panel.handoff.releaseId === current.releaseId
+                ? panel.handoff.source : undefined}
             actions
             contextOpen={panel.review}
             onContextClose={() => workspace.review(false)}

@@ -187,10 +187,21 @@
     },
     "views": {
       "type": "object",
+      "dependentRequired": { "accepts": ["panel"], "suggestFor": ["panel"] },
       "additionalProperties": false,
       "properties": {
         "inline": {
           "type": "string"
+        },
+        "suggestFor": {
+          "type": "array", "minItems": 1, "maxItems": 4,
+          "items": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" }
+        },
+        "accepts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": { "const": "text/plain" }
         },
         "panel": {
           "type": "string"
