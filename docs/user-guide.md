@@ -75,7 +75,7 @@ Enable **Launcher Settings > Capture Area Shortcut: ⌃⌥⇧C** to open the sam
 - In Finder, select one PDF, PNG, TXT, or Markdown file and choose **Services > Ask Cove About File**. Cove previews the file in a Quick Panel draft and applies the normal attachment limits.
 - Choose **Import from Photos…** in the menu bar and select one photo. In Quick Panel, add it to a draft for an image-capable model, extract its text, or remove its background. Local processing tools require a compatible installed model.
 - Install a transcription model in **On this Mac**. Choose **Record Voice Note…**, grant microphone access when prompted, then choose **Stop Recording and Transcribe**. Review the editable transcript in Quick Panel. Use **Model Downloads** to see progress and stop downloads directly from the menu bar.
-- From Terminal, pipe text into the bundled command with `/Applications/Cove.app/Contents/Helpers/cove draft < test.log`. Review the result before sending. The command accepts up to 60,000 UTF-8 bytes.
+- From Terminal, pipe text into the bundled command with `/Applications/Cove.app/Contents/Helpers/cove draft < test.log`. Review the result before sending. The command accepts up to 60,000 UTF-8 bytes. If Quick Panel is full, make room and run the retry command printed in Terminal before the draft expires.
 
 ### Open a Mini App from Finder or in a Mac window
 

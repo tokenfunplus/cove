@@ -80,7 +80,6 @@ fi
 require_command pnpm
 require_command file
 require_command plutil
-require_command swift
 require_command xcrun
 require_command "$cove_root/scripts/go"
 require_command hdiutil
@@ -88,6 +87,9 @@ require_command iconutil
 require_command sips
 require_command shasum
 require_command otool
+
+cove_sdk_version="$(xcrun --sdk macosx --show-sdk-version)" || fail 'Select Xcode 26 or later to package Cove'
+[ "${cove_sdk_version%%.*}" -ge 26 ] 2>/dev/null || fail 'Select Xcode 26 or later to package screenshot table recognition'
 
 case "$cove_release" in
   0|1) ;;
@@ -136,10 +138,10 @@ MACOSX_DEPLOYMENT_TARGET="$cove_minimum" \
   sed -e 's#](browser-app-starter/#](examples/starter/#g' -e 's#browser-app-examples/local-images#examples/local-images#g' -e 's#docs/examples/local-images#examples/local-images#g' \
       "$cove_root/docs/browser-app-authoring.md" > "$cove_author_kit/authoring.md"
   cd "$cove_root/apps/macos"
-  swift build -c release --product CoveLauncherApp
-  swift build -c release --product cove
+  xcrun swift build -c release --product CoveLauncherApp
+  xcrun swift build -c release --product cove
 )
-cove_swift_build="$(cd "$cove_root/apps/macos" && swift build -c release --show-bin-path)"
+cove_swift_build="$(cd "$cove_root/apps/macos" && xcrun swift build -c release --show-bin-path)"
 
 test -x "$cove_swift_build/CoveLauncherApp" || fail "Swift Launcher executable was not built"
 cove_resource_bundle="$cove_swift_build/CoveLauncher_CoveLauncherApp.bundle"

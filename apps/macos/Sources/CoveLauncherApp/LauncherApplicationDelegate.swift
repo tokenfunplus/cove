@@ -51,7 +51,11 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
             guard let desktop else { return }
             openedDesktopContent = true
             do {
-                try desktop.stageImport(DesktopImport(text: TerminalDraftHandoff.consume(url)))
+                try TerminalDraftHandoff.consume(url) { text in
+                    try desktop.stageImport(DesktopImport(text: text))
+                }
+            } catch DesktopIntakeError.queueFull {
+                miniAppNotice("Review or dismiss a pending import in Quick Panel. Then reopen the terminal draft from the path shown in Terminal.")
             } catch {
                 miniAppNotice(error.localizedDescription)
             }

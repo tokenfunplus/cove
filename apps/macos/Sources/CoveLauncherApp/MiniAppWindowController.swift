@@ -255,16 +255,16 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         panel.nameFieldStringValue = URL(fileURLWithPath: suggestedFilename).lastPathComponent
         panel.beginSheetModal(for: window) { [weak self] result in
             guard let self, result == .OK, let destination = panel.url else { completionHandler(nil); return }
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cove-app-download-" + UUID().uuidString)
             do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
-                                                        attributes: [.posixPermissions: 0o700])
+                let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                                            appropriateFor: destination.deletingLastPathComponent(), create: true)
                 let staged = directory.appendingPathComponent("download")
                 downloads[ObjectIdentifier(download)] = DownloadDestination(download: download, directory: directory,
                                                                            staged: staged, destination: destination)
                 completionHandler(staged)
             } catch {
                 completionHandler(nil)
+                NSApp.presentError(error)
             }
         }
     }

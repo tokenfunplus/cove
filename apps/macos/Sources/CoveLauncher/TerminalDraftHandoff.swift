@@ -36,7 +36,7 @@ public enum TerminalDraftHandoff {
         return root.appendingPathComponent(name)
     }
 
-    public static func consume(_ url: URL) throws -> String {
+    public static func consume(_ url: URL, accepting accept: (String) throws -> Void) throws {
         let name = url.lastPathComponent
         let root = try directoryURL()
         guard url.isFileURL, isDraftName(name),
@@ -50,12 +50,14 @@ public enum TerminalDraftHandoff {
         let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
         defer { try? handle.close() }
         var status = stat()
-        guard fstat(file, &status) == 0, privateDraft(status), status.st_size <= byteLimit,
-              unlinkat(directory, name, 0) == 0 else {
+        guard flock(file, LOCK_EX | LOCK_NB) == 0, fstat(file, &status) == 0,
+              privateDraft(status), status.st_size <= byteLimit, !expired(status) else {
             throw HandoffError.unavailable
         }
-        guard !expired(status) else { throw HandoffError.unavailable }
-        return try readInput(handle)
+        try accept(readInput(handle))
+        if unlinkat(directory, name, 0) != 0 && errno != ENOENT {
+            throw HandoffError.unavailable
+        }
     }
 
     private static func directoryURL() throws -> URL {
