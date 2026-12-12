@@ -49,6 +49,7 @@ export function AnswerActions({
   const appReferences=(sources.forMessage?.(source.messageId)??[]).flatMap(source=>source.document.app_context?[source.document.app_context]:[]);
   const tools = useContext(AnswerToolsContext);
   const speech = useLocalSpeech();
+  const askLabel = source.body.length > 8000 ? toolCopy.askExcerpt : toolCopy.askAnswer;
   const root = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<{
     text: string;
@@ -108,7 +109,6 @@ export function AnswerActions({
         {children}
         {!!appReferences.length && <Suspense fallback={<p role="status">Loading App references…</p>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
       </div>
-      {suggestion && tools && !tools.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} />}
       {(tools || speech) && (
         <div className={styles.actions}>
           <ReadAloudButton source={source}/>
@@ -116,23 +116,24 @@ export function AnswerActions({
           <Button
             size="xs"
             variant="ghost"
+            title={askLabel}
             disabled={tools.busy}
             onClick={() => tools.ask(source, source.body.slice(0, 8000))}
           >
             <MessageSquarePlus aria-hidden="true" />
-            {source.body.length > 8000
-              ? toolCopy.askExcerpt
-              : toolCopy.askAnswer}
+            <span className="answer-action-label">{askLabel}</span>
           </Button>
           <Button
             size="xs"
             variant="ghost"
+            title={toolCopy.editAnswer}
             disabled={tools.busy || source.body.length > 120000}
             onClick={() => tools.edit(source)}
           >
             <SquarePen aria-hidden="true" />
-            {toolCopy.editAnswer}
+            <span className="answer-action-label">{toolCopy.editAnswer}</span>
           </Button>
+          {suggestion && !tools.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} />}
           </>}
         </div>
       )}

@@ -1,8 +1,9 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useMemo } from "react";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
-import { Lightbulb } from "lucide-react";
+import { ArrowUpRight, Lightbulb, Send } from "lucide-react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useAppDraftScope, useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
 import { useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
@@ -29,7 +30,6 @@ export function SuggestedAppAction(props: Props) {
 function MatchingPanels({ messageId, input, open }: Props & {
   open: (app: BrowserApp, source?: AppSuggestionInput["source"]) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const inventory = useQuery({
     queryKey: ["browser-apps"],
     queryFn: browserApps.list,
@@ -49,40 +49,52 @@ function MatchingPanels({ messageId, input, open }: Props & {
   });
   const apps = result.isSuccess ? result.data.flatMap(index => groups[index]?.apps ?? []) : [];
   if (!apps.length) return null;
-  const visible = expanded ? apps : apps.slice(0, 2);
+  const choices = apps.map(app => {
+    const source = app.manifest.views?.accepts?.includes("text/plain") ? input.source : undefined;
+    const duplicate = apps.some(other => other.id !== app.id && other.name === app.name);
+    const name = duplicate ? `${app.name} · ${app.id.slice(-6)}` : app.name;
+    return {
+      app, source,
+      label: source ? `Send to ${name}` : `Open ${name}`,
+      description: source ? `Send this ${source.origin} to ${name}.` : `Open ${name} beside chat.`,
+    };
+  });
+  const bulb = <Lightbulb aria-hidden="true" strokeWidth={1.5} className="size-3.5 text-amber-800/55 dark:text-amber-300/60" />;
+  if (choices.length === 1) {
+    const [choice] = choices;
+    return (
+      <Tooltip content={choice.description}>
+        <Button type="button" variant="ghost" size="xs" data-app-suggestion="single"
+          className="min-w-0 shrink font-medium text-muted-foreground"
+          onClick={() => open(choice.app, choice.source)}>
+          {bulb}<span className="truncate">{choice.label}</span>
+        </Button>
+      </Tooltip>
+    );
+  }
   return (
-    <div role="group" aria-label="App ideas" className="mt-2 flex min-w-0 items-center gap-1.5 text-xs">
-      <Lightbulb aria-hidden="true" strokeWidth={1.5}
-        className="size-3.5 shrink-0 text-amber-800/50 dark:text-amber-300/55" />
-      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap p-0.5">
-        {visible.map((app, index) => {
-          const source = app.manifest.views?.accepts?.includes("text/plain") ? input.source : undefined;
-          const duplicate = apps.some(other => other.id !== app.id && other.name === app.name);
-          const label = duplicate ? `${app.name} · ${app.id.slice(-6)}` : app.name;
-          const description = source ? `Open ${label} with this ${source.origin}.` : `Open ${label} beside chat.`;
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" size="icon-xs" data-app-suggestion="multiple"
+          aria-label="Choose an app" title="Choose an app">
+          {bulb}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent aria-label="Choose an app" className="w-56 p-1">
+        <p className="px-2 py-1.5 text-xs font-medium text-muted-foreground">Choose an app</p>
+        {choices.map(choice => {
+          const Icon = choice.source ? Send : ArrowUpRight;
           return (
-            <div key={app.id} className="flex max-w-full shrink-0 items-center gap-1">
-              {index > 0 && <span aria-hidden="true" className="mr-0.5 text-muted-foreground/60">·</span>}
-              <Tooltip content={description}>
-                <Button
-                  type="button"
-                  variant="link"
-                  size="none"
-                  className="min-h-6 min-w-0 shrink rounded-sm px-0.5 text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:ring-2"
-                  onClick={() => open(app, source)}
-                >
-                  <span className="truncate">{label}</span>
-                </Button>
-              </Tooltip>
-            </div>
+            <Button key={choice.app.id} type="button" variant="ghost" size="sm"
+              className="h-auto min-h-8 w-full justify-start gap-2 whitespace-normal rounded-lg px-2 py-1.5 text-left font-medium"
+              title={choice.description} aria-description={choice.description}
+              onClick={() => open(choice.app, choice.source)}>
+              <Icon aria-hidden="true" className="text-muted-foreground" />
+              <span className="min-w-0 wrap-anywhere">{choice.label}</span>
+            </Button>
           );
         })}
-        {apps.length > 2 && <Button type="button" variant="link" size="none" aria-expanded={expanded}
-          aria-label={expanded ? "Show fewer apps" : `Show ${apps.length - visible.length} more apps`}
-          className="min-h-6 rounded-sm px-0.5 text-xs font-normal text-muted-foreground focus-visible:ring-2" onClick={() => setExpanded(!expanded)}>
-          {expanded ? "Show fewer" : `+${apps.length - visible.length}`}
-        </Button>}
-      </div>
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }

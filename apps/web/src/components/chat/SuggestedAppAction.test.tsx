@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
@@ -18,6 +19,8 @@ const panel = {
   id: "first", releaseId: "v1", name: "Pantry", enabled: true,
   manifest: { name: "Pantry", views: { panel: "index.html", suggestFor: examples } },
 } as BrowserApp;
+const receiver = { ...panel, id: "second", name: "Recipe notes",
+  manifest: { ...panel.manifest, views: { ...panel.manifest.views, accepts: ["text/plain"] } } };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); setAppSuggestionsPreference(true); });
 
 function renderIdeas(apps: BrowserApp[], suggestion: AppSuggestionInput = input) {
@@ -41,67 +44,68 @@ test("the conversation stays quiet without a compatible installed panel", () => 
   const { match, bind } = renderIdeas([{ ...panel, enabled: false }]);
   expect(match).not.toHaveBeenCalled();
   expect(bind).not.toHaveBeenCalled();
-  expect(screen.queryByRole("group", { name: "App ideas" })).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
-test("show named apps, keep focus and open only the clicked text receiver", async () => {
-  const receiver = { ...panel, id: "second", name: "Recipe notes",
-    manifest: { ...panel.manifest, views: { ...panel.manifest.views, accepts: ["text/plain"] } } };
-  const { bind, match } = renderIdeas([panel, receiver]);
+test("a single receiver offers to send the selected source and keeps draft focus until clicked", async () => {
+  const { bind, match } = renderIdeas([receiver]);
   const draft = screen.getByRole("textbox");
   draft.focus();
-  const ideas = within(await screen.findByRole("group", { name: "App ideas" }));
+  const send = await screen.findByRole("button", { name: "Send to Recipe notes" });
   expect(document.activeElement).toBe(draft);
   expect(match).toHaveBeenCalledWith(input.instruction, [examples], expect.any(AbortSignal));
+  act(() => send.focus());
+  expect((await screen.findByRole("tooltip")).textContent).toBe("Send this passage to Recipe notes.");
   expect(bind).not.toHaveBeenCalled();
-  const pantry = ideas.getByRole("button", { name: "Pantry" });
-  const notes = ideas.getByRole("button", { name: "Recipe notes" });
-  expect(screen.queryByRole("tooltip")).toBeNull();
-  expect(ideas.queryByText(/with this passage/i)).toBeNull();
-  act(() => pantry.focus());
-  expect((await screen.findByRole("tooltip")).textContent).toBe("Open Pantry beside chat.");
-  act(() => notes.focus());
-  expect((await screen.findByRole("tooltip")).textContent).toBe("Open Recipe notes with this passage.");
-  expect(bind).not.toHaveBeenCalled();
-  fireEvent.click(notes);
+  fireEvent.click(send);
   const opened = JSON.parse(screen.getByRole("status").textContent!);
   expect(opened.id).toBe(receiver.id);
-  expect(opened.handoff).toEqual({instanceId: receiver.id, releaseId: receiver.releaseId, source});
+  expect(opened.handoff).toEqual({ instanceId: receiver.id, releaseId: receiver.releaseId, source });
 });
 
-test("a text receiver has only its name when there is no source to share", async () => {
-  const receiver = { ...panel, manifest: { ...panel.manifest, views: { ...panel.manifest.views, accepts: ["text/plain"] } } };
+test("a single receiver opens without a handoff when there is no source", async () => {
   renderIdeas([receiver], { instruction: input.instruction });
-  const ideas = await screen.findByRole("group", { name: "App ideas" });
-  expect(ideas.textContent).toBe("Pantry");
-  fireEvent.click(within(ideas).getByRole("button", { name: "Pantry", description: "" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open Recipe notes" }));
   expect(JSON.parse(screen.getByRole("status").textContent!)).not.toHaveProperty("handoff");
 });
 
-test("plain panels receive no text and the inventory drops removed copies", async () => {
-  const { cache } = renderIdeas([panel, {...panel, id: "removed", name: "Old copy"}]);
-  await screen.findByRole("button", {name: "Old copy"});
+test("the lightbulb reveals all matches, dismisses with Escape, and only sends to the chosen copy", async () => {
+  const user = userEvent.setup();
+  const { bind } = renderIdeas([panel, receiver, ...["Shopping list", "Weekly menu"].map(name => ({ ...panel, id: name, name }))]);
+  const bulb = await screen.findByRole("button", { name: "Choose an app" });
+  expect(screen.getAllByRole("button")).toEqual([bulb]);
+  bulb.focus();
+  await user.keyboard("{Enter}");
+  const chooser = within(await screen.findByRole("dialog", { name: "Choose an app" }));
+  expect(chooser.getAllByRole("button").map(button => button.textContent)).toEqual([
+    "Open Pantry", "Send to Recipe notes", "Open Shopping list", "Open Weekly menu",
+  ]);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(bulb);
+  expect(bind).not.toHaveBeenCalled();
+  await user.click(bulb);
+  await user.click(screen.getByRole("button", { name: "Send to Recipe notes" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(JSON.parse(screen.getByRole("status").textContent!).handoff).toEqual({
+    instanceId: receiver.id, releaseId: receiver.releaseId, source,
+  });
+});
+
+test("removing a copy from an open chooser leaves a single direct action", async () => {
+  const { cache } = renderIdeas([panel, { ...panel, id: "removed", name: "Old copy" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Choose an app" }));
+  await screen.findByRole("button", { name: "Open Old copy" });
   await act(async () => { cache.setQueryData(["browser-apps"], { enabled: true, apps: [panel] }); });
-  await vi.waitFor(() => expect(screen.queryByRole("button", {name: "Old copy"})).toBeNull());
-  fireEvent.click(screen.getByRole("button", {name: "Pantry"}));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Open Old copy" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open Pantry" }));
   expect(JSON.parse(screen.getByRole("status").textContent!)).not.toHaveProperty("handoff");
-});
-
-test("the compact count reveals all remaining names and can collapse again", async () => {
-  renderIdeas(["Pantry", "Recipe notes", "Shopping list", "Weekly menu"].map(name => ({ ...panel, id: name, name })));
-  const ideas = within(await screen.findByRole("group", { name: "App ideas" }));
-  const more = ideas.getByRole("button", { name: "Show 2 more apps" });
-  expect(more.textContent).toBe("+2");
-  expect(ideas.queryByRole("button", { name: "Shopping list" })).toBeNull();
-  fireEvent.click(more);
-  expect(ideas.getByRole("button", { name: "Weekly menu" })).toBeTruthy();
-  fireEvent.click(ideas.getByRole("button", { name: "Show fewer apps" }));
-  expect(ideas.queryByRole("button", { name: "Weekly menu" })).toBeNull();
 });
 
 test("turning suggestions off skips matching", () => {
   setAppSuggestionsPreference(false);
   const { match } = renderIdeas([panel]);
   expect(match).not.toHaveBeenCalled();
-  expect(screen.queryByRole("group", { name: "App ideas" })).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
 });
