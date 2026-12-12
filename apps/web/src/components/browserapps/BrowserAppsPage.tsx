@@ -49,7 +49,7 @@ const capabilityLabels: Record<string, string> = {
   "speech.record": "Record microphone audio and transcribe it on this Mac",
   "images.extractText": "Receive text I approve from an image or PDF",
   "images.removeBackground": "Receive a transparent PNG I approve",
-  "files.save": "Offer text files for me to download",
+  "files.save": "Offer files for me to download",
   "speech.speak": "Read text aloud on this Mac",
 };
 

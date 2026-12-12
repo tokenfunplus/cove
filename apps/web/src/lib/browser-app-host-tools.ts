@@ -3,7 +3,7 @@ import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
 import { waitForBrowserAudio } from "./browser-audio";
 
 // Host-only validation and playback. App windows do not receive audio objects.
-export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "speech.setAutoplay", "speech.record", "speech.stopRecording", "speech.endCall", "images.recognize", "images.generate", "images.generatePixel", "images.clearPixelModel", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
+export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "files.savePNG", "speech.speak", "speech.read", "speech.stop", "speech.setAutoplay", "speech.record", "speech.stopRecording", "speech.endCall", "images.recognize", "images.generate", "images.generatePixel", "images.clearPixelModel", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
 export type HostToolMethod = typeof hostToolMethods[number];
 export type HostToolRequest =
   | { method: "images.recognize" | "images.generate"; prompt: string }
@@ -15,6 +15,7 @@ export type HostToolRequest =
   | { method: "web.readPage"; url: string }
   | { method: "files.open" }
   | { method: "files.save"; name: string; text: string }
+  | { method: "files.savePNG"; name: string; base64: string; width: number; height: number }
   | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app"; autoplay?: boolean }
   | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app"; autoplay?: boolean; visualize?: boolean;
       language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[] }
@@ -32,6 +33,27 @@ export function textFileName(value: unknown): string {
     throw new Error("Choose a plain filename ending in .txt, .md, .csv, .tsv or .json.");
   return value;
 }
+export function pngBytes(base64: string) {
+  return Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+}
+
+function pngExport({name, base64}: Record<string, unknown>): Extract<HostToolRequest, {method: "files.savePNG"}> {
+  if (typeof name !== "string" || bytes(name) > 180 || name.startsWith(".") ||
+    !/^[^\\/:\u0000-\u001f\u007f]+\.png$/i.test(name) ||
+    typeof base64 !== "string" || base64.length > 5_592_408)
+    throw new Error("Choose a PNG file up to 4 MiB.");
+  const data = pngBytes(base64);
+  const header = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
+  if (data.length < 33 || data.length > 4 * 1024 * 1024 ||
+    header.some((byte, index) => data[index] !== byte))
+    throw new Error("Invalid PNG file.");
+  const view = new DataView(data.buffer);
+  const width = view.getUint32(16), height = view.getUint32(20);
+  if (!width || !height || width * height > 16_000_000)
+    throw new Error("PNG dimensions exceed the export limit.");
+  return {method: "files.savePNG", name, base64, width, height};
+}
+
 function text(value: unknown, label: string, limit: number): string {
   if (typeof value !== "string" || !value.trim() || bytes(value) > limit || value.includes("\0"))
     throw new Error(`${label} is empty, invalid or too large.`);
@@ -45,7 +67,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
     "images.generate": ["prompt"], "images.recognize": ["prompt"], "images.generatePixel": ["prompt", "model"], "images.clearPixelModel": [],
     "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
     "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
-    "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls", "autoplay"],
+    "files.save": ["name", "text"], "files.savePNG": ["name", "base64"], "speech.speak": ["text", "language", "rate", "controls", "autoplay"],
     "speech.read": ["text", "rate", "controls", "role", "autoplay", "visualize", "language", "tone", "continuation"], "speech.stop": [],
     "speech.setAutoplay": ["enabled"],
     "speech.record": ["language", "mode"], "speech.stopRecording": [], "speech.endCall": [],
@@ -85,6 +107,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       if (mode !== undefined && mode !== "call" && mode !== "continue") throw new Error("Choose a supported recording mode.");
       return mode ? {method, language, mode} : {method, language};
     }
+    case "files.savePNG": return pngExport(params);
     case "files.save": {
       if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");
       return {method, name: textFileName(params.name), text: params.text};

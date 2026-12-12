@@ -11,6 +11,8 @@ import (
 // the enabled copy, current generation and grant in the Local Service.
 func hostToolCapability(method string) (string, bool) {
 	switch method {
+	case "files.savePNG":
+		return "files.save", true
 	case "ui.confirm", "ui.toast":
 		return "", true
 	case "web.readPage", "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",

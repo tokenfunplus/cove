@@ -27,3 +27,9 @@ Completed results remain in Cove's task history. The **Open in Cove** link
 uses the existing Launcher handoff to open the same installed copy for its
 full tools. An App's saved workspace survives closing a side panel or
 revoking the Chrome pairing.
+
+An explicit **Open in Branchline** selection is handed only to the compatible
+installed copy chosen in the side panel. The App acknowledges delivery after
+writing its local passage draft. The selection never invokes a model by itself.
+A granted App can offer a bounded PNG download after a separate confirmation
+in the foreground panel.

@@ -447,6 +447,7 @@ declared capability and a grant from the user.
 | `cove.ui.toast(message)` | None | `{ok:true}` |
 | `cove.files.open()` | `files.open` | `{name,text}` or `null` on cancel |
 | `cove.files.save({name,text})` | `files.save` | `{downloaded:boolean}` |
+| `cove.files.savePNG({name,base64})` | `files.save` | `{downloaded:boolean}` after a confirmation, up to 4 MiB and 16 megapixels |
 | `cove.speech.speak({text,language,rate?})` | `speech.speak` | `{started:boolean}` |
 | `cove.speech.stop()` | `speech.speak` | `{stopped:true}` |
 

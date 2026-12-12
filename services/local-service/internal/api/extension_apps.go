@@ -47,6 +47,9 @@ func (s *Server) extensionAppDocuments(mux *http.ServeMux) {
 }
 
 type extensionAppItem struct {
+	Publisher   string `json:"publisher,omitempty"`
+	App         string `json:"app,omitempty"`
+	Version     string `json:"version,omitempty"`
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
@@ -76,6 +79,7 @@ func (s *Server) extensionApps(w http.ResponseWriter, _ *http.Request, _ localse
 		var manifest appruntime.Manifest
 		if err == nil && json.Unmarshal(release.Manifest, &manifest) == nil {
 			item.Description = manifest.Description
+			item.Publisher, item.App, item.Version = manifest.Publisher, manifest.App, manifest.Version
 			if manifest.Icon != "" {
 				item.IconPath = extensionAppAssets + row.ReleaseID + "/" + appruntime.EncodeResourcePath(manifest.Icon)
 			}
@@ -128,6 +132,7 @@ func (s *Server) extensionOpenApp(w http.ResponseWriter, r *http.Request, grant 
 		"view":       token,
 		"path":       container + app.ReleaseID + "/" + appruntime.EncodeResourcePath(entry),
 		"localAI":    localAI,
+		"pngExport":  slices.Contains(row.Grants, "files.save"),
 		"modelRoles": roles,
 	})
 }

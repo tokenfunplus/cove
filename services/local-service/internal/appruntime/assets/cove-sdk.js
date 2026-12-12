@@ -2,7 +2,7 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
-  const interactive = new Set(["web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
+  const interactive = new Set(["web.readPage", "ui.confirm", "files.open", "files.save", "files.savePNG", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
   const hostTools = new Set([...interactive, "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -91,9 +91,10 @@
       openPanel: () => rpc("ui.openPanel"),
       confirm: options => rpc("ui.confirm", options),
       toast: message => rpc("ui.toast", {message}),
+      acceptBrowserSelection: id => rpc("ui.acceptBrowserSelection", {id}),
     }),
     web: Object.freeze({readPage: options => rpc("web.readPage", options)}),
-    files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
+    files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options), savePNG: options => rpc("files.savePNG", options)}),
     images: Object.freeze({
       recognize: options => rpc("images.recognize", options),
       generate: options => rpc("images.generate", options),

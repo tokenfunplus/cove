@@ -116,3 +116,15 @@ test("voice preparation waits for asynchronous device voices and releases its li
     expect(vi.getTimerCount()).toBe(0);
   } finally { vi.useRealTimers(); }
 });
+
+test("PNG export rejects mislabeled data and an oversized image header", () => {
+  expect(() => parseHostTool("files.savePNG", {name:"map.png",base64:btoa("text")})).toThrow("Invalid PNG");
+  const header = new Uint8Array(33);
+  header.set([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82]);
+  const dimensions = new DataView(header.buffer);
+  dimensions.setUint32(16,1600); dimensions.setUint32(20,800);
+  const encoded = () => btoa(String.fromCharCode(...header));
+  expect(parseHostTool("files.savePNG", {name:"map.png",base64:encoded()})).toMatchObject({width:1600,height:800});
+  dimensions.setUint32(20,20000);
+  expect(() => parseHostTool("files.savePNG", {name:"map.png",base64:encoded()})).toThrow("dimensions");
+});
