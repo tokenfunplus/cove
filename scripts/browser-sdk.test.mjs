@@ -154,3 +154,59 @@ test("local-only generation requires an advertising host and sends a document-bo
   await f.emit({type: "response", id: "request", value: "A local reply"});
   assert.equal(await pending, "A local reply");
 });
+
+test("browser selection is observable on startup and changes, and acknowledgment belongs to the document", async () => {
+  const f = await fixture();
+  const s = {format: "cove.browser-selection/1", id: "delivery", text: "First\nSecond", domain: "example.test"};
+  await assert.rejects(f.cove.ui.acceptBrowserSelection(s.id), /No browser selection/);
+  await f.emit({type: "host-context", value: {surface: "panel", methods: ["ui.acceptBrowserSelection"], browserSelection: s}});
+  await f.emit({type: "theme", value: "light"});
+  await f.cove.ready;
+  const seen = [];
+  f.cove.ui.onContextChange(context => seen.push(context.browserSelection?.id));
+  assert.equal(f.cove.ui.getContext().browserSelection.text, s.text);
+  const ack = f.cove.ui.acceptBrowserSelection(s.id);
+  const request = f.sent.at(-1);
+  assert.equal(request.documentId, f.sent[0].documentId);
+  assert.equal(request.method, "ui.acceptBrowserSelection");
+  assert.equal(request.params.id, s.id);
+  await f.emit({type: "response", id: request.id, value: {ok: true}});
+  await ack;
+  await f.emit({type: "host-context", value: {methods: [], browserSelection: undefined}});
+  await f.emit({type: "host-context", value: {width: 320}});
+  assert.deepEqual(seen, [s.id, undefined, undefined]);
+  assert.equal(f.cove.supports("ui.acceptBrowserSelection"), false);
+});
+
+test("excerpt fixture saves one row when contexts repeat or an acknowledgment is lost", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const database = new DatabaseSync(":memory:");
+  const saved = {id: "same-delivery", format: "cove.browser-selection/1", text: "A\nB", domain: "example.test"};
+  const context = {surface: "panel", browserSelection: saved};
+  let deliver, acknowledgments = 0;
+  const element = () => ({append(){}, replaceChildren(){}});
+  const cove = {
+    ready: Promise.resolve(), supports: () => true,
+    sql: {
+      migrate: steps => steps.flat().forEach(step => database.exec(step.sql)),
+      execute: (sql, args) => database.prepare(sql).run(...args),
+      query: sql => database.prepare(sql).all(),
+    },
+    ui: {
+      onContextChange(listener) { deliver = listener; listener(context); },
+      async acceptBrowserSelection(id) {
+        assert.equal(id, saved.id);
+        assert.equal(database.prepare("SELECT COUNT(*) AS n FROM excerpts").get().n, 1);
+        if (++acknowledgments === 1) throw new Error("Test acknowledgment lost");
+      },
+    },
+  };
+  try {
+    const source = await readFile(new URL("../services/local-service/internal/appruntime/testdata/excerpt/shelf.js", import.meta.url), "utf8");
+    vm.runInNewContext(source, {cove, document: {querySelector: element, createElement: element}});
+    await new Promise(resolve => setImmediate(resolve));
+    await Promise.all([deliver(context), deliver(context)]);
+    assert.equal(acknowledgments, 2);
+    assert.equal(database.prepare("SELECT body FROM excerpts").get().body, saved.text);
+  } finally { database.close(); }
+});
