@@ -103,6 +103,24 @@ func (s *Service) hasPendingAppTaskSave() bool {
 	return s.appTask.pending != nil
 }
 
+// BrowserTaskCounts projects the same pending settlement as task details, without
+// reading the task input or result. Synchronize with the worker so the library
+// does not count a temporary journal entry as a failed save.
+func (s *Service) BrowserTaskCounts(ctx context.Context) (map[string]persistence.BrowserTaskCounts, error) {
+	store, ok := s.store.(interface {
+		BrowserTaskCounts(context.Context, string, string) (map[string]persistence.BrowserTaskCounts, error)
+	})
+	if !ok {
+		return nil, errors.New("model tasks unavailable")
+	}
+	s.appTask.Lock()
+	defer s.appTask.Unlock()
+	if pending := s.appTask.pending; pending != nil {
+		return store.BrowserTaskCounts(ctx, pending.instance, pending.id)
+	}
+	return store.BrowserTaskCounts(ctx, "", "")
+}
+
 // ProjectAppTask is called only after the API checks the stored task's ordinary
 // visibility. Pending output is labelled durable only when the runtime store
 // confirms its private journal; memory-only fallback remains explicitly labelled.

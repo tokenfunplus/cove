@@ -138,7 +138,8 @@ func TestInstalledCopyExportAndRecoveryDoNotRetainConsumedBackups(t *testing.T) 
 	if _, err := os.Stat(backup); err != nil {
 		t.Fatal("upgrade recovery pair missing", err)
 	}
-	recovered, err := store.RecoverUpgrade(t.Context(), row.ID)
+	expected := BrowserDatabaseVersion{Generation: updated.Generation, ReleaseID: updated.ReleaseID}
+	recovered, err := store.RecoverUpgrade(t.Context(), row.ID, expected)
 	if err != nil || recovered.ReleaseID != row.ReleaseID {
 		t.Fatal("recovery failed", recovered, err)
 	}
@@ -150,6 +151,61 @@ func TestInstalledCopyExportAndRecoveryDoNotRetainConsumedBackups(t *testing.T) 
 		t.Fatal("cleanup changed restored data", out, err)
 	}
 }
+func TestBrowserDatabaseReplacementRejectsAStaleConfirmation(t *testing.T) {
+	for _, restoreFirst := range []bool{true, false} {
+		name := "recover-then-restore"
+		if restoreFirst {
+			name = "restore-then-recover"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			store, err := OpenBrowserApps(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+
+			original := recoveryCopy(t, store)
+			release, err := store.SaveRelease(BrowserRelease{
+				Publisher: "tests", App: "notes", Version: "2.0.0", Digest: uuid.NewString(),
+			}, map[string][]byte{"index.html": []byte("Updated notes")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			updated, err := store.Upgrade(ctx, original.ID, release.ID, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			previousRelease := BrowserDatabaseVersion{Generation: updated.Generation, ReleaseID: original.ReleaseID}
+			snapshot, err := store.Snapshot(ctx, updated.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.ImportDatabase(ctx, updated.ID, previousRelease, snapshot); !errors.Is(err, ErrAppGeneration) {
+				t.Fatalf("wrong release with matching generation was accepted: %v", err)
+			}
+			expected := BrowserDatabaseVersion{Generation: updated.Generation, ReleaseID: updated.ReleaseID}
+			restore := func() (BrowserInstance, error) { return store.ImportDatabase(ctx, updated.ID, expected, snapshot) }
+			recover := func() (BrowserInstance, error) { return store.RecoverUpgrade(ctx, updated.ID, expected) }
+			first, second := recover, restore
+			if restoreFirst {
+				first, second = restore, recover
+			}
+			winner, err := first()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := second(); !errors.Is(err, ErrAppGeneration) {
+				t.Fatalf("stale operation was accepted: %v", err)
+			}
+			current, err := store.Instance(updated.ID)
+			if err != nil || current.Generation != updated.Generation+1 || current.ReleaseID != winner.ReleaseID {
+				t.Fatalf("stale operation changed the copy: %+v, %v", current, err)
+			}
+		})
+	}
+}
+
 func TestBrowserDeletionTombstoneRetainsRetryAcrossRestart(t *testing.T) {
 	root := t.TempDir()
 	store, err := OpenBrowserApps(root)

@@ -626,5 +626,5 @@ export function useBrowserAppHostTools(
       </div>
     </Dialog>
   </>;
-  return {handle, resetDocument, playback, playbackError, autoplay, recordingContext, view};
+  return {handle, resetDocument, playback, playbackError, autoplay, recordingContext, awaitingApproval: !!dialog, view};
 }

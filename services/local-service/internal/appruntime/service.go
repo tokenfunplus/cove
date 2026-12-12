@@ -30,6 +30,8 @@ type Service struct {
 	Providers *providerconfig.Service
 	mu        sync.Mutex
 	previews  map[string]packagePreview
+	activity  libraryActivity
+	catalog   updateCatalog
 }
 type packagePreview struct {
 	owner   string
@@ -386,6 +388,9 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 		value, err := db.Migrate(ctx, in.Generation, in.Steps)
 		if err == nil {
 			err = s.Store.MarkReady(id, in.Generation)
+		}
+		if err != nil {
+			s.activity.recordFailure(id, in.Generation)
 		}
 		return value, err
 	default:

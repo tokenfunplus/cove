@@ -97,9 +97,38 @@ export interface ImportPreview {
   matches: BrowserApp[];
 }
 export type ActionResult = AppReference["result"];
+export interface LibraryStatus {
+  running: boolean;
+  approval: boolean;
+  failed: boolean;
+  pendingUpgrade: boolean;
+  background: number;
+  waiting: number;
+}
+export interface AppUpdate {
+  from: string;
+  version: string;
+  features: string[];
+  added: string[];
+  removed: string[];
+}
 const base = "/api/browser-apps";
 export const browserApps = {
   list: () => request<{ enabled: boolean; apps: BrowserApp[] }>(base),
+  status: () => request<Record<string, LibraryStatus>>(base + "/status"),
+  updates: () => request<Record<string, AppUpdate>>(base + "/updates", { method: "POST" }),
+  storage: (id: string) => request<{ database: number; backups: number; package: number }>(
+    base + "/instances/" + id + "/storage",
+  ),
+  activity: (id: string, generation: number, frame: string, state: "ready" | "approval" | "failed" | "closed") =>
+    request(base + "/instances/" + id + "/activity", {
+      method: "POST", keepalive: state === "closed", body: JSON.stringify({ generation, frame, state }),
+    }),
+  async restore(app: BrowserApp, file: File) {
+    const version = new URLSearchParams({ generation: String(app.generation), releaseId: app.releaseId });
+    await request(base + "/instances/" + app.id + "/database?" + version, { method: "POST", body: file });
+    announceMiniAppInventoryChange();
+  },
   async openTab(app: BrowserApp) {
     // Open synchronously for popup blockers; the new tab receives its own
     // one-time Launcher handoff, never a copy of this tab's session token.
@@ -156,11 +185,13 @@ export const browserApps = {
     announceMiniAppInventoryChange();
     return result;
   },
-  recover: (app: BrowserApp) =>
-    request(base + "/instances/" + app.id, {
+  async recover(app: BrowserApp) {
+    await request(base + "/instances/" + app.id, {
       method: "POST",
-      body: JSON.stringify({ operation: "recover" }),
-    }),
+      body: JSON.stringify({ operation: "recover", generation: app.generation, releaseId: app.releaseId }),
+    });
+    announceMiniAppInventoryChange();
+  },
   remove: (app: BrowserApp) =>
     request(base + "/instances/" + app.id, { method: "DELETE" }),
   rpc: <T>(
