@@ -81,10 +81,11 @@ export function BrowserAppFrame({
   const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
   useEffect(() => cancelApproval, [app.revision, cancelApproval]);
   const [reload, setReload] = useState(0);
+  const hostDocument = useRef<string | undefined>(undefined);
   const send = useCallback(
     (data: Record<string, unknown>) =>
       frame.current?.contentWindow?.postMessage(
-        { namespace: "cove-spike", ...data },
+        { namespace: "cove-spike", ...data, ...(data.type === "host-context" && {documentId: hostDocument.current}) },
         window.location.origin,
       ),
     [],
@@ -166,7 +167,6 @@ export function BrowserAppFrame({
   useEffect(() => {
     const epoch = ++lifetime.current;
     let active = true;
-    let hostDocument: string | undefined;
     let loadedDocument: string | undefined;
     let hasLoadedDocument = false;
     let hostDocumentEpoch = 0;
@@ -174,7 +174,7 @@ export function BrowserAppFrame({
       hostDocumentEpoch++;
       actionRequests.closeDocument();
       cancelApproval();
-      hostDocument = next;
+      hostDocument.current = next;
       currentHostTools.current.resetDocument();
     }
     const inflight = new Set<string>();
@@ -257,9 +257,9 @@ export function BrowserAppFrame({
         return;
       if (data.type === "sdk-ready") {
         if (typeof data.documentId === "string") {
-          if (hostDocument !== undefined && hostDocument !== data.documentId)
+          if (hostDocument.current !== undefined && hostDocument.current !== data.documentId)
             replaceHostDocument(data.documentId);
-          else hostDocument = data.documentId;
+          else hostDocument.current = data.documentId;
         }
         clearTimeout(startupTimer);
         setStartup("ready");
@@ -267,7 +267,7 @@ export function BrowserAppFrame({
         return;
       }
       if (data.type === "sdk-pagehide") {
-        if (hostDocument !== undefined && data.documentId === hostDocument)
+        if (hostDocument.current !== undefined && data.documentId === hostDocument.current)
           replaceHostDocument();
         return;
       }
@@ -279,10 +279,10 @@ export function BrowserAppFrame({
       if (data.type === "loaded") {
         // A new SDK can announce its document before the native load event.
         // The load event also covers replacement pages that do not load the SDK.
-        if (hasLoadedDocument && loadedDocument === hostDocument)
+        if (hasLoadedDocument && loadedDocument === hostDocument.current)
           replaceHostDocument();
         hasLoadedDocument = true;
-        loadedDocument = hostDocument;
+        loadedDocument = hostDocument.current;
         theme();
         return;
       }
@@ -329,7 +329,7 @@ export function BrowserAppFrame({
       const localGeneration = data.method === "ai.generateLocal";
       const tiedToDocument = isHostTool || data.method === "ai.generate" || localGeneration;
       if ((localGeneration || (tiedToDocument && data.documentId !== undefined)) &&
-          (typeof data.documentId !== "string" || data.documentId !== hostDocument))
+          (typeof data.documentId !== "string" || data.documentId !== hostDocument.current))
         return;
       const requestDocumentEpoch = hostDocumentEpoch;
       if (inflight.size >= 32) {
@@ -469,6 +469,7 @@ ${String(params.prompt)}`,
     window.addEventListener("message", receive);
     return () => {
       active = false;
+      hostDocument.current = undefined;
       cancelApproval();
       clearTimeout(startupTimer);
       if (lifetime.current === epoch) lifetime.current++;

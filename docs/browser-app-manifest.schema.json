@@ -62,6 +62,16 @@
         ]
       }
     },
+    "accepts": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "additionalProperties": false,
+        "properties": { "type": { "enum": ["cove.browser-selection/1"] } }
+      }
+    },
     "actions": {
       "type": "array",
       "maxItems": 24,

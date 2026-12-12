@@ -1,0 +1,51 @@
+package appruntime
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestBrowserSelectionDeclaration(t *testing.T) {
+	pkg, err := LoadDirectory("testdata/excerpt")
+	if err != nil || !reflect.DeepEqual(pkg.Manifest.Accepts, InputDeclarations{{BrowserSelection}}) {
+		t.Fatalf("fixture: %v", err)
+	}
+	manifest := pkg.Files["manifest.json"]
+	pkg.Files["manifest.json"] = bytes.Replace(manifest, []byte(`"accepts"`), []byte(`"Accepts"`), 1)
+	if _, err := validatePackage(pkg); err == nil || !strings.Contains(err.Error(), "use accepts") {
+		t.Fatalf("misspelled declaration: %v", err)
+	}
+	for _, tt := range []struct{ value, diagnostic string }{
+		{"null", "accepts must be an array"},
+		{"[]", ""},
+		{`["cove.browser-selection/1"]`, "accepts[0]"},
+		{`[{"type":"cove.browser-selection/2"}]`, "accepts[0].type"},
+		{`[{"type":"cove.browser-selecton/1"}]`, "cove.browser-selecton/1"},
+		{`[{"type":"cove.browser-selection/1","action":"save"}]`, "accepts[0].action"},
+		{`[{"type":"cove.browser-selection/1"},{"type":"cove.browser-selection/1"}]`, "accepts[1].type"},
+	} {
+		var d InputDeclarations
+		err := json.Unmarshal([]byte(tt.value), &d)
+		if tt.diagnostic == "" && err != nil || tt.diagnostic != "" && (err == nil || !strings.Contains(err.Error(), tt.diagnostic)) {
+			t.Errorf("%s: %v", tt.value, err)
+		}
+	}
+	raw, err := os.ReadFile("../../../../docs/browser-app-manifest.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Items struct {
+				Properties map[string]struct{ Enum []string }
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil || !reflect.DeepEqual(schema.Properties["accepts"].Items.Properties["type"].Enum, SupportedInputTypes()) {
+		t.Fatalf("author schema disagrees with host: %v", err)
+	}
+}

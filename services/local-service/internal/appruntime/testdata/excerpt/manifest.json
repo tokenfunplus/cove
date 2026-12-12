@@ -1,0 +1,12 @@
+{
+  "format": "cove.browser-app/1",
+  "min_host_version": "0.1.0-beta.23",
+  "publisher": "example",
+  "app": "excerpts",
+  "name": "Excerpt Shelf",
+  "version": "1.0.0",
+  "description": "Save selected passages with their source.",
+  "entry": "index.html",
+  "capabilities": [],
+  "accepts": [{"type": "cove.browser-selection/1"}]
+}
