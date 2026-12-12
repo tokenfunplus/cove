@@ -73,7 +73,7 @@ func TestGroundedMapFlow(t *testing.T) {
 	if !retried.MindMapError || retried.MindMap != nil || retried.MindMapFallback == nil || retried.MindMapFallback.Branches[0].Stops[1].Quote != "Stack six folding chairs." {
 		t.Fatal("invalid reference did not yield a frozen source outline")
 	}
-	send("Print a sample code block.", "ordinary", nil)
+	send("Create a short tutorial on what a mind map is.", "ordinary", nil)
 	// Several admissible earlier messages: ask the reader for an explicit source.
 	send("Make a mind map of the notes above.", "ambiguous", nil)
 	if len(up.messagesFor("model-a")) != 4 {
@@ -97,15 +97,36 @@ func TestGroundedMapFlow(t *testing.T) {
 }
 
 func TestGroundedMapEnglishAndChineseIntent(t *testing.T) {
-	for _, body := range []string{"Make a mind map of the following passage:\n\nPlan A.", "Plan A.\n\nMap these notes.", "\u628a\u4e0b\u9762\u7684\u7b14\u8bb0\u6574\u7406\u6210\u601d\u7ef4\u5bfc\u56fe\uff1aPlan A."} {
+	for _, body := range []string{
+		"Make a mind map of the following passage:\n\nPlan A.",
+		"Could you create a detailed four-level mind map: Plan A.",
+		"Turn these notes into a source-linked mind map: Plan A.",
+		"Mind map: Plan A.",
+		"Plan A.\n\nMap these notes.",
+		"\u628a\u4e0b\u9762\u7684\u7b14\u8bb0\u6574\u7406\u6210\u601d\u7ef4\u5bfc\u56fe\uff1aPlan A.",
+		"\u80fd\u4e0d\u80fd\u628a\u4e0b\u9762\u7684\u8bb0\u5f55\u6574\u7406\u6210\u56db\u5c42\u601d\u7ef4\u5bfc\u56fe\uff1aPlan A.",
+		"\u8bf7\u751f\u6210\u4e00\u5f20\u56db\u5c42\u601d\u7ef4\u5bfc\u56fe\uff1aPlan A.",
+	} {
 		r, ok := requestedMap(body)
 		if !ok || r.passage != "Plan A." {
-			t.Fatalf("unexpected extraction: %q", r.passage)
+			t.Errorf("map request %q returned unexpected passage %q", body, r.passage)
 		}
 	}
-	for _, body := range []string{"What is a mind map?", "Rewrite a story about a mind map.", "Do not make a mind map.", "\u4e0d\u8981\u751f\u6210\u5bfc\u56fe"} {
+	for _, body := range []string{
+		"What is a mind map?",
+		"Mind map vs outline",
+		"Create a short tutorial on what a mind map is.",
+		"Write a mind map tutorial.",
+		"Create a mind map tutorial.",
+		"Draw a diagram explaining how a mind map works.",
+		"Rewrite a story about a mind map.",
+		"Do not make a mind map.",
+		"\u6211\u60f3\u4e86\u89e3\u601d\u7ef4\u5bfc\u56fe\u548c\u6d41\u7a0b\u56fe\u7684\u533a\u522b",
+		"\u751f\u6210\u601d\u7ef4\u5bfc\u56fe\u6559\u7a0b",
+		"\u4e0d\u8981\u751f\u6210\u5bfc\u56fe",
+	} {
 		if _, ok := requestedMap(body); ok {
-			t.Fatal("unsolicited map")
+			t.Errorf("ordinary prompt entered map generation: %q", body)
 		}
 	}
 }
