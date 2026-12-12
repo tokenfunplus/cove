@@ -12,6 +12,7 @@ const fields = {
   "web.readPage": [],
   "files.open": [],
   "files.save": [],
+  "files.savePNG": [],
   "speech.speak": [],
   "speech.read": [],
   "speech.setAutoplay": [],
