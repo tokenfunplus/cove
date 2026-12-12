@@ -28,7 +28,22 @@ func SuggestApps(instruction string, panels [][]string) []AppMatch {
 			}
 		}
 	}
-	for index, distance := range panelDistances(text, panels) {
+	if rejectsAppUse.MatchString(text) {
+		return matches
+	}
+	if end := excludedAppOutput.FindStringIndex(text); end != nil {
+		text = strings.TrimSpace(text[:end[0]])
+	}
+	if text == "" || quietAppRequest.MatchString(text) {
+		return matches
+	}
+	native := panelDistances(text, panels)
+	terms := requestedAppTerms(text)
+	for index, examples := range panels {
+		distance := appOutputDistance(terms, examples)
+		if index < len(native) && native[index] >= 0 && (distance < 0 || native[index] < distance) {
+			distance = native[index]
+		}
 		if distance >= 0 {
 			matches = append(matches, AppMatch{Panel: index, Distance: distance})
 		}

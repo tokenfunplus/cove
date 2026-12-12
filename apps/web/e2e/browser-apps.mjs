@@ -39,7 +39,10 @@ export async function runBrowserAppsAcceptance({
         contextAction: "notes.list",
         fields: [{ name: "text", description: "The user note text" }],
       },
-      views: { inline: "inline.html" },
+      views: {
+        panel: "index.html", inline: "inline.html",
+        suggestFor: ["Create a timeline from meeting notes."], accepts: ["text/plain"],
+      },
       actions: [
         {
           name: "notes.list",
@@ -864,6 +867,24 @@ export async function runBrowserAppsAcceptance({
     }
     await snapshot("public-apps-saved-answer-views");
   }
+  // Suggestions belong to an ordinary single-answer turn.
+  const settings = await api("/api/settings");
+  await api("/api/settings", "PATCH", { ...settings, active_model_set: settings.active_model_set.slice(0, 1) });
+  const suggestionChat = await api("/api/conversations", "POST", { title: "Timeline suggestion" });
+  await cdp("Page.navigate", { url: origin + "/#conversation=" + suggestionChat.id });
+  await loadPage("Page.reload");
+  await until("!!document.querySelector('#generation-input')");
+  const passage = "May 1: select a venue. May 3: publish the schedule.";
+  await fillInput("#generation-input", "\u8bf7\u628a\u8fd9\u6bb5\u4f1a\u8bae\u7b14\u8bb0\u6574\u7406\u6210\u65f6\u95f4\u7ebf\u3002\n\n" + passage);
+  await click('button[aria-label="Send message"]');
+  const suggestion = '[data-app-suggestion="single"]';
+  await until(`document.querySelector('${suggestion}')?.textContent === "Send to Browser Notes"`);
+  assert.equal(await evaluate("!!document.querySelector('.app-side-panel')"), false);
+  await click(suggestion);
+  await waitApp("cove.ui.getContext().suggestedText?.origin === 'passage'");
+  assert.equal(await app("cove.ui.getContext().suggestedText.text"), passage);
+  await click('[aria-label="Close app panel"]');
+
   const broken = await install("1.0.0", "", true);
   await loadPage("Page.navigate", { url: origin + "/apps/" + broken.id });
   await until("[...document.querySelectorAll('[role=alert]')].some(node=>node.textContent.includes('An App resource could not load.'))");

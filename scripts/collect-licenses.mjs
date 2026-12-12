@@ -32,6 +32,7 @@ for (const pkg of packages.sort((a, b) => a.name.localeCompare(b.name))) {
 }
 
 if (process.argv.includes("--include-go")) {
+  sections.push(await readFile(path.join(root, "services/local-service/internal/chat/terms/NOTICE.txt"), "utf8"));
   const go = path.join(root, "scripts/go");
   const modules = command(go, ["list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}{{end}}", "./cmd/cove-local-service"], path.join(root, "services/local-service"));
   for (const line of [...new Set(modules.split("\n").filter(Boolean))].sort()) {

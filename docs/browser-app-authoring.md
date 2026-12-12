@@ -55,7 +55,7 @@ Remote media URLs remain blocked.
 
 ## Suggestions in Chat (development host)
 
-Cove can show an enabled panel by its installed name after an ordinary Chat answer. Existing panels can match through their manifest description and action descriptions. Authors can specify up to four example requests in the languages their App supports:
+Cove can show an enabled panel by its installed name after an ordinary Chat answer. Existing panels can match through their manifest description and action descriptions. Local matching uses the requested output and a bundled Chinese-English term index as well as sentence similarity. A request to open an installed copy by name offers to open its panel without transferring text. Authors can specify up to four example requests in the languages their App supports:
 
 ```json
 "views": {

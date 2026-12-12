@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip } from "@/components/ui/tooltip";
 import { useAppDraftScope, useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
 import { useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
-import { suggestedPanels, type AppSuggestionInput } from "@/lib/chat/app-suggestions";
+import { requestedAppName, suggestedPanels, type AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 
 interface Props {
@@ -39,24 +39,27 @@ function MatchingPanels({ messageId, input, open }: Props & {
   const groups = useMemo(() => suggestedPanels(
     inventory.isSuccess && inventory.data.enabled ? inventory.data.apps : [],
   ), [inventory.data, inventory.isSuccess]);
+  const name = requestedAppName(input.instruction);
   const panels = groups.map(group => group.examples);
   const result = useQuery({
     queryKey: ["chat-app-suggestions", messageId, panels],
     queryFn: ({ signal }) => browserApps.suggestPanels(input.instruction, panels, signal),
-    enabled: panels.length > 0,
+    enabled: !name && panels.length > 0,
     retry: false,
     staleTime: Infinity,
   });
-  const apps = result.isSuccess ? result.data.flatMap(index => groups[index]?.apps ?? []) : [];
+  const apps = name
+    ? groups.flatMap(group => group.apps.filter(app => app.name.trim().toLowerCase() === name))
+    : result.isSuccess ? result.data.flatMap(index => groups[index]?.apps ?? []) : [];
   if (!apps.length) return null;
   const choices = apps.map(app => {
-    const source = app.manifest.views?.accepts?.includes("text/plain") ? input.source : undefined;
+    const source = !name && app.manifest.views?.accepts?.includes("text/plain") ? input.source : undefined;
     const duplicate = apps.some(other => other.id !== app.id && other.name === app.name);
-    const name = duplicate ? `${app.name} · ${app.id.slice(-6)}` : app.name;
+    const displayName = duplicate ? `${app.name} · ${app.id.slice(-6)}` : app.name;
     return {
       app, source,
-      label: source ? `Send to ${name}` : `Open ${name}`,
-      description: source ? `Send this ${source.origin} to ${name}.` : `Open ${name} beside chat.`,
+      label: source ? `Send to ${displayName}` : `Open ${displayName}`,
+      description: source ? `Send this ${source.origin} to ${displayName}.` : `Open ${displayName} beside chat.`,
     };
   });
   const bulb = <Lightbulb aria-hidden="true" strokeWidth={1.5} className="size-3.5 text-amber-800/55 dark:text-amber-300/60" />;

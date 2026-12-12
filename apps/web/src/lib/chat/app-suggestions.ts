@@ -19,7 +19,13 @@ export interface AppSuggestionInput {
 // Identify which end of a pasted passage contains the user's instruction.
 // Capability selection itself uses the on-device sentence model.
 const instructionLine =
-  /[?\uff1f][\s"']*$|^(?:please\b|turn\b|create\b|draw\b|can\b|could\b|what\b|when\b|how\b|who\b|which\b|explain\b|help\b|compare\b|organize\b|group\b|summarize\b|make\b|build\b|\u8bf7|\u5e2e\u6211|\u68b3\u7406|\u5206\u6790|\u6bd4\u8f83)/iu;
+  /[?\uff1f][\s"']*$|^(?:please\b|open\b|launch\b|i (?:need|want|could use)\b|turn\b|create\b|draw\b|can\b|could\b|what\b|when\b|how\b|who\b|which\b|explain\b|help\b|compare\b|organize\b|group\b|summarize\b|make\b|build\b|\u8bf7|\u5e2e\u6211|\u68b3\u7406|\u5206\u6790|\u6bd4\u8f83|\u628a|\u5c07|\u5c06|\u80fd\u5e2e|\u80fd\u5426|\u53ef\u4ee5|\u6211\u60f3|\u6253\u5f00|\u6253\u958b|\u8acb|\u5e6b\u6211)/iu;
+
+// A named launch uses the installed copy's display name and opens only its panel.
+export function requestedAppName(instruction: string) {
+  return /^(?:(?:please\s+)?(?:open|launch)\s+|(?:\u8bf7|\u8acb)?(?:\u6253\u5f00|\u6253\u958b|\u542f\u52a8|\u555f\u52d5)\s*)(.+?)[.!?\u3002\uff01\uff1f]?$/iu
+    .exec(instruction.trim())?.[1]?.trim().toLowerCase();
+}
 
 export function appSuggestionInput(
   userBody: string,

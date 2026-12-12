@@ -34,3 +34,5 @@ The Mac package includes the MIT-licensed stable-diffusion.cpp library and ggml 
 SD-Turbo is powered by Stability AI. Downloads are optional and link to their model terms in Discover. The pinned model sources, quantizations, projector files, and publisher licenses are listed in the [model catalog](docs/local-model-catalog.md).
 
 The pixel worker uses Candle, ONNX Runtime and Hugging Face Tokenizers. Its packaging step collects the locked Rust dependency notices. UbaNova-32 is by Muhammad Fahril Irkham. The model publishers' terms and data provenance are linked in the [local model catalog](docs/local-model-catalog.md).
+
+The offline Chinese-English term index for installed App suggestions is adapted from CC-CEDICT under CC BY-SA 4.0. The macOS package includes its attribution and license link. [Index provenance and generation instructions](services/local-service/internal/chat/terms/NOTICE.txt)

@@ -109,3 +109,18 @@ test("turning suggestions off skips matching", () => {
   expect(match).not.toHaveBeenCalled();
   expect(screen.queryByRole("button")).toBeNull();
 });
+
+test("naming an installed copy offers only to open it, even when it accepts text", async () => {
+  const { match, bind } = renderIdeas([panel, receiver], { ...input, instruction: "Open Recipe notes." });
+  const button = await screen.findByRole("button", { name: "Open Recipe notes" });
+  expect(match).not.toHaveBeenCalled();
+  expect(bind).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(JSON.parse(screen.getByRole("status").textContent!)).not.toHaveProperty("handoff");
+});
+
+test("a named but uninstalled copy never offers an unrelated replacement", () => {
+  const { match } = renderIdeas([panel], { ...input, instruction: "Please launch Missing app." });
+  expect(match).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button")).toBeNull();
+});
