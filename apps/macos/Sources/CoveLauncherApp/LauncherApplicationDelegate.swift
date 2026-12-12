@@ -6,8 +6,31 @@ import CoveLauncher
 final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
     var launcher: LauncherStateMachine?
     weak var service: BundledServiceManager?
+    private var openedDesktopContent = false
+    private lazy var miniAppWindows = MiniAppWindows(
+        launch: { [weak self] id, view in self?.launcher?.miniAppWindowLaunchURL(id, view: view) },
+        stageReference: { [weak self] text in
+            guard let desktop = self?.desktop else { throw DesktopIntakeError.unavailable }
+            try desktop.stageImport(DesktopImport(text: text))
+        }
+    )
+
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first, let link = MiniAppLink(url) else { return }
+        guard let url = urls.first else { return }
+        if url.isFileURL {
+            guard urls.count == 1 else {
+                miniAppNotice("Open one Cove file at a time.")
+                return
+            }
+            openDesktopFile(url)
+            return
+        }
+        guard let link = MiniAppLink(url) else { return }
+        if case let .window(id, view) = link {
+            openedDesktopContent = true
+            miniAppWindows.open(id, view: view)
+            return
+        }
         if case let .pick(id) = link {
             guard let service else { return }
             Task { await pickMiniAppText(id, service: service) }
@@ -15,6 +38,29 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
             if launcher?.openMiniApp(link) != true {
                 miniAppNotice("Cove could not open this app. Reopen Cove and try the link again.")
             }
+        }
+    }
+
+    private func openDesktopFile(_ url: URL) {
+        switch url.pathExtension.lowercased() {
+        case "coveapp":
+            guard let launcher, let service else { return }
+            openedDesktopContent = true
+            Task { await reviewMiniAppPackage(url, launcher: launcher, service: service) }
+        case "covedraft":
+            guard let desktop else { return }
+            openedDesktopContent = true
+            do {
+                try TerminalDraftHandoff.consume(url) { text in
+                    try desktop.stageImport(DesktopImport(text: text))
+                }
+            } catch DesktopIntakeError.queueFull {
+                miniAppNotice("Review or dismiss a pending import in Quick Panel. Then reopen the terminal draft from the path shown in Terminal.")
+            } catch {
+                miniAppNotice(error.localizedDescription)
+            }
+        default:
+            break
         }
     }
 
@@ -27,8 +73,21 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
         NSApp.servicesProvider = self
         launcher?.startAtLaunch(
             isLoginItem: launchReason == keyAELaunchedAsLogInItem,
-            opensChat: isDefaultLaunch && launchReason != keyAELaunchedAsServiceItem
+            opensChat: isDefaultLaunch && launchReason != keyAELaunchedAsServiceItem && !openedDesktopContent
         )
+    }
+
+    @objc(askCoveAboutFile:userData:error:)
+    func askCoveAboutFile(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        do {
+            guard let desktop else { throw DesktopIntakeError.unavailable }
+            let files = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+            guard let files, files.count == 1 else { throw DesktopIntakeError.unsupportedFile }
+            let file = try DesktopDraftFile(url: files[0])
+            try desktop.stageImport(DesktopImport(text: "", file: file))
+        } catch let failure {
+            error?.pointee = failure.localizedDescription as NSString
+        }
     }
 
     @objc(askCove:userData:error:)
@@ -53,6 +112,7 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        desktop?.cancelVoiceNote()
         launcher?.stop()
     }
 

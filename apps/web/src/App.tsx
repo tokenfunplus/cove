@@ -17,6 +17,7 @@ import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { WorkspaceActiveContext } from "@/lib/workspace-active";
 
 const MiniAppsPage = lazy(() => import("@/pages/MiniAppsPage"));
+const NativeMiniAppPage = lazy(() => import("@/pages/NativeMiniAppPage"));
 const address = () => window.location.pathname + window.location.search;
 const isApps = (path: string) => /^\/apps(?:\/|$)/.test(path.split("?")[0]!);
 const isQuickPanel = (path: string) =>
@@ -67,6 +68,9 @@ export function App() {
   }, []);
 
   if (isQuickPanel(location)) return <QuickPanelPage />;
+  if (apps && new URLSearchParams(location.split("?")[1]).get("surface") === "app-window") {
+    return <Suspense fallback={<p role="status">Opening Mini App…</p>}><NativeMiniAppPage /></Suspense>;
+  }
   return (
     <>
       <WorkspaceActiveContext value={!apps}>

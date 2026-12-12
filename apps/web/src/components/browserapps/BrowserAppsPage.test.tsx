@@ -50,6 +50,44 @@ const escapedApp: BrowserApp = {
   },
 };
 
+test("A native package handoff opens the existing installation review", async () => {
+  const id = "a".repeat(48);
+  window.history.replaceState(null, "", "/apps?review=" + id);
+  vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps: [] });
+  const review = vi.spyOn(browserApps, "importReview").mockResolvedValue({ id, manifest: escapedApp.manifest, matches: [] });
+  const install = vi.spyOn(browserApps, "install");
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+      <BrowserAppsPage attach={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("dialog", { name: "Install app" });
+  expect(review).toHaveBeenCalledWith(id, expect.any(AbortSignal));
+  expect(install).not.toHaveBeenCalled();
+  expect(window.location.search).toBe("");
+});
+
+test("Leaving a pending package review releases the installed app settings", async () => {
+  const id = "b".repeat(48);
+  window.history.replaceState(null, "", "/apps?review=" + id);
+  vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps: [escapedApp] });
+  const incoming = { id, manifest: escapedApp.manifest, matches: [] };
+  let finishReview!: (value: typeof incoming) => void;
+  const review = vi.spyOn(browserApps, "importReview").mockImplementation(() => new Promise(resolve => { finishReview = resolve; }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+      <BrowserAppsPage attach={vi.fn()} />
+    </QueryClientProvider>,
+  );
+
+  fireEvent.click(await screen.findByRole("link", { name: escapedApp.name }));
+  fireEvent.click(screen.getByRole("button", { name: "App settings" }));
+  expect(review.mock.calls[0][1]?.aborted).toBe(true);
+  expect(screen.getByRole("button", { name: "Save settings" })).toHaveProperty("disabled", false);
+  await act(async () => finishReview(incoming));
+  expect(screen.queryByRole("dialog", { name: "Install app" })).toBeNull();
+});
+
 test("The library searches publishers within the pinned view and recovers from empty results", async () => {
   const other = { ...escapedApp, id: "22222222-2222-4222-8222-222222222222", name: "Ledger" };
   vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps: [escapedApp, other] });

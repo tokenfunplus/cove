@@ -8,9 +8,11 @@ let package = Package(
     products: [
         .library(name: "CoveLauncher", targets: ["CoveLauncher"]),
         .executable(name: "CoveLauncherApp", targets: ["CoveLauncherApp"]),
+        .executable(name: "cove", targets: ["CoveCommand"]),
     ],
     targets: [
         .target(name: "CoveLauncher"),
+        .executableTarget(name: "CoveCommand", dependencies: ["CoveLauncher"]),
         .executableTarget(
             name: "CoveLauncherApp",
             dependencies: ["CoveLauncher"],

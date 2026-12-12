@@ -4,6 +4,8 @@
 
 For the full application, use an Apple Silicon Mac with macOS 13+, Swift 5.10+ from Xcode (the XCTest suite requires a full Xcode installation), Go 1.26+, Node.js 24.22.1+, pnpm 10.11, Rust 1.96 with Cargo (for the pixel worker), and `make`. Install JavaScript dependencies with `pnpm install --frozen-lockfile`.
 
+Select Xcode 26 or later for `make dmg` to include screenshot table recognition. The packaged Launcher runs on macOS 13 or later and enables table recognition on macOS 26 or later.
+
 Web, contract, and Go tests also run on Linux. The Launcher, Keychain adapter, and DMG require macOS. Unsupported platforms must explicitly use the test file store to exercise provider credentials.
 
 Optional native model inference requires macOS 13.3 or later on Apple Silicon. `make build-service` also prepares the pinned llama.cpp helper. See [local inference acceptance](local-inference.md) for the opt-in real-download, retrieval, Chinese chat, streaming, memory, and stop checks.

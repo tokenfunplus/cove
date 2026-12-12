@@ -7,6 +7,10 @@ export const quickPanelMenuSelector = '[role="menu"][data-state="open"]';
 type QuickPanelMessage =
   | { action: "ready" | "escape" | "reauthorize" | "open-provider-settings" }
   | { action: "import-consumed" | "import-rejected"; id: string }
+  | { action: "analyze-screenshot"; id: string; operation: "table" | "locate"; imagePNG: string; label?: string }
+  | { action: "cancel-screenshot-analysis"; id: string }
+  | { action: "save-screenshot-csv"; id: string; csv: string }
+  | { action: "save-photo-result"; png: string }
   | { action: "resize"; height: number }
   | { action: "open-chat"; conversationId?: string };
 

@@ -6,6 +6,11 @@ export function appPath(id: string) {
   return "/apps/" + id;
 }
 
+export function miniAppWindowLink(id: string) {
+  if (!isConversationId(id)) throw new Error("Invalid app copy address");
+  return "cove://window/" + id + "/main";
+}
+
 export function readAppRoute(path: string): { id?: string; invalid?: boolean } {
   if (path === "/apps" || path === "/apps/") return {};
   const match = /^\/apps\/([^/]+)(?:\/main)?\/?$/.exec(path);

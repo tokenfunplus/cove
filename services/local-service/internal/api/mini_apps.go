@@ -29,6 +29,9 @@ func appDestination(r *http.Request) string {
 		if q.Get("view") != "" {
 			path += "/" + q.Get("view")
 		}
+		if q.Get("surface") == "app-window" && q.Get("view") == "main" {
+			return path + "?surface=app-window"
+		}
 		if selection, err := uuid.Parse(q.Get("selection")); err == nil {
 			path += "?selection=" + selection.String()
 		}

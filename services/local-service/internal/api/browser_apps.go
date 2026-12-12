@@ -30,6 +30,9 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 	}
 	mux.Handle("GET /api/browser-apps", middleware(http.HandlerFunc(s.browserApps)))
 	mux.Handle("POST /api/browser-apps/import", middleware(http.HandlerFunc(s.browserImport)))
+	mux.Handle("GET /api/browser-apps/import/{review}", middleware(http.HandlerFunc(s.browserImportReview)))
+	control := localsecurity.RequireControlToken(s.controlToken, s.writeSecurityError)
+	mux.Handle("POST /internal/control/browser-app-import", control(http.HandlerFunc(s.stageBrowserImport)))
 	mux.Handle("POST /api/browser-apps/install", middleware(http.HandlerFunc(s.browserInstall)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/context", middleware(http.HandlerFunc(s.browserContext)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/web/read", middleware(http.HandlerFunc(s.browserReadWebpage)))

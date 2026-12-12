@@ -1,14 +1,23 @@
 import AppKit
+import Carbon
 import Combine
 import CoveLauncher
 import ServiceManagement
+
+enum VoiceNoteState {
+    case idle, starting, recording, transcribing, readyToRetry
+}
 
 @MainActor
 final class LauncherDesktopActions: ObservableObject {
     @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published private(set) var shortcutEnabled = false
+    @Published private(set) var screenCaptureShortcutEnabled = false
     @Published private(set) var checkingForUpdates = false
     @Published private(set) var capturingScreen = false
+    @Published private(set) var downloads: [LauncherDownload] = []
+    @Published private(set) var cancellingDownloads: Set<String> = []
+    @Published private(set) var voiceNoteState: VoiceNoteState = .idle
     @Published private var updateAvailability = UpdateAvailability()
     @Published private(set) var providerSetupRequired: Bool?
 
@@ -17,11 +26,20 @@ final class LauncherDesktopActions: ObservableObject {
     private let browser: BrowserOpening
     private let resources: Bundle
     private let updates: UpdateChecker
-    private let serviceStatus: any ServiceStatusReading
+    private let service: BundledServiceManager
     private var checkingServiceStatus = false
+    private var checkingModelTasks = false
     private var shortcut: GlobalChatShortcut?
+    private var screenCaptureShortcut: GlobalChatShortcut?
     private var serviceObservation: AnyCancellable?
     private var panelReadiness: ServiceReadiness?
+    private var voiceNoteWork: Task<Void, Never>?
+    private var voiceNoteModel: LauncherTranscriptionModel?
+    private var voiceNoteAudio: Data?
+    private var voiceNoteTranscript: String?
+    private lazy var voiceNoteRecorder = VoiceNoteRecorder { [weak self] result in
+        self?.voiceNoteDidFinish(result)
+    }
     private lazy var quickPanel = QuickPanelController(
         launchURL: { [weak launcher] in launcher?.quickPanelLaunchURL() },
         openChat: { [weak launcher] conversationID in
@@ -37,11 +55,11 @@ final class LauncherDesktopActions: ObservableObject {
     )
 
     init(launcher: LauncherStateMachine, browser: BrowserOpening, resources: Bundle,
-         serviceStatus: any ServiceStatusReading, updates: UpdateChecker? = nil) {
+         service: BundledServiceManager, updates: UpdateChecker? = nil) {
         self.launcher = launcher
         self.browser = browser
         self.resources = resources
-        self.serviceStatus = serviceStatus
+        self.service = service
         self.updates = updates ?? UpdateChecker(
             currentVersion: release.version,
             manifestURL: URL(string: Bundle.main.object(forInfoDictionaryKey: "CoveUpdateManifestURL") as? String
@@ -51,6 +69,12 @@ final class LauncherDesktopActions: ObservableObject {
         shortcut = GlobalChatShortcut { [weak self] in
             self?.quickPanel.toggle()
         }
+        screenCaptureShortcut = GlobalChatShortcut(
+            modifiers: UInt32(controlKey | optionKey | shiftKey),
+            identifier: 2
+        ) { [weak self] in
+            self?.captureToQuickPanel()
+        }
         if UserDefaults.standard.bool(forKey: "GlobalChatShortcutEnabled") {
             do {
                 try shortcut?.enable()
@@ -58,6 +82,14 @@ final class LauncherDesktopActions: ObservableObject {
             } catch {
                 // Keep the saved preference so a temporary conflict can recover on restart.
                 shortcutEnabled = false
+            }
+        }
+        if UserDefaults.standard.bool(forKey: "ScreenCaptureShortcutEnabled") {
+            do {
+                try screenCaptureShortcut?.enable()
+                screenCaptureShortcutEnabled = true
+            } catch {
+                // Retain the saved choice if a different app currently owns the shortcut.
             }
         }
         serviceObservation = launcher.$state.removeDuplicates().sink { [weak self] state in
@@ -85,7 +117,7 @@ final class LauncherDesktopActions: ObservableObject {
         }
         guard !checkingServiceStatus else { return }
         checkingServiceStatus = true
-        serviceStatus.fetchStatus { [weak self] result in
+        service.fetchStatus { [weak self] result in
             Task { @MainActor in
                 guard let self else { return }
                 self.checkingServiceStatus = false
@@ -97,6 +129,7 @@ final class LauncherDesktopActions: ObservableObject {
 
     private func serviceStateChanged() {
         providerSetupRequired = nil
+        downloads = []
         if case let .ready(readiness) = launcher.state {
             if let previous = panelReadiness, previous != readiness, previous.baseURL == readiness.baseURL {
                 quickPanel.serviceDidChange(baseURL: nil)
@@ -107,8 +140,10 @@ final class LauncherDesktopActions: ObservableObject {
         } else {
             panelReadiness = nil
             quickPanel.serviceDidChange(baseURL: nil)
+            if voiceNoteState == .recording || voiceNoteState == .starting { cancelVoiceNote() }
         }
         refreshServiceStatus()
+        refreshModelTasks()
     }
 
     func showQuickPanel() {
@@ -122,7 +157,7 @@ final class LauncherDesktopActions: ObservableObject {
     }
 
     func captureToQuickPanel() {
-        guard !capturingScreen else { return }
+        guard case .ready = launcher.state, !capturingScreen else { return }
         capturingScreen = true
         // Start the picker after the menu closes and keep the panel out of the capture.
         Task { @MainActor in
@@ -170,6 +205,154 @@ final class LauncherDesktopActions: ObservableObject {
         } catch {
             showNotice("Shortcut unavailable.", detail: "Control-Option-C may already be used by another app.")
         }
+    }
+
+    func setScreenCaptureShortcutEnabled(_ enabled: Bool) {
+        do {
+            if enabled { try screenCaptureShortcut?.enable() }
+            else { screenCaptureShortcut?.disable() }
+            screenCaptureShortcutEnabled = enabled
+            UserDefaults.standard.set(enabled, forKey: "ScreenCaptureShortcutEnabled")
+        } catch {
+            showNotice("Shortcut unavailable.", detail: "Control-Option-Shift-C may already be used by another app.")
+        }
+    }
+
+    func refreshModelTasks() {
+        guard case let .ready(readiness) = launcher.state, !checkingModelTasks else { return }
+        checkingModelTasks = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.checkingModelTasks = false }
+            let status = try? await self.service.modelTasks()
+            guard self.launcher.state == .ready(readiness) else { return }
+            self.downloads = status?.downloads ?? []
+        }
+    }
+
+    func stopDownload(_ id: String) {
+        guard cancellingDownloads.insert(id).inserted else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.cancellingDownloads.remove(id) }
+            do {
+                try await self.service.cancelModelDownload(id)
+                self.downloads.removeAll { $0.id == id }
+            } catch {
+                self.showNotice("Cove could not stop this model download.")
+            }
+            self.refreshModelTasks()
+        }
+    }
+
+    func openModelSettings() {
+        launcher.openChatOrRecover(destination: .localModels)
+    }
+
+    func startVoiceNote() {
+        guard case let .ready(readiness) = launcher.state, voiceNoteState == .idle else { return }
+        voiceNoteState = .starting
+        voiceNoteWork = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let tasks = try await self.service.modelTasks()
+                try Task.checkCancellation()
+                guard self.launcher.state == .ready(readiness) else {
+                    self.cancelVoiceNote()
+                    return
+                }
+                guard let model = tasks.voiceNoteModel else {
+                    self.cancelVoiceNote()
+                    self.showVoiceModelSetup()
+                    return
+                }
+                try await VoiceNoteRecorder.authorize()
+                try Task.checkCancellation()
+                try self.voiceNoteRecorder.start()
+                self.voiceNoteModel = model
+                self.voiceNoteState = .recording
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.cancelVoiceNote()
+                self.showNotice("Cove could not start a voice note.", detail:
+                    (error as? VoiceNoteRecordingError)?.localizedDescription ?? "")
+            }
+        }
+    }
+
+    func stopVoiceNote() {
+        voiceNoteRecorder.stop()
+    }
+
+    func cancelVoiceNote() {
+        voiceNoteWork?.cancel()
+        voiceNoteWork = nil
+        voiceNoteRecorder.cancel()
+        voiceNoteModel = nil
+        voiceNoteAudio = nil
+        voiceNoteTranscript = nil
+        voiceNoteState = .idle
+    }
+
+    func reviewVoiceNote() {
+        if let text = voiceNoteTranscript {
+            stageVoiceNoteTranscript(text)
+            return
+        }
+        guard let audio = voiceNoteAudio, let model = voiceNoteModel else { return }
+        voiceNoteState = .transcribing
+        voiceNoteWork = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let text = try await self.service.transcribeVoiceNote(audio, modelID: model.id)
+                try Task.checkCancellation()
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    self.cancelVoiceNote()
+                    self.showNotice("Cove did not recognize speech in this voice note.")
+                    return
+                }
+                self.voiceNoteAudio = nil
+                self.voiceNoteTranscript = text
+                self.stageVoiceNoteTranscript(text)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.voiceNoteState = .readyToRetry
+                self.showNotice("Cove could not transcribe this voice note.", detail:
+                    "Check that the transcription model is installed, then try again from the menu bar.")
+            }
+        }
+    }
+
+    private func voiceNoteDidFinish(_ result: Result<Data, Error>) {
+        guard voiceNoteState == .recording else { return }
+        switch result {
+        case let .success(audio):
+            voiceNoteAudio = audio
+            reviewVoiceNote()
+        case .failure:
+            cancelVoiceNote()
+            showNotice("Cove could not finish recording the voice note.")
+        }
+    }
+
+    private func stageVoiceNoteTranscript(_ text: String) {
+        do {
+            try stageImport(DesktopImport(text: text))
+            cancelVoiceNote()
+        } catch {
+            voiceNoteState = .readyToRetry
+            showNotice("Cove could not add the voice note to Quick Panel.", detail: error.localizedDescription)
+        }
+    }
+
+    private func showVoiceModelSetup() {
+        let alert = NSAlert()
+        alert.messageText = text("Install a transcription model.")
+        alert.informativeText = text("Choose a transcription model under On this Mac before recording a voice note.")
+        alert.addButton(withTitle: text("Open On This Mac"))
+        alert.addButton(withTitle: text("Later"))
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { openModelSettings() }
     }
 
     func openReleaseNotes() { browser.open(release.releaseURL) }
