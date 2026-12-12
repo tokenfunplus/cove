@@ -1,8 +1,9 @@
-import { useContext, useId, useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { Lightbulb } from "lucide-react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useAppDraftScope, useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
 import { useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
 import { suggestedPanels, type AppSuggestionInput } from "@/lib/chat/app-suggestions";
@@ -29,7 +30,6 @@ function MatchingPanels({ messageId, input, open }: Props & {
   open: (app: BrowserApp, source?: AppSuggestionInput["source"]) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const rowId = useId();
   const inventory = useQuery({
     queryKey: ["browser-apps"],
     queryFn: browserApps.list,
@@ -59,31 +59,28 @@ function MatchingPanels({ messageId, input, open }: Props & {
           const source = app.manifest.views?.accepts?.includes("text/plain") ? input.source : undefined;
           const duplicate = apps.some(other => other.id !== app.id && other.name === app.name);
           const label = duplicate ? `${app.name} · ${app.id.slice(-6)}` : app.name;
-          const descriptionId = source ? rowId + "-" + index : undefined;
+          const description = source ? `Open ${label} with this ${source.origin}.` : `Open ${label} beside chat.`;
           return (
             <div key={app.id} className="flex max-w-full shrink-0 items-center gap-1">
               {index > 0 && <span aria-hidden="true" className="mr-0.5 text-muted-foreground/60">·</span>}
-              <Button
-                type="button"
-                variant="link"
-                size="none"
-                aria-describedby={descriptionId}
-                className="min-h-6 min-w-0 shrink rounded-sm px-0.5 text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:ring-2"
-                onClick={() => open(app, source)}
-              >
-                <span className="truncate" title={label}>{label}</span>
-              </Button>
-              {source && (
-                <span id={descriptionId} className="shrink-0 text-muted-foreground">
-                  (with this {source.origin})
-                </span>
-              )}
+              <Tooltip content={description}>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="none"
+                  className="min-h-6 min-w-0 shrink rounded-sm px-0.5 text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:ring-2"
+                  onClick={() => open(app, source)}
+                >
+                  <span className="truncate">{label}</span>
+                </Button>
+              </Tooltip>
             </div>
           );
         })}
         {apps.length > 2 && <Button type="button" variant="link" size="none" aria-expanded={expanded}
+          aria-label={expanded ? "Show fewer apps" : `Show ${apps.length - visible.length} more apps`}
           className="min-h-6 rounded-sm px-0.5 text-xs font-normal text-muted-foreground focus-visible:ring-2" onClick={() => setExpanded(!expanded)}>
-          {expanded ? "Show fewer" : `+${apps.length - visible.length} more`}
+          {expanded ? "Show fewer" : `+${apps.length - visible.length}`}
         </Button>}
       </div>
     </div>
