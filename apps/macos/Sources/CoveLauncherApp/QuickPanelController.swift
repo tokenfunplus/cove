@@ -1,5 +1,7 @@
 import AppKit
 import CoveLauncher
+import ImageIO
+import UniformTypeIdentifiers
 import WebKit
 
 @MainActor
@@ -31,6 +33,7 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKNavigationDelega
     private var stagedImports = Set<UUID>()
     private var importDelivery: UUID?
     private var importPageReady = false
+    private let screenAnalysis = ScreenAnalysis()
     private var hasPositionedWindow = false
     private var focusOnActivation = false
     private var pinned = false
@@ -400,6 +403,7 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKNavigationDelega
     }
 
     private func resetImportDelivery() {
+        screenAnalysis.cancel()
         stagedImports.removeAll()
         importDelivery = nil
         importPageReady = false
@@ -460,6 +464,11 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKNavigationDelega
             pendingImports.remove(at: index)
             stagedImports.remove(id)
             deliverPendingImport()
+        case "analyze-screenshot", "cancel-screenshot-analysis", "save-screenshot-csv":
+            guard state == .ready, panel.isVisible else { return }
+            screenAnalysis.receive(payload, in: webView)
+        case "save-photo-result" where state == .ready && panel.isVisible:
+            savePhotoResult(payload["png"] as? String)
         case "resize" where state == .loading || state == .ready:
             guard let height = payload["height"] as? CGFloat, height.isFinite, height > 0 else { return }
             preferredContentHeight = min(max(ceil(height), Self.compactContentHeight), Self.maximumAutomaticContentHeight)
@@ -479,6 +488,28 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKNavigationDelega
             refreshSession()
         default:
             break
+        }
+    }
+
+    private func savePhotoResult(_ base64: String?) {
+        let maximumBytes = 20 * 1024 * 1024
+        guard panel.attachedSheet == nil, let base64, base64.utf8.count <= 4 * ((maximumBytes + 2) / 3),
+              let data = Data(base64Encoded: base64), data.count <= maximumBytes,
+              let image = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(image) == UTType.png.identifier as CFString else { return }
+        let picker = NSSavePanel()
+        picker.allowedContentTypes = [.png]
+        picker.nameFieldStringValue = "foreground.png"
+        picker.beginSheetModal(for: panel) { [weak self] result in
+            guard result == .OK, let url = picker.url else { return }
+            do { try data.write(to: url, options: .atomic) }
+            catch {
+                guard let self else { return }
+                let alert = NSAlert()
+                alert.messageText = "Cove could not save the image."
+                alert.informativeText = "Choose a location you can write to and try again."
+                alert.beginSheetModal(for: self.panel)
+            }
         }
     }
 

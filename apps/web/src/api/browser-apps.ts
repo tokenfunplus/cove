@@ -153,6 +153,8 @@ export const browserApps = {
     }
     return request<ImportPreview>(base + "/import", { method: "POST", body });
   },
+  importReview: (id: string, signal: AbortSignal) =>
+    request<ImportPreview>(base + "/import/" + encodeURIComponent(id), { signal }),
   async install(preview: string, target: string, name: string, grants: string[], cloud: boolean) {
     const app = await request<BrowserApp>(base + "/install", {
       method: "POST",

@@ -23,7 +23,7 @@ struct CoveLauncherApp: App {
         }
         _launcher = StateObject(wrappedValue: stateMachine)
         let desktopActions = LauncherDesktopActions(
-            launcher: stateMachine, browser: browser, resources: launcherResourceBundle, serviceStatus: service
+            launcher: stateMachine, browser: browser, resources: launcherResourceBundle, service: service
         )
         _desktop = StateObject(wrappedValue: desktopActions)
         applicationDelegate.service = service
@@ -65,6 +65,15 @@ struct CoveLauncherApp: App {
                 .disabled(!isReady || desktop.capturingScreen)
 
                 Button {
+                    desktop.openPhotoPicker()
+                } label: {
+                    Label(localized("Import from Photos…"), systemImage: "photo.on.rectangle")
+                }
+                .disabled(isStarting)
+
+                voiceNoteMenu
+
+                Button {
                     launcher.openChatOrRecover()
                 } label: {
                     Label(localized("Open Chat"), systemImage: "bubble.left.and.bubble.right")
@@ -84,6 +93,8 @@ struct CoveLauncherApp: App {
                 .disabled(isStarting)
 
                 Divider()
+
+                modelDownloadsMenu
 
                 Button {
                     launcher.openChatOrRecover(destination: .settings)
@@ -106,6 +117,10 @@ struct CoveLauncherApp: App {
                     Toggle(localized("Quick Panel Shortcut: ⌃⌥C"), isOn: Binding(
                         get: { desktop.shortcutEnabled },
                         set: { desktop.setShortcutEnabled($0) }
+                    ))
+                    Toggle(localized("Capture Area Shortcut: ⌃⌥⇧C"), isOn: Binding(
+                        get: { desktop.screenCaptureShortcutEnabled },
+                        set: { desktop.setScreenCaptureShortcutEnabled($0) }
                     ))
                 }
 
@@ -137,6 +152,7 @@ struct CoveLauncherApp: App {
                 Divider()
 
                 Button(localized("Quit Cove")) {
+                    desktop.cancelVoiceNote()
                     launcher.quit()
                     NSApplication.shared.terminate(nil)
                 }
@@ -145,19 +161,89 @@ struct CoveLauncherApp: App {
             .onAppear {
                 desktop.refreshLoginStatus()
                 desktop.refreshServiceStatus()
+                desktop.refreshModelTasks()
             }
             .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
                 desktop.refreshServiceStatus()
             }
+            .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+                desktop.refreshModelTasks()
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 desktop.refreshLoginStatus()
                 desktop.refreshServiceStatus()
+                desktop.refreshModelTasks()
             }
         } label: {
-            LauncherMenuBarIcon(bundle: launcherResourceBundle)
-                .accessibilityLabel("Cove")
+            if desktop.voiceNoteState == .recording {
+                Image(systemName: "mic.fill")
+                    .accessibilityLabel(localized("Cove is recording a voice note"))
+            } else {
+                LauncherMenuBarIcon(bundle: launcherResourceBundle)
+                    .accessibilityLabel("Cove")
+            }
         }
         .menuBarExtraStyle(.menu)
+    }
+
+    @ViewBuilder
+    private var voiceNoteMenu: some View {
+        switch desktop.voiceNoteState {
+        case .idle:
+            Button {
+                desktop.startVoiceNote()
+            } label: {
+                Label(localized("Record Voice Note…"), systemImage: "mic")
+            }
+            .disabled(!isReady)
+        case .starting:
+            Text(localized("Preparing voice note…"))
+            Button(localized("Cancel Voice Note")) { desktop.cancelVoiceNote() }
+        case .recording:
+            Button {
+                desktop.stopVoiceNote()
+            } label: {
+                Label(localized("Stop Recording and Transcribe"), systemImage: "stop.circle")
+            }
+            Button(localized("Discard Voice Note")) { desktop.cancelVoiceNote() }
+        case .transcribing:
+            Text(localized("Transcribing voice note…"))
+            Button(localized("Cancel Voice Note")) { desktop.cancelVoiceNote() }
+        case .readyToRetry:
+            Button(localized("Retry Voice Note")) { desktop.reviewVoiceNote() }
+                .disabled(!isReady)
+            Button(localized("Discard Voice Note")) { desktop.cancelVoiceNote() }
+        }
+    }
+
+    @ViewBuilder
+    private var modelDownloadsMenu: some View {
+        if desktop.downloads.isEmpty {
+            Button {
+                desktop.openModelSettings()
+            } label: {
+                Label(localized("Model Downloads…"), systemImage: "arrow.down.circle")
+            }
+            .disabled(isStarting)
+        } else {
+            Menu(localized("Model Downloads")) {
+                ForEach(desktop.downloads) { download in
+                    Text(modelDownloadStatus(download))
+                    Button(String(format: localized("Stop %@"), download.name)) {
+                        desktop.stopDownload(download.id)
+                    }
+                    .disabled(desktop.cancellingDownloads.contains(download.id))
+                }
+                Divider()
+                Button(localized("Open On This Mac")) { desktop.openModelSettings() }
+            }
+        }
+    }
+
+    private func modelDownloadStatus(_ download: LauncherDownload) -> String {
+        guard let progress = download.progress else { return download.name }
+        let status = progress >= 1 ? localized("Verifying and installing") : progress.formatted(.percent)
+        return "\(download.name) · \(status)"
     }
 
     private var isReady: Bool {

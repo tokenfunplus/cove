@@ -13,6 +13,7 @@ import { AppModelRoles } from "./AppModelRoles";
 import { AppIcon } from "./AppIcon";
 import {
   appPath,
+  miniAppWindowLink,
   readAppRoute,
   subscribeAddress,
   readAppPreferences,
@@ -67,7 +68,9 @@ export function BrowserAppsPage({
     [name, setName] = useState(""),
     [grants, setGrants] = useState<string[]>([]),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [operationBusy, setBusy] = useState(false),
+    [reviewLoading, setReviewLoading] = useState(false);
+  const busy = operationBusy || reviewLoading;
   const path = useSyncExternalStore(
     subscribeAddress,
     () => window.location.pathname,
@@ -146,6 +149,36 @@ export function BrowserAppsPage({
     }));
     setCloudEnabled(copy?.manifest.capabilities.includes("ai.generate") ? copy.cloudEnabled : preview.manifest.capabilities.includes("ai.generate"));
   }
+  function showImportReview(incoming: ImportPreview) {
+    setPreview(incoming);
+    chooseInstallTarget(incoming, incoming.matches[0]);
+    setName(incoming.manifest.name);
+  }
+  useEffect(() => {
+    const requestedReview = () => new URLSearchParams(window.location.search).get("review");
+    const review = requestedReview();
+    if (session.status !== "success" || path !== "/apps" || !review) return;
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && window.location.pathname === path && requestedReview() === review;
+    setReviewLoading(true);
+    setError("");
+    void browserApps.importReview(review, controller.signal).then(incoming => {
+      if (isCurrent()) showImportReview(incoming);
+    }).catch(error => {
+      if (isCurrent()) setError(String(error));
+    }).finally(() => {
+      if (!controller.signal.aborted) setReviewLoading(false);
+      if (!isCurrent()) return;
+      const address = new URL(window.location.href);
+      address.searchParams.delete("review");
+      window.history.replaceState(window.history.state, "", address);
+    });
+    return () => {
+      controller.abort();
+      setReviewLoading(false);
+    };
+  }, [path, session.status]);
+
   async function importFiles(files: FileList | null, isFolder: boolean) {
     if (!files?.length) return;
     setBusy(true);
@@ -153,9 +186,7 @@ export function BrowserAppsPage({
     try {
       const preview = await browserApps.preview(files, isFolder);
       if (!onThisPage()) return;
-      setPreview(preview);
-      chooseInstallTarget(preview, preview.matches[0]);
-      setName(preview.manifest.name);
+      showImportReview(preview);
     } catch (e) {
       if (onThisPage()) setError(String(e));
     } finally {
@@ -238,6 +269,13 @@ export function BrowserAppsPage({
                   setMenuOpen(false);
                   void browserApps.openTab(current).catch(e => setError(String(e)));
                 }}><ExternalLink aria-hidden="true" />Open app in new tab</Button>
+                {current.enabled && (
+                  <Button asChild variant="ghost" size="sm" className="justify-start">
+                    <TextLink href={miniAppWindowLink(current.id)} onClick={() => setMenuOpen(false)}>
+                      <ArrowUpRight aria-hidden="true" />Open in Mac window
+                    </TextLink>
+                  </Button>
+                )}
                 <Button asChild variant="ghost" size="sm" className="justify-start">
                   <TextLink href="/" onClick={event => {
                     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

@@ -83,21 +83,27 @@ test("the packaged Mini App CLI cannot exceed the advertised minimum OS", { skip
   }
 });
 
-test("local notarization signs workers, the service and the Mini App CLI before the app", { skip: !native }, async () => {
+test("local notarization signs workers, CLI tools and the Quick Look extension before the app", { skip: !native }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "cove-notary-workers-"));
   try {
     const app = path.join(directory, "Cove.app");
     const resources = path.join(app, "Contents/Resources");
+    const preview = "Contents/PlugIns/CoveQuickLook.appex";
     const bin = path.join(directory, "bin");
     const log = path.join(directory, "signing.log");
     await mkdir(path.join(app, "Contents/MacOS"), { recursive: true });
+    await mkdir(path.join(app, "Contents/Helpers"), { recursive: true });
     await mkdir(path.join(resources, "speech/kitten"), { recursive: true });
     await mkdir(path.join(resources, "diffusion"), { recursive: true });
     await mkdir(path.join(resources, "inference"), { recursive: true });
+    await mkdir(path.join(app, preview, "Contents/MacOS"), { recursive: true });
     await mkdir(bin);
     await copyFile(path.join(root, "apps/macos/Resources/Info.plist"), path.join(app, "Contents/Info.plist"));
     await copyFile("/usr/bin/true", path.join(app, "Contents/MacOS/Cove"));
     await copyFile("/usr/bin/true", path.join(app, "Contents/MacOS/coveapp"));
+    await copyFile("/usr/bin/true", path.join(app, "Contents/Helpers/cove"));
+    await copyFile("/usr/bin/true", path.join(app, preview, "Contents/MacOS/CoveQuickLook"));
+    await copyFile(path.join(root, "apps/macos/QuickLook/Info.plist"), path.join(app, preview, "Contents/Info.plist"));
     await copyFile("/usr/bin/true", path.join(resources, "cove-local-service"));
     await writeFile(path.join(resources, "THIRD_PARTY_LICENSES.txt"), "Fixture notices\n");
     const workers = ["diffusion/cove-image-worker", "diffusion/libstable-diffusion.dylib", "inference/llama-server", "inference/libggml.dylib", "speech/cove-speech-worker", "speech/cove-processing-worker", "speech/cove-pixel-worker", "speech/pocket-tts", "speech/libonnxruntime.dylib", "speech/kitten/cove-speech-worker", "speech/kitten/libespeak-ng.dylib"];
@@ -120,13 +126,15 @@ test("local notarization signs workers, the service and the Mini App CLI before 
     assert.notEqual(stagedApp, app);
     const options = ["--force", "--options", "runtime", "--timestamp"];
     const identity = ["--sign", "Fixture Developer ID"];
-    assert.deepEqual(calls.slice(-3), [
+    assert.deepEqual(calls.slice(-5), [
       [...options, "--identifier", "io.github.tokenfunplus.cove.local-service", ...identity, path.join(stagedApp, "Contents/Resources/cove-local-service")],
       [...options, ...identity, path.join(stagedApp, "Contents/MacOS/coveapp")],
-      [...options, ...identity, stagedApp],
+      [...options, ...identity, path.join(stagedApp, "Contents/Helpers/cove")],
+      [...options, "--entitlements", path.join(root, "apps/macos/QuickLook/Preview.entitlements"), ...identity, path.join(stagedApp, preview)],
+      [...options, "--entitlements", path.join(root, "apps/macos/Resources/Cove.entitlements"), ...identity, stagedApp],
     ]);
     const workerOptions = [...options, ...identity];
-    const signedWorkers = calls.slice(0, -3).flatMap(call => {
+    const signedWorkers = calls.slice(0, -5).flatMap(call => {
       assert.deepEqual(call.slice(0, workerOptions.length), workerOptions);
       return call.slice(workerOptions.length);
     });

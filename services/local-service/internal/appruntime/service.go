@@ -103,7 +103,38 @@ func (s *Service) Preview(owner string, pkg *Package) (Preview, error) {
 		return Preview{}, errors.New("too many pending imports; finish an import or wait ten minutes")
 	}
 	id := opaqueID()
-	s.previews[id] = packagePreview{owner, pkg, now.Add(10 * time.Minute)}
+	out, err := s.describePreview(id, pkg)
+	if err == nil {
+		s.previews[id] = packagePreview{owner, pkg, now.Add(10 * time.Minute)}
+	}
+	return out, err
+}
+
+// TransferPreview hands a validated package to the Browser Session created
+// by its native launch. The original owner cannot read it after transfer.
+func (s *Service) TransferPreview(id, from, to string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pending, ok := s.previews[id]
+	if !ok || pending.owner != from || !time.Now().Before(pending.expires) {
+		return false
+	}
+	pending.owner = to
+	s.previews[id] = pending
+	return true
+}
+
+func (s *Service) ReadPreview(owner, id string) (Preview, error) {
+	s.mu.Lock()
+	pending, ok := s.previews[id]
+	s.mu.Unlock()
+	if !ok || pending.owner != owner || !time.Now().Before(pending.expires) {
+		return Preview{}, errors.New("import preview expired; open the package again")
+	}
+	return s.describePreview(id, pending.pkg)
+}
+
+func (s *Service) describePreview(id string, pkg *Package) (Preview, error) {
 	out := Preview{PublisherKey: pkg.PublisherKey, ID: id, Manifest: pkg.Manifest, Matches: []Installed{}}
 	rows, err := s.List()
 	if err != nil {

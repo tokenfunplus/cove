@@ -234,6 +234,9 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("POST /internal/control/shutdown", control(http.HandlerFunc(server.controlShutdown)))
 	mux.Handle("POST /internal/control/launch-token", control(http.HandlerFunc(server.controlLaunchToken)))
 	mux.Handle("POST /internal/control/status", control(http.HandlerFunc(server.launcherStatus)))
+	mux.Handle("POST /internal/control/desktop-model-tasks", control(http.HandlerFunc(server.launcherModelTasks)))
+	mux.Handle("POST /internal/control/desktop-model-tasks/{model}/cancel", control(http.HandlerFunc(server.launcherCancelDownload)))
+	mux.Handle("POST /internal/control/voice-note/{model}", control(http.HandlerFunc(server.launcherVoiceNote)))
 	mux.HandleFunc("/api/", server.apiNotFound)
 	mux.HandleFunc("GET /assets/{path...}", server.assets)
 	mux.HandleFunc("GET /{$}", server.shell)
@@ -306,7 +309,8 @@ func (server *Server) controlLaunchToken(writer http.ResponseWriter, request *ht
 }
 
 func (server *Server) launch(writer http.ResponseWriter, request *http.Request) {
-	session, err := server.security.ConsumeLaunchToken(request.URL.Query().Get("token"))
+	launchToken := request.URL.Query().Get("token")
+	session, err := server.security.ConsumeLaunchToken(launchToken)
 	if err != nil {
 		writeError(writer, http.StatusUnauthorized, "invalid_launch_token", "The launch token is invalid or expired.")
 		return
@@ -320,10 +324,17 @@ func (server *Server) launch(writer http.ResponseWriter, request *http.Request) 
 	query := request.URL.Query()
 	destination := "/"
 	switch intent := query.Get("intent"); intent {
-	case "settings", "new-chat", "provider-setup":
+	case "settings", "new-chat", "provider-setup", "local-models":
 		fragment.Set("intent", intent)
 	case "apps":
 		destination = appDestination(request)
+	case "review-app":
+		review := query.Get("review")
+		if server.browserAppsRuntime == nil || !server.browserAppsRuntime.TransferPreview(review, nativeImportOwner(launchToken), session.ID) {
+			writeError(writer, http.StatusGone, "review_expired", "The import review expired. Open the App package again.")
+			return
+		}
+		destination = "/apps?" + (url.Values{"review": {review}}).Encode()
 	case "quick-panel":
 		destination = "/?surface=quick-panel"
 	case "conversation":

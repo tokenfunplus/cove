@@ -6,7 +6,7 @@ import type { ConnectionState } from "@/lib/workspace-types";
 type Dependencies = {
   connection: ConnectionState;
   onNewChat: () => Promise<void>;
-  onOpenSettings: (entry: "general" | "provider") => void;
+  onOpenSettings: (entry: "general" | "provider" | "local-models") => void;
   onDiscoverModels?: (purpose: "vision" | "image_generation") => void;
   onOpenConversation?: (id: string) => Promise<void>;
 };
@@ -27,7 +27,7 @@ export function useLauncherNavigation({
       const conversationId = destination.startsWith("#conversation=")
         ? destination.slice("#conversation=".length) : null;
       const imagePurpose = destination === "#discover-vision" ? "vision" : destination === "#discover-image-generation" ? "image_generation" : undefined;
-      if (!imagePurpose && destination !== "#new-chat" && destination !== "#settings" && destination !== "#provider-setup" && !isConversationId(conversationId)) return;
+      if (!imagePurpose && destination !== "#new-chat" && destination !== "#settings" && destination !== "#provider-setup" && destination !== "#local-models" && !isConversationId(conversationId)) return;
       // Consume the presentation intent before dispatch so rerenders cannot repeat it.
       window.history.replaceState(
         window.history.state,
@@ -37,6 +37,7 @@ export function useLauncherNavigation({
       if (imagePurpose) onDiscoverModels?.(imagePurpose);
       else if (destination === "#settings") onOpenSettings("general");
       else if (destination === "#provider-setup") onOpenSettings("provider");
+      else if (destination === "#local-models") onOpenSettings("local-models");
       else if (destination === "#new-chat") void onNewChat();
       else if (conversationId) void onOpenConversation?.(conversationId);
     };
