@@ -1,5 +1,5 @@
 const status = document.querySelector("[role=status]");
-const saving = new Set();
+const redelivered = new Map();
 
 async function render() {
   const rows = await cove.sql.query("SELECT body, domain, url FROM excerpts ORDER BY rowid DESC LIMIT 50");
@@ -18,15 +18,26 @@ async function render() {
 async function receive(context) {
   const s = context.browserSelection;
   if (context.surface !== "panel" || s?.format !== "cove.browser-selection/1" ||
-      !cove.supports("ui.acceptBrowserSelection") || saving.has(s.id)) return;
-  saving.add(s.id);
+      !cove.supports("ui.acceptBrowserSelection")) return;
+  if (redelivered.has(s.id)) {
+    redelivered.set(s.id, true);
+    return;
+  }
   try {
-    await cove.sql.execute("INSERT INTO excerpts(id,body,domain,url) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
-      [s.id, s.text, s.domain, s.url ?? null]);
-    await cove.ui.acceptBrowserSelection(s.id);
-    await render();
+    for (;;) {
+      redelivered.set(s.id, false);
+      try {
+        await cove.sql.execute("INSERT INTO excerpts(id,body,domain,url) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+          [s.id, s.text, s.domain, s.url ?? null]);
+        await render().catch(showError);
+        await cove.ui.acceptBrowserSelection(s.id);
+        break;
+      } catch (error) {
+        if (!redelivered.get(s.id)) throw error;
+      }
+    }
   } finally {
-    saving.delete(s.id);
+    redelivered.delete(s.id);
   }
 }
 

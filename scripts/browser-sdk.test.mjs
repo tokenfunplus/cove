@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import vm from "node:vm";
 
@@ -9,7 +10,7 @@ async function fixture() {
  const parent={postMessage:message=>sent.push(message)};
  const document={documentElement:{dataset:{},style:{setProperty(){}}}};
  const window={};
- vm.runInNewContext(source,{window,parent,document,crypto:{randomUUID:()=>"request"},setTimeout,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
+ vm.runInNewContext(source,{window,parent,document,crypto:{randomUUID},setTimeout,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
  return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>listeners.get("message")({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
 }
 test("SDK requests context before load, retries and resolves only after context and theme",async()=>{
@@ -57,7 +58,7 @@ test("SDK host tools preserve the RPC envelope and return user choices",async()=
   assert.equal(f.sent.at(-1).method,method);
   assert.equal(f.sent.at(-1).documentId,f.sent[0].documentId);
   assert.equal(JSON.stringify(f.sent.at(-1).params),JSON.stringify(params));
-  await f.emit({type:"response",id:"request",value});
+  await f.emit({type:"response",id:f.sent.at(-1).id,value});
   assert.equal(await result,value);
  }
 });
@@ -86,7 +87,7 @@ test("SDK requests automatic speech only from a host that offers view approval",
  assert.equal(f.sent.at(-1).method, "speech.setAutoplay");
  assert.equal(f.sent.at(-1).documentId, f.sent[0].documentId);
  await f.emit({type: "host-context", value: {speechAutoplay: true}});
- await f.emit({type: "response", id: "request", value: {enabled: true}});
+ await f.emit({type: "response", id: f.sent.at(-1).id, value: {enabled: true}});
  assert.equal((await enable).enabled, true);
  assert.equal(f.cove.ui.getContext().speechAutoplay, true);
  const pending = f.cove.speech.speak(options);
@@ -151,7 +152,7 @@ test("local-only generation requires an advertising host and sends a document-bo
   assert.equal(f.sent.at(-1).method, "ai.generateLocal");
   assert.equal(f.sent.at(-1).params.prompt, "An Innkeeper");
   assert.equal(f.sent.at(-1).documentId, f.sent[0].documentId);
-  await f.emit({type: "response", id: "request", value: "A local reply"});
+  await f.emit({type: "response", id: f.sent.at(-1).id, value: "A local reply"});
   assert.equal(await pending, "A local reply");
 });
 
@@ -160,6 +161,8 @@ test("browser selection is observable on startup and changes, and acknowledgment
   const s = {format: "cove.browser-selection/1", id: "delivery", text: "First\nSecond", domain: "example.test"};
   await assert.rejects(f.cove.ui.acceptBrowserSelection(s.id), /No browser selection/);
   const context = {surface: "panel", methods: ["ui.acceptBrowserSelection"], browserSelection: s};
+  await f.emit({type: "host-context", value: context});
+  assert.equal(f.cove.ui.getContext().browserSelection, undefined);
   await f.emit({type: "host-context", documentId: "previous-document", value: context});
   assert.equal(f.cove.ui.getContext().browserSelection, undefined);
   await f.emit({type: "host-context", documentId: f.sent[0].documentId, value: context});
@@ -171,11 +174,12 @@ test("browser selection is observable on startup and changes, and acknowledgment
   const ack = f.cove.ui.acceptBrowserSelection(s.id);
   const request = f.sent.at(-1);
   assert.equal(request.documentId, f.sent[0].documentId);
+  assert.notEqual(request.documentId, request.id);
   assert.equal(request.method, "ui.acceptBrowserSelection");
   assert.equal(request.params.id, s.id);
   await f.emit({type: "response", id: request.id, value: {ok: true}});
   await ack;
-  await f.emit({type: "host-context", value: {methods: [], browserSelection: undefined}});
+  await f.emit({type: "host-context", documentId: f.sent[0].documentId, value: {methods: [], browserSelection: undefined}});
   await f.emit({type: "host-context", value: {width: 320}});
   assert.deepEqual(seen, [s.id, undefined, undefined]);
   assert.equal(f.cove.supports("ui.acceptBrowserSelection"), false);
@@ -187,7 +191,13 @@ test("excerpt fixture saves one row when contexts repeat or an acknowledgment is
   const saved = {id: "same-delivery", format: "cove.browser-selection/1", text: "A\nB", domain: "example.test"};
   const context = {surface: "panel", browserSelection: saved};
   let deliver, acknowledgments = 0;
-  const element = () => ({append(){}, replaceChildren(){}});
+  const firstAck = Promise.withResolvers();
+  const main = {replaceChildren(...articles) { this.articles = articles; }};
+  const status = {};
+  const document = {
+    querySelector: selector => selector === "main" ? main : status,
+    createElement: () => ({append(...children) { this.children = children; }}),
+  };
   const cove = {
     ready: Promise.resolve(), supports: () => true,
     sql: {
@@ -200,16 +210,26 @@ test("excerpt fixture saves one row when contexts repeat or an acknowledgment is
       async acceptBrowserSelection(id) {
         assert.equal(id, saved.id);
         assert.equal(database.prepare("SELECT COUNT(*) AS n FROM excerpts").get().n, 1);
-        if (++acknowledgments === 1) throw new Error("Test acknowledgment lost");
+        if (++acknowledgments === 1) await firstAck.promise;
+        if (acknowledgments === 2) throw new Error("Test retry interrupted");
       },
     },
   };
   try {
     const source = await readFile(new URL("../services/local-service/internal/appruntime/testdata/excerpt/shelf.js", import.meta.url), "utf8");
-    vm.runInNewContext(source, {cove, document: {querySelector: element, createElement: element}});
+    vm.runInNewContext(source, {cove, document});
     await new Promise(resolve => setImmediate(resolve));
-    await Promise.all([deliver(context), deliver(context)]);
+    assert.equal(acknowledgments, 1);
+    const repeated = [deliver(context), deliver(context)];
+    firstAck.reject(new Error("Test acknowledgment lost"));
+    await Promise.all(repeated);
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(acknowledgments, 2);
+    assert.equal(main.articles[0]?.children[0].textContent, saved.text);
+    assert.equal(status.textContent, "Test retry interrupted");
+    await deliver(context);
+    assert.equal(acknowledgments, 3);
+    assert.equal(status.textContent, "Saved excerpts");
     assert.equal(database.prepare("SELECT body FROM excerpts").get().body, saved.text);
   } finally { database.close(); }
 });

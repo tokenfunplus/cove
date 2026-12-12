@@ -835,7 +835,11 @@ Chrome side panel. For this preview, set `min_host_version` to `0.1.0-beta.23`
 and add `"accepts": [{"type": "cove.browser-selection/1"}]` to the manifest.
 Use the first supporting release's version from the matching kit for published
 packages. The declaration makes the copy discoverable and requires no permission
-in `capabilities`. Ordinary launches still open the app with its saved content.
+in `capabilities`. Ask Cove's Chrome side panel supplies `browserSelection` and
+advertises `ui.acceptBrowserSelection` only to the document the user chose and
+only while its delivery is pending. The extension handles the acknowledgment
+locally. In the Cove workspace, developer preview, and ordinary Apps launches,
+show the app's saved content.
 
 The payload has a delivery UUID, the reviewed text (up to 12,000 UTF-16 code
 units), a source domain and an optional HTTP(S) link with the origin and path.
@@ -849,20 +853,31 @@ acknowledgment from creating another excerpt.
 ```js
 await cove.ready;
 await cove.sql.migrate([[{sql: "CREATE TABLE excerpts(id TEXT PRIMARY KEY, body TEXT NOT NULL, domain TEXT, url TEXT)"}]]);
-const saving = new Set();
+const redelivered = new Map();
 async function receive(context) {
   const input = context.browserSelection;
   if (context.surface !== "panel" || input?.format !== "cove.browser-selection/1" ||
-      !cove.supports("ui.acceptBrowserSelection") || saving.has(input.id)) return;
-  saving.add(input.id);
+      !cove.supports("ui.acceptBrowserSelection")) return;
+  if (redelivered.has(input.id)) {
+    redelivered.set(input.id, true);
+    return;
+  }
   try {
-    await cove.sql.execute(
-      "INSERT INTO excerpts(id,body,domain,url) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
-      [input.id, input.text, input.domain, input.url ?? null]
-    );
-    await cove.ui.acceptBrowserSelection(input.id);
+    for (;;) {
+      redelivered.set(input.id, false);
+      try {
+        await cove.sql.execute(
+          "INSERT INTO excerpts(id,body,domain,url) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+          [input.id, input.text, input.domain, input.url ?? null]
+        );
+        await cove.ui.acceptBrowserSelection(input.id);
+        break;
+      } catch (error) {
+        if (!redelivered.get(input.id)) throw error;
+      }
+    }
   } finally {
-    saving.delete(input.id);
+    redelivered.delete(input.id);
   }
 }
 cove.ui.onContextChange(context => {

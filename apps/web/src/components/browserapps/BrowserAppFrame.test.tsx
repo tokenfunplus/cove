@@ -202,6 +202,7 @@ test("App document navigation cancels old host tools and preserves requests from
   });
   try {
     send({ type: "sdk-ready", documentId: "old" });
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({type: "host-context", documentId: "old"}), window.location.origin);
     send({ type: "loaded" });
     confirm("old", "Old request");
     await view.findByText("Old request");
@@ -209,6 +210,7 @@ test("App document navigation cancels old host tools and preserves requests from
     send({ type: "sdk-pagehide", documentId: "old" });
     expect(view.queryByRole("dialog")).toBeNull();
     send({ type: "sdk-ready", documentId: "new" });
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({type: "host-context", documentId: "new"}), window.location.origin);
     confirm("new", "New request");
     await view.findByText("New request");
     send({ type: "loaded" });
