@@ -21,7 +21,7 @@
 
 ### Fixed
 
-- Reject database restores and version recovery requests if the installed copy changed after the user reviewed the operation.
+- Reject database restores and version recovery requests if the database generation or app release changed after the user reviewed the operation.
 - Show unsaved AI results and pending approvals in the Mini App library, and keep search and filters when returning from an app.
 
 ## 0.1.0-beta.22 - 2026-12-09
