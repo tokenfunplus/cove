@@ -22,10 +22,10 @@ export function ModelPresets({
   const [name, setName] = useState("");
   return (
     <section
-      className="mt-3 grid gap-2 border-t border-border pt-3"
+      className="mb-3 grid gap-2 border-b border-border pb-3"
       aria-label="Saved model combinations"
     >
-      <div className="flex items-center gap-2">
+      <div className="order-last flex items-center gap-2">
         <Input
           aria-label="Combination name"
           placeholder="Name this model combination"

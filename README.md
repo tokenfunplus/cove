@@ -23,7 +23,7 @@ Requires an Apple Silicon Mac running macOS 13 or later.
 
 1. Download [Cove 0.1.0-beta.23 for Mac](https://github.com/tokenfunplus/cove/releases/download/v0.1.0-beta.23/Cove-0.1.0-beta.23-arm64.dmg).
 2. Quit Cove before upgrading. If you're upgrading from beta 15 or earlier, back up `~/Library/Application Support/cove/` to keep the option of rolling back. Open the DMG and drag **Cove.app** to **Applications**.
-3. Launch Cove, open **Settings → Provider settings**, enter your Provider key, click **Test connection**, choose a model for your initial Active Model Set, then click **Save Provider**.
+3. Launch Cove. For offline chat, open **Settings → On this Mac** and install a chat model. For a cloud account or a running local server, open **Settings → Provider settings**, choose a preset, enter a key if needed, test the connection, select a model and save.
 4. Confirm the Provider/model target in the workspace, then send your first message. Use **Model comparison** to select up to four targets.
 
 Provider Profiles describe connections; model targets belong to the Active Model Set. Initial setup adds the chosen target only when no targets are selected. Saving Provider edits leaves an existing set unchanged; change its targets through the workspace's model controls.
@@ -33,6 +33,8 @@ Check the release page for Apple signing and notarization status. [Release notes
 See the [user guide](docs/user-guide.md) for file chat, Focus mode, and timeline bookmarks, or the [configuration reference](docs/configuration.md) for Provider and generation settings.
 
 ### Run from source
+
+The development build offers [three first-chat options](docs/user-guide.md#start-your-first-chat). Offline inference requires the bundled runtime.
 
 For the browser-based Chat Surface, use an Apple Silicon Mac with macOS 13+, Xcode Command Line Tools, Node.js 24.22.1+, pnpm 10.11, Go 1.26+, and `make`.
 

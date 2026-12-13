@@ -1,5 +1,6 @@
+import { writingActions } from "./DraftActions";
 import { useId, useState, type ReactNode } from "react";
-import { AudioLines, FileSearch, FolderSearch, HardDrive, LayoutGrid, ScanText, Scissors, Wrench, type LucideIcon } from "lucide-react";
+import { AudioLines, Languages, PenLine, MessageSquareText, Volume2, ImagePlus, FileSearch, FolderSearch, HardDrive, LayoutGrid, ScanText, Scissors, Wrench, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { LocalDocumentsDialog } from "@/components/settings/LocalDocumentsDialog";
@@ -13,6 +14,8 @@ type Props = {
   disabled: boolean;
   onManage?: () => void;
   onApps?: () => void;
+  onWrite?: (instruction: string) => void;
+  onDiscover?: (purpose:"image_generation"|"speak") => void;
   onUseText?: (text: string) => boolean;
   compact?: boolean;
   actions?: ReactNode;
@@ -42,7 +45,7 @@ function ToolRow({ icon: Icon, children, onClick }: { icon: LucideIcon; children
 }
 
 export function ComposerLocalTools({
-  attachments, projectId, disabled, onManage, onApps, onUseText, compact = false, actions,
+  attachments, projectId, disabled, onManage, onApps, onUseText, onWrite, onDiscover, compact = false, actions,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState<{ project?: string }>();
@@ -67,7 +70,7 @@ export function ComposerLocalTools({
           side="top"
           align="start"
           sideOffset={6}
-          className="w-64 max-w-(--radix-popover-content-available-width) p-1.5"
+          className="w-64 max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain p-1.5"
           aria-label="Chat tools"
         >
           {actions && (
@@ -76,19 +79,33 @@ export function ComposerLocalTools({
               <div className="flex flex-wrap items-center gap-0.5 px-1">{actions}</div>
             </div>
           )}
+          {onWrite && <div role="group" aria-label="Write and edit" className="mb-1 border-b border-border pb-1">
+            <p className={groupLabel}>Write and edit · Adds to draft</p>
+            <div className="flex gap-0.5">
+              {writingActions.map(([name, instruction], index) => {
+                const Icon = [Languages, MessageSquareText, PenLine][index]!;
+                return <Button key={name} type="button" size="xs" variant="ghost" className="flex-1 flex-col gap-1 py-2 h-auto" onClick={() => launch(() => onWrite(instruction))}>
+                  <Icon aria-hidden="true" />{name}
+                </Button>;
+              })}
+            </div>
+          </div>}
           <div role="group" aria-labelledby={localToolsLabel}>
-            <p id={localToolsLabel} className={groupLabel}>Runs on this Mac</p>
+            <p id={localToolsLabel} className={groupLabel}>Documents · On this Mac</p>
             <ToolRow icon={FileSearch} onClick={() => launch(() => setSearch({}))}>Search local documents</ToolRow>
             {projectId && (
               <ToolRow icon={FolderSearch} onClick={() => launch(() => setSearch({ project: projectId }))}>
                 Search project materials
               </ToolRow>
             )}
-            {(Object.keys(localFileTools) as LocalFileTool[]).map((id) => (
-              <ToolRow key={id} icon={fileToolIcons[id]} onClick={() => launch(() => setFileTool(id))}>
-                {localFileTools[id].title}
-              </ToolRow>
+            <p className={groupLabel}>Images and PDFs · On this Mac</p>
+            {(["ocr", "background_removal"] as const).map(id => (
+              <ToolRow key={id} icon={fileToolIcons[id]} onClick={() => launch(() => setFileTool(id))}>{localFileTools[id].title}</ToolRow>
             ))}
+            {onDiscover && <ToolRow icon={ImagePlus} onClick={() => launch(() => onDiscover("image_generation"))}>Generate an image</ToolRow>}
+            <p className={groupLabel}>Audio · On this Mac</p>
+            <ToolRow icon={AudioLines} onClick={() => launch(() => setFileTool("transcription"))}>{localFileTools.transcription.title}</ToolRow>
+            {onDiscover && <ToolRow icon={Volume2} onClick={() => launch(() => onDiscover("speak"))}>Read aloud settings</ToolRow>}
           </div>
           {(onApps || onManage) && (
             <div className="mt-1 border-t border-border pt-1">

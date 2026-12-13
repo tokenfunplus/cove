@@ -22,6 +22,7 @@ import { secureInferenceTargetSelected } from "@/components/providers/model-sele
 import { PrivateConnectionProgress } from "@/components/verification/PrivateConnectionProgress";
 import { privacyStatusFromConversation } from "@/lib/verification/privacy-status";
 
+import { useWorkspaceActive } from "@/lib/workspace-active";
 import { useChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { useDebateTopic } from "@/api/hooks/useDebates";
 import { lazy, Suspense, useState } from "react";
@@ -116,6 +117,27 @@ function ChatWorkspacePage({
     catalog,
     selectionStatus,
   } = workspace;
+  // Complete only a setup started from this empty workspace. Never switch
+  // conversations if the user navigated away while the model was loading.
+  const active = useWorkspaceActive();
+  const startingChat = useRef<"connection" | "local" | undefined>(undefined);
+  useEffect(() => {
+    if (!startingChat.current) return;
+    if (!active || workspace.selectedId || workspace.projectPage || workspace.showingArchived || isNavigating || isSending) {
+      startingChat.current = undefined;
+    } else if (selectionStatus === "ready" && !workspace.settingsEntry) {
+      startingChat.current = undefined;
+      void handleCreateConversation();
+    } else if (startingChat.current === "connection" && !workspace.settingsEntry && !activeModelSet.length) {
+      startingChat.current = undefined;
+    }
+  }, [active, workspace.selectedId, workspace.projectPage, workspace.showingArchived, workspace.settingsEntry,
+      selectionStatus, activeModelSet.length, isNavigating, isSending, handleCreateConversation]);
+  const noConnections = !providerProfiles.some(profile => profile.configured);
+  const firstSetup = connection === "ready" && workspace.initialSelectionReady &&
+    !activeModelSet.length && !workspace.showingArchived && !workspace.conversationError &&
+    !conversationView?.archived && !conversationView?.messages.length && !draft &&
+    !workspace.attachmentDraft.attachments.length && !isSending;
   const bindMainAppDraft = useAppDraftTarget({
     id: conversationView?.id ?? "new",
     draft,
@@ -220,6 +242,7 @@ function ChatWorkspacePage({
               ) : (
                 <>
                   <WorkspaceHeader
+                    hideModelControls={firstSetup && noConnections}
                     onOpenLocalModels={() => setSettingsEntry("local-models")}
                     debateMode={Boolean(conversationView?.debate_id)}
                     focusMode={focusMode}
@@ -298,7 +321,7 @@ function ChatWorkspacePage({
                       />
                     ) : null}
                   </div>
-                  {!conversationView?.debate_id && (
+                  {!conversationView?.debate_id && !firstSetup && (
                     <div className="flex shrink-0 justify-end gap-2 border-b border-border/40 px-4 py-1">
                       <Button
                         size="xs"
@@ -377,9 +400,13 @@ function ChatWorkspacePage({
                               }}
                               execution={{
                                 localOnly: workspace.localOnly,
+                                localChoice: workspace.localChoice,
                                 setLocalOnly: workspace.setLocalOnly,
-                                openLocalModels: () =>
-                                  setSettingsEntry("local-models"),
+                                openLocalModels: () => setSettingsEntry("local-models"),
+                                discover: purpose => {
+                                  workspace.setLocalCapabilityEntry(purpose === "speak" ? {tab:"speech"} : {tab:"discover", purpose});
+                                  setSettingsEntry("local-models");
+                                },
                               }}
                               webSearch={{
                                 ...workspace.webSearch,
@@ -410,15 +437,19 @@ function ChatWorkspacePage({
                                 )
                               }
                               onCancel={() => void handleCancel()}
+                              onCompare={() => {
+                                exitFocusMode();
+                                requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".workspace__header .model-selector__comparison-toggle")?.click());
+                              }}
                               onChooseModel={() => {
                                 exitFocusMode();
-                                requestAnimationFrame(() =>
-                                  document
-                                    .querySelector<HTMLInputElement>(
-                                      '.model-selector [aria-label="Model"]',
-                                    )
-                                    ?.focus(),
-                                );
+                                requestAnimationFrame(() => {
+                                  const picker = document.querySelector<HTMLInputElement>(
+                                    '.workspace__header .model-selector [aria-label="Model"]',
+                                  );
+                                  if (picker && !picker.disabled) picker.focus();
+                                  else setSettingsEntry("provider");
+                                });
                               }}
                               onEditPrompt={(
                                 batchId,
@@ -459,6 +490,25 @@ function ChatWorkspacePage({
                               )}
                               isSending={isSending}
                               navigationBusy={isNavigating}
+                              connectionReady={connection === "ready"}
+                              onRetryCatalogs={workspace.retryCatalogs}
+                              refreshing={workspace.refreshing}
+                              setup={firstSetup ? {
+                                  connect: preset => {
+                                    startingChat.current = workspace.selectedId ? undefined : "connection";
+                                    workspace.setSetupPreset(preset);
+                                    setSettingsEntry("provider");
+                                  },
+                                  useLocal: async modelId => {
+                                    startingChat.current = workspace.selectedId ? undefined : "local";
+                                    const changed = await workspace.handleApplyModelSet([
+                                      { providerId: "cove-local", modelId },
+                                    ]);
+                                    if (!changed) startingChat.current = undefined;
+                                    return changed;
+                                  },
+                                  manage: () => setSettingsEntry("local-models"),
+                                } : undefined}
                               providerStatus={selectionStatus}
                               activeModelSet={activeModelSet}
                               profiles={providerProfiles}

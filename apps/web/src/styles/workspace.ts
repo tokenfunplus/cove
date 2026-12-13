@@ -142,9 +142,9 @@ export const workspaceStyles = {
     conversation-list__empty py-3.5 px-2.5 text-muted-foreground text-xs
   `),
   workspace_header: cn(String.raw`
-    workspace__header shrink-0 relative grid grid-cols-[minmax(80px,_1fr)_auto] items-center gap-3.5
-    [padding:var(--header-pad,20px_28px_16px)] border-b border-border max-[1100px]:py-4 max-[1100px]:px-5
-    max-[980px]:grid-cols-[32px_minmax(0,_1fr)_auto] max-[980px]:[padding:14px_16px_12px]
+    workspace__header shrink-0 relative grid grid-cols-[minmax(80px,_1fr)_auto] items-center gap-2
+    py-3 px-6 border-b border-border max-[1100px]:py-3 max-[1100px]:px-5
+    max-[980px]:grid-cols-[32px_minmax(0,_1fr)_auto] max-[980px]:[padding:10px_16px]
     max-[980px]:gap-[12px_8px]
   `),
   masthead_eyebrow: cn(String.raw`

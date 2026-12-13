@@ -825,7 +825,7 @@ try {
     await pause(250);
     await assertLayout("Empty " + width);
     const controlRects = await evaluate(
-      `['.model-selector__provider-select', '.model-selector__fields .front-select__input', '.model-selector__comparison-toggle'].map(s => document.querySelector(s).getBoundingClientRect().toJSON())`,
+      `['.model-selector__fields .front-select__input', '.model-selector__comparison-toggle'].map(s => document.querySelector(s).getBoundingClientRect().toJSON())`,
     );
     for (const rect of controlRects.slice(1)) {
       assert(
@@ -1220,7 +1220,7 @@ try {
     `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Use for next turn');if(!b)throw new Error('Choice missing');b.click();})()`,
   );
   await until(
-    `!![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Selected · Answer of record')`,
+    `!![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Selected for context')`,
   );
   await reloadPage();
   await pause(500);
@@ -1228,7 +1228,7 @@ try {
     `document.readyState==='complete' && !!document.querySelector('button[aria-label="Toggle day / night edition"]')`,
   );
   await until(
-    `document.body.textContent.includes('Browser answer from model-one') && !![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Selected · Answer of record')`,
+    `document.body.textContent.includes('Browser answer from model-one') && !![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Selected for context')`,
   );
   await evaluate(
     `document.querySelector('button[aria-label="Toggle day / night edition"]').click()`,
@@ -1731,7 +1731,7 @@ try {
       ),
     true,
   );
-  await clickText("Continue without an answer");
+  await clickText("Skip this turn");
   await fill("#generation-input", "Retry fixture");
   await click('button[aria-label="Send message"]');
   await until(
@@ -1741,7 +1741,7 @@ try {
   await until(
     `![...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Retry generation') && !document.querySelector('button[aria-label="Stop generation"]')`,
   );
-  await clickText("Continue without an answer");
+  await clickText("Skip this turn");
   await fill("#generation-input", "Slow fixture");
   await click('button[aria-label="Enter Focus mode"]');
   await until(`document.querySelector('main').dataset.focusMode==='true'`);
@@ -1771,7 +1771,7 @@ try {
   await snapshot("focus-four-model-stopped");
   await click(".workspace__focus-exit");
   await snapshot("four-model-stopped");
-  await clickText("Continue without an answer");
+  await clickText("Skip this turn");
   await fill("#generation-input", "Long fixture");
   await click('button[aria-label="Send message"]');
   await until(
@@ -2232,6 +2232,11 @@ try {
   await until(`document.querySelector('[role="option"]').textContent.includes('1,048,576 context')`);
   assert(await evaluate(`document.querySelector('[role="option"]').textContent.includes('In $0.3 / Out $1.2 per 1M tokens')`));
   assert(await evaluate(`document.querySelector('img[src="/assets/model-icons/deepseek-color.svg"]').complete && document.querySelector('img[src="/assets/model-icons/deepseek-color.svg"]').naturalWidth > 0`));
+  // Both configured connections publish this same model ID.
+  assert.equal(await evaluate(`document.querySelectorAll('[role="option"] .model-catalog-row').length`), 2);
+  for (const name of [profile.name, toolsProfile.name]) {
+    assert(await evaluate(`document.querySelector('[role="listbox"]').textContent.includes(${JSON.stringify(name)})`));
+  }
   await snapshot("model-catalog-1440");
   const pickerViolations = await evaluate(`axe.run(document.querySelector('[role="listbox"]'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}).then(r=>r.violations.filter(v=>v.impact==='critical'||v.impact==='serious').map(v=>v.id))`);
   assert.deepEqual(pickerViolations, [], "Model catalog accessibility findings");
@@ -2269,7 +2274,7 @@ try {
   await snapshot("model-context-options-1440");
   await chooseOption("1,000,000 tokens");
   await until(`document.querySelector('[aria-label="Model filters"]').textContent.includes('1,000,000 tokens') && !document.querySelector('[role="listbox"]')`);
-  assert(await evaluate(`document.querySelector('[aria-label="Model filters"]').textContent.includes('1 matching models')`));
+  assert(await evaluate(`document.querySelector('[aria-label="Model filters"]').textContent.includes('2 matching models')`));
   await clickText("Any capability", '[aria-label="Model filters"]');
   await until(`!!document.querySelector('[role="listbox"]')`);
   await escape();

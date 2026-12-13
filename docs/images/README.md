@@ -2,6 +2,10 @@
 
 | File | Content and source |
 | --- | --- |
+| [`chat-setup.png`](chat-setup.png) | Unreleased source build, 2026-12-13, 1240 × 780. The three setup choices in a source build without the bundled inference runtime. |
+| [`chat-starters.png`](chat-starters.png) | Unreleased source build, 2026-12-13, 1240 × 780. A new conversation with the combined model picker and three starter actions. |
+| [`chat-comparison-context.png`](chat-comparison-context.png) | Unreleased source build, 2026-12-13, 1240 × 780. One reply is selected for context while both simulated models remain recipients. |
+| [`quick-panel-writing.png`](quick-panel-writing.png) | Unreleased source build, 2026-12-13, 510 × 300. The Quick Panel web surface with an editable Polish instruction and a synthetic draft. |
 | `trustedrouter-refresh.png` | Provider settings at `6bf2435` after an authenticated catalog refresh. The browser fixture supplied a synthetic saved profile and model catalog. |
 | `interactive-card-expanded.png` | Interactive card polish source build at `81e032b`, 2026-11-26, 1440 × 900: centered quiz card, filled selection, feedback, and stable save/destination controls. |
 | `interactive-budget-mobile-dark.png` | The same isolated production-browser fixture at 390 × 844 in dark mode: a linked allocation ring, remaining amount, and progress bar. |

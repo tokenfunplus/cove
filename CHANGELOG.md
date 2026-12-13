@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Start with a managed offline model, cloud account or local server. Choose a writing, document or comparison task from a new chat.
+- Search models across connections, restore saved comparisons, and review which reply enters context separately from where the next question goes.
+- Keep editing during a catalog failure, refresh missing models, or explicitly switch to an available local model. Review recipients and web search before sending.
+- Use task groups in Chat and draft shortcuts in the Quick Panel. Check generation activity, downloads and setup options from the Mac menu bar.
+
 ## 0.1.0-beta.23 - 2026-12-13
 
 ### Added

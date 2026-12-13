@@ -33,6 +33,7 @@ type Props = {
     | "generationBatch"
     | "setPrivacyStatusOpen"
     | "handleVerifyAgain"
+    | "setupPreset"
     | "settingsEntry"
     | "setSettingsEntry"
     | "localCapabilityEntry"
@@ -158,6 +159,7 @@ export function WorkspaceOverlays({ workspace }: Props) {
             id="provider-settings"
             copy={copy}
             profiles={providerProfiles}
+            initialPreset={workspace.setupPreset}
             initialProviderId={activeSelection.providerId}
             onSave={handleSaveProvider}
             onTest={handleTestProvider}

@@ -77,10 +77,10 @@ test("new conversation opens with a private assistant welcome and suggested prom
 
   expect(markup).toContain("Your conversation");
   expect(markup).toContain(
-    "Prompts and selected conversation context go to your Provider",
+    "Check where each message goes before sending.",
   );
   expect(markup).toContain("Suggested");
-  expect(markup).toContain("Write the letter");
+  expect(markup).toContain("Summarize a document");
 });
 
 test("new conversation keeps the NearAI empty state free of conversation title controls", () => {
@@ -470,7 +470,7 @@ test("conversation workspace gives an unconfigured Provider a setup entry point"
     <ConversationPanel view={undefined} providerStatus="unconfigured" />,
   );
 
-  expect(markup).toContain("Configure a Provider key before sending.");
+  expect(markup).toContain("Choose a model on this Mac or connect a provider to send messages.");
   expect(markup).toContain('href="#provider-settings"');
 });
 

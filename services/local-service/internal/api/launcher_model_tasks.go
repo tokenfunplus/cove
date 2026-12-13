@@ -38,9 +38,10 @@ func (server *Server) launcherModelTasks(writer http.ResponseWriter, request *ht
 		return
 	}
 	response := struct {
+		Working   bool               `json:"working"`
 		Downloads []launcherDownload `json:"downloads"`
 		VoiceNote *launcherModel     `json:"voice_note_model,omitempty"`
-	}{Downloads: []launcherDownload{}}
+	}{Working: server.chat.HasActiveGenerationBatch(), Downloads: []launcherDownload{}}
 	for _, status := range statuses {
 		model := launcherModel{ID: status.ID, Name: status.Name}
 		if status.State == "downloading" {

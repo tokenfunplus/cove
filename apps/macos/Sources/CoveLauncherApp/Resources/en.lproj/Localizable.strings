@@ -69,3 +69,7 @@
 "Check Stable Releases…" = "Check Stable Releases…";
 "Check Beta Releases…" = "Check Beta Releases…";
 "Release Notes" = "Release Notes";
+
+"Model task running" = "Model task running";
+"%lld model downloads" = "%lld model downloads";
+"Set Up Local Models…" = "Set Up Local Models…";

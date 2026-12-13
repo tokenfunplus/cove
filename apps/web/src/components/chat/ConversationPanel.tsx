@@ -3,7 +3,7 @@ import {
   InteractiveAnswer,
   type CardContinue,
 } from "@/components/interactive/InteractiveAnswer";
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useState, useEffect, type ReactNode } from "react";
 import { EditPromptDialog } from "./EditPromptDialog";
 import {
   ChatExperienceContext,
@@ -28,6 +28,7 @@ import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
+import { ChatSetup, type ChatSetupActions } from "./ChatSetup";
 import { ConversationWelcome } from "@/components/chat/ConversationWelcome";
 import { generationFailureMessage } from "@/components/chat/generation-status";
 import { StopGenerationButton } from "@/components/chat/GenerationProgress";
@@ -58,6 +59,7 @@ import {
   type VerificationEvidence,
 } from "@cove/api-contract";
 import { ArrowRight } from "lucide-react";
+import { useWorkspaceActive } from "@/lib/workspace-active";
 import { useConversationScroll } from "@/hooks/chat/use-conversation-scroll";
 import type { ConversationNavigation } from "@/lib/workspace-types";
 
@@ -84,6 +86,10 @@ export function ConversationPanel({
   onCreateConversation,
   onOpenSettings,
   onChooseModel,
+  onCompare,
+  setup,
+  onRetryCatalogs,
+  refreshing,
   onEditPrompt,
   generationBatch,
   navigation,
@@ -123,6 +129,10 @@ export function ConversationPanel({
   onCreateConversation?: (body?: string) => void;
   onOpenSettings?: () => void;
   onChooseModel?: () => void;
+  onCompare?: () => void;
+  setup?: ChatSetupActions;
+  onRetryCatalogs?: () => void;
+  refreshing?: boolean;
   onEditPrompt?: (
     batchId: string,
     body: string,
@@ -202,6 +212,13 @@ export function ConversationPanel({
     quickPanel,
   });
 
+  const active = useWorkspaceActive();
+  useEffect(() => {
+    if (!active || quickPanel || setup || isLoading || !view || view.messages.length || view.archived ||
+        navigationBusy || navigation || document.activeElement !== document.body) return;
+    composerRef.current?.focus({preventScroll: true});
+  }, [active, quickPanel, setup, isLoading, view, navigationBusy, navigation, composerRef]);
+
   if (isLoading) {
     return (
       <section
@@ -211,6 +228,13 @@ export function ConversationPanel({
         <p className={chatStyles.conversationPanel_empty}>
           {copy.loadingConversation}
         </p>
+      </section>
+    );
+  }
+  if (setup && !quickPanel && providerStatus === "unconfigured") {
+    return (
+      <section className={cn(chatStyles.conversationPanel, "overflow-y-auto")} data-workspace-chat-style="nearai">
+        <ChatSetup actions={setup} localOnly={execution?.localOnly} />
       </section>
     );
   }
@@ -243,6 +267,10 @@ export function ConversationPanel({
         </div>
         {providerStatus !== "ready" && providerStatus !== "catalog-loading" ? (
           <ProviderStatusNotice
+            onOpenLocalModels={execution?.openLocalModels}
+            onRetry={onRetryCatalogs}
+            refreshing={refreshing}
+            onChooseModel={onChooseModel}
             onOpenSettings={onOpenSettings}
             status={providerStatus}
             copy={copy}
@@ -252,10 +280,8 @@ export function ConversationPanel({
     );
   }
 
-  const catalogLoading = providerStatus === "catalog-loading";
   const showComposer =
     !view.archived &&
-    (quickPanel || providerStatus === "ready" || catalogLoading) &&
     onSend &&
     onDraftChange;
   const canStopFromComposer = showComposer && isSending && onCancel;
@@ -499,6 +525,10 @@ export function ConversationPanel({
             providerStatus !== "ready" &&
             providerStatus !== "catalog-loading" ? (
             <ProviderStatusNotice
+              onOpenLocalModels={execution?.openLocalModels}
+              onRetry={onRetryCatalogs}
+              refreshing={refreshing}
+              onChooseModel={onChooseModel}
               onOpenSettings={onOpenSettings}
               status={providerStatus}
               copy={copy}
@@ -538,7 +568,17 @@ export function ConversationPanel({
                   ? !quickPanel && (
                       <ConversationWelcome
                         copy={copy}
-                        onSelectPrompt={onDraftChange}
+                        onSelectPrompt={!draft && !attachmentDraft?.attachments.length && onDraftChange && !navigationBusy && !view.archived
+                          ? (task) => {
+                              if (task === "compare") {
+                                onCompare?.();
+                                return;
+                              }
+                              onDraftChange(task === "summarize" ? "Summarize the attached document and list the next steps." : "Polish the following text while keeping my meaning and tone.\n\n");
+                              composerRef.current?.focus();
+                              if (task === "summarize") composerRef.current?.form?.querySelector<HTMLInputElement>('input[type="file"]')?.click();
+                            }
+                          : undefined}
                       />
                     )
                   : view.messages.length === 0
@@ -1191,9 +1231,10 @@ export function ConversationPanel({
                 onCancel={onCancel}
                 isSending={isSending}
                 navigationBusy={navigationBusy}
-                catalogLoading={
-                  quickPanel ? providerStatus !== "ready" : catalogLoading
-                }
+                catalogLoading={providerStatus !== "ready"}
+                onChooseModel={activeModelSet.length > 1 && onCompare ? onCompare : onChooseModel}
+                onSkipComparison={lastBatch && !navigationBusy && onSkipContext ? () => onSkipContext(lastBatch.id) : undefined}
+                latestComparison={lastBatch && lastBatch.targets.length > 1 && isTerminalBatch(lastBatch) ? lastBatch : undefined}
                 privateMode={privateMode}
                 composerRef={composerRef}
                 requiresContextChoice={Boolean(contextDispositionBatch)}

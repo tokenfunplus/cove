@@ -59,7 +59,21 @@ export function useProviderCatalogs(
             ),
           )
           .find((status) => status !== "ready") ?? "ready");
+  function retryCatalogs() {
+    if (!enabled) return;
+    configured.forEach((profile, index) => {
+      const state = catalogs[profile.id];
+      if (!state || state.status === "loading") return;
+      const needsRefresh = targets.some(
+        target => target.providerId === profile.id &&
+          (state.status === "error" || !state.models.includes(target.modelId)),
+      );
+      if (needsRefresh) void queries[index]?.refetch();
+    });
+  }
   return {
+    retryCatalogs,
+    refreshing: queries.some((query, index) => query.isFetching && targets.some(t => configured[index]?.id === t.providerId)),
     catalogs,
     activeSelection,
     catalog: catalogs[activeSelection.providerId] ?? emptyCatalog,

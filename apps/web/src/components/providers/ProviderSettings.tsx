@@ -36,6 +36,7 @@ export function ProviderSettings({
   id,
   profiles: allProfiles,
   initialProviderId,
+  initialPreset,
   onSave,
   onTest,
   onDelete,
@@ -46,6 +47,7 @@ export function ProviderSettings({
   id?: string;
   profiles: ProviderProfile[];
   initialProviderId?: string;
+  initialPreset?: string;
   onSave: (input: ProviderProfileInput) => Promise<ProviderProfile>;
   onTest: (
     input: ProviderProfileInput,
@@ -56,22 +58,25 @@ export function ProviderSettings({
   copy?: ApplicationCopy;
 }) {
   const profiles=allProfiles.filter((profile):profile is ProviderProfile & {kind:"nearai"|"openai_compatible"}=>profile.kind!=="local");
-  const existing =
-    profiles.find((profile) => profile.id === initialProviderId) ?? profiles[0];
+  const template = providerPresets.find(item => item.id === initialPreset);
+  const near = initialPreset === "nearai";
+  const existing = initialPreset
+    ? profiles.find(profile => near && profile.kind === "nearai")
+    : profiles.find(profile => profile.id === initialProviderId) ?? profiles[0];
   const [selectedProviderId, setSelectedProviderId] = useState(
-    existing?.id ?? "",
+    existing?.id ?? (initialPreset ? "__new__" : ""),
   );
   const selectedProfile = profiles.find(
     (profile) => profile.id === selectedProviderId,
   );
   const [kind, setKind] = useState<"nearai" | "openai_compatible">(
-    selectedProfile?.kind ?? "openai_compatible",
+    selectedProfile?.kind ?? (near ? "nearai" : "openai_compatible"),
   );
-  const [name, setName] = useState(selectedProfile?.name ?? "");
-  const [endpoint, setEndpoint] = useState(selectedProfile?.endpoint ?? "");
-  const [presetId, setPresetId] = useState(() => providerPresetId(selectedProfile));
+  const [name, setName] = useState(selectedProfile?.name ?? template?.name ?? (near ? "NearAI" : ""));
+  const [endpoint, setEndpoint] = useState(selectedProfile?.endpoint ?? template?.endpoint ?? (near ? "https://cloud-api.near.ai" : ""));
+  const [presetId, setPresetId] = useState(() => initialPreset ?? providerPresetId(selectedProfile));
   const [authMethod, setAuthMethod] = useState<ProviderAuthMethod>(
-    selectedProfile?.auth_method ?? "bearer",
+    selectedProfile?.auth_method ?? template?.auth_method ?? "bearer",
   );
   const [model, setModel] = useState(selectedProfile?.model_id ?? "");
   const [secret, setSecret] = useState("");
@@ -93,7 +98,7 @@ export function ProviderSettings({
   const [rotateOpen, setRotateOpen] = useState(false);
   const preferredSelection = useRef({
     id: initialProviderId,
-    applied: profiles.some((profile) => profile.id === initialProviderId),
+    applied: Boolean(initialPreset) || profiles.some((profile) => profile.id === initialProviderId),
   });
   const busy = isTesting || isDeleting || isSaving;
   const keyless = authMethod === "none";
@@ -542,6 +547,11 @@ export function ProviderSettings({
                 }}
                 placeholder={copy.selectModel}
               />
+              {model && (
+                <p className="text-xs text-muted-foreground">
+                  Testing or saving can send “Connection test” to this model. Your draft and history stay out of the test.
+                </p>
+              )}
               {savedTrustedRouter && (
                 <Button className="justify-self-start" variant="outline" size="sm" type="button" onClick={() => void testConnection("catalog")}>
                   {copy.refreshModelList}

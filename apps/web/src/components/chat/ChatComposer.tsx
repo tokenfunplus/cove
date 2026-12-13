@@ -4,12 +4,16 @@ import {
   ChatDiscoveryBridge,
   type chatApps,
 } from "./AppDiscovery";
+import { DraftActions } from "./DraftActions";
+import { NextContext } from "./NextContext";
+import { deliverySummary } from "@/lib/chat/delivery";
 import { ComposerCardReference } from "@/components/interactive/ComposerCardReference";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ComposerLocalTools } from "./ComposerLocalTools";
 import { ProjectInputSummary } from "@/components/projects/ProjectInputSummary";
 import {
   ArrowUp,
+  ChevronDown,
   Globe,
   LoaderCircle,
   LockKeyhole,
@@ -31,6 +35,7 @@ import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target
 import { mentionAt } from "@/lib/browser-app-workspace";
 import {
   type ConversationView,
+  type GenerationBatch,
   type MiniAppTurnScope,
   type ProviderProfile,
 } from "@cove/api-contract";
@@ -42,7 +47,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { type ApplicationCopy } from "@/messages";
 import { chatStyles } from "@/styles/chat";
 import { cn } from "@/lib/utils";
-import { primitivesStyles } from "@/styles/primitives";
 import {
   AttachmentDraft,
   type WebpageAction,
@@ -59,12 +63,15 @@ type Props = {
     localOnly: boolean;
     setLocalOnly: (value: boolean) => void;
     openLocalModels: () => void;
+    localChoice?: { name: string; select: () => void };
+    discover?: (purpose:"speak"|"image_generation") => void;
   };
   webSearch?: {
     enabled: boolean;
     busy: boolean;
     toggle: () => void;
     budgetLabel?: string;
+    searchProvider?: string;
   };
   composerId?: string;
   compact?: boolean;
@@ -85,6 +92,9 @@ type Props = {
   navigationBusy?: boolean;
   catalogLoading: boolean;
   privateMode: boolean;
+  onChooseModel?: () => void;
+  latestComparison?: GenerationBatch;
+  onSkipComparison?: () => void;
   requiresContextChoice: boolean;
   composerRef: RefObject<HTMLTextAreaElement | null>;
 };
@@ -113,6 +123,9 @@ export function ChatComposer({
   privateMode,
   composerRef,
   requiresContextChoice,
+  onChooseModel,
+  latestComparison,
+  onSkipComparison,
 }: Props) {
   const appWorkspace = useAppWorkspace();
   const scope = useAppDraftScope();
@@ -208,19 +221,17 @@ export function ChatComposer({
   const retrieved = attachmentDraft?.attachments.some(
     (item) => item.snapshot?.retrieval,
   );
-  const destinations = activeModelSet.map((target) => {
-    const p = profiles.find((profile) => profile.id === target.providerId);
-    return p?.kind === "local" ? "On this Mac" : (p?.name ?? target.providerId);
-  });
-  const allLocal =
-    activeModelSet.length > 0 &&
-    activeModelSet.every(
-      (target) =>
-        profiles.find((p) => p.id === target.providerId)?.kind === "local",
-    );
+  const { recipients: targets, destinations, summary: modelSummary, mixed, allLocal } =
+    deliverySummary(activeModelSet, profiles);
+  const destinationLabel = mixed
+    ? mixed + " · " + modelSummary
+    : (allLocal ? "" : "Send to ") + modelSummary;
+  const searchNotice = webSearch?.enabled
+    ? "Search queries may go to " + (webSearch.searchProvider ?? "your search provider") + ". Opening pages contacts their websites."
+    : undefined;
   const executionNotice = allLocal
-    ? "The selected models process your question and context on this Mac. Experimental local model: check facts, code, and citations."
-    : "Your question, selected history, project context, attached images, and source text go to the listed Providers.";
+    ? "Experimental local model. Check facts, code and citations."
+    : "Your question, selected history, project context and attachments go to the selected models.";
   const toolsDisabled = isSending || navigationBusy || !connectionReady;
   const webSearchDisabled = Boolean(
     webSearch?.busy ||
@@ -232,11 +243,16 @@ export function ChatComposer({
   const localWarning = localMismatch && (
     <p role="alert" className="text-destructive">
       Choose an installed local chat model to send in this mode.{" "}
-      <Button variant="link" size="xs" onClick={execution?.openLocalModels}>
-        Choose local model
+      <Button type="button" variant="link" size="xs" className="h-auto max-w-full whitespace-normal" disabled={toolsDisabled}
+        onClick={execution?.localChoice?.select ?? execution?.openLocalModels}>
+        {execution?.localChoice ? "Use " + execution.localChoice.name : "Choose local model"}
       </Button>
     </p>
   );
+  function useText(value: string) {
+    onDraftChange(value);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }
   const canSend =
     connectionReady &&
     !localMismatch &&
@@ -261,11 +277,10 @@ export function ChatComposer({
     const contextAction = attachmentDraft ? (
       <DraftContext
         interactive={interactive}
-        compact
-        destinations={activeModelSet.map((t) => {
-          const p = profiles.find((p) => p.id === t.providerId);
-          return `${p?.name ?? t.providerId} / ${t.modelId}: ${p?.endpoint ?? "unavailable"}`;
-        })}
+        compact={compact}
+        destinations={targets.map(target => target.detail)}
+        hasLocal={targets.some(target => target.local)}
+        searchNotice={searchNotice}
         conversationId={view.id}
         body={draft}
         attachments={attachmentDraft}
@@ -290,6 +305,7 @@ export function ChatComposer({
                       toggle: execution.setLocalOnly,
                     }
                   }
+                  onUseText={text => useText(draft.trim() ? draft + "\n\n" + text : text)}
                   onApps={() => openApps()}
                   onManage={execution?.openLocalModels}
                 />
@@ -322,9 +338,11 @@ export function ChatComposer({
         onApps={() => openApps()}
         onManage={execution?.openLocalModels}
         onUseText={text => {
-          onDraftChange(draft.trim() ? draft + "\n\n" + text : text);
+          useText(draft.trim() ? draft + "\n\n" + text : text);
           return true;
         }}
+        onDiscover={execution?.discover}
+        onWrite={instruction => useText(instruction + "\n\n" + draft)}
         compact={compact}
         actions={
           compact ? (
@@ -339,7 +357,7 @@ export function ChatComposer({
     return (
       <>
         <ChatDiscoveryBridge enabled={!quickPanel} change={setAvailableApps} />
-        {!quickPanel && !view.messages.length && (
+        {!quickPanel && !view.messages.length && !draft && !attachmentDraft?.attachments.length && (
           <AppStarters
             apps={availableApps}
             open={(id, question) => {
@@ -619,37 +637,9 @@ export function ChatComposer({
         if (event.target === event.currentTarget && canSubmit) submit();
       }}
     >
-      <div
-        className={cn(
-          chatStyles.generationComposer_models,
-          compact && "hidden",
-        )}
-        hidden={compact}
-      >
-        <span className={chatStyles.generationComposer_label}>
-          {copy.activeModelSet}
-        </span>
-        {activeModelSet.map((target) => {
-          const profile = profiles.find(
-            (candidate) => candidate.id === target.providerId,
-          );
-          return (
-            <span
-              className={chatStyles.generationComposer_chip}
-              key={`${target.providerId}:${target.modelId}`}
-            >
-              <span aria-hidden="true" className={primitivesStyles.dot} />
-              <b>{profile?.name ?? target.providerId}</b>
-              {target.modelId}
-            </span>
-          );
-        })}
-        {activeModelSet.length >= 2 ? (
-          <span className={chatStyles.generationComposer_hint}>
-            {copy.modelComparison}
-          </span>
-        ) : null}
-      </div>
+      {latestComparison && !isSending && <NextContext batch={latestComparison} skip={onSkipComparison} />}
+      {(quickPanel || Boolean(attachmentDraft?.attachments.length)) &&
+        <DraftActions key={view.id} draft={draft} attachments={attachmentDraft} change={useText} disabled={toolsDisabled || Boolean(selectedApp)} />}
       <div
         className={cn(
           chatStyles.generationComposer_box,
@@ -727,7 +717,7 @@ export function ChatComposer({
                       ? "Only on this Mac"
                       : allLocal
                         ? "On this Mac"
-                        : `Send to ${destinations.join(" + ")}`}
+                        : mixed ?? `Send to ${destinations.join(" + ")}`}
                   </span>
                 </span>
               </Tooltip>
@@ -744,67 +734,42 @@ export function ChatComposer({
             )}
             aria-label="Execution locations"
           >
-            <div
-              className={cn(
-                "flex flex-wrap items-center justify-between gap-2",
-                compact && "flex-nowrap",
-              )}
-            >
-              <Tooltip content={executionNotice}>
-                <span
-                  tabIndex={compact ? 0 : undefined}
-                  className={
-                    compact
-                      ? "min-w-0 flex-1 truncate rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      : undefined
-                  }
-                >
-                  {retrieved ? "Search: On this Mac → " : ""}Answer:{" "}
-                  {destinations.join(" + ") || "Choose a model"}
-                </span>
-              </Tooltip>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <div className="min-w-0 flex-1">
+                {onChooseModel ? (
+                  <Tooltip content={modelSummary ? <><span className="block font-medium">{modelSummary}</span>{executionNotice}</> : "Choose a model"}>
+                    <Button type="button" variant="ghost" size="xs"
+                      className={cn("max-w-full justify-start gap-1 px-1 text-left text-xs", compact ? "h-4 text-[11px]" : "h-auto py-0.5")}
+                      onClick={onChooseModel} disabled={toolsDisabled} aria-label={"Change answer models · " + modelSummary}>
+                      <span className={compact ? "truncate" : "line-clamp-2 min-w-0 whitespace-normal [overflow-wrap:anywhere]"}>
+                        {retrieved && !mixed && "Local search → "}{targets.length ? destinationLabel : "Choose a model"}
+                      </span>
+                      <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+                    </Button>
+                  </Tooltip>
+                ) : <span className="block truncate">{modelSummary || "Choose a model"}</span>}
+              </div>
               <label className="flex shrink-0 items-center gap-2 whitespace-nowrap">
                 <Checkbox
                   checked={execution.localOnly}
                   disabled={isSending || navigationBusy || webSearch?.busy}
-                  onCheckedChange={(checked) =>
-                    execution.setLocalOnly(checked === true)
-                  }
+                  onCheckedChange={(checked) => execution.setLocalOnly(checked === true)}
                 />
                 Only on this Mac
               </label>
             </div>
-            {localMismatch ? (
-              localWarning
-            ) : (
-              <p className={cn("text-muted-foreground", compact && "sr-only")}>
-                {allLocal
-                  ? "The selected models process your question and context on this Mac."
-                  : executionNotice}
-              </p>
-            )}
-            {allLocal && (
-              <p className={cn("text-muted-foreground", compact && "sr-only")}>
-                Experimental local model: check facts, code, and citations.
-              </p>
-            )}
+            {localWarning}
+            {allLocal && !compact && <p className="text-muted-foreground">{executionNotice}</p>}
           </div>
         )
       )}
       {imageTargetWarning && (
         <p role="alert" className="mt-1 text-xs text-destructive">
-          {imageTargetWarning}
+          {imageTargetWarning}{" "}
+          {onChooseModel && <Button type="button" variant="link" size="xs" disabled={toolsDisabled} onClick={onChooseModel}>Change model</Button>}
         </p>
       )}
-      <p
-        className={cn(chatStyles.generationComposer_foot, compact && "hidden")}
-        hidden={compact}
-      >
-        <LockKeyhole aria-hidden="true" size={11} strokeWidth={1.8} />
-        {allLocal
-          ? "History and local model processing stay on this Mac."
-          : copy.composerFoot}
-      </p>
+      {searchNotice && <p className="mt-1 text-xs text-muted-foreground" role="status">{searchNotice}</p>}
     </form>
   );
 }

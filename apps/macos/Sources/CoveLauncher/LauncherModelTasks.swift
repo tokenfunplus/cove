@@ -1,11 +1,12 @@
 import Foundation
 
 public struct LauncherModelTasks: Decodable, Sendable {
+    public let working: Bool?
     public let downloads: [LauncherDownload]
     public let voiceNoteModel: LauncherTranscriptionModel?
 
     enum CodingKeys: String, CodingKey {
-        case downloads
+        case downloads, working
         case voiceNoteModel = "voice_note_model"
     }
 }

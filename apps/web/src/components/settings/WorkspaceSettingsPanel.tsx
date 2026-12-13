@@ -304,7 +304,7 @@ function ChromeExtensionSettings() {
     <section aria-labelledby="chrome-extension-heading" className="mt-8 grid gap-3 border-t pt-5">
       <h3 className="font-semibold" id="chrome-extension-heading">Chrome extension</h3>
       <p className={settingsStyles.settingsSection_lede}>
-        Pair Ask Cove to send text from Chrome to the selected on-device model. Pairing a new browser replaces the previous connection.
+        Ask Cove uses a local model selected in Chrome. Changing it leaves your chat models here unchanged. Pairing a new browser replaces the previous connection.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" disabled={busy} onClick={createCode}>

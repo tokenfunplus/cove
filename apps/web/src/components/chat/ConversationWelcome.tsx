@@ -3,15 +3,17 @@ import { SkinIllustration } from "@/components/chat/SkinIllustration";
 import { useSkin } from "@/theme/skin";
 import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
-import { Heart, Lightbulb, PenLine, Sparkles } from "lucide-react";
+import { FileText, GitCompareArrows, PenLine, Sparkles } from "lucide-react";
 import { type ApplicationCopy } from "@/messages";
+
+type Starter = "summarize" | "polish" | "compare";
 
 export function ConversationWelcome({
   copy,
   onSelectPrompt,
 }: {
   copy: ApplicationCopy;
-  onSelectPrompt?: (value: string) => void;
+  onSelectPrompt?: (value: Starter) => void;
 }) {
   const skin = useSkin();
   return (
@@ -70,7 +72,7 @@ function SuggestedPrompts({
   onSelect,
 }: {
   copy: ApplicationCopy;
-  onSelect: (value: string) => void;
+  onSelect: (value: Starter) => void;
 }) {
   return (
     <section
@@ -87,10 +89,10 @@ function SuggestedPrompts({
           variant="outline"
           className={welcomeStyles.suggest}
           type="button"
-          onClick={() => onSelect(copy.suggest01Title)}
+          onClick={() => onSelect("summarize")}
         >
           <span className={welcomeStyles.suggest_no}>
-            <PenLine size={15} aria-hidden="true" />
+            <FileText size={15} aria-hidden="true" />
           </span>
           <span className={welcomeStyles.suggest_t}>{copy.suggest01Title}</span>
           <span className={welcomeStyles.suggest_d}>
@@ -101,10 +103,10 @@ function SuggestedPrompts({
           variant="outline"
           className={welcomeStyles.suggest}
           type="button"
-          onClick={() => onSelect(copy.suggest02Title)}
+          onClick={() => onSelect("polish")}
         >
           <span className={welcomeStyles.suggest_no}>
-            <Lightbulb size={15} aria-hidden="true" />
+            <PenLine size={15} aria-hidden="true" />
           </span>
           <span className={welcomeStyles.suggest_t}>{copy.suggest02Title}</span>
           <span className={welcomeStyles.suggest_d}>
@@ -115,10 +117,10 @@ function SuggestedPrompts({
           variant="outline"
           className={welcomeStyles.suggest}
           type="button"
-          onClick={() => onSelect(copy.suggest03Title)}
+          onClick={() => onSelect("compare")}
         >
           <span className={welcomeStyles.suggest_no}>
-            <Heart size={15} aria-hidden="true" />
+            <GitCompareArrows size={15} aria-hidden="true" />
           </span>
           <span className={welcomeStyles.suggest_t}>{copy.suggest03Title}</span>
           <span className={welcomeStyles.suggest_d}>

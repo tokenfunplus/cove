@@ -12,9 +12,19 @@ Download [0.1.0-beta.23](https://github.com/tokenfunplus/cove/releases/tag/v0.1.
 
 For an upgrade, quit Cove from its menu-bar menu before replacing the app. Beta 23 uses core database schema 33. If you're upgrading from beta 15, Cove migrates the database from schema 32 to 33. To return to beta 15, restore a copy of `~/Library/Application Support/cove/` made before that migration. Existing Cove history and settings remain in the local data directory. Provider Keys remain in macOS Keychain. Under Check for Updates, Check Stable Releases follows the stable channel; Check Beta Releases explicitly checks for newer betas, release candidates, or final versions. Builds before beta.4 can download beta updates from GitHub Releases.
 
-The Launcher menu offers Open Quick Panel, Open Chat, New Chat, and Settings. When no Provider is configured, Set Up Provider opens Provider settings directly. Launcher Settings contains Launch at Login and the optional Quick Panel shortcut. macOS may require approval for a login item. Login launches stay in the menu bar without opening the browser. Manual launches and reopening Cove open Chat. If the Local Service fails, choose Retry and Open Chat.
+The Launcher menu offers Open Quick Panel, Open Chat, New Chat, and Settings. When setup is needed, choose **Set Up Local Models…** or **Set Up Provider**. The status line shows active model work and download progress. Launcher Settings contains Launch at Login and the optional Quick Panel shortcut. macOS may require approval for a login item. Login launches stay in the menu bar without opening the browser. Manual launches and reopening Cove open Chat. If the Local Service fails, choose Retry and Open Chat.
 
 Troubleshooting contains Restart Local Service, Open Data Folder, and Copy Diagnostics. The diagnostic summary excludes credentials, launch URLs, errors, and conversations. Check for Updates groups stable and explicit beta checks. After a newer release is found, the menu displays Update Available and keeps its download link available after dismissing the alert. About Cove contains the installed version/build and a Release Notes link for that exact version, including beta releases. Help & Feedback opens the user guide or issue tracker without submitting a report.
+
+## Start your first chat
+
+On a new workspace, choose how to run your model.
+
+- **On this Mac** shows the download size and model limitations. Choose a model, install it, then choose **Use in this chat** when it is ready. Installation alone leaves your selection unchanged. Local inference needs the bundled runtime.
+- **Cloud provider** opens the chosen preset. Enter your key, test the connection, choose an initial model and save.
+- **Local server** offers Ollama and LM Studio. Start the server and load a model first, then test and save the connection. A loopback server is managed separately from Cove's offline models.
+
+After setup, type in the empty chat or choose **Summarize a document**, **Polish my writing**, or **Compare answers**. These actions prepare a draft or open model controls. Review the draft before you send it. Suggestions disappear when you start typing or add an attachment.
 
 ## Use a Mini App
 
@@ -74,6 +84,8 @@ Choose **Open Quick Panel** from the Cove menu bar. To open it from any app, ena
 
 Type a question, paste text, or drop a supported file into the panel. Send your message and read the answer there. Use **Pin Quick Panel** to keep it above normal windows while you work. Press **Escape** or the shortcut again while the panel has focus to hide it. Hiding the panel keeps your unsent text and attachments in memory for the next time you open it. [Supported files and limits](#ask-about-files).
 
+With text in the panel, choose **Explain**, **Polish**, or **Translate** to add an editable instruction. Translate asks for English. Choose another action to replace the instruction, or click the same action again to remove it. Attached files offer shortcuts such as **Find key facts** or **Describe image**. These shortcuts prepare requests for the selected model. For local text recognition, open **Tools** and choose the OCR tool under **Process files on this Mac**.
+
 The panel grows as you add content. Drag an edge to choose your own size for the current Launcher session. Use **Tools** for additional composer actions and check the destination below the input before sending. New replies start below their question. Scroll up to keep your reading position during a reply, or choose **Jump to latest** to follow new text.
 
 The first message starts a conversation in your local history. After the current response finishes, use **Continue in Cove** to open that conversation in your default browser. Unsent follow-up text and attachments stay in the panel. Choose **New chat** in the panel to start a separate task.
@@ -109,7 +121,7 @@ Select a `.coveapp` file and press Space to inspect its declared metadata and pe
 
 ## Connect a Provider
 
-Open **Settings → Provider settings**, choose a Provider, enter its API key, click **Test connection**, choose a model target for initial setup, then click **Save Provider**. A connection test alone does not save the key or profile. Provider Profiles describe connections; model targets belong to the Active Model Set. Setup initializes the chosen target only when no targets are selected. Saving Provider edits leaves an existing set unchanged; use the workspace's model controls to change its targets.
+Open **Settings → Provider settings**, choose a Provider, enter its API key, click **Test connection**, choose a model target for initial setup, then click **Save Provider**. Testing or saving can send a short, fixed connection test to the model. The test excludes your draft and conversation history. A connection test alone does not save the key or profile. Provider Profiles describe connections; model targets belong to the Active Model Set. Setup initializes the chosen target only when no targets are selected. Saving Provider edits leaves an existing set unchanged; use the workspace's model controls to change its targets.
 
 Custom Providers use OpenAI-compatible APIs and require HTTPS, except for loopback HTTP endpoints. The NearAI preset uses the fixed production endpoint `https://cloud-api.near.ai`; its availability and model catalog depend on that service. Existing NearAI staging presets resolve to production with their selected model and credential reference retained. Test the connection to check production access. Custom staging connections remain separate.
 
@@ -153,6 +165,8 @@ Hugging Face and publisher GitHub repositories provide the listed files. ModelSc
 
 ### Use local capabilities in a chat
 
+**Tools** groups writing shortcuts, documents, images and PDFs, audio, and Mini Apps. Writing actions prepend an instruction to the current draft. Local file tools let you review their output before adding it to Chat.
+
 Open **Tools > Search local documents** in the composer. If document search is not installed, download BGE in that dialog; your chat draft is retained. Select documents and search. The results show a short excerpt and the original page or line numbers. Open **View cited source sections** for the full passage. The actions at the bottom copy the selected text or add those sources to your chat draft. The execution line distinguishes **Search: On this Mac** from each answer destination.
 
 **On this Mac** beside the model picker opens capability management. **Installed** shows downloaded tools and chat models; **Discover** includes additional candidates with their integration state. After downloading Qwen, **Use in this chat** explicitly selects its target without replacing the draft. Installing a model alone does not change your selection.
@@ -167,7 +181,11 @@ Changing use clears that material's vector index and pending retrieval selection
 
 ## Chat and compare models
 
+Use **Model & provider** to search configured catalogs together. Check the connection name when the same model appears more than once. The destination below the input opens the picker. **Review context** lists the recipients, selected history and included material. With web search enabled, check the separate search disclosure. Enabling **Only on this Mac** blocks incompatible targets until you select a managed model. When a single compatible local choice is available you can switch directly from the warning.
+
 Choose one model for an ordinary conversation, or up to four targets for a comparison. Each answer retains its Provider Snapshot and available verification evidence. Select the answer you want to include in the next turn's context, or continue without an answer from that turn.
+
+After a comparison, the note above the composer identifies the reply included in context. The line below the input shows who receives your next message. Selecting a reply leaves those recipients unchanged. **Skip this turn** omits the question and its replies from subsequent context while keeping them in history.
 
 A submitted turn captures its context. Retrying a target uses that same saved context and attached source input. Later changes to an earlier answer selection do not rewrite a turn already submitted.
 
@@ -199,7 +217,7 @@ Prefer `\(...\)` when dollar signs are ambiguous with currency. Common notation 
 
 ### Faster model selection and reading
 
-Use the star beside the Model label to favorite the current model. Favorites and recently selected models appear first. The filter button narrows the catalog by capability, minimum context, and maximum input/output USD price per million tokens. Missing Provider details do not pass the corresponding filter. The filter menus use the workspace theme. Escape closes an open option list before closing the filter panel. Clear filters to return to the full list. In Model comparison, name and save a combination to restore its entire model set with one click. Favorites, recent selections, and named combinations stay in this browser profile; storage restrictions can limit them to the current session.
+Use the star beside **Model & provider** to favorite the current model. Favorites and recently selected models appear first. The filter button narrows the catalog by capability, minimum context, and maximum input/output USD price per million tokens. Missing Provider details do not pass the corresponding filter. The filter menus use the workspace theme. Escape closes an open option list before closing the filter panel. Clear filters to return to the full list. In Model comparison, name and save a combination to restore its entire model set with one click. Favorites, recent selections, and named combinations stay in this browser profile; storage restrictions can limit them to the current session.
 
 Assistant headers show model identity and a short verification status. Open **Response details** for performance, Provider/Privacy information, and full verification reports. Verification problems remain visible before opening it.
 
@@ -224,6 +242,8 @@ Working drafts and up to 20 undo steps stay in this window's memory, including w
 Click **Edit and resend** on a saved user message, edit the prompt, and choose which of your active models to run. **Send in new branch** creates a separate conversation with the saved context and exact attachments from that turn. It excludes the original answer and later messages; current System Prompt and generation settings apply. Earlier messages in the branch are independent copies, with verification evidence belonging to the original responses. The original conversation remains available. Sending or clearing your current unsent draft is required before editing another prompt.
 
 ### Wait and recover
+
+If a selected catalog is unavailable, keep writing in the current window. **Refresh models** retries the affected connections. You can also choose an available model or open Provider settings. Check the recipients and press Send when ready. Refreshing the catalog does not submit the draft.
 
 During generation, Cove shows elapsed time and the current stage. A prolonged quiet period offers stopping the attempt. Failure controls can retry the original target, choose a model for a future submission, edit/resend in a branch, or open Provider settings. Selecting a different model does not alter the model used by an ordinary retry.
 

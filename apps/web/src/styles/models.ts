@@ -18,7 +18,7 @@ export const modelsStyles = {
     model-selector relative min-w-0
   `),
   modelSelector_topline: cn(String.raw`
-    model-selector__topline relative inline-flex max-w-full gap-2.5 items-end max-[500px]:gap-[7px]
+    model-selector__topline relative inline-flex w-full max-w-[800px] gap-2.5 items-end max-[500px]:gap-[7px]
   `),
   modelSelector_fields: cn(String.raw`
     model-selector__fields grid grid-cols-[minmax(120px,_150px)_minmax(150px,_320px)] gap-2.5 min-w-0
@@ -46,7 +46,7 @@ export const modelsStyles = {
     [&_strong]:rounded-[calc(var(--radius)*0.375)] [&_strong]:text-[10px] [&_strong]:py-0.5
     [&_strong]:px-[5px] [&_strong]:bg-popover [&[aria-expanded="true"]_>_svg:last-child]:rotate-180
     max-[1100px]:[&_>_span]:hidden max-[500px]:p-2 max-[500px]:gap-1
-    max-[500px]:[&_>_svg:last-child]:hidden
+    max-[500px]:[&_>_svg:last-child]:hidden max-[480px]:[&_>_strong]:hidden
   `),
   modelSelector_comparison: cn(String.raw`
     model-selector__comparison absolute top-full right-0 z-40 mt-2 w-[min(370px,calc(100vw_-_32px))]

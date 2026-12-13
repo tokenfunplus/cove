@@ -139,6 +139,8 @@ export function ModelSelector({
       if (targetIndex === 0) onModelChange(modelId);
     });
 
+  const unified = onApplyModelSet && catalogs;
+  const canChoose = configuredProfiles.some(profile => targetCatalogs[profile.id]?.models.length);
   return (
     <div
       className={cn(modelsStyles.modelSelector, "model-selector--nearai")}
@@ -146,8 +148,8 @@ export function ModelSelector({
       data-selection-valid={activeModelInvalid ? "false" : "true"}
     >
       <div className={modelsStyles.modelSelector_topline}>
-        <div className={modelsStyles.modelSelector_fields}>
-          <FrontSelect
+        <div className={cn(modelsStyles.modelSelector_fields, unified && "block w-[min(400px,42vw)] flex-1 min-w-0")}>
+          {!unified && <FrontSelect
             ariaLabel={copy.provider}
             className={modelsStyles.modelSelector_providerSelect}
             label={copy.provider}
@@ -162,10 +164,22 @@ export function ModelSelector({
             disabled={
               disabled || targets.length > 1 || configuredProfiles.length === 0
             }
-          />
+          />}
           <ModelPicker
             ariaLabel={copy.model}
-            label={copy.model}
+            label={unified ? "Model & provider" : copy.model}
+            connections={unified ? {
+              profiles: configuredProfiles, catalogs: targetCatalogs,
+              otherTargets: targets.filter((_, index) => index !== selectedTargetIndex),
+              choose: target => {
+                if (target.providerId === selectedTarget?.providerId) handleTargetChange(selectedTargetIndex, target.modelId);
+                else {
+                  const next = targets.slice();
+                  next[selectedTargetIndex] = target;
+                  onApplyModelSet(next);
+                }
+              },
+            } : undefined}
             copy={copy}
             providerId={selectedTarget?.providerId ?? ""}
             models={selectedCatalog.models}
@@ -187,13 +201,13 @@ export function ModelSelector({
             }
             disabled={
               disabled ||
-              !selectedTarget ||
+              (unified ? !canChoose : !selectedTarget ||
               selectedCatalog.status !== "ready" ||
-              !selectedCatalog.models.length
+              !selectedCatalog.models.length)
             }
           />
         </div>
-        {onOpenLocalModels && <Button variant="ghost" size="sm" disabled={disabled} onClick={onOpenLocalModels}>On this Mac</Button>}
+        {onOpenLocalModels && <Button variant="ghost" size="sm" className="h-10 max-md:hidden" disabled={disabled} onClick={onOpenLocalModels}>On this Mac</Button>}
         <Popover className="static shrink-0">
           <PopoverButton
             as={Button}
@@ -225,6 +239,15 @@ export function ModelSelector({
                 {targets.length}/4
               </span>
             </div>
+            {onApplyModelSet && (
+              <ModelPresets
+                targets={targets}
+                catalogs={targetCatalogs}
+                profiles={configuredProfiles}
+                disabled={disabled}
+                onApply={onApplyModelSet}
+              />
+            )}
             <div className={modelsStyles.modelSelector_chips} role="list">
               {targets.map((target, targetIndex) => {
                 const profileName =
@@ -424,15 +447,6 @@ export function ModelSelector({
                 </PopoverPanel>
               </Popover>
             ) : null}
-            {onApplyModelSet && (
-              <ModelPresets
-                targets={targets}
-                catalogs={targetCatalogs}
-                profiles={configuredProfiles}
-                disabled={disabled}
-                onApply={onApplyModelSet}
-              />
-            )}
           </PopoverPanel>
         </Popover>
         {trailingAction}
