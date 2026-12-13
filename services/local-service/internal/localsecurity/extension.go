@@ -2,6 +2,7 @@ package localsecurity
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"sync"
@@ -38,10 +39,13 @@ type ExtensionAccess struct {
 	clock       Clock
 	code        string
 	codeExpires time.Time
-	token       string
+	digest      []byte
+	store       GrantStorage
+	remember    bool
 	grant       ExtensionGrant
 	cancel      context.CancelFunc
 	appViews    map[string]ExtensionAppView
+	threads     map[string]bool
 }
 
 func NewExtensionAccess(clock Clock) *ExtensionAccess {
@@ -64,6 +68,10 @@ func (access *ExtensionAccess) IssueCode() (string, error) {
 }
 
 func (access *ExtensionAccess) Redeem(code string, createScope func() (string, error)) (string, error) {
+	return access.Pair(code, false, createScope)
+}
+
+func (access *ExtensionAccess) Pair(code string, remember bool, createScope func() (string, error)) (string, error) {
 	access.mu.Lock()
 	defer access.mu.Unlock()
 	if access.code == "" || !access.clock().Before(access.codeExpires) ||
@@ -78,31 +86,65 @@ func (access *ExtensionAccess) Redeem(code string, createScope func() (string, e
 	if err != nil {
 		return "", err
 	}
-	access.revoke()
+	if err := access.revoke(); err != nil {
+		return "", err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	access.token = token
+	digest := sha256.Sum256([]byte(token))
+	access.digest = digest[:]
+	access.remember = remember && access.store != nil
 	access.grant = ExtensionGrant{ConversationID: conversationID, ExpiresAt: access.clock().Add(extensionGrantTTL), Context: ctx}
 	access.cancel = cancel
 	access.appViews = make(map[string]ExtensionAppView)
+	access.threads = make(map[string]bool)
+	if err := access.persist(); err != nil {
+		_ = access.revoke()
+		return "", err
+	}
 	return token, nil
 }
 
 func (access *ExtensionAccess) Authorize(token string) (ExtensionGrant, bool) {
 	access.mu.Lock()
 	defer access.mu.Unlock()
-	if access.token == "" || !access.clock().Before(access.grant.ExpiresAt) ||
-		subtle.ConstantTimeCompare([]byte(token), []byte(access.token)) != 1 {
+	digest := sha256.Sum256([]byte(token))
+	if len(access.digest) == 0 || !access.clock().Before(access.grant.ExpiresAt) ||
+		subtle.ConstantTimeCompare(digest[:], access.digest) != 1 {
 		return ExtensionGrant{}, false
 	}
 	return access.grant, true
 }
 
-func (access *ExtensionAccess) Revoke(conversationID string) {
+// NewThread only admits conversations created by this grant, never desktop IDs.
+func (access *ExtensionAccess) NewThread(grant ExtensionGrant, create func() (string, error)) (string, error) {
+	access.mu.Lock()
+	defer access.mu.Unlock()
+	if !access.currentGrant(grant, access.clock()) || len(access.threads) >= 128 {
+		return "", ErrExtensionGrantExpired
+	}
+	id, err := create()
+	if err == nil {
+		access.threads[id] = true
+		if err = access.persist(); err != nil {
+			delete(access.threads, id)
+		}
+	}
+	return id, err
+}
+
+func (access *ExtensionAccess) OwnsThread(grant ExtensionGrant, id string) bool {
+	access.mu.Lock()
+	defer access.mu.Unlock()
+	return access.currentGrant(grant, access.clock()) && access.threads[id]
+}
+
+func (access *ExtensionAccess) Revoke(conversationID string) error {
 	access.mu.Lock()
 	defer access.mu.Unlock()
 	if conversationID == "" || access.grant.ConversationID == conversationID {
-		access.revoke()
+		return access.revoke()
 	}
+	return nil
 }
 
 func (access *ExtensionAccess) OpenApp(grant ExtensionGrant, view ExtensionAppView) (string, error) {
@@ -168,13 +210,19 @@ func (access *ExtensionAccess) currentGrant(grant ExtensionGrant, now time.Time)
 	return grant.Context != nil && grant.Context == access.grant.Context && now.Before(access.grant.ExpiresAt)
 }
 
-func (access *ExtensionAccess) revoke() {
+func (access *ExtensionAccess) revoke() error {
 	if access.cancel != nil {
 		access.cancel()
 	}
 	access.code = ""
-	access.token = ""
+	access.digest = nil
+	access.remember = false
 	access.grant = ExtensionGrant{}
 	access.cancel = nil
 	access.appViews = nil
+	access.threads = nil
+	if access.store != nil {
+		return access.store.Save(nil)
+	}
+	return nil
 }

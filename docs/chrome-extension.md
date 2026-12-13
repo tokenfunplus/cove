@@ -15,7 +15,7 @@ The browser client source and its packaging instructions are in the
 The extension remembers the model choice in Chrome. The choice applies to
 extension chat turns. See [ADR 0086](adr/0086-select-the-chrome-chat-model-independently.md).
 
-The code includes the actual port chosen by Cove and expires after five minutes or one use. A new pairing replaces the previous one and creates a fresh **Ask Cove in Chrome** conversation. The connection expires after 12 hours and can be revoked from Cove Settings. Restarting Chrome or Cove requires a fresh pairing. Prior turns remain in Cove history. Questions in one pairing share that conversation and its context.
+The code includes the actual port chosen by Cove and expires after five minutes or one use. A new pairing replaces the previous one and creates a fresh **Ask Cove in Chrome** conversation. The connection expires after 12 hours and can be revoked from Cove Settings. By default a restart requires a new pairing. Ask Cove 0.4.0 offers **Remember on this Mac** with the reader preview build. This option lets Chrome reconnect on the same port until the original 12-hour deadline or revocation. Chrome keeps the grant in extension-only local storage for this option. Cove retains only its verifier and scope. Prior turns remain in Cove history. Questions in one pairing share that conversation and its context.
 
 ## Build and verify
 
@@ -25,7 +25,7 @@ Run `make package` in cove-extension to build `dist/Ask-Cove-Chrome.zip`. Run
 
 The unpacked manifest carries a public key to keep the development extension ID stable. Chrome Web Store builds omit that key. Cove accepts the unpacked extension and the Chrome Web Store listing (`fgillimafbdjcfoaickncnjoiiffgpob`). Chrome reads the selection through its context menu. The extension has loopback host permission and keeps the pairing credential and drafts in Chrome session storage. The side panel calls the service only after pairing and submits selected text only on an explicit Send.
 
-Cove exposes a versioned extension API for pairing, model status, scoped turns, SSE and cancellation. The Chat Surface creates codes and revokes access with its existing Browser Session and CSRF checks. The extension gets its own credential and can access only extension turns in its paired conversation. Chat handles generation, idempotency, cancellation and persistence using its existing on-device-only policy. Cove's single active work slot applies across desktop and Chrome.
+Cove exposes a versioned extension API for pairing, model status, scoped turns, SSE and cancellation. The Chat Surface creates codes and revokes access with its existing Browser Session and CSRF checks. The extension gets its own credential and can access only extension turns in conversations created by that grant. Chat handles generation, idempotency, cancellation and persistence using its existing on-device-only policy. Cove's single active work slot applies across desktop and Chrome.
 
 ## Open Mini Apps
 
@@ -83,3 +83,37 @@ number and document fingerprint. Reopen the same PDF to locate it. On a YouTube
 watch page, use **Save YouTube time to Reading Inbox** to store the current
 timestamp. Markdown exports the selected highlights. JSON backs up browser
 highlights, including their locations, and imports merge by highlight ID.
+
+## Reader preview
+
+Use the reader preview DMG, Ask Cove 0.4.0 and Reading Inbox 3.3.0 together.
+The preview uses the beta.23 base version. Earlier beta.23 packages lack the
+reader and voice routes. Update an existing Inbox copy to preserve its shelf.
+
+* Click Cove on a webpage and open **Chat → Page**. Enable the optional site
+  toolbar to annotate selections, translate, ask, edit saved marks and review
+  writing suggestions. Alt-only mode suppresses ordinary text selection
+  prompts. Use the same control to disable the toolbar. The page receives
+  replacement text only when you choose **Replace selection**.
+* **Reader** offers paragraph translation, theme, spacing, font and progress.
+  **Save article** stores up to 120,000 UTF-16 units of extracted text plus
+  tags, author and a cover link if provided. It does not archive page assets.
+  **Ask page** previews up to 10,500 characters. **Summarize page** sends
+  page text to the local model and uses intermediate summaries for long pages.
+  Page text and untrusted answer content cannot initiate App actions.
+* Unsent explicit saves persist on the browser profile until the chosen copy
+  acknowledges them in Highlights. Open the panel to sync. When disconnected
+  the open panel retries temporary outages. A changed port needs new pairing.
+* **Chats** lists up to 24 recent turns in this browser session. Selecting an
+  earlier turn displays it and continues in its original conversation. A new
+  chat starts independent context. Templates are local browser preferences.
+* **Capture** accepts an image, a visible tab or a window chosen in Chrome.
+  Review or crop before sending to SmolVLM or InternVL. **Extract text** uses
+  Apple Vision and removes the attachment. The service accepts PNG up to 4 MiB.
+* Install a speech model in Cove for **Read** and **Listen**. Install a local
+  transcription model for **Dictate** or **Transcribe audio**. A recording
+  stops at two minutes. Review the transcript before sending. Chrome handles
+  capture and microphone permission. No remote speech service is used.
+* The PDF original view uses PDFKit and a selectable text layer. Highlights
+  are stored separately. Reopen the same text PDF to restore them. A PDF is
+  limited to 4 MiB and 50 pages. Scans without a text layer are unsupported.

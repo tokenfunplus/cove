@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"time"
 	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
@@ -169,4 +170,22 @@ func (service *Service) StopSpeech(ctx context.Context, owner, id string) error 
 		return speech.ErrNotFound
 	}
 	return service.speech.Stop(ctx, owner, id)
+}
+
+// ReadBrowserText accepts explicit text only. No desktop message IDs cross this boundary.
+func (service *Service) ReadBrowserText(ctx context.Context, scope, text string) ([]byte, error) {
+	if service.speech == nil || text == "" || utf8.RuneCountInString(text) > 2400 {
+		return nil, errors.New("Choose up to 2,400 characters.")
+	}
+	owner := "chrome/" + scope
+	job, err := service.speech.Start(ctx, owner, speech.Request{Text: text, RenderedText: true, PreserveOtherReadings: true, ConversationID: scope})
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = service.speech.Stop(cleanup, owner, job.ID)
+	}()
+	return service.speech.WaitForAudio(ctx, owner, job.ID)
 }

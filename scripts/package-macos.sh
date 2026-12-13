@@ -125,6 +125,7 @@ cove_dmg_checksum="$cove_dmg.sha256"
   cd "$cove_root"
   pnpm run build:web
 )
+xcrun swiftc -target "arm64-apple-macos$cove_minimum" -O "$cove_root/apps/macos/Reader.swift" -o "$cove_app/Contents/Resources/cove-reader"
 MACOSX_DEPLOYMENT_TARGET="$cove_minimum" \
   "$cove_root/scripts/go" build -C "$cove_root/services/local-service" -o "$cove_app/Contents/Resources/cove-local-service" ./cmd/cove-local-service
 (
@@ -235,6 +236,7 @@ if [ -n "$cove_signing_identity" ]; then
   find "$cove_app/Contents/Resources/diffusion" -type f ! -name "*.txt" -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
   find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
   find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
+  codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Resources/cove-reader"
   codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Resources/cove-local-service"
   codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/MacOS/coveapp"
   codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Helpers/cove"
@@ -248,6 +250,7 @@ else
   find "$cove_app/Contents/Resources/diffusion" -type f ! -name "*.txt" -exec codesign --force --sign - --timestamp=none {} \;
   find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --sign - --timestamp=none {} \;
   find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name pocket-tts \) -exec codesign --force --sign - --timestamp=none {} \;
+  codesign --force --sign - --timestamp=none "$cove_app/Contents/Resources/cove-reader"
   codesign --force --sign - --timestamp=none \
     --identifier io.github.tokenfunplus.cove.local-service \
     "$cove_app/Contents/Resources/cove-local-service"
