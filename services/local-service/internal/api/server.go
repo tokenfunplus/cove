@@ -37,6 +37,7 @@ const maxNvidiaEvidenceBytes = 2 << 20
 
 type Config struct {
 	ExtensionGrants        localsecurity.GrantStorage
+	ExtensionPort          int
 	BrowserAppsUnavailable bool
 	BrowserApps            *appruntime.Service
 	AppCatalog             *appcatalog.Directory
@@ -121,7 +122,7 @@ func NewServer(config Config) *Server {
 	if config.AppCatalog == nil {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
-	return &Server{browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {

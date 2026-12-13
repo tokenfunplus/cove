@@ -41,6 +41,8 @@ type ExtensionAccess struct {
 	codeExpires time.Time
 	digest      []byte
 	store       GrantStorage
+	port        int
+	cleanup     *savedGrant
 	remember    bool
 	grant       ExtensionGrant
 	cancel      context.CancelFunc
@@ -107,9 +109,7 @@ func (access *ExtensionAccess) Pair(code string, remember bool, createScope func
 func (access *ExtensionAccess) Authorize(token string) (ExtensionGrant, bool) {
 	access.mu.Lock()
 	defer access.mu.Unlock()
-	digest := sha256.Sum256([]byte(token))
-	if len(access.digest) == 0 || !access.clock().Before(access.grant.ExpiresAt) ||
-		subtle.ConstantTimeCompare(digest[:], access.digest) != 1 {
+	if !access.matches(token, access.digest, access.grant.ExpiresAt) {
 		return ExtensionGrant{}, false
 	}
 	return access.grant, true
@@ -138,13 +138,30 @@ func (access *ExtensionAccess) OwnsThread(grant ExtensionGrant, id string) bool 
 	return access.currentGrant(grant, access.clock()) && access.threads[id]
 }
 
-func (access *ExtensionAccess) Revoke(conversationID string) error {
+func (access *ExtensionAccess) matches(token string, verifier []byte, deadline time.Time) bool {
+	digest := sha256.Sum256([]byte(token))
+	return access.clock().Before(deadline) && subtle.ConstantTimeCompare(digest[:], verifier) == 1
+}
+
+// Disconnect checks the credential and revokes under one lock. A failed
+// cleanup cannot authorize any other operation or cancel a later pairing.
+func (access *ExtensionAccess) Disconnect(token string) error {
 	access.mu.Lock()
 	defer access.mu.Unlock()
-	if conversationID == "" || access.grant.ConversationID == conversationID {
-		return access.revoke()
+	if pending := access.cleanup; pending != nil && access.matches(token, pending.Digest, pending.Deadline) {
+		return access.clearStorage()
 	}
-	return nil
+	if !access.matches(token, access.digest, access.grant.ExpiresAt) {
+		return ErrExtensionGrantExpired
+	}
+	return access.revoke()
+}
+
+// Revoke is called from the authenticated desktop settings.
+func (access *ExtensionAccess) Revoke() error {
+	access.mu.Lock()
+	defer access.mu.Unlock()
+	return access.revoke()
 }
 
 func (access *ExtensionAccess) OpenApp(grant ExtensionGrant, view ExtensionAppView) (string, error) {
@@ -214,6 +231,9 @@ func (access *ExtensionAccess) revoke() error {
 	if access.cancel != nil {
 		access.cancel()
 	}
+	if access.remember {
+		access.cleanup = &savedGrant{Port: access.port, Digest: access.digest, Deadline: access.grant.ExpiresAt, Revoked: true}
+	}
 	access.code = ""
 	access.digest = nil
 	access.remember = false
@@ -221,8 +241,5 @@ func (access *ExtensionAccess) revoke() error {
 	access.cancel = nil
 	access.appViews = nil
 	access.threads = nil
-	if access.store != nil {
-		return access.store.Save(nil)
-	}
-	return nil
+	return access.clearStorage()
 }

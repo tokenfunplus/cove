@@ -21,7 +21,7 @@ func TestExtensionThreadsFollowPairing(t *testing.T) {
 	if err != nil || !access.OwnsThread(grant, id) {
 		t.Fatal("missing new chat")
 	}
-	access.Revoke("")
+	access.Revoke()
 	if access.OwnsThread(grant, id) {
 		t.Fatal("revoked thread survived")
 	}
@@ -30,15 +30,31 @@ func TestExtensionThreadsFollowPairing(t *testing.T) {
 	}
 }
 
-type testGrantStore struct{ data []byte }
+type testGrantStore struct {
+	data      []byte
+	removeErr error
+}
 
 func (s *testGrantStore) Load() ([]byte, error)  { return s.data, nil }
 func (s *testGrantStore) Save(data []byte) error { s.data = data; return nil }
 
+func (s *testGrantStore) Clear(revoked []byte) error {
+	if len(revoked) > 0 {
+		s.data = revoked
+	}
+	if s.removeErr != nil {
+		return s.removeErr
+	}
+	s.data = nil
+	return nil
+}
+
 func TestRememberedGrant(t *testing.T) {
 	now := time.Now()
 	store := &testGrantStore{}
-	open := func() *ExtensionAccess { return NewExtensionAccess(func() time.Time { return now }).WithStorage(store) }
+	open := func() *ExtensionAccess {
+		return NewExtensionAccess(func() time.Time { return now }).WithStorage(store, 47123)
+	}
 	a := open()
 	code, _ := a.IssueCode()
 	token, err := a.Pair(code, true, func() (string, error) { return "chrome", nil })
@@ -68,7 +84,7 @@ func TestRememberedGrant(t *testing.T) {
 	now = now.Add(-12 * time.Hour)
 	code, _ = b.IssueCode()
 	token, _ = b.Pair(code, true, func() (string, error) { return "chrome2", nil })
-	if err := b.Revoke(""); err != nil {
+	if err := b.Revoke(); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := open().Authorize(token); ok {

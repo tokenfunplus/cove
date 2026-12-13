@@ -16,11 +16,20 @@ copy. Article snapshots are text chunks in Reading Inbox. A cover is stored as
 a link and never fetched automatically. Site access for inline controls and
 scroll progress is optional. An opt-in 12-hour connection survives a browser or service restart on
 the same port. Chrome's trusted extension storage keeps the credential only
-when requested. The service stores its SHA-256 verifier, expiry and scoped
-conversation IDs in a private file. On reconnect, a fresh nonce and HMAC
-verify the endpoint before Chrome presents a remembered credential. The
-original expiry does not advance. Revoke and replacement discard the grant.
-Session-only pairing remains the default. App view tokens are never restored.
+when requested. The service stores its SHA-256 verifier, expiry, scoped
+conversation IDs and the actual bound loopback port in a private file.
+It refuses to restore records with a missing or different port, including
+when the listener falls back to a recovery port. On reconnect, a fresh nonce
+and HMAC verify the endpoint before Chrome presents a remembered credential.
+The original expiry does not advance. Session-only pairing remains the default.
+App view tokens are never restored.
+
+Revocation cancels active work and removes authorization immediately. Before
+unlinking the private file, Cove replaces its contents with a revoked record
+containing only the verifier, port and original deadline. If deletion fails,
+Chrome may still verify the same endpoint and retry disconnect until expiry,
+including after restart. That record grants no access to chat or app data.
+Cove Settings can retry cleanup independently of Chrome.
 
 Translation, writing help, tag suggestions and intermediate summary steps
 use an isolated local completion. Chat enforces the managed chat model,

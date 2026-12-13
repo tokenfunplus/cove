@@ -29,7 +29,7 @@ const (
 func (s *Server) extensionSettingsRoutes(mux *http.ServeMux, session func(http.Handler) http.Handler) {
 	mux.Handle("POST /api/chrome-extension", session(http.HandlerFunc(s.extensionIssueCode)))
 	mux.Handle("DELETE /api/chrome-extension", session(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := s.extensionAccess.Revoke(""); err != nil {
+		if err := s.extensionAccess.Revoke(); err != nil {
 			writeError(w, 500, "revoke_failed", "Could not remove the remembered grant. Check your data directory.")
 			return
 		}
@@ -57,13 +57,7 @@ func (s *Server) extensionHandler() http.Handler {
 		writeJSON(w, 200, map[string]any{"proof": proof})
 	})
 	mux.HandleFunc("GET "+extensionPrefix+"status", s.requireExtension(s.extensionStatus))
-	mux.HandleFunc("DELETE "+extensionPrefix+"connection", s.requireExtension(func(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
-		if err := s.extensionAccess.Revoke(grant.ConversationID); err != nil {
-			writeError(w, 500, "revoke_failed", "Could not remove the remembered grant. Check your data directory.")
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
+	mux.HandleFunc("DELETE "+extensionPrefix+"connection", s.extensionDisconnect)
 	mux.HandleFunc("POST "+extensionPrefix+"turns", s.requireExtension(s.extensionSubmit))
 	mux.HandleFunc("GET "+extensionPrefix+"turns/{id}", s.requireExtension(s.extensionRead))
 	mux.HandleFunc("GET "+extensionPrefix+"turns/{id}/events", s.requireExtension(s.extensionEvents))
@@ -152,6 +146,26 @@ func (s *Server) extensionPair(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "pairing_unavailable", "Cove could not connect this extension.")
 	default:
 		writeJSON(w, http.StatusCreated, map[string]string{"token": token})
+	}
+}
+
+func (s *Server) extensionDisconnect(w http.ResponseWriter, r *http.Request) {
+	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !bearer || token == "" {
+		writeError(w, http.StatusUnauthorized, "extension_disconnected", "Reconnect the extension in Cove Settings.")
+		return
+	}
+	if r.URL.Query().Get("thread") != "" {
+		writeError(w, http.StatusNotFound, "not_found", "This Chrome chat is unavailable.")
+		return
+	}
+	switch err := s.extensionAccess.Disconnect(token); {
+	case errors.Is(err, localsecurity.ErrExtensionGrantExpired):
+		writeError(w, http.StatusUnauthorized, "extension_disconnected", "Reconnect the extension in Cove Settings.")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "revoke_failed", "Could not remove the remembered grant. Check your data directory and retry.")
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
