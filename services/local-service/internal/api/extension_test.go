@@ -337,6 +337,25 @@ func testChromeExtensionAccess(t *testing.T, extensionOrigin string) {
 	if !strings.Contains(response.Body.String(), `"state":"stopped"`) {
 		t.Fatal("Reading a cancelled turn should report its stopped state")
 	}
+	if !strings.Contains(options.Body.String(), `"vision":true`) {
+		t.Fatal("missing local vision capability")
+	}
+	call("POST", extensionPrefix+"transcribe/"+localmodels.Gemma3ID, extensionOrigin, grant.Token, "", "{}", http.StatusBadRequest)
+	call("POST", extensionPrefix+"reader", extensionOrigin, "", "", "{}", http.StatusUnauthorized)
+	call("POST", extensionPrefix+"reader", extensionOrigin, grant.Token, "", `{"page":51,"data":"YWJj"}`, http.StatusUnprocessableEntity)
+	call("POST", extensionPrefix+"turns?thread=desktop", extensionOrigin, grant.Token, "", input, http.StatusNotFound)
+	tool := extensionPrefix + "tools/text"
+	query := `{"body":"Translate","model_id":"gemma3-1b-chat"}`
+	call("POST", tool, extensionOrigin, "", "", query, http.StatusUnauthorized)
+	call("POST", tool, extensionOrigin, grant.Token, "", `{"body":"Translate","model_id":"remote"}`, http.StatusConflict)
+	call("POST", tool, extensionOrigin, grant.Token, "", `{"body":" "}`, http.StatusBadRequest)
+	call("POST", tool, extensionOrigin, grant.Token, "", query, http.StatusOK)
+	payloadImage := `{"body":"Look at this image","client_request_id":"10ee465a-3a02-4acb-be28-9ed4689a5f48","model_id":"` + localmodels.SmolVLMID + `","png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}`
+	call("POST", extensionPrefix+"turns", extensionOrigin, grant.Token, "", strings.Replace(payloadImage, localmodels.SmolVLMID, localmodels.Gemma3ID, 1), http.StatusBadRequest)
+	call("POST", extensionPrefix+"turns", extensionOrigin, grant.Token, "", payloadImage, http.StatusCreated)
+	if !service.input.LocalOnly || len(service.input.Attachments) != 1 || service.input.Attachments[0].Name != "Chrome.png" || len(service.input.Attachments[0].Data) != 68 {
+		t.Fatal("missing vision attachment")
+	}
 	call("DELETE", pairingRoute, browserOrigin, browserToken, csrf, "", http.StatusNoContent)
 	call("GET", extensionPrefix+"status", extensionOrigin, grant.Token, "", "", http.StatusUnauthorized)
 }
@@ -350,12 +369,19 @@ type extensionChatFixture struct {
 	cancelledID  string
 }
 
+func (fixture *extensionChatFixture) BrowserTool(_ context.Context, model, body string) (string, error) {
+	if model != localmodels.Gemma3ID || body != "Translate" {
+		return "", chat.ErrLocalOnly
+	}
+	return "Translated", nil
+}
+
 func (fixture *extensionChatFixture) LocalModels() ([]localmodels.Status, error) {
 	if fixture.modelErr != nil {
 		return nil, fixture.modelErr
 	}
 	var options []localmodels.Status
-	for _, id := range []string{localmodels.ChatID, localmodels.Gemma3ID, localmodels.EmbeddingID} {
+	for _, id := range []string{localmodels.ChatID, localmodels.Gemma3ID, localmodels.EmbeddingID, localmodels.SmolVLMID} {
 		model, err := localmodels.Lookup(id)
 		if err != nil {
 			return nil, err

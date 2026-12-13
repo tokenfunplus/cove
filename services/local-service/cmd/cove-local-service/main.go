@@ -196,7 +196,10 @@ func run() error {
 	if appStartupErr == nil {
 		browserRuntime = appruntime.New(browserStore, runtimeTasks, chatService, providerSetup)
 	}
-	localAPI := api.NewServer(api.Config{BrowserApps: browserRuntime, BrowserAppsUnavailable: appStartupErr != nil, SearchService: searchService, DownloadNetwork: network,
+	localAPI := api.NewServer(api.Config{
+		ExtensionGrants: persistence.ExtensionGrantFile{Root: applicationDataDirectory},
+		ExtensionPort:   listener.Addr().(*net.TCPAddr).Port,
+		BrowserApps:     browserRuntime, BrowserAppsUnavailable: appStartupErr != nil, SearchService: searchService, DownloadNetwork: network,
 		Security:      security,
 		ControlToken:  controlToken,
 		Store:         store,

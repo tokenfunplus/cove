@@ -9,10 +9,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
+	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
@@ -28,7 +30,10 @@ const (
 func (s *Server) extensionSettingsRoutes(mux *http.ServeMux, session func(http.Handler) http.Handler) {
 	mux.Handle("POST /api/chrome-extension", session(http.HandlerFunc(s.extensionIssueCode)))
 	mux.Handle("DELETE /api/chrome-extension", session(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.extensionAccess.Revoke("")
+		if err := s.extensionAccess.Revoke(); err != nil {
+			writeError(w, 500, "revoke_failed", "Could not remove the remembered grant. Check your data directory.")
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})))
 }
@@ -36,17 +41,51 @@ func (s *Server) extensionSettingsRoutes(mux *http.ServeMux, session func(http.H
 func (s *Server) extensionHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+extensionPrefix+"pair", s.extensionPair)
+	mux.HandleFunc("POST "+extensionPrefix+"resume", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Nonce []byte `json:"nonce"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 256)
+		if decodeJSON(r, &input) != nil {
+			writeError(w, 400, "invalid_nonce", "Invalid request.")
+			return
+		}
+		proof := s.extensionAccess.Proof(input.Nonce)
+		if proof == nil {
+			writeError(w, 401, "extension_disconnected", "Pair again in Cove.")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"proof": proof})
+	})
 	mux.HandleFunc("GET "+extensionPrefix+"status", s.requireExtension(s.extensionStatus))
-	mux.HandleFunc("DELETE "+extensionPrefix+"connection", s.requireExtension(func(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
-		s.extensionAccess.Revoke(grant.ConversationID)
-		w.WriteHeader(http.StatusNoContent)
-	}))
+	mux.HandleFunc("DELETE "+extensionPrefix+"connection", s.extensionDisconnect)
 	mux.HandleFunc("POST "+extensionPrefix+"turns", s.requireExtension(s.extensionSubmit))
 	mux.HandleFunc("GET "+extensionPrefix+"turns/{id}", s.requireExtension(s.extensionRead))
 	mux.HandleFunc("GET "+extensionPrefix+"turns/{id}/events", s.requireExtension(s.extensionEvents))
 	mux.HandleFunc("POST "+extensionPrefix+"turns/{id}/cancel", s.requireExtension(s.extensionCancel))
 	s.extensionAppRoutes(mux)
 	s.extensionClippingRoutes(mux)
+	mux.HandleFunc("POST "+extensionPrefix+"speech", s.requireExtension(s.extensionSpeech))
+	mux.HandleFunc("POST "+extensionPrefix+"transcribe/{model}", s.requireExtension(func(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {
+		model, err := localmodels.Lookup(r.PathValue("model"))
+		if err != nil || model.Role != "transcription" {
+			writeError(w, 400, "invalid_model", "Choose a transcription model.")
+			return
+		}
+		s.processLocalFile(w, r)
+	}))
+	mux.HandleFunc("POST "+extensionPrefix+"tools/text", s.requireExtension(s.extensionToolText))
+	mux.HandleFunc("POST "+extensionPrefix+"reader", s.requireExtension(s.extensionReader))
+	mux.HandleFunc("POST "+extensionPrefix+"threads", s.requireExtension(func(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
+		id, err := s.withExtensionConversation(r.Context(), func(create createExtensionConversation) (string, error) {
+			return s.extensionAccess.NewThread(grant, create)
+		})
+		if err != nil {
+			writeError(w, http.StatusConflict, "thread_unavailable", "Could not start a chat. Pair again after 128 chats.")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Chrome omits Origin on extension GETs. Require browser-controlled
 		// fetch metadata for those reads in addition to the scoped bearer.
@@ -82,22 +121,48 @@ func (s *Server) extensionIssueCode(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type createExtensionConversation func() (string, error)
+
+// Pair and NewThread validate access before calling create. Chat commits the
+// conversation before the grant file is updated, so roll back just that new
+// conversation if the operation fails, even if the request was canceled.
+func (s *Server) withExtensionConversation(ctx context.Context, use func(createExtensionConversation) (string, error)) (string, error) {
+	var createdID string
+	result, err := use(func() (string, error) {
+		conversation, err := s.chat.CreateConversation(ctx, "Ask Cove in Chrome")
+		if err != nil {
+			return "", err
+		}
+		createdID = conversation.ID
+		return createdID, nil
+	})
+	if err == nil {
+		return result, nil
+	}
+	if createdID != "" {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		err = errors.Join(err, s.chat.DeleteConversation(cleanup, createdID))
+	}
+	return "", err
+}
+
 func (s *Server) extensionPair(w http.ResponseWriter, r *http.Request) {
 	if s.chat == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Chat is unavailable.")
 		return
 	}
 	var input struct {
-		Code string `json:"code"`
+		Code     string `json:"code"`
+		Remember bool   `json:"remember,omitempty"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1024)
 	if decodeJSON(r, &input) != nil || len(input.Code) != 43 {
 		writeError(w, http.StatusBadRequest, "invalid_code", "Enter a current pairing code from Cove.")
 		return
 	}
-	token, err := s.extensionAccess.Redeem(input.Code, func() (string, error) {
-		conversation, err := s.chat.CreateConversation(r.Context(), "Ask Cove in Chrome")
-		return conversation.ID, err
+	token, err := s.withExtensionConversation(r.Context(), func(create createExtensionConversation) (string, error) {
+		return s.extensionAccess.Pair(input.Code, input.Remember, create)
 	})
 	switch {
 	case errors.Is(err, localsecurity.ErrInvalidExtensionCode):
@@ -109,6 +174,26 @@ func (s *Server) extensionPair(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) extensionDisconnect(w http.ResponseWriter, r *http.Request) {
+	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !bearer || token == "" {
+		writeError(w, http.StatusUnauthorized, "extension_disconnected", "Reconnect the extension in Cove Settings.")
+		return
+	}
+	if r.URL.Query().Get("thread") != "" {
+		writeError(w, http.StatusNotFound, "not_found", "This Chrome chat is unavailable.")
+		return
+	}
+	switch err := s.extensionAccess.Disconnect(token); {
+	case errors.Is(err, localsecurity.ErrExtensionGrantExpired):
+		writeError(w, http.StatusUnauthorized, "extension_disconnected", "Reconnect the extension in Cove Settings.")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "revoke_failed", "Could not remove the remembered grant. Check your data directory and retry.")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func (s *Server) requireExtension(next func(http.ResponseWriter, *http.Request, localsecurity.ExtensionGrant)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -116,6 +201,13 @@ func (s *Server) requireExtension(next func(http.ResponseWriter, *http.Request, 
 		if !bearer || !ok {
 			writeError(w, http.StatusUnauthorized, "extension_disconnected", "Reconnect the extension in Cove Settings.")
 			return
+		}
+		if id := r.URL.Query().Get("thread"); id != "" {
+			if !strings.HasPrefix(r.URL.Path, extensionPrefix+"turns") || !s.extensionAccess.OwnsThread(grant, id) {
+				writeError(w, 404, "not_found", "This Chrome chat is unavailable.")
+				return
+			}
+			grant.ConversationID = id
 		}
 		ctx, cancel := context.WithDeadline(r.Context(), grant.ExpiresAt)
 		defer cancel()
@@ -155,7 +247,7 @@ func (s *Server) extensionStatus(w http.ResponseWriter, r *http.Request, _ local
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"model": name, "defaultModelId": target.ModelID, "models": models,
+		"model": name, "defaultModelId": target.ModelID, "models": models, "transcribers": s.extensionTranscribers(),
 	})
 }
 
@@ -167,8 +259,9 @@ type extensionTurn struct {
 }
 
 type extensionModelOption struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Vision bool   `json:"vision,omitempty"`
 }
 
 func (s *Server) extensionModelOptions() ([]extensionModelOption, error) {
@@ -185,7 +278,7 @@ func (s *Server) extensionModelOptions() ([]extensionModelOption, error) {
 	options := []extensionModelOption{}
 	for _, model := range models {
 		if model.State == "installed" && model.RuntimeReady && localmodels.IsChatModel(model.ID) {
-			options = append(options, extensionModelOption{ID: model.ID, Name: model.Name})
+			options = append(options, extensionModelOption{ID: model.ID, Name: model.Name, Vision: model.ID == localmodels.InternVLID || model.ID == localmodels.SmolVLMID})
 		}
 	}
 	return options, nil
@@ -193,11 +286,12 @@ func (s *Server) extensionModelOptions() ([]extensionModelOption, error) {
 
 func (s *Server) extensionSubmit(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
 	var input struct {
+		PNG       []byte `json:"png,omitempty"`
 		Body      string `json:"body"`
 		RequestID string `json:"client_request_id"`
 		ModelID   string `json:"model_id"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 96<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
 	if decodeJSON(r, &input) != nil {
 		writeError(w, http.StatusBadRequest, "invalid_prompt", "The prompt is invalid or too long.")
 		return
@@ -243,11 +337,20 @@ func (s *Server) extensionSubmit(w http.ResponseWriter, r *http.Request, grant l
 			return
 		}
 	}
+	var images []documents.Input
+	if len(input.PNG) > 0 {
+		if target.ModelID != localmodels.InternVLID && target.ModelID != localmodels.SmolVLMID {
+			writeError(w, 400, "vision_required", "Choose an installed vision model or use OCR text only.")
+			return
+		}
+		images = []documents.Input{{Name: "Chrome.png", Data: input.PNG}}
+	}
 	started, err := s.chat.StartGenerationBatch(r.Context(), chat.SendInput{
 		ConversationID:          grant.ConversationID,
 		ClientRequestID:         scopedID,
 		Body:                    body,
 		LocalOnly:               true,
+		Attachments:             images,
 		ContinueAfterUnanswered: true,
 		LocalModelID:            input.ModelID,
 		ExpectedTargets:         []chat.ExpectedGenerationTarget{{ProviderID: target.ProviderID, ModelID: target.ModelID}},

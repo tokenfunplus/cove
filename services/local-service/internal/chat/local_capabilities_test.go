@@ -180,3 +180,34 @@ func TestProjectSearchPreservesFixedInputsAndRejectsOtherScopes(t *testing.T) {
 		t.Fatal("stale usage change bypassed revision admission", err)
 	}
 }
+
+func TestBrowserToolIsLocalAndLeavesNoHistory(t *testing.T) {
+	ctx := context.Background()
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	profile := testProfile()
+	profile.ID, profile.Kind = localmodels.ProviderID, provider.KindLocal
+	upstream := &fakeProvider{}
+	service := NewService(store, fakeProviderSource{profile: profile}, upstream)
+	if _, err = service.BrowserTool(ctx, localmodels.EmbeddingID, "test"); !errors.Is(err, ErrLocalOnly) {
+		t.Fatal("non-chat model accepted")
+	}
+	for i := 0; i < 130; i++ {
+		upstream.stream = &fakeStream{events: []provider.Event{{Type: provider.EventDelta, Delta: "Result"}, {Type: provider.EventCompleted}}}
+		got, err := service.BrowserTool(ctx, localmodels.Gemma3ID, "Translate")
+		if err != nil || got != "Result" || service.HasActiveGenerationBatch() || len(upstream.lastMessages()) != 1 {
+			t.Fatalf("tool request %d: %q, %v", i, got, err)
+		}
+	}
+	upstream.stream = &fakeStream{events: []provider.Event{{Type: provider.EventFailed}}}
+	if _, err := service.BrowserTool(ctx, localmodels.Gemma3ID, "Translate"); err == nil || service.HasActiveGenerationBatch() {
+		t.Fatal("failed tool did not release the slot")
+	}
+	rows, err := service.ListConversations(ctx, false)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("unexpected history: %d, %v", len(rows), err)
+	}
+}

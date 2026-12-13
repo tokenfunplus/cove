@@ -29,6 +29,7 @@ build-pixel-runtime: build-speech-runtime
 	scripts/prepare-pixel-runtime.sh
 
 build-service: build-web build-inference-runtime build-image-runtime build-pixel-runtime
+	@if [ "$$(uname -s)" = Darwin ]; then xcrun swiftc -O apps/macos/Reader.swift -o .artifacts/cove-reader; fi
 	mkdir -p .artifacts
 	cd services/local-service && ../../scripts/go build -o ../../.artifacts/cove-local-service ./cmd/cove-local-service
 	scripts/sign-local-service.sh .artifacts/cove-local-service
