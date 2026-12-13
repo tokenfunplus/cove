@@ -6,6 +6,8 @@ export const conversationKeys = {
   search: (query: string, archived: boolean, filters?: import("@cove/api-contract").ConversationSearchFilter) => filters ? [...conversationKeys.searches, archived, query, filters] as const : [...conversationKeys.searches, archived, query] as const,
   detail: (id: string | undefined) =>
     [...conversationKeys.all, "detail", id] as const,
+  contextChange: (id: string | undefined) =>
+    [...conversationKeys.all, "context-change", id] as const,
 };
 
 export const providerKeys = {

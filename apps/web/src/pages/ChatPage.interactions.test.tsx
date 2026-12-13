@@ -1011,6 +1011,79 @@ test("context reconciliation does not reuse a read that started before the choic
   expect(screen.queryByText(/excluded from the next prompt/)).toBeNull();
 });
 
+test("a cancelled context refresh keeps the draft on hold until a fresh read succeeds", async () => {
+  configureWorkspace(2);
+  const batch = fixture.completedBatch;
+  const previous = {
+    ...fixture.completedView,
+    generation_batches: [{ ...batch, selected_generation_id: batch.targets[0]!.generation.id }],
+  };
+  const get = vi.mocked(transport.getConversation).mockResolvedValue(previous);
+  vi.mocked(transport.skipGenerationBatchContext).mockResolvedValue(undefined);
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.conversationView?.id).toBe(previous.id));
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  get.mockImplementationOnce(async () => { await pending; return previous; });
+  let saving!: Promise<void>;
+  act(() => { saving = result.current.handleSkipContext(batch.id); });
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    await queryClient.cancelQueries({ queryKey: conversationKeys.detail(previous.id), exact: true });
+    await saving;
+  });
+  await waitFor(() => expect(result.current.retryContextRefresh).toBeDefined());
+  expect(result.current.contextChangePending).toBe(true);
+  const onFailure = vi.fn();
+  await act(async () => { await result.current.handleSend({ body: "Keep this draft", onFailure }); });
+  expect(onFailure).toHaveBeenCalledOnce();
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+  get.mockResolvedValue({ ...previous, generation_batches: [{ ...batch, context_skipped: true }] });
+  await act(async () => { await result.current.retryContextRefresh!(); });
+  await waitFor(() => expect(result.current.contextChangePending).toBe(false));
+  await act(async () => { release(); await pending; });
+  expect(result.current.conversationView?.generation_batches?.[0]?.context_skipped).toBe(true);
+  expect(transport.skipGenerationBatchContext).toHaveBeenCalledOnce();
+  expect(get).toHaveBeenCalledTimes(3);
+});
+
+test("two views of the same conversation share the context hold before either can submit", async () => {
+  configureWorkspace(2);
+  const batch = fixture.completedBatch;
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(transport.skipGenerationBatchContext).mockReturnValue(pending);
+  const first = mountWorkspaceController().result;
+  const second = mountWorkspaceController().result;
+  await waitFor(() => {
+    expect(first.current.conversationView?.id).toBe(fixture.conversation.id);
+    expect(second.current.conversationView?.id).toBe(fixture.conversation.id);
+    expect(second.current.selectionStatus).toBe("ready");
+  });
+  const onFailure = vi.fn();
+  let saving!: Promise<void>;
+  act(() => {
+    saving = first.current.handleSkipContext(batch.id);
+    void second.current.handleSelectAnswer(batch.id, batch.targets[0]!.generation.id);
+    void second.current.handleSend({ body: "Other view", onFailure });
+  });
+  await waitFor(() => expect(first.current.contextChangePending).toBe(true));
+  expect(second.current.contextChangePending).toBe(true);
+  expect(onFailure).toHaveBeenCalledOnce();
+  expect(transport.selectGenerationAnswer).not.toHaveBeenCalled();
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+  vi.mocked(transport.getConversation).mockResolvedValue({
+    ...fixture.completedView, generation_batches: [{ ...batch, context_skipped: true }],
+  });
+  await act(async () => { release(); await saving; });
+  await waitFor(() => {
+    expect(first.current.contextChangePending).toBe(false);
+    expect(second.current.contextChangePending).toBe(false);
+    expect(second.current.conversationView?.generation_batches?.[0]?.context_skipped).toBe(true);
+  });
+});
+
 test("commands cannot submit during the same tick as a context change or while its view refreshes", async () => {
   configureWorkspace(2);
   const batch = fixture.completedBatch;
@@ -3610,6 +3683,29 @@ test("a search provider changed elsewhere requires review and preserves the draf
     expect.objectContaining({ expectedWebSearch: { provider: "tavily", max_searches: 3 } }),
   );
   expect((composer as HTMLTextAreaElement).value).toBe("Review this search");
+});
+
+test("an unconfigured connection retains the model in both pickers and only offers configured replacements", async () => {
+  configureWorkspace(2);
+  const missing = { ...fixture.profile, id: "missing-key", name: "Work", configured: false };
+  fixture.settings.active_model_set[1]!.provider_id = missing.id;
+  vi.mocked(transport.getProviderProfiles).mockResolvedValue([fixture.profile, missing]);
+  vi.mocked(transport.updateSettings).mockImplementation(async settings => settings);
+  const { user } = await openWorkspace();
+  const header = screen.getByRole<HTMLInputElement>("combobox", { name: "Model" });
+  await waitFor(() => expect(header.value).toBe("model-two"));
+  expect(header.closest("[data-model-picker]")?.textContent).toContain("Work");
+  await user.click(screen.getByRole("button", { name: /Model comparison/ }));
+  const chip = screen.getByRole<HTMLInputElement>("combobox", { name: /Model: Work.*model-two/ });
+  expect(chip.value).toBe("model-two");
+  await user.click(chip);
+  const replacement = await screen.findByRole("option", { name: /model-two/ });
+  expect(screen.queryByRole("option", { name: /Work/ })).toBeNull();
+  await user.click(replacement);
+  await waitFor(() => expect(vi.mocked(transport.updateSettings).mock.calls.at(-1)?.[0].active_model_set).toEqual([
+    { provider_id: fixture.profile.id, model_id: "model-one" },
+    { provider_id: fixture.profile.id, model_id: "model-two" },
+  ]));
 });
 
 test("Choose model replaces a failed second target without changing the healthy first target", async () => {

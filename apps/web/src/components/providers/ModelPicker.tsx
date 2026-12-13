@@ -30,6 +30,7 @@ type Props = Omit<
   unavailableModels?: string[];
   connections?: {
     profiles: ProviderProfile[];
+    currentName?: string;
     catalogs: ModelCatalogs;
     choose: (target: ActiveSelection) => void;
     otherTargets: ActiveSelection[];
@@ -74,15 +75,19 @@ export function ModelPicker({
     !!filter.capability ||
     !!filter.minimumContext ||
     !!filter.maximumPrice;
-  const currentSource = sources.find(source => source.providerId === providerId);
+  // A saved connection can lose its key. Keep its label for display only,
+  // outside the configured sources used for search and replacement.
+  const currentSource = sources.find(source => source.providerId === providerId) ?? {
+    providerId, name: connections?.currentName || providerId, models: [], metadata: undefined, showPrivacyMode,
+  };
   const Container = connections ? Field : "div";
   const options = [...filtered];
-  if (currentSource && props.value && !filtered.some(item => item.id === props.value && item.source === currentSource)) {
+  if (props.value && !filtered.some(item => item.id === props.value && item.source === currentSource)) {
     options.push({id: props.value, favorite, group: "Current selection", hidden: true, source: currentSource});
   }
   return (
     <Container className="relative min-w-0" data-model-picker>
-      {connections && props.value && currentSource && (
+      {connections && props.value && (
         <Description hidden>Selected connection is {currentSource.name}.</Description>
       )}
       <FrontSelect

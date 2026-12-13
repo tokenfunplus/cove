@@ -75,8 +75,8 @@ export function ModelSelector({
   const [editingTargetIndex, setEditingTargetIndex] = useState(0);
   const [addModelQuery, setAddModelQuery] = useState("");
   const configuredProfiles = profiles.filter((profile) => profile.configured);
-  const connectionNames = new Map(configuredProfiles.map(profile => [
-    profile.id, connectionLabel(profile, configuredProfiles),
+  const connectionNames = new Map(profiles.map(profile => [
+    profile.id, profile.configured ? connectionLabel(profile, configuredProfiles) : profile.name.trim(),
   ]));
   const targets =
     activeModelSet.length > 0
@@ -158,6 +158,7 @@ export function ModelSelector({
     if (!unified) return;
     return {
       profiles: configuredProfiles,
+      currentName: connectionNames.get(targets[targetIndex]?.providerId ?? ""),
       catalogs: targetCatalogs,
       otherTargets: targets.filter((_, index) => index !== targetIndex),
       choose: (target: ActiveSelection) => {

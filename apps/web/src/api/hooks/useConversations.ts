@@ -7,7 +7,7 @@ import {
   localDocumentsKey,
 } from "@/api/queryKeys";
 import type { ConversationUpdateInput } from "@cove/api-contract";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CancelledError, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 function conversationListOptions(archived = false, projectId?: string) {
@@ -135,6 +135,7 @@ export function useDeleteConversation() {
         queryKey: conversationKeys.detail(id),
         exact: true,
       });
+      cache.removeQueries({ queryKey: conversationKeys.contextChange(id), exact: true });
       cache.removeQueries({ queryKey: ["interactive-card"] });
       cache.removeQueries({ queryKey: generationKeys.all });
       cache.removeQueries({ queryKey: debateKeys.session(id) });
@@ -171,13 +172,22 @@ export function useClearChatData() {
 export function useConversationCache() {
   const cache = useQueryClient();
   return {
-    loadConversation: async (id: string) => {
+    loadConversation: async (id: string, { requireFresh = false } = {}) => {
+      const queryKey = conversationKeys.detail(id);
+      if (requireFresh) await cache.cancelQueries({ queryKey, exact: true });
+      let readSignal: AbortSignal | undefined;
       const view = await cache.fetchQuery({
-        queryKey: conversationKeys.detail(id),
-        queryFn: () => api.getConversation(id),
+        queryKey,
+        queryFn: (context) => {
+          if (requireFresh) readSignal = context.signal;
+          return api.getConversation(id);
+        },
         staleTime: 0,
         retry: false,
       });
+      // A cancelled fetch can resolve with the previous cached view. Only a
+      // read started here and completed without cancellation confirms a write.
+      if (requireFresh && (!readSignal || readSignal.aborted)) throw new CancelledError();
       // Refresh visible searches alongside authoritative detail reconciliation.
       void cache.invalidateQueries({ queryKey: conversationKeys.searches });
       return view;
