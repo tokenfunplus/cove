@@ -49,10 +49,13 @@ export function WorkspaceSettingsPanel({
   );
   const [feedback, setFeedback] = useState<ProviderFeedback>();
 
-  const changed = systemPrompt !== settings.system_prompt ||
-    temperature !== modelParameterFormValue(settings.temperature) ||
-    topP !== modelParameterFormValue(settings.top_p) ||
-    maxTokens !== modelParameterFormValue(settings.max_tokens);
+  const parameters = parseModelParameters({ temperature, topP, maxTokens });
+  const changed =
+    systemPrompt !== settings.system_prompt ||
+    !parameters ||
+    parameters.temperature !== settings.temperature ||
+    parameters.top_p !== settings.top_p ||
+    parameters.max_tokens !== settings.max_tokens;
 
   useEffect(() => {
     setSystemPrompt(settings.system_prompt);
@@ -89,7 +92,6 @@ export function WorkspaceSettingsPanel({
       setFeedback({ text: copy.promptTooLong, tone: "error" });
       return;
     }
-    const parameters = parseModelParameters({ temperature, topP, maxTokens });
     if (!parameters) {
       setFeedback({ text: copy.modelParametersInvalid, tone: "error" });
       return;
@@ -177,6 +179,7 @@ export function WorkspaceSettingsPanel({
           </span>
           <Textarea
             data-setting="prompt"
+            aria-label={copy.systemPrompt}
             value={systemPrompt}
             rows={4}
             aria-describedby="system-prompt-hint"

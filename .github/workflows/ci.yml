@@ -40,6 +40,7 @@ jobs:
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" make test-web-browser
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=debate-focus COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/debate-focus node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=history COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/history node apps/web/e2e/acceptance.mjs
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=library-settings COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/library-settings node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=projects COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/projects node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=browser-apps COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/browser-apps node apps/web/e2e/acceptance.mjs
           node scripts/test-browser-app-installation.mjs .artifacts/cove-local-service

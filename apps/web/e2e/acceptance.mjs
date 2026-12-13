@@ -1719,7 +1719,7 @@ try {
     `document.querySelectorAll('.pick[aria-pressed=true]').length===1`,
   );
   await fill("#generation-input", "Selected context fixture");
-  await click('button[aria-label="Send message"]');
+  await click('button[aria-label="Send message"]:enabled');
   await until(
     `document.querySelectorAll('.model-answer-card').length===8 && !document.querySelector('button[aria-label="Stop generation"]')`,
   );
@@ -1740,7 +1740,7 @@ try {
   );
   await clickText("Skip this turn");
   await fill("#generation-input", "Retry fixture");
-  await click('button[aria-label="Send message"]');
+  await click('button[aria-label="Send message"]:enabled');
   await until(
     `!![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Retry generation' && !b.disabled)`,
   );
@@ -1757,7 +1757,7 @@ try {
       `['#generation-input', '.generation-composer__send'].map(selector => document.querySelector(selector).getBoundingClientRect().toJSON())`,
     );
   const idleComposer = await composerPosition();
-  await click('button[aria-label="Send message"]');
+  await click('button[aria-label="Send message"]:enabled');
   await until(`document.querySelectorAll('.generation-stop').length>0`);
   assert.deepEqual(
     await composerPosition(),
@@ -1780,7 +1780,7 @@ try {
   await snapshot("four-model-stopped");
   await clickText("Skip this turn");
   await fill("#generation-input", "Long fixture");
-  await click('button[aria-label="Send message"]');
+  await click('button[aria-label="Send message"]:enabled');
   await until(
     `document.querySelectorAll('.message__markdown pre').length>0 && !document.querySelector('button[aria-label="Stop generation"]')`,
   );
