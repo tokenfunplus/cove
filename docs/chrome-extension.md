@@ -44,11 +44,11 @@ view. Reopen the view after a package or permissions change in Cove.
 
 ## Save and revisit Highlights
 
-Use Ask Cove 0.3.3 or later with a Cove build that supports browser clippings
-and an enabled Reading Inbox copy that declares `inbox.browserClippings`.
+Use Cove 0.1.0-beta.23 or later, Ask Cove 0.3.3 or later, and an enabled Reading
+Inbox copy that declares `inbox.browserClippings`.
 Reading Inbox 3.2.2 paginates the shelf within the encoded response limit.
 Cove 0.1.0-beta.22 supports opening Mini Apps and predates Highlights.
-If Highlights asks you to update Cove, open a compatible Mac build and pair
+If Highlights asks you to update Cove, install the newer Mac build and pair
 again. If it asks for Reading Inbox, install, update, or enable a copy in Cove
 and reopen **Highlights**.
 

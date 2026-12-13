@@ -5,9 +5,9 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.21 ships SDK 1.13. Mini Apps can generate text with an on-device
-model, use multilingual narration with playback-level visualization, and play
-bundled MP3 audio.
+Cove 0.1.0-beta.23 ships SDK 1.14. Mini Apps can receive reviewed browser text
+from a compatible Ask Cove extension and declare the requests they can help
+with in Chat.
 
 ## Host and author kit compatibility
 
@@ -20,6 +20,7 @@ bundled MP3 audio.
 | beta.19 | Local record thumbnails, two labeled saved image previews and their attachment limits (SDK 1.8). |
 | beta.20 | Local microphone recording and call turns, remembered automatic reading and pixel-model approvals, and model-specific pixel requests (SDK 1.12). |
 | beta.21 | On-device-only text generation, multilingual managed narration, playback-level visualization, and packaged MP3 audio (SDK 1.13). |
+| beta.23 | Installed App suggestions and text handoff in Chat, plus reviewed browser selection delivery and acknowledgment (SDK 1.14). |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 
@@ -53,7 +54,7 @@ HTML audio element. Start playback from a user control. Set
 media element source. Audio counts toward the 32 MiB expanded package limit.
 Remote media URLs remain blocked.
 
-## Suggestions in Chat (development host)
+## Suggestions in Chat
 
 Cove can show an enabled panel by its installed name after an ordinary Chat answer. Existing panels can match through their manifest description and action descriptions. Local matching uses the requested output and a bundled Chinese-English term index as well as sentence similarity. A request to open an installed copy by name offers to open its panel without transferring text. Authors can specify up to four example requests in the languages their App supports:
 
@@ -848,11 +849,10 @@ plain text. The website receives a credential-free request from the Mac.
 
 ## Receive selected browser text
 
-Ask Cove 0.5.0 lets a user choose an installed copy after reviewing text in the
-Chrome side panel. For this preview, set `min_host_version` to `0.1.0-beta.23`
-and add `"accepts": [{"type": "cove.browser-selection/1"}]` to the manifest.
-Use the first supporting release's version from the matching kit for published
-packages. The declaration makes the copy discoverable and requires no permission
+Ask Cove 0.5.0 or later lets a user choose an installed copy after reviewing
+text in the Chrome side panel. Set `min_host_version` to `0.1.0-beta.23` and
+add `"accepts": [{"type": "cove.browser-selection/1"}]` to the manifest.
+The declaration makes the copy discoverable and requires no permission
 in `capabilities`. Ask Cove's Chrome side panel supplies `browserSelection` and
 advertises `ui.acceptBrowserSelection` only to the document the user chose and
 only while its delivery is pending. The extension handles the acknowledgment
