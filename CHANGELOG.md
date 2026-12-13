@@ -2,13 +2,27 @@
 
 ## Unreleased
 
+## 0.1.0-beta.23 - 2026-12-13
+
 ### Added
 
 - Watch and stop model downloads from the macOS menu bar. Start a screen-area capture with an optional global shortcut, ask about a Finder file, or record and transcribe a voice note into a Quick Panel draft.
 - Open a `.coveapp` file in the installation review or inspect its declared metadata in Finder Quick Look. Send UTF-8 terminal output to a draft with the bundled `cove draft` command.
 - Import a photo from the system photo picker for Chat, local OCR, or local background removal.
 - Open an installed Mini App in its own macOS window. Locate a label in a screenshot and, on macOS 26 or later, edit and save a recognized table as CSV.
+- Save and revisit browser highlights in a compatible Reading Inbox copy using Ask Cove for Chrome. Highlights can include notes, source locations, and YouTube timestamps.
 - Send selected webpage text to a compatible Mini App from Ask Cove for Chrome 0.5.0. Review the excerpt, choose an installed copy, and optionally include the page link. Mini App authors can declare `cove.browser-selection/1` and acknowledge a saved excerpt through the SDK.
+- Get suggestions for installed Mini Apps after a Chat answer. Open the suggested app or share the described text with a compatible app panel.
+
+### Changed
+
+- Browse installed Mini Apps in a compact library with search, pins, recent apps, groups, and custom ordering. Open a card in a Mac window or beside Chat, or drag a `.coveapp` file into the library for review.
+- Check for compatible Mini App releases, see pending work and approvals, and manage storage, backups, and restores from the library.
+
+### Fixed
+
+- Reject database restores and version recovery requests if the database generation or app release changed after the user reviewed the operation.
+- Show unsaved AI results and pending approvals in the Mini App library, and keep search and filters when returning from an app.
 
 ## 0.1.0-beta.22 - 2026-12-09
 
