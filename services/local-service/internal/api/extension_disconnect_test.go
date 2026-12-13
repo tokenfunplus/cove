@@ -10,12 +10,21 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
-type failingGrantRemoval struct {
+type faultyGrantFile struct {
 	persistence.ExtensionGrantFile
-	blocked bool
+	blocked       bool
+	onSaveFailure func()
 }
 
-func (f *failingGrantRemoval) Clear(revoked []byte) error {
+func (f *faultyGrantFile) Save(data []byte) error {
+	if f.onSaveFailure != nil {
+		f.onSaveFailure()
+		return errors.New("save unavailable")
+	}
+	return f.ExtensionGrantFile.Save(data)
+}
+
+func (f *faultyGrantFile) Clear(revoked []byte) error {
 	if f.blocked {
 		if err := f.Save(revoked); err != nil {
 			return err
@@ -26,7 +35,7 @@ func (f *failingGrantRemoval) Clear(revoked []byte) error {
 }
 
 func TestChromeDisconnectCanRetryAfterRestart(t *testing.T) {
-	storage := &failingGrantRemoval{ExtensionGrantFile: persistence.ExtensionGrantFile{Root: t.TempDir()}}
+	storage := &faultyGrantFile{ExtensionGrantFile: persistence.ExtensionGrantFile{Root: t.TempDir()}}
 	config := Config{ExtensionPort: 47123, ExtensionGrants: storage}
 	server := NewServer(config)
 	code, err := server.extensionAccess.IssueCode()

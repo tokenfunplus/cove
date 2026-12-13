@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -76,9 +77,8 @@ func (s *Server) extensionHandler() http.Handler {
 	mux.HandleFunc("POST "+extensionPrefix+"tools/text", s.requireExtension(s.extensionToolText))
 	mux.HandleFunc("POST "+extensionPrefix+"reader", s.requireExtension(s.extensionReader))
 	mux.HandleFunc("POST "+extensionPrefix+"threads", s.requireExtension(func(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
-		id, err := s.extensionAccess.NewThread(grant, func() (string, error) {
-			thread, err := s.chat.CreateConversation(r.Context(), "Ask Cove in Chrome")
-			return thread.ID, err
+		id, err := s.withExtensionConversation(r.Context(), func(create createExtensionConversation) (string, error) {
+			return s.extensionAccess.NewThread(grant, create)
 		})
 		if err != nil {
 			writeError(w, http.StatusConflict, "thread_unavailable", "Could not start a chat. Pair again after 128 chats.")
@@ -121,6 +121,32 @@ func (s *Server) extensionIssueCode(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type createExtensionConversation func() (string, error)
+
+// Pair and NewThread validate access before calling create. Chat commits the
+// conversation before the grant file is updated, so roll back just that new
+// conversation if the operation fails, even if the request was canceled.
+func (s *Server) withExtensionConversation(ctx context.Context, use func(createExtensionConversation) (string, error)) (string, error) {
+	var createdID string
+	result, err := use(func() (string, error) {
+		conversation, err := s.chat.CreateConversation(ctx, "Ask Cove in Chrome")
+		if err != nil {
+			return "", err
+		}
+		createdID = conversation.ID
+		return createdID, nil
+	})
+	if err == nil {
+		return result, nil
+	}
+	if createdID != "" {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		err = errors.Join(err, s.chat.DeleteConversation(cleanup, createdID))
+	}
+	return "", err
+}
+
 func (s *Server) extensionPair(w http.ResponseWriter, r *http.Request) {
 	if s.chat == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Chat is unavailable.")
@@ -135,9 +161,8 @@ func (s *Server) extensionPair(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_code", "Enter a current pairing code from Cove.")
 		return
 	}
-	token, err := s.extensionAccess.Pair(input.Code, input.Remember, func() (string, error) {
-		conversation, err := s.chat.CreateConversation(r.Context(), "Ask Cove in Chrome")
-		return conversation.ID, err
+	token, err := s.withExtensionConversation(r.Context(), func(create createExtensionConversation) (string, error) {
+		return s.extensionAccess.Pair(input.Code, input.Remember, create)
 	})
 	switch {
 	case errors.Is(err, localsecurity.ErrInvalidExtensionCode):
