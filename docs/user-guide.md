@@ -181,11 +181,11 @@ Changing use clears that material's vector index and pending retrieval selection
 
 ## Chat and compare models
 
-Use **Model & provider** to search configured catalogs together. Check the connection name when the same model appears more than once. The destination below the input opens the picker. **Review context** lists the recipients, selected history and included material. With web search enabled, check the separate search disclosure. Enabling **Only on this Mac** blocks incompatible targets until you select a managed model. When a single compatible local choice is available you can switch directly from the warning.
+Use **Model & provider** to search configured catalogs together. Check the connection name when the same model appears more than once. The destination below the input opens the picker. **Review context** lists the recipients, selected history and included material. With web search enabled, check the separate search disclosure. If another window changes the search provider or request limit, Cove stops the submission and refreshes the settings. Review the updated destination before sending again. Enabling **Only on this Mac** blocks incompatible targets until you select a managed model. When a single compatible local choice is available you can switch directly from the warning.
 
 Choose one model for an ordinary conversation, or up to four targets for a comparison. Each answer retains its Provider Snapshot and available verification evidence. Select the answer you want to include in the next turn's context, or continue without an answer from that turn.
 
-After a comparison, the note above the composer identifies the reply included in context. The line below the input shows who receives your next message. Selecting a reply leaves those recipients unchanged. **Skip this turn** omits the question and its replies from subsequent context while keeping them in history.
+After a comparison, the note above the composer identifies the reply included in context. The line below the input shows who receives your next message. Selecting a reply leaves those recipients unchanged. While Cove saves the choice or a skip, you can keep editing your next message. **Skip this turn** omits the question and its replies from subsequent context while keeping them in history.
 
 A submitted turn captures its context. Retrying a target uses that same saved context and attached source input. Later changes to an earlier answer selection do not rewrite a turn already submitted.
 

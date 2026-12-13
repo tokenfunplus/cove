@@ -73,7 +73,7 @@ export function WorkspaceHeader({
   catalogs?: ModelCatalogs;
   onProviderChange: (providerId: string) => void;
   onModelChange: (modelId: string) => void;
-  onTargetModelChange?: (targetIndex: number, modelId: string) => void;
+  onTargetModelChange?: (targetIndex: number, modelId: string, providerId?: string) => void;
   onAddModel?: (profile: ProviderProfile, modelId: string) => void;
   onRemoveModel?: (target: ActiveSelection) => void;
   onApplyModelSet?: (targets: ActiveModelSet) => void;

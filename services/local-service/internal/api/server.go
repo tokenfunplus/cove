@@ -648,19 +648,20 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		return
 	}
 	var input struct {
-		MiniApp          *persistence.MiniAppScope       `json:"mini_app"`
-		Interactive      bool                            `json:"interactive"`
-		Card             *interactive.Submission         `json:"interaction"`
-		ExpectedProject  *persistence.ProjectExpectation `json:"expected_project"`
-		ProjectID        *json.RawMessage                `json:"project_id"`
-		EditOfBatchID    string                          `json:"edit_of_batch_id,omitempty"`
-		ClientRequestID  string                          `json:"client_request_id"`
-		Body             string                          `json:"body"`
-		Attachments      []documents.Input               `json:"attachments"`
-		LocalOnly        bool                            `json:"local_only"`
-		WebSearchEnabled bool                            `json:"web_search_enabled"`
-		WebSourceTokens  []string                        `json:"web_source_tokens"`
-		ExpectedTargets  []chat.ExpectedGenerationTarget `json:"expected_targets"`
+		MiniApp           *persistence.MiniAppScope       `json:"mini_app"`
+		Interactive       bool                            `json:"interactive"`
+		Card              *interactive.Submission         `json:"interaction"`
+		ExpectedProject   *persistence.ProjectExpectation `json:"expected_project"`
+		ProjectID         *json.RawMessage                `json:"project_id"`
+		EditOfBatchID     string                          `json:"edit_of_batch_id,omitempty"`
+		ClientRequestID   string                          `json:"client_request_id"`
+		Body              string                          `json:"body"`
+		Attachments       []documents.Input               `json:"attachments"`
+		LocalOnly         bool                            `json:"local_only"`
+		WebSearchEnabled  bool                            `json:"web_search_enabled"`
+		ExpectedWebSearch *chat.WebSearchExpectation      `json:"expected_web_search"`
+		WebSourceTokens   []string                        `json:"web_source_tokens"`
+		ExpectedTargets   []chat.ExpectedGenerationTarget `json:"expected_targets"`
 	}
 	request.Body = http.MaxBytesReader(writer, request.Body, documents.MaxRequestBytes)
 	if err := decodeJSON(request, &input); err != nil || strings.TrimSpace(input.ClientRequestID) == "" || (strings.TrimSpace(input.Body) == "" && input.Card == nil && len(input.Attachments) == 0 && input.EditOfBatchID == "") || input.ProjectID != nil {
@@ -668,7 +669,15 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		return
 	}
 	session, _ := localsecurity.SessionFromRequest(request)
-	started, err := server.chat.StartGenerationBatch(request.Context(), chat.SendInput{MiniApp: input.MiniApp, Interactive: input.Interactive, Card: input.Card, LocalOnly: input.LocalOnly, ExpectedProject: input.ExpectedProject, EditOfBatchID: input.EditOfBatchID, ConversationID: request.PathValue("id"), ClientRequestID: input.ClientRequestID, Body: input.Body, Attachments: input.Attachments, WebSearchEnabled: input.WebSearchEnabled, WebSourceTokens: input.WebSourceTokens, WebSourceOwner: session.ID, ExpectedTargets: input.ExpectedTargets})
+	started, err := server.chat.StartGenerationBatch(request.Context(), chat.SendInput{
+		MiniApp: input.MiniApp, Interactive: input.Interactive, Card: input.Card,
+		LocalOnly: input.LocalOnly, ExpectedProject: input.ExpectedProject,
+		EditOfBatchID: input.EditOfBatchID, ConversationID: request.PathValue("id"),
+		ClientRequestID: input.ClientRequestID, Body: input.Body, Attachments: input.Attachments,
+		WebSearchEnabled: input.WebSearchEnabled, ExpectedWebSearch: input.ExpectedWebSearch,
+		WebSourceTokens: input.WebSourceTokens, WebSourceOwner: session.ID,
+		ExpectedTargets: input.ExpectedTargets,
+	})
 	if err != nil {
 		if errors.Is(err, persistence.ErrProjectChanged) {
 			current, readErr := server.chat.ReadConversation(request.Context(), request.PathValue("id"))
@@ -1293,6 +1302,8 @@ func writeGenerationError(writer http.ResponseWriter, err error) {
 		writeError(writer, 409, "interactive_card_conflict", "This card changed, was already submitted, or belongs to an earlier answer. Reload the card to review its current state.")
 	case errors.Is(err, chat.ErrLocalOnly):
 		writeError(writer, http.StatusBadRequest, "local_only", err.Error())
+	case errors.Is(err, chat.ErrWebSearchChanged):
+		writeError(writer, http.StatusConflict, "web_search_changed", "Web search settings changed. Review the search provider and limits before sending again.")
 	case errors.Is(err, websearch.ErrUnavailable):
 		writeError(writer, http.StatusConflict, "web_search_unconfigured", "Configure a search Provider in Settings before enabling Web search.")
 	case errors.Is(err, chat.ErrDebateConversation):

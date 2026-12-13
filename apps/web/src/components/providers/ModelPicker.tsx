@@ -1,6 +1,7 @@
 import type { ActiveSelection, ModelCatalogs } from "./model-selection";
 import { connectionLabel } from "@/lib/provider-presets";
 import { useState, type ComponentProps } from "react";
+import { Description, Field } from "@headlessui/react";
 import { SlidersHorizontal, Star } from "lucide-react";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Button } from "@/components/ui/button";
@@ -74,12 +75,16 @@ export function ModelPicker({
     !!filter.minimumContext ||
     !!filter.maximumPrice;
   const currentSource = sources.find(source => source.providerId === providerId);
+  const Container = connections ? Field : "div";
   const options = [...filtered];
   if (currentSource && props.value && !filtered.some(item => item.id === props.value && item.source === currentSource)) {
     options.push({id: props.value, favorite, group: "Current selection", hidden: true, source: currentSource});
   }
   return (
-    <div className="relative min-w-0" data-model-picker>
+    <Container className="relative min-w-0" data-model-picker>
+      {connections && props.value && currentSource && (
+        <Description hidden>Selected connection is {currentSource.name}.</Description>
+      )}
       <FrontSelect
         {...props}
         value={valueFor(selected)}
@@ -111,6 +116,7 @@ export function ModelPicker({
               <ModelOptionLabel compact {...label} />
             </span>,
             label: <span className="flex items-start gap-2">
+              {connections && <span className="sr-only">{source.name},</span>}{" "}
               <ModelOptionLabel {...label} />
               {favorite && <Star aria-label="Favorite" className="mt-2 size-3 shrink-0 fill-primary text-primary" />}
             </span>,
@@ -247,6 +253,6 @@ export function ModelPicker({
           </Popover>
         </div>
       )}
-    </div>
+    </Container>
   );
 }

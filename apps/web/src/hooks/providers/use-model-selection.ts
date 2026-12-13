@@ -99,18 +99,20 @@ export function useModelSelection({
     await handleTargetModelChange(0, modelId);
   }
 
-  async function handleTargetModelChange(targetIndex: number, modelId: string) {
+  // Repair one slot at a time even if other catalogs have also failed.
+  // A whole saved combination still needs every target to be available.
+  async function handleTargetModelChange(targetIndex: number, modelId: string, providerId?: string) {
     const target = activeModelSet[targetIndex];
-    const targetCatalog = target ? catalogs[target.providerId] : undefined;
+    if (isSending || !target) return;
+    const nextTarget = { providerId: providerId ?? target.providerId, modelId };
+    const targetCatalog = catalogs[nextTarget.providerId];
     if (
-      isSending ||
-      !target ||
+      !providerProfiles.some(profile => profile.id === nextTarget.providerId && profile.configured) ||
       targetCatalog?.status !== "ready" ||
       !targetCatalog.models.includes(modelId)
     ) {
       return;
     }
-    const nextTarget = { ...target, modelId };
     if (isDuplicateModelTarget(activeModelSet, nextTarget, targetIndex)) {
       setFeedback(copy.modelAlreadyInComparison);
       return;

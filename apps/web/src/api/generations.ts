@@ -27,6 +27,7 @@ export type GenerationSelection = {
   attachments?: AttachmentInput[];
   webSourceTokens?: string[];
   webSearchEnabled?: boolean;
+  expectedWebSearch?: GenerationInput["expected_web_search"];
   expectedTargets?: GenerationInput["expected_targets"];
 };
 
@@ -48,6 +49,7 @@ export function createGenerationBatch(
     attachments: selection.attachments,
     web_source_tokens: selection.webSourceTokens,
     web_search_enabled: selection.webSearchEnabled,
+    expected_web_search: selection.expectedWebSearch,
     expected_targets: selection.expectedTargets,
   };
   return request<GenerationBatch>(

@@ -137,6 +137,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
             </div>
             {tools.sideConversation ? (
               <ConversationPanel
+                contextChangePending={tools.commands.contextChangePending}
                 focusMode
                 composerId="side-generation-input"
                 privateMode={tools.privateMode}

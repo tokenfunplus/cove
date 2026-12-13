@@ -64,5 +64,14 @@ export function useWebSearch(conversationId: string | undefined, openSettings: (
       feedback("Web search is on for this conversation.", "success");
     }
   }
-  return { enabled, busy, toggle, configured, searchProvider: settings ? ({tavily: "Tavily", exa: "Exa", linkup: "Linkup"})[settings.policy.provider] : undefined, budgetLabel: (models: number) => settings ? `Web search on · up to ${settings.policy.max_searches * models} search requests across ${models} model${models === 1 ? "" : "s"}` : "Web search on · per-model limits in Settings" };
+  const policy = settings?.policy;
+  return {
+    enabled, busy, toggle, configured,
+    invalidate: () => setSettings(undefined),
+    expectation: policy ? { provider: policy.provider, max_searches: policy.max_searches } : undefined,
+    searchProvider: policy ? { tavily: "Tavily", exa: "Exa", linkup: "Linkup" }[policy.provider] : undefined,
+    budgetLabel: (models: number) => policy
+      ? `Web search on · up to ${policy.max_searches * models} search requests across ${models} model${models === 1 ? "" : "s"}`
+      : "Web search on · per-model limits in Settings",
+  };
 }

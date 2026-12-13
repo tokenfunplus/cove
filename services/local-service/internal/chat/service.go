@@ -45,6 +45,13 @@ type ExpectedGenerationTarget struct {
 	RequirePrivateTEE bool   `json:"require_private_tee,omitempty"`
 }
 
+// WebSearchExpectation describes the destination and per-model budget shown
+// to the user. The service remains the source of the actual search policy.
+type WebSearchExpectation struct {
+	Provider    string `json:"provider"`
+	MaxSearches int    `json:"max_searches"`
+}
+
 type SendInput struct {
 	MiniApp              *persistence.MiniAppScope
 	Interactive          bool
@@ -56,6 +63,7 @@ type SendInput struct {
 	PreviewOnly          bool
 	ExpectedProject      *persistence.ProjectExpectation
 	WebSearchEnabled     bool
+	ExpectedWebSearch    *WebSearchExpectation
 	EditOfBatchID        string
 	ExpectedTargets      []ExpectedGenerationTarget
 	ConversationID       string
@@ -82,6 +90,7 @@ type GenerationBatchStart struct {
 
 var ErrGenerationInProgress = errors.New("a Generation is already in progress")
 var ErrGenerationBatchInProgress = errors.New("a Generation Batch is already in progress")
+var ErrWebSearchChanged = errors.New("web search provider or limit changed")
 var ErrGenerationSelectionChanged = errors.New("active model selection changed")
 var ErrLocalOnly = errors.New("Only on this Mac requires an installed Cove local chat model and Web search turned off.")
 var ErrPrivateTEEUnavailable = errors.New("the required Private TEE transport is unavailable")

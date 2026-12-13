@@ -53,3 +53,11 @@ test("different models at the same connection share one concise label", () => {
   expect(result.summary).toBe("Work · one, two");
   expect(result.recipients).toHaveLength(2);
 });
+
+test("inactive accounts do not change the account numbers used in the model picker", () => {
+  const result = deliverySummary(
+    [{providerId: "one", modelId: "shared"}, {providerId: "two", modelId: "shared"}],
+    [{...account, id: "removed", configured: false}, account, {...account, id: "two"}],
+  );
+  expect(result.destinations).toEqual(["example.test · Work #1", "example.test · Work #2"]);
+});

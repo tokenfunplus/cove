@@ -1,10 +1,13 @@
 import { useState } from "react";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { Cloud, Laptop, Server } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
 import { FrontSelect } from "@/components/ui/front-select";
 import { LocalModelControl } from "@/components/settings/LocalModelControl";
 import { useLocalModels } from "@/api/hooks/useLocalModels";
+import { providerKeys } from "@/api/queryKeys";
+import type { ModelCatalogState } from "@/components/providers/model-selection";
 import {
   providerPresets,
   allowsNoAuthentication,
@@ -13,6 +16,7 @@ import { localModelCatalog } from "@/lib/local-model-catalog";
 
 export type ChatSetupActions = {
   connect: (preset: string) => void;
+  localCatalog?: ModelCatalogState;
   useLocal: (modelId: string) => Promise<boolean | undefined>;
   manage: () => void;
 };
@@ -141,6 +145,11 @@ export function ChatSetup({
 
 function OfflineSetup({ actions }: { actions: ChatSetupActions }) {
   const catalog = useLocalModels();
+  const cache = useQueryClient();
+  const providerKey = actions.localCatalog
+    ? providerKeys.catalog("cove-local")
+    : providerKeys.list;
+  const refreshing = useIsFetching({ queryKey: providerKey, exact: true }) > 0;
   const [choice, setChoice] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -164,6 +173,12 @@ function OfflineSetup({ actions }: { actions: ChatSetupActions }) {
         </Button>
       </div>
     );
+  // Installation finishes before the workspace discovers the local provider
+  // and publishes its updated catalog. Only a listed model can be selected.
+  const listed =
+    actions.localCatalog?.status === "ready" &&
+    actions.localCatalog.models.includes(model.id);
+  const syncing = refreshing || actions.localCatalog?.status === "loading";
   async function useModel(id: string) {
     setBusy(true);
     try {
@@ -202,13 +217,38 @@ function OfflineSetup({ actions }: { actions: ChatSetupActions }) {
         key={model.id}
         compact
         id={model.id}
-        useDisabled={busy}
+        useDisabled={busy || !listed || syncing}
         onUse={() => void useModel(model.id)}
       />
-      {failed && (
+      {model.state === "installed" &&
+        model.runtime_ready &&
+        (syncing || !listed) &&
+        (syncing ? (
+          <p role="status" className="mt-2 text-sm text-muted-foreground">
+            Checking the local model catalog…
+          </p>
+        ) : (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span role="status">
+              Cove could not confirm this model in the local catalog.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                void cache.invalidateQueries({
+                  queryKey: providerKey,
+                  exact: true,
+                })
+              }
+            >
+              Refresh local models
+            </Button>
+          </div>
+        ))}
+      {failed && listed && !syncing && (
         <p role="alert" className="mt-2 text-sm text-destructive">
-          Could not select this model. Wait for the catalog to refresh and try
-          again.
+          Could not save your model selection. Try again.
         </p>
       )}
     </>

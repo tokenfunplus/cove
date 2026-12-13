@@ -305,6 +305,7 @@ export function QuickPanelPage() {
         </section>
       )}
       <ConversationPanel
+        contextChangePending={workspace.contextChangePending}
         interactive={{
           enabled: workspace.interactiveEnabled,
           onContinue: (interaction, question, callbacks) =>
@@ -431,9 +432,7 @@ export function QuickPanelPage() {
             onModelChange={(modelId) =>
               void workspace.handleModelChange(modelId)
             }
-            onTargetModelChange={(index, modelId) =>
-              void workspace.handleTargetModelChange(index, modelId)
-            }
+            onTargetModelChange={workspace.handleTargetModelChange}
             onAddModel={(profile, modelId) =>
               void workspace.handleAddModel(profile, modelId)
             }

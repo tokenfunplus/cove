@@ -31,12 +31,15 @@ export function allowsNoAuthentication(endpoint: string): boolean {
 }
 
 // Different accounts may use the same display name or even the same host.
-export type Connection = Pick<ProviderProfile, "id" | "name" | "kind" | "endpoint">;
+export type Connection = Pick<ProviderProfile, "id" | "name" | "kind" | "endpoint"> &
+  Partial<Pick<ProviderProfile, "configured">>;
 export function connectionLabel(profile: Connection, profiles: Connection[]) {
   const name = profile.name.trim();
   if (profile.kind === "local") return "On this Mac";
+  if (profile.configured === false) return name + " (unavailable)";
   const sameName = profiles.filter(item =>
-    item.kind !== "local" && item.name.trim().toLowerCase() === name.toLowerCase(),
+    item.configured !== false && item.kind !== "local" &&
+      item.name.trim().toLowerCase() === name.toLowerCase(),
   );
   if (sameName.length <= 1 && name.toLowerCase() !== "on this mac") return name;
   const index = sameName.findIndex(item => item.id === profile.id);

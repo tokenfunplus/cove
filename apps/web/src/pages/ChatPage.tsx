@@ -274,9 +274,7 @@ function ChatWorkspacePage({
                     privacyTone={privacySummary.status}
                     onProviderChange={handleProviderChange}
                     onModelChange={(modelId) => void handleModelChange(modelId)}
-                    onTargetModelChange={(targetIndex, modelId) =>
-                      void handleTargetModelChange(targetIndex, modelId)
-                    }
+                    onTargetModelChange={handleTargetModelChange}
                     onAddModel={(profile, modelId) =>
                       void handleAddModel(profile, modelId)
                     }
@@ -384,6 +382,7 @@ function ChatWorkspacePage({
                         >
                           <AppDraftScope value={bindMainAppDraft}>
                             <ConversationPanel
+                              contextChangePending={workspace.contextChangePending}
                               interactive={{
                                 enabled: workspace.interactiveEnabled,
                                 onContinue: (
@@ -494,6 +493,7 @@ function ChatWorkspacePage({
                               onRetryCatalogs={workspace.retryCatalogs}
                               refreshing={workspace.refreshing}
                               setup={firstSetup ? {
+                                  localCatalog: catalogs["cove-local"],
                                   connect: preset => {
                                     startingChat.current = workspace.selectedId ? undefined : "connection";
                                     workspace.setSetupPreset(preset);

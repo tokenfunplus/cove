@@ -472,8 +472,18 @@ func (store *SQLiteStore) SkipGenerationBatchContext(ctx context.Context, batchI
 	if batch.ContextFrozen {
 		return ErrContextDispositionFrozen
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE generation_batches SET selected_generation_id = NULL, context_skipped = 1, updated_at = ? WHERE id = ?`, time.Now().UTC().UnixNano(), batch.ID); err != nil {
+	// A follow-up can freeze the selection or a retry can restart the batch
+	// while the caller is reviewing it. Recheck both conditions at the write.
+	result, err := store.db.ExecContext(ctx, `UPDATE generation_batches
+SET selected_generation_id = NULL, context_skipped = 1, updated_at = ?
+WHERE id = ? AND context_frozen = 0 AND state = ?`, time.Now().UTC().UnixNano(), batch.ID, batch.State)
+	if err != nil {
 		return fmt.Errorf("skip generation batch context: %w", err)
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return fmt.Errorf("check skipped generation batch: %w", err)
+	} else if n != 1 {
+		return ErrContextDispositionFrozen
 	}
 	return nil
 }

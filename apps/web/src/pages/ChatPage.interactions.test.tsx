@@ -4,6 +4,7 @@ import { setupControlTests, chooseOption } from "@/test/control-helpers";
 import * as transport from "@/api";
 import * as conversationApi from "@/api/conversations";
 import * as localApi from "@/api/local-models";
+import * as searchApi from "@/api/web-search";
 import * as projectApi from "@/api/projects";
 import * as debateApi from "@/api/debates";
 import { runDebateBrowserTurn } from "@/lib/inference/debate-browser-turn";
@@ -143,6 +144,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
   window.localStorage.removeItem(historyFiltersStorageKey);
+  window.localStorage.removeItem("cove.web-search-conversations.v1");
   for (const name of historyBrowserMethods.splice(0)) Reflect.deleteProperty(Element.prototype, name);
 });
 
@@ -881,6 +883,78 @@ test("a completed comparison can be explicitly skipped for later context", async
   expect(
     screen.getByText("Answer from model-one", { exact: true }),
   ).toBeTruthy();
+});
+
+test.each(["skip", "select"])("a pending context %s blocks follow-ups without clearing or submitting the draft", async action => {
+  configureWorkspace(2);
+  const batch = fixture.completedBatch;
+  const first = batch.targets[0]!.generation.id;
+  const second = batch.targets[1]!.generation.id;
+  vi.mocked(transport.getConversation).mockResolvedValue({
+    ...fixture.completedView,
+    generation_batches: [{ ...batch, selected_generation_id: first }],
+  });
+  const { user, composer } = await openWorkspace();
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const save = action === "skip" ? transport.skipGenerationBatchContext : transport.selectGenerationAnswer;
+  vi.mocked(save).mockReturnValue(pending);
+  await user.type(composer, "Follow up");
+  const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send message" });
+  expect(send.disabled).toBe(false);
+  await user.click(screen.getByRole("button", {
+    name: action === "skip" ? "Skip this turn" : "Use for next turn",
+  }));
+  await screen.findByText("Saving context selection…");
+  expect(send.disabled).toBe(true);
+  await user.type(composer, " carefully{Enter}");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledOnce();
+  vi.mocked(transport.getConversation).mockResolvedValue({
+    ...fixture.completedView,
+    generation_batches: [action === "skip"
+      ? { ...batch, context_skipped: true }
+      : { ...batch, selected_generation_id: second }],
+  });
+  await act(async () => { finish(); await pending; });
+  await waitFor(() => expect(send.disabled).toBe(false));
+  expect((composer as HTMLTextAreaElement).value).toBe("Follow up carefully");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
+test("commands cannot submit during the same tick as a context change or while its view refreshes", async () => {
+  configureWorkspace(2);
+  const batch = fixture.completedBatch;
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  vi.mocked(transport.skipGenerationBatchContext).mockResolvedValue(undefined);
+  const { result } = mountWorkspaceController();
+  await waitFor(() => {
+    expect(result.current.selectionStatus).toBe("ready");
+    expect(result.current.conversationView?.id).toBe(fixture.conversation.id);
+  });
+  let refresh!: () => void;
+  const refreshing = new Promise<void>(resolve => { refresh = resolve; });
+  vi.mocked(transport.getConversation).mockImplementationOnce(async () => {
+    await refreshing;
+    return { ...fixture.completedView, generation_batches: [{ ...batch, context_skipped: true }] };
+  });
+  const failure = vi.fn();
+  let saving!: Promise<void>;
+  act(() => {
+    saving = result.current.handleSkipContext(batch.id);
+    void result.current.handleSend({ body: "Too early", onFailure: failure });
+  });
+  expect(failure).toHaveBeenCalledOnce();
+  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledTimes(2));
+  expect(result.current.contextChangePending).toBe(true);
+  await act(async () => {
+    await result.current.handleSend({ body: "Still too early", onFailure: failure });
+    refresh();
+    await saving;
+  });
+  expect(result.current.contextChangePending).toBe(false);
+  expect(failure).toHaveBeenCalledTimes(2);
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
 test("retrying a stopped answer addresses its original target and renders the new attempt", async () => {
@@ -3201,7 +3275,7 @@ test("first launch connects to a local server without requiring a key or testing
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
-test("first launch waits for explicit local use and returns to a focused composer", async () => {
+function firstLaunchLocalInstall() {
   let installed = false;
   const user = firstLaunch();
   const modelId = "qwen-small-chat";
@@ -3215,9 +3289,15 @@ test("first launch waits for explicit local use and returns to a focused compose
     revision:"fixture", sha256:"0".repeat(64), runtime_version:"fixture", filename:"fixture.gguf", source_url:"https://example.test/model",
   }]);
   vi.spyOn(localApi,"installLocalModel").mockImplementation(async () => { installed = true; });
+  return { user, modelId };
+}
+
+test("first launch waits for explicit local use and returns to a focused composer", async () => {
+  const { user, modelId } = firstLaunchLocalInstall();
   await user.click(await screen.findByRole("button", {name:/Download and install.*491.4 MB/}));
-  const use = await screen.findByRole("button", {name:"Use in this chat"});
-  await waitFor(() => expect(transport.getProviderCatalog).toHaveBeenCalledWith("cove-local"));
+  const use = await screen.findByRole<HTMLButtonElement>("button", {name:"Use in this chat"});
+  await waitFor(() => expect(use.disabled).toBe(false));
+  expect(transport.getProviderCatalog).toHaveBeenCalledWith("cove-local");
   expect(transport.updateSettings).not.toHaveBeenCalled();
   expect(transport.createConversation).not.toHaveBeenCalled();
   await user.click(use);
@@ -3227,6 +3307,31 @@ test("first launch waits for explicit local use and returns to a focused compose
   expect(vi.mocked(transport.updateSettings).mock.calls.at(-1)?.[0].active_model_set).toEqual([
     { provider_id: "cove-local", model_id: modelId },
   ]);
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
+test("first launch retries a failed local catalog without selecting or sending automatically", async () => {
+  const { user } = firstLaunchLocalInstall();
+  let rejectCatalog!: (error: Error) => void;
+  vi.mocked(transport.getProviderCatalog).mockImplementationOnce(
+    () => new Promise((_, reject) => { rejectCatalog = reject; }),
+  );
+  await user.click(await screen.findByRole("button", { name: /Download and install/ }));
+  const use = await screen.findByRole<HTMLButtonElement>("button", { name: "Use in this chat" });
+  await waitFor(() => expect(transport.getProviderCatalog).toHaveBeenCalledWith("cove-local"));
+  expect(use.disabled).toBe(true);
+  await act(async () => rejectCatalog(new Error("Catalog unavailable")));
+  const retry = await screen.findByRole("button", { name: "Refresh local models" });
+  expect(transport.getProviderCatalog).toHaveBeenCalledOnce();
+  expect(use.disabled).toBe(true);
+  await user.click(retry);
+  await waitFor(() => expect(use.disabled).toBe(false));
+  expect(vi.mocked(transport.getProviderCatalog).mock.calls).toEqual([["cove-local"], ["cove-local"]]);
+  expect(transport.updateSettings).not.toHaveBeenCalled();
+  expect(transport.createConversation).not.toHaveBeenCalled();
+  await user.click(use);
+  await screen.findByRole("textbox", { name: "Send message" });
+  expect(transport.createConversation).toHaveBeenCalledOnce();
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
@@ -3368,5 +3473,62 @@ test("switching attachment shortcuts retains the draft and keeps the file local 
   await user.click(screen.getByRole("button", { name: "Find key facts" }));
   expect((composer as HTMLTextAreaElement).value).toBe("Keep the dates");
   expect(screen.getByText("brief.txt")).toBeTruthy();
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
+test("a search provider changed elsewhere requires review and preserves the draft", async () => {
+  const policy = {
+    max_searches: 3, max_pages: 5, max_rounds: 8, max_results: 5,
+    timeout_seconds: 90, depth: "standard" as const,
+  };
+  const get = vi.spyOn(searchApi, "getWebSearchSettings")
+    .mockResolvedValueOnce({
+      policy: { ...policy, provider: "tavily" },
+      providers: [{ provider: "tavily", configured: true }],
+    })
+    .mockResolvedValue({
+      policy: { ...policy, provider: "exa", max_searches: 2 },
+      providers: [{ provider: "exa", configured: true }],
+    });
+  window.localStorage.setItem("cove.web-search-conversations.v1", JSON.stringify({
+    [fixture.conversation.id]: true,
+  }));
+  vi.mocked(transport.createGenerationBatch).mockRejectedValueOnce(
+    new transport.LocalServiceError({
+      error: {code: "web_search_changed", message: "Search settings changed.", details: null, request_id: "fixture"},
+    }),
+  );
+  const {user, composer} = await openWorkspace();
+  await screen.findByText(/Search queries may go to Tavily/);
+  await user.type(composer, "Review this search{Enter}");
+  await screen.findByText(/Search queries may go to Exa/);
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(transport.createGenerationBatch).toHaveBeenCalledTimes(1);
+  expect(transport.createGenerationBatch).toHaveBeenCalledWith(
+    fixture.conversation.id,
+    expect.objectContaining({ expectedWebSearch: { provider: "tavily", max_searches: 3 } }),
+  );
+  expect((composer as HTMLTextAreaElement).value).toBe("Review this search");
+});
+
+test("the picker can replace a failed comparison slot while another catalog is offline", async () => {
+  configureWorkspace(2);
+  const other = { ...fixture.profile, id: "replacement", name: "Backup" };
+  vi.mocked(transport.getProviderProfiles).mockResolvedValue([fixture.profile, other]);
+  vi.mocked(transport.getProviderCatalog).mockImplementation(async id => {
+    if (id === other.id) return { models: fixture.models };
+    throw new Error("Offline");
+  });
+  vi.mocked(transport.updateSettings).mockImplementation(async settings => settings);
+  const { user, composer } = await openWorkspace();
+  await user.type(composer, "Pending comparison");
+  await user.click(screen.getByRole("combobox", { name: "Model" }));
+  await user.click(await screen.findByRole("option", { name: /Backup, model-one/ }));
+  await waitFor(() => expect(vi.mocked(transport.updateSettings).mock.calls.at(-1)?.[0].active_model_set).toEqual([
+    { provider_id: other.id, model_id: "model-one" },
+    { provider_id: fixture.profile.id, model_id: "model-two" },
+  ]));
+  expect(screen.getByRole<HTMLButtonElement>("button", {name: "Send message"}).disabled).toBe(true);
+  expect((composer as HTMLTextAreaElement).value).toBe("Pending comparison");
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });

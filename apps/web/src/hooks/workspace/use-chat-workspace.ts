@@ -231,6 +231,8 @@ export function useChatWorkspace({
   const generationCommands = useGenerationCommands({
     interactiveEnabled,
     webSearchEnabled: webSearch.enabled && !workspaceUi.localOnly,
+    expectedWebSearch: webSearch.expectation,
+    invalidateWebSearch: webSearch.invalidate,
     attachmentDraft,
     ...workspaceState,
     ...workspaceUi,

@@ -103,6 +103,7 @@ export function ConversationPanel({
   onDraftChange,
   privateMode = true,
   isSending = false,
+  contextChangePending = false,
   navigationBusy = false,
   providerStatus = "ready",
   onCancelTarget,
@@ -150,6 +151,7 @@ export function ConversationPanel({
   onDraftChange?: (value: string) => void;
   privateMode?: boolean;
   isSending?: boolean;
+  contextChangePending?: boolean;
   navigationBusy?: boolean;
   providerStatus?: ProviderSelectionStatus;
   onCancelTarget?: (batchID: string, generationID: string) => void;
@@ -615,7 +617,7 @@ export function ConversationPanel({
                           return (
                             <ModelComparisonResultGrid
                               localOnly={retryLocalOnly}
-                              busy={isSending}
+                              busy={isSending || contextChangePending}
                               batch={generationTarget.batch}
                               copy={copy}
                               key={generationTarget.batch.id}
@@ -875,7 +877,7 @@ export function ConversationPanel({
                   <LiveModelComparisonGrid
                     appSourcePrompt={liveAppSource}
                     localOnly={retryLocalOnly}
-                    busy={isSending}
+                    busy={isSending || contextChangePending}
                     batch={liveBatch}
                     copy={copy}
                     onCancelTarget={onCancelTarget}
@@ -1047,6 +1049,7 @@ export function ConversationPanel({
                         onSelectAnswer ? (
                           <Button
                             variant="outline"
+                            disabled={isSending || contextChangePending}
                             aria-pressed={
                               liveBatch.selected_generation_id ===
                               target.generationId
@@ -1120,7 +1123,7 @@ export function ConversationPanel({
                 {terminalFailedBatches.map((batch) => (
                   <ModelComparisonResultGrid
                     localOnly={retryLocalOnly}
-                    busy={isSending}
+                    busy={isSending || contextChangePending}
                     batch={batch}
                     copy={copy}
                     key={batch.id}
@@ -1162,7 +1165,11 @@ export function ConversationPanel({
           >
             {showComposer && !isSending && !navigationBusy && onDraftChange && <SelectedTextToApp key={view.id} conversation={view.id} draft={draft ?? ""} change={onDraftChange} localRequired={retryLocalOnly} surface={quickPanel ? "panel" : "chat"}/>}
             {quickPanel && latestButton}
-            {contextDispositionBatch && onSkipContext ? (
+            {contextChangePending ? (
+              <p role="status" className="px-4 py-1 text-xs text-muted-foreground">
+                Saving context selection…
+              </p>
+            ) : contextDispositionBatch && onSkipContext ? (
               <div
                 className={cn(
                   chatStyles.noteBand,
@@ -1234,10 +1241,10 @@ export function ConversationPanel({
                 catalogLoading={providerStatus !== "ready"}
                 onChooseModel={activeModelSet.length > 1 && onCompare ? onCompare : onChooseModel}
                 onSkipComparison={lastBatch && !navigationBusy && onSkipContext ? () => onSkipContext(lastBatch.id) : undefined}
-                latestComparison={lastBatch && lastBatch.targets.length > 1 && isTerminalBatch(lastBatch) ? lastBatch : undefined}
+                latestComparison={!contextChangePending && lastBatch && lastBatch.targets.length > 1 && isTerminalBatch(lastBatch) ? lastBatch : undefined}
                 privateMode={privateMode}
                 composerRef={composerRef}
-                requiresContextChoice={Boolean(contextDispositionBatch)}
+                requiresContextChoice={contextChangePending || Boolean(contextDispositionBatch)}
               />
             ) : null}
           </div>

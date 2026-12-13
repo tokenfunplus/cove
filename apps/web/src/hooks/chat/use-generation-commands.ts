@@ -1,7 +1,8 @@
 import { prepareComposerCard } from "@/lib/chat/interactive-context";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ProjectExpectation } from "@cove/api-contract";
+import type { GenerationInput, ProjectExpectation } from "@cove/api-contract";
 import { flushSync } from "react-dom";
+import { useRef, useState } from "react";
 import type { ActiveModelSet } from "@/components/providers/model-selection";
 import { LocalServiceError, releaseWebSource } from "@/api";
 import { useConversationCache } from "@/api/hooks/useConversations";
@@ -72,6 +73,8 @@ type Dependencies = Pick<
     attachmentDraft: AttachmentDraft;
     interactiveEnabled?: boolean;
     webSearchEnabled?: boolean;
+    expectedWebSearch?: GenerationInput["expected_web_search"];
+    invalidateWebSearch?: () => void;
     localOnly?: boolean;
     setSelectedId?: WorkspaceState["setSelectedId"];
   };
@@ -80,6 +83,8 @@ export function useGenerationCommands({
   localOnly = false,
   interactiveEnabled,
   webSearchEnabled,
+  expectedWebSearch,
+  invalidateWebSearch,
   attachmentDraft,
   setSelectedId,
   pendingSubmissionRef,
@@ -117,6 +122,10 @@ export function useGenerationCommands({
   const selectGenerationAnswer = useSelectGenerationAnswer().mutateAsync;
   const skipGenerationBatchContext =
     useSkipGenerationBatchContext().mutateAsync;
+  // Guard commands immediately, including before React renders the disabled
+  // Send button. Other conversations can still be used during a slow save.
+  const changingContexts = useRef(new Set<string>());
+  const [pendingContexts, setPendingContexts] = useState<string[]>([]);
   const {
     loadConversation: getConversation,
     loadConversations: getConversations,
@@ -144,6 +153,10 @@ export function useGenerationCommands({
     draftOnFailure?: string;
   }) {
     let conversationId = override?.conversationId ?? selectedId;
+    if (conversationId && changingContexts.current.has(conversationId)) {
+      override?.onFailure?.("Wait for the context change to finish saving.");
+      return;
+    }
     const submittedBody = (override?.body ?? draft).trim();
     const requestedTargets = override?.targets ?? activeModelSet;
     const selectedTargets = requestedTargets.filter((target) =>
@@ -187,6 +200,12 @@ export function useGenerationCommands({
     ) {
       const message =
         "Only on this Mac requires a local answer model and Web search turned off.";
+      setFeedback(message);
+      override?.onFailure?.(message);
+      return;
+    }
+    if (webSearchEnabled && !expectedWebSearch) {
+      const message = "Check Web search settings or turn search off before sending.";
       setFeedback(message);
       override?.onFailure?.(message);
       return;
@@ -262,7 +281,7 @@ export function useGenerationCommands({
                 },
               }
             : {}),
-        ...(webSearchEnabled ? { webSearchEnabled: true } : {}),
+        ...(webSearchEnabled ? { webSearchEnabled: true, expectedWebSearch } : {}),
         ...(override?.editOfBatchId
           ? { editOfBatchId: override.editOfBatchId }
           : {}),
@@ -446,6 +465,9 @@ export function useGenerationCommands({
         setDraft(current => current && restored ? `${restored}\n\n${current}` : restored || current);
       }
       if (!accepted) override?.onFailure?.(generationErrorMessage(error, copy));
+      if (error instanceof LocalServiceError && error.envelope.error.code === "web_search_changed") {
+        invalidateWebSearch?.();
+      }
       if (attachmentsCleared) {
         attachmentDraft.restoreAttachments(originalAttachments);
         sourcesRestored = true;
@@ -584,7 +606,7 @@ export function useGenerationCommands({
   }
 
   async function handleRetry(batchID: string, targetID: string) {
-    if (isSending) return;
+    if (isSending || (selectedId && changingContexts.current.has(selectedId))) return;
     const target = [
       generationBatch,
       ...(conversationView?.generation_batches ?? []),
@@ -646,29 +668,39 @@ export function useGenerationCommands({
     }
   }
 
-  async function handleSelectAnswer(batchID: string, generationID: string) {
+  async function changeContext(batchID: string, save: () => Promise<void>) {
+    if (!selectedId || isSending || pendingSubmissionRef.current ||
+        changingContexts.current.has(selectedId)) return;
+    changingContexts.current.add(selectedId);
+    setPendingContexts([...changingContexts.current]);
     try {
-      await selectGenerationAnswer(generationID);
-      if (generationBatch?.id === batchID)
-        setGenerationBatch(await getGenerationBatch(batchID));
+      await save();
+      if (selectedIdRef.current !== selectedId) return;
       await refreshCurrentConversation();
+      if (generationBatch?.id === batchID && selectedIdRef.current === selectedId) {
+        const refreshed = await getGenerationBatch(batchID);
+        if (selectedIdRef.current === selectedId)
+          setGenerationBatch(current => current?.id === batchID ? refreshed : current);
+      }
     } catch (error) {
-      setFeedback(generationErrorMessage(error, copy));
+      if (selectedIdRef.current === selectedId)
+        setFeedback(generationErrorMessage(error, copy));
+    } finally {
+      changingContexts.current.delete(selectedId);
+      setPendingContexts([...changingContexts.current]);
     }
   }
 
-  async function handleSkipContext(batchID: string) {
-    try {
-      await skipGenerationBatchContext(batchID);
-      if (generationBatch?.id === batchID)
-        setGenerationBatch(await getGenerationBatch(batchID));
-      await refreshCurrentConversation();
-    } catch (error) {
-      setFeedback(generationErrorMessage(error, copy));
-    }
+  function handleSelectAnswer(batchID: string, generationID: string) {
+    return changeContext(batchID, () => selectGenerationAnswer(generationID));
+  }
+
+  function handleSkipContext(batchID: string) {
+    return changeContext(batchID, () => skipGenerationBatchContext(batchID));
   }
 
   return {
+    contextChangePending: Boolean(selectedId && pendingContexts.includes(selectedId)),
     imageTargetWarning: imageTargetWarning(activeModelSet),
     handleSend,
     handleCancel,

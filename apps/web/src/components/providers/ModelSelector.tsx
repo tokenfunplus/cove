@@ -2,6 +2,7 @@ import {
   ModelOptionLabel,
   modelSearchText,
 } from "@/components/providers/ModelOptionLabel";
+import { connectionLabel } from "@/lib/provider-presets";
 import { ModelPresets } from "./ModelPresets";
 import { ModelPicker } from "./ModelPicker";
 import { modelCatalogCopy } from "@/messages/model-catalog";
@@ -60,7 +61,7 @@ export function ModelSelector({
   catalogs?: ModelCatalogs;
   onProviderChange: (providerId: string) => void;
   onModelChange: (modelId: string) => void;
-  onTargetModelChange?: (targetIndex: number, modelId: string) => void;
+  onTargetModelChange?: (targetIndex: number, modelId: string, providerId?: string) => void;
   onAddModel?: (profile: ProviderProfile, modelId: string) => void;
   onRemoveModel?: (target: ActiveSelection) => void;
   onApplyModelSet?: (targets: ActiveModelSet) => void;
@@ -71,6 +72,9 @@ export function ModelSelector({
   const [editingTargetIndex, setEditingTargetIndex] = useState(0);
   const [addModelQuery, setAddModelQuery] = useState("");
   const configuredProfiles = profiles.filter((profile) => profile.configured);
+  const connectionNames = new Map(configuredProfiles.map(profile => [
+    profile.id, connectionLabel(profile, configuredProfiles),
+  ]));
   const targets =
     activeModelSet.length > 0
       ? activeModelSet
@@ -155,7 +159,7 @@ export function ModelSelector({
             label={copy.provider}
             options={configuredProfiles.map((profile) => ({
               value: profile.id,
-              label: profile.name,
+              label: connectionNames.get(profile.id) ?? profile.name,
               group: profile.kind === "local" ? "On this Mac" : "Connected Providers",
             }))}
             placeholder={copy.selectProvider}
@@ -172,8 +176,9 @@ export function ModelSelector({
               profiles: configuredProfiles, catalogs: targetCatalogs,
               otherTargets: targets.filter((_, index) => index !== selectedTargetIndex),
               choose: target => {
-                if (target.providerId === selectedTarget?.providerId) handleTargetChange(selectedTargetIndex, target.modelId);
-                else {
+                if (selectedTarget && onTargetModelChange) {
+                  onTargetModelChange(selectedTargetIndex, target.modelId, target.providerId);
+                } else {
                   const next = targets.slice();
                   next[selectedTargetIndex] = target;
                   onApplyModelSet(next);
@@ -250,10 +255,7 @@ export function ModelSelector({
             )}
             <div className={modelsStyles.modelSelector_chips} role="list">
               {targets.map((target, targetIndex) => {
-                const profileName =
-                  configuredProfiles.find(
-                    (profile) => profile.id === target.providerId,
-                  )?.name ?? target.providerId;
+                const profileName = connectionNames.get(target.providerId) ?? target.providerId;
                 const chipCatalog = targetCatalogs[target.providerId] ?? {
                   status: "idle" as const,
                   models: [],
@@ -394,7 +396,7 @@ export function ModelSelector({
                             filteredAddableProfiles.map(
                               ({ profile, models }) => (
                                 <div
-                                  aria-label={profile.name}
+                                  aria-label={connectionNames.get(profile.id)}
                                   className="model-selector__add-provider"
                                   key={profile.id}
                                   role="group"
@@ -404,7 +406,7 @@ export function ModelSelector({
                                       primitivesStyles.modelSelector_addProviderName
                                     }
                                   >
-                                    {profile.name}
+                                    {connectionNames.get(profile.id)}
                                   </span>
                                   {models.map((modelId) => (
                                     <ComboboxOption

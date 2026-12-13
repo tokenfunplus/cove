@@ -372,6 +372,23 @@ test("generation Batch transport sends only the workspace-owned request identity
   expect(body.client_request_id).toBe("request-owned-by-workspace");
 });
 
+test("generation transport carries the disclosed search provider and per-model budget", async () => {
+  const fetch = vi.fn().mockResolvedValue(
+    new Response(JSON.stringify({ id: "batch-1", targets: [] }), { status: 201 }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  await createGenerationBatch("conversation-1", {
+    clientRequestId: "search-request",
+    body: "Question",
+    webSearchEnabled: true,
+    expectedWebSearch: { provider: "exa", max_searches: 2 },
+  });
+  expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject({
+    web_search_enabled: true,
+    expected_web_search: { provider: "exa", max_searches: 2 },
+  });
+});
+
 test("secure Generation transport advances lifecycle and settles the verification record", async () => {
   const fetch = vi
     .fn()

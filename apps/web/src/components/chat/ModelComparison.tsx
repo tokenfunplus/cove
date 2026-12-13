@@ -109,6 +109,7 @@ export function ModelComparisonResultGrid({
                   <Button
                     variant="outline"
                     className={comparisonStyles.pick}
+                    disabled={busy}
                     aria-pressed={selected}
                     aria-disabled={selected}
                     onClick={() => {
@@ -271,6 +272,7 @@ export function LiveModelComparisonGrid({
                 <Button
                   variant="outline"
                   className={comparisonStyles.pick}
+                  disabled={busy}
                   aria-pressed={selected}
                   aria-disabled={selected}
                   onClick={() => {

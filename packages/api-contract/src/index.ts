@@ -416,6 +416,7 @@ export interface GenerationInput {
   local_only?: boolean;
   expected_project?: ProjectExpectation;
   web_search_enabled?: boolean;
+  expected_web_search?: Pick<WebSearchPolicy, "provider" | "max_searches">;
   edit_of_batch_id?: string;
   client_request_id: string;
   body: string;
