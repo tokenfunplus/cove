@@ -117,3 +117,9 @@ reader and voice routes. Update an existing Inbox copy to preserve its shelf.
 * The PDF original view uses PDFKit and a selectable text layer. Highlights
   are stored separately. Reopen the same text PDF to restore them. A PDF is
   limited to 4 MiB and 50 pages. Scans without a text layer are unsupported.
+
+Quick text tools require the matching reader build. Each translation, rewrite,
+tag suggestion or intermediate summary runs locally without creating a chat.
+Only the final page summary enters history, without any pending screenshot.
+Backup format 2 includes article text. Restore it with a snapshot-capable
+Reading Inbox copy. Format 1 highlights remain importable.

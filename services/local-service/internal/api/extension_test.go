@@ -344,6 +344,12 @@ func testChromeExtensionAccess(t *testing.T, extensionOrigin string) {
 	call("POST", extensionPrefix+"reader", extensionOrigin, "", "", "{}", http.StatusUnauthorized)
 	call("POST", extensionPrefix+"reader", extensionOrigin, grant.Token, "", `{"page":51,"data":"YWJj"}`, http.StatusUnprocessableEntity)
 	call("POST", extensionPrefix+"turns?thread=desktop", extensionOrigin, grant.Token, "", input, http.StatusNotFound)
+	tool := extensionPrefix + "tools/text"
+	query := `{"body":"Translate","model_id":"gemma3-1b-chat"}`
+	call("POST", tool, extensionOrigin, "", "", query, http.StatusUnauthorized)
+	call("POST", tool, extensionOrigin, grant.Token, "", `{"body":"Translate","model_id":"remote"}`, http.StatusConflict)
+	call("POST", tool, extensionOrigin, grant.Token, "", `{"body":" "}`, http.StatusBadRequest)
+	call("POST", tool, extensionOrigin, grant.Token, "", query, http.StatusOK)
 	payloadImage := `{"body":"Look at this image","client_request_id":"10ee465a-3a02-4acb-be28-9ed4689a5f48","model_id":"` + localmodels.SmolVLMID + `","png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}`
 	call("POST", extensionPrefix+"turns", extensionOrigin, grant.Token, "", strings.Replace(payloadImage, localmodels.SmolVLMID, localmodels.Gemma3ID, 1), http.StatusBadRequest)
 	call("POST", extensionPrefix+"turns", extensionOrigin, grant.Token, "", payloadImage, http.StatusCreated)
@@ -361,6 +367,13 @@ type extensionChatFixture struct {
 	modelErr     error
 	subscribedID string
 	cancelledID  string
+}
+
+func (fixture *extensionChatFixture) BrowserTool(_ context.Context, model, body string) (string, error) {
+	if model != localmodels.Gemma3ID || body != "Translate" {
+		return "", chat.ErrLocalOnly
+	}
+	return "Translated", nil
 }
 
 func (fixture *extensionChatFixture) LocalModels() ([]localmodels.Status, error) {

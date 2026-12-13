@@ -21,3 +21,10 @@ conversation IDs in a private file. On reconnect, a fresh nonce and HMAC
 verify the endpoint before Chrome presents a remembered credential. The
 original expiry does not advance. Revoke and replacement discard the grant.
 Session-only pairing remains the default. App view tokens are never restored.
+
+Translation, writing help, tag suggestions and intermediate summary steps
+use an isolated local completion. Chat enforces the managed chat model,
+shared admission, request cancellation and bounded output. These steps
+consume no conversation IDs and carry no prior messages. Only explicit
+chats and the final page summary use durable turns. Page summaries exclude
+unrelated draft attachments.

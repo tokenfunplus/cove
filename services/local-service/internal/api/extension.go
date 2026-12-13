@@ -79,6 +79,7 @@ func (s *Server) extensionHandler() http.Handler {
 		}
 		s.processLocalFile(w, r)
 	}))
+	mux.HandleFunc("POST "+extensionPrefix+"tools/text", s.requireExtension(s.extensionToolText))
 	mux.HandleFunc("POST "+extensionPrefix+"reader", s.requireExtension(s.extensionReader))
 	mux.HandleFunc("POST "+extensionPrefix+"threads", s.requireExtension(func(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
 		id, err := s.extensionAccess.NewThread(grant, func() (string, error) {

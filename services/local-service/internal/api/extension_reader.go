@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
-	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 )
 
@@ -65,4 +67,35 @@ func (s *Server) extensionSpeech(w http.ResponseWriter, r *http.Request, grant l
 		return
 	}
 	writeJSON(w, 200, map[string]any{"wav": audio})
+}
+
+func (s *Server) extensionToolText(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {
+	var input struct {
+		Body  string `json:"body"`
+		Model string `json:"model_id"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 96<<10)
+	if decodeJSON(r, &input) != nil || strings.TrimSpace(input.Body) == "" || utf8.RuneCountInString(input.Body) > extensionMaxPrompt {
+		writeError(w, 400, "invalid_prompt", "Enter a prompt of up to 12,000 characters.")
+		return
+	}
+	if input.Model == "" {
+		target, _, err := s.extensionModel(r.Context())
+		if err == nil {
+			input.Model = target.ModelID
+		}
+	}
+	service, ok := s.chat.(interface {
+		BrowserTool(context.Context, string, string) (string, error)
+	})
+	if !ok || !localmodels.IsChatModel(input.Model) {
+		writeError(w, http.StatusConflict, "local_model_required", "Choose an installed Cove chat model.")
+		return
+	}
+	text, err := service.BrowserTool(r.Context(), input.Model, input.Body)
+	if err != nil {
+		writeGenerationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": text})
 }
