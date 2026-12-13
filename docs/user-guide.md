@@ -24,7 +24,9 @@ On a new workspace, choose how to run your model.
 - **Cloud provider** opens the chosen preset. Enter your key, test the connection, choose an initial model and save.
 - **Local server** offers Ollama and LM Studio. Start the server and load a model first, then test and save the connection. A loopback server is managed separately from Cove's offline models.
 
-After setup, type in the empty chat or choose **Summarize a document**, **Polish my writing**, or **Compare answers**. These actions prepare a draft or open model controls. Review the draft before you send it. Suggestions disappear when you start typing or add an attachment.
+If the connection is saved but the model selection fails, choose **Retry model selection**. Your saved connection and key remain in place.
+
+After setup, type in the empty chat or choose **Summarize a document**, **Polish my writing**, or **Compare answers**. The document shortcut opens the file picker even in Focus mode. Review the draft before you send it. Suggestions disappear when you start typing or add an attachment.
 
 ## Use a Mini App
 
@@ -85,6 +87,8 @@ Choose **Open Quick Panel** from the Cove menu bar. To open it from any app, ena
 Type a question, paste text, or drop a supported file into the panel. Send your message and read the answer there. Use **Pin Quick Panel** to keep it above normal windows while you work. Press **Escape** or the shortcut again while the panel has focus to hide it. Hiding the panel keeps your unsent text and attachments in memory for the next time you open it. [Supported files and limits](#ask-about-files).
 
 With text in the panel, choose **Explain**, **Polish**, or **Translate** to add an editable instruction. Translate asks for English. Choose another action to replace the instruction, or click the same action again to remove it. Attached files offer shortcuts such as **Find key facts** or **Describe image**. These shortcuts prepare requests for the selected model. For local text recognition, open **Tools** and choose the OCR tool under **Process files on this Mac**.
+
+To save a cutout, choose **Tools > Remove background**, process the image, then choose **Save PNG** and pick a location on your Mac.
 
 The panel grows as you add content. Drag an edge to choose your own size for the current Launcher session. Use **Tools** for additional composer actions and check the destination below the input before sending. New replies start below their question. Scroll up to keep your reading position during a reply, or choose **Jump to latest** to follow new text.
 
@@ -186,6 +190,8 @@ Use **Model & provider** to search configured catalogs together. Check the conne
 Choose one model for an ordinary conversation, or up to four targets for a comparison. Each answer retains its Provider Snapshot and available verification evidence. Select the answer you want to include in the next turn's context, or continue without an answer from that turn.
 
 After a comparison, the note above the composer identifies the reply included in context. The line below the input shows who receives your next message. Selecting a reply leaves those recipients unchanged. While Cove saves the choice or a skip, you can keep editing your next message. **Skip this turn** omits the question and its replies from subsequent context while keeping them in history.
+
+If Cove cannot confirm the saved choice, choose **Refresh context**. Your draft stays editable and sending resumes once Cove can show the current selection. If a model becomes unavailable, **Choose model** targets the first unavailable model. To replace a different one, open **Model comparison** and select its replacement directly.
 
 A submitted turn captures its context. Retrying a target uses that same saved context and attached source input. Later changes to an earlier answer selection do not rewrite a turn already submitted.
 

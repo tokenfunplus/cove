@@ -35,7 +35,7 @@ test("image admission uses each target's declared input modalities when availabl
   expect(targetsAllowImages([], [profile], {})).toBe(false);
 });
 
-test("a sole configured Provider Profile supplies the workspace default model selection", () => {
+test("a sole configured Provider supplies a default only for legacy settings without a model set", () => {
   const settings: WorkspaceSettings = {
     theme: "system",
     locale: "system",
@@ -61,7 +61,8 @@ test("a sole configured Provider Profile supplies the workspace default model se
     updated_at: "2026-09-10T00:00:00Z",
   };
 
-  expect(activeModelSetFromWorkspaceSettings(settings, [provider])).toEqual([
+  expect(activeModelSetFromWorkspaceSettings(settings, [provider])).toEqual([]);
+  expect(activeModelSetFromWorkspaceSettings({}, [provider])).toEqual([
     {
       providerId: "nearai",
       modelId: "openai/gpt-4.1-mini",
@@ -77,7 +78,7 @@ test("a sole configured Provider Profile supplies the workspace default model se
     ),
   ).toEqual([{ providerId: "other", modelId: "model-b" }]);
   expect(
-    activeModelSetFromWorkspaceSettings(settings, [
+    activeModelSetFromWorkspaceSettings({}, [
       provider,
       { ...provider, id: "other" },
     ]),

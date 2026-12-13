@@ -67,6 +67,31 @@ test("refreshing profiles preserves a manually selected Provider and its draft",
   expect((screen.getByLabelText("Display name") as HTMLInputElement).value).toBe(other.name + " draft");
 });
 
+test("retrying model selection uses the saved profile without replaying a key change", async () => {
+  const { profile } = createWorkspaceFixture();
+  const saved = { ...profile, updated_at: "2026-12-01T12:00:00Z" };
+  const save = vi.fn().mockResolvedValue(saved);
+  const finish = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const props = {
+    onSave: save, onFinishSetup: finish, onTest: vi.fn(),
+    onDelete: vi.fn(), onDeleteKey: vi.fn(),
+  };
+  const { rerender } = render(<ProviderSettings {...props} profiles={[profile]} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Rotate key" }));
+  const key = screen.getByLabelText<HTMLInputElement>("API Key");
+  await user.type(key, "synthetic-replacement");
+  await user.click(screen.getByRole("button", { name: "Save Provider" }));
+  rerender(<ProviderSettings {...props} profiles={[saved]} />);
+  await screen.findByText(/Could not save your model selection/);
+  expect(key.value).toBe("");
+  await user.click(screen.getByRole("button", { name: "Retry model selection" }));
+  await screen.findByText("Provider saved");
+  expect(finish.mock.calls).toEqual([[saved], [saved]]);
+  expect(save).toHaveBeenCalledOnce();
+  expect(props.onTest).not.toHaveBeenCalled();
+});
+
 function setup() {
   const fixture = createWorkspaceFixture();
   const probe = vi.fn().mockResolvedValue({ models: ["nearai-fixture"], model_metadata: [{ id: "nearai-fixture", privacy_mode: "private_tee", verifiable: true }] });

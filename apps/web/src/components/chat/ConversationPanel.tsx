@@ -3,7 +3,7 @@ import {
   InteractiveAnswer,
   type CardContinue,
 } from "@/components/interactive/InteractiveAnswer";
-import { lazy, Suspense, useMemo, useState, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
 import { EditPromptDialog } from "./EditPromptDialog";
 import {
   ChatExperienceContext,
@@ -104,6 +104,7 @@ export function ConversationPanel({
   privateMode = true,
   isSending = false,
   contextChangePending = false,
+  retryContextRefresh,
   navigationBusy = false,
   providerStatus = "ready",
   onCancelTarget,
@@ -152,6 +153,7 @@ export function ConversationPanel({
   privateMode?: boolean;
   isSending?: boolean;
   contextChangePending?: boolean;
+  retryContextRefresh?: () => void;
   navigationBusy?: boolean;
   providerStatus?: ProviderSelectionStatus;
   onCancelTarget?: (batchID: string, generationID: string) => void;
@@ -193,6 +195,7 @@ export function ConversationPanel({
     body: string;
   }>();
   const [editError, setEditError] = useState<string>();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const {
     messageListRef,
     contentRef,
@@ -570,15 +573,12 @@ export function ConversationPanel({
                   ? !quickPanel && (
                       <ConversationWelcome
                         copy={copy}
+                        onCompare={onCompare}
                         onSelectPrompt={!draft && !attachmentDraft?.attachments.length && onDraftChange && !navigationBusy && !view.archived
                           ? (task) => {
-                              if (task === "compare") {
-                                onCompare?.();
-                                return;
-                              }
                               onDraftChange(task === "summarize" ? "Summarize the attached document and list the next steps." : "Polish the following text while keeping my meaning and tone.\n\n");
                               composerRef.current?.focus();
-                              if (task === "summarize") composerRef.current?.form?.querySelector<HTMLInputElement>('input[type="file"]')?.click();
+                              if (task === "summarize") fileInputRef.current?.click();
                             }
                           : undefined}
                       />
@@ -1165,7 +1165,14 @@ export function ConversationPanel({
           >
             {showComposer && !isSending && !navigationBusy && onDraftChange && <SelectedTextToApp key={view.id} conversation={view.id} draft={draft ?? ""} change={onDraftChange} localRequired={retryLocalOnly} surface={quickPanel ? "panel" : "chat"}/>}
             {quickPanel && latestButton}
-            {contextChangePending ? (
+            {retryContextRefresh ? (
+              <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-1 text-xs">
+                <span>Could not confirm the context for your next message. Refresh before sending.</span>
+                <Button type="button" size="xs" variant="outline" disabled={isSending || navigationBusy} onClick={retryContextRefresh}>
+                  Refresh context
+                </Button>
+              </div>
+            ) : contextChangePending ? (
               <p role="status" className="px-4 py-1 text-xs text-muted-foreground">
                 Saving context selection…
               </p>
@@ -1227,6 +1234,7 @@ export function ConversationPanel({
                 quickPanelModelControl={quickPanelModelControl}
                 connectionReady={connectionReady}
                 attachmentDraft={attachmentDraft}
+                fileInputRef={fileInputRef}
                 imageTargetWarning={imageTargetWarning}
                 view={view}
                 copy={copy}

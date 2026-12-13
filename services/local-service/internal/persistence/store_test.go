@@ -382,6 +382,13 @@ func TestSQLiteStoreMakesAnInFlightTargetRetryIdempotent(t *testing.T) {
 	if duplicate.ID != first.ID || duplicate.State != GenerationPending {
 		t.Fatalf("idempotent retry = %#v, want pending retry %q", duplicate, first.ID)
 	}
+	if err := store.SkipGenerationBatchContext(ctx, batch.ID); !errors.Is(err, ErrContextDispositionChanged) {
+		t.Fatalf("skip during retry = %v, want an active batch conflict", err)
+	}
+	current, err := store.GetGenerationBatch(ctx, batch.ID)
+	if err != nil || current.ContextSkipped || current.ContextFrozen {
+		t.Fatalf("skip during retry changed the disposition: skipped=%t frozen=%t err=%v", current.ContextSkipped, current.ContextFrozen, err)
+	}
 }
 
 func TestSQLiteStoreRecoversNonTerminalGenerationsAsInterrupted(t *testing.T) {

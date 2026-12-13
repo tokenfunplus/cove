@@ -79,6 +79,7 @@ type Props = {
   quickPanelModelControl?: ReactNode;
   connectionReady?: boolean;
   attachmentDraft?: AttachmentDraftState;
+  fileInputRef?: RefObject<HTMLInputElement | null>;
   imageTargetWarning?: string;
   view: ConversationView;
   copy: ApplicationCopy;
@@ -108,6 +109,7 @@ export function ChatComposer({
   quickPanelModelControl,
   connectionReady = true,
   attachmentDraft,
+  fileInputRef,
   imageTargetWarning,
   view,
   copy,
@@ -638,8 +640,17 @@ export function ChatComposer({
       }}
     >
       {latestComparison && !isSending && <NextContext batch={latestComparison} skip={onSkipComparison} />}
-      {(quickPanel || Boolean(attachmentDraft?.attachments.length)) &&
-        <DraftActions key={view.id} draft={draft} attachments={attachmentDraft} change={useText} disabled={toolsDisabled || Boolean(selectedApp)} />}
+      {/* Quick Panel assigns a conversation ID before the first send is accepted.
+          Keep the shortcut with the pending draft so a rejection restores both. */}
+      {((quickPanel && (isSending || draft.trim())) || Boolean(attachmentDraft?.attachments.length)) && (
+        <DraftActions
+          key={quickPanel && !view.messages.length ? "quick-draft" : view.id}
+          draft={draft}
+          attachments={attachmentDraft}
+          change={useText}
+          disabled={toolsDisabled || Boolean(selectedApp)}
+        />
+      )}
       <div
         className={cn(
           chatStyles.generationComposer_box,
@@ -648,6 +659,7 @@ export function ChatComposer({
       >
         {attachmentDraft ? (
           <AttachmentDraft
+            fileInputRef={fileInputRef}
             localOnly={execution?.localOnly}
             state={attachmentDraft}
             disabled={isSending || navigationBusy || !connectionReady}

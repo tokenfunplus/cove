@@ -18,6 +18,8 @@ export function generationErrorMessage(
       error.envelope.error.code === "web_search_changed" ||
       error.envelope.error.code === "web_search_unconfigured" ||
       error.envelope.error.code === "project_context_changed" ||
+      error.envelope.error.code === "context_disposition_changed" ||
+      error.envelope.error.code === "context_disposition_frozen" ||
       error.envelope.error.code === "context_limit" ||
       error.envelope.error.code === "generation_selection_changed"
     )

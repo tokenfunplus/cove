@@ -40,6 +40,7 @@ type Props = {
     | "settings"
     | "handleSaveSettings"
     | "handleSaveProvider"
+    | "handleFinishProviderSetup"
     | "handleTestProvider"
     | "handleDeleteProvider"
     | "handleDeleteProviderKey"
@@ -162,6 +163,7 @@ export function WorkspaceOverlays({ workspace }: Props) {
             initialPreset={workspace.setupPreset}
             initialProviderId={activeSelection.providerId}
             onSave={handleSaveProvider}
+            onFinishSetup={workspace.handleFinishProviderSetup}
             onTest={handleTestProvider}
             onDelete={handleDeleteProvider}
             onDeleteKey={handleDeleteProviderKey}

@@ -1,5 +1,5 @@
 import { FileInput } from "@/components/ui/file-input";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { AppWindow, Link, Paperclip, X } from "lucide-react";
 import type { AttachmentDraft as AttachmentDraftState } from "@/hooks/chat/use-attachment-draft";
 import type { AttachmentSnapshot } from "@cove/api-contract";
@@ -16,6 +16,7 @@ export type WebpageAction = { open: () => void; disabled: boolean };
 
 export function AttachmentDraft({
   localOnly = false,
+  fileInputRef,
   state,
   children,
   disabled,
@@ -24,6 +25,7 @@ export function AttachmentDraft({
   draft = "",
 }: {
   localOnly?: boolean;
+  fileInputRef?: RefObject<HTMLInputElement | null>;
   state: AttachmentDraftState;
   children: (actions: ReactNode, webpageAction: WebpageAction) => ReactNode;
   disabled: boolean;
@@ -31,7 +33,8 @@ export function AttachmentDraft({
   quickPanel?: boolean;
   draft?: string;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const localInput = useRef<HTMLInputElement>(null);
+  const input = fileInputRef ?? localInput;
   const [selected, setSelected] = useState<AttachmentSnapshot>();
   const [analysisKey, setAnalysisKey] = useState<string>();
   const [webOpen, setWebOpen] = useState(false);
@@ -51,18 +54,6 @@ export function AttachmentDraft({
   }
   const actions = (
     <div className="flex shrink-0 items-center gap-0.5">
-      <FileInput
-        ref={input}
-        className="sr-only"
-        aria-label={copy.attachFiles}
-        tabIndex={-1}
-        multiple
-        disabled={disabled || state.attachments.length >= 4}
-        onChange={(event) => {
-          void state.addAttachments(Array.from(event.target.files ?? []));
-          event.target.value = "";
-        }}
-      />
       <Tooltip
         suppressRestoredFocus
         content={
@@ -297,6 +288,16 @@ export function AttachmentDraft({
       ) : (
         details
       )}
+      <FileInput
+        ref={input}
+        aria-label={copy.attachFiles}
+        multiple
+        disabled={disabled || state.attachments.length >= 4}
+        onChange={(event) => {
+          void state.addAttachments(Array.from(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />
       {children(actions, { open: openWebpage, disabled: webpageDisabled })}
       {quickPanel && screenshot && (
         <ScreenshotAnalysisDialog key={analysisKey} imagePNG={screenshot} onClose={() => setAnalysisKey(undefined)} />

@@ -1,10 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { englishConversationCopy as copy } from "@/messages";
 import { createWorkspaceFixture } from "@/test/workspace-fixture";
 import { ModelPicker } from "./ModelPicker";
+import { ModelSelector } from "./ModelSelector";
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
 
 afterEach(() => {
   cleanup();
@@ -13,11 +22,6 @@ afterEach(() => {
 });
 
 test("shared model IDs announce each connection and the selected connection", async () => {
-  vi.stubGlobal("ResizeObserver", class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  });
   const user = userEvent.setup();
   const { profile, models } = createWorkspaceFixture();
   const second = { ...profile, id: "provider-two", name: "Other Provider" };
@@ -54,4 +58,40 @@ test("shared model IDs announce each connection and the selected connection", as
     name: "Model",
     description: "Selected connection is Other Provider.",
   })).toBe(input);
+});
+
+test("a comparison chip can replace the second unavailable model before the first", async () => {
+  const user = userEvent.setup();
+  const { profile, models } = createWorkspaceFixture(2);
+  const offline = { ...profile, id: "offline", name: "Offline" };
+  const catalog = { status: "ready" as const, models };
+  const change = vi.fn();
+  render(
+    <ModelSelector
+      profiles={[profile, offline]}
+      activeProviderId={profile.id}
+      activeModelId={profile.model_id}
+      activeModelSet={[
+        { providerId: profile.id, modelId: profile.model_id },
+        { providerId: profile.id, modelId: "retired" },
+        { providerId: offline.id, modelId: "model-two" },
+      ]}
+      catalog={catalog}
+      catalogs={{
+        [profile.id]: catalog,
+        [offline.id]: { status: "error", models: [] },
+      }}
+      onProviderChange={vi.fn()}
+      onModelChange={vi.fn()}
+      onTargetModelChange={change}
+      onApplyModelSet={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Model" }).value).toBe("retired");
+  await user.click(screen.getByRole("button", { name: /Model comparison/ }));
+  await user.click(screen.getByRole("combobox", { name: "Model: Offline model-two" }));
+  const duplicate = screen.getByRole("option", { name: /Test Provider, model-one/ });
+  expect(duplicate.getAttribute("aria-disabled")).toBe("true");
+  await user.click(screen.getByRole("option", { name: /Test Provider, model-two/ }));
+  expect(change).toHaveBeenCalledExactlyOnceWith(2, "model-two", profile.id);
 });

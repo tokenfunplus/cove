@@ -306,6 +306,7 @@ export function QuickPanelPage() {
       )}
       <ConversationPanel
         contextChangePending={workspace.contextChangePending}
+        retryContextRefresh={workspace.retryContextRefresh}
         interactive={{
           enabled: workspace.interactiveEnabled,
           onContinue: (interaction, question, callbacks) =>

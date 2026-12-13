@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import type { ActiveModelSet } from "@/components/providers/model-selection";
 import { LocalServiceError, releaseWebSource } from "@/api";
 import { useConversationCache } from "@/api/hooks/useConversations";
+import { conversationKeys } from "@/api/queryKeys";
 import {
   useCancelGeneration,
   useCancelGenerationBatch,
@@ -114,7 +115,7 @@ export function useGenerationCommands({
   conversationView,
   refreshCurrentConversation,
 }: Dependencies) {
-  const projectCache = useQueryClient();
+  const cache = useQueryClient();
   const cancelGeneration = useCancelGeneration().mutateAsync;
   const cancelGenerationBatch = useCancelGenerationBatch().mutateAsync;
   const createGenerationBatch = useCreateGenerationBatch().mutateAsync;
@@ -124,8 +125,8 @@ export function useGenerationCommands({
     useSkipGenerationBatchContext().mutateAsync;
   // Guard commands immediately, including before React renders the disabled
   // Send button. Other conversations can still be used during a slow save.
-  const changingContexts = useRef(new Set<string>());
-  const [pendingContexts, setPendingContexts] = useState<string[]>([]);
+  const changingContexts = useRef(new Map<string, "saving" | "stale">());
+  const [pendingContexts, setPendingContexts] = useState(changingContexts.current);
   const {
     loadConversation: getConversation,
     loadConversations: getConversations,
@@ -323,7 +324,7 @@ export function useGenerationCommands({
         });
       }
       if (interaction)
-        projectCache.setQueryData<import("@cove/api-contract").CardRun>(
+        cache.setQueryData<import("@cove/api-contract").CardRun>(
           ["interactive-card", interaction.generation_id],
           (current) =>
             current
@@ -493,7 +494,7 @@ export function useGenerationCommands({
         // Recovery of local input must not depend on a subsequent network read.
         const refreshed = await Promise.allSettled([
           refreshCurrentConversation(),
-          projectCache.invalidateQueries({ queryKey: ["projects"] }),
+          cache.invalidateQueries({ queryKey: ["projects"] }),
         ]);
         if (
           selectedIdRef.current === conversationId &&
@@ -668,39 +669,53 @@ export function useGenerationCommands({
     }
   }
 
-  async function changeContext(batchID: string, save: () => Promise<void>) {
-    if (!selectedId || isSending || pendingSubmissionRef.current ||
-        changingContexts.current.has(selectedId)) return;
-    changingContexts.current.add(selectedId);
-    setPendingContexts([...changingContexts.current]);
+  function markContext(id: string, status?: "saving" | "stale") {
+    const next = new Map(changingContexts.current);
+    if (status) next.set(id, status);
+    else next.delete(id);
+    changingContexts.current = next;
+    setPendingContexts(next);
+  }
+
+  async function changeContext(save?: () => Promise<void>) {
+    if (!selectedId || isSending || pendingSubmissionRef.current) return;
+    const status = changingContexts.current.get(selectedId);
+    if (save ? status !== undefined : status !== "stale") return;
+    markContext(selectedId, "saving");
     try {
-      await save();
-      if (selectedIdRef.current !== selectedId) return;
-      await refreshCurrentConversation();
-      if (generationBatch?.id === batchID && selectedIdRef.current === selectedId) {
-        const refreshed = await getGenerationBatch(batchID);
-        if (selectedIdRef.current === selectedId)
-          setGenerationBatch(current => current?.id === batchID ? refreshed : current);
-      }
+      await save?.();
     } catch (error) {
       if (selectedIdRef.current === selectedId)
         setFeedback(generationErrorMessage(error, copy));
-    } finally {
-      changingContexts.current.delete(selectedId);
-      setPendingContexts([...changingContexts.current]);
+    }
+    // A lost write response can still mean the choice was committed. Never
+    // reuse an in-flight read that might have seen the previous disposition.
+    try {
+      await cache.cancelQueries({ queryKey: conversationKeys.detail(selectedId), exact: true });
+      const view = await getConversation(selectedId);
+      if (selectedIdRef.current === selectedId) {
+        setGenerationBatch(current =>
+          current && view.generation_batches?.find(batch => batch.id === current.id),
+        );
+      }
+      markContext(selectedId);
+    } catch {
+      markContext(selectedId, "stale");
     }
   }
 
-  function handleSelectAnswer(batchID: string, generationID: string) {
-    return changeContext(batchID, () => selectGenerationAnswer(generationID));
+  function handleSelectAnswer(_batchID: string, generationID: string) {
+    return changeContext(() => selectGenerationAnswer(generationID));
   }
 
   function handleSkipContext(batchID: string) {
-    return changeContext(batchID, () => skipGenerationBatchContext(batchID));
+    return changeContext(() => skipGenerationBatchContext(batchID));
   }
 
+  const contextStatus = selectedId ? pendingContexts.get(selectedId) : undefined;
   return {
-    contextChangePending: Boolean(selectedId && pendingContexts.includes(selectedId)),
+    contextChangePending: contextStatus !== undefined,
+    retryContextRefresh: contextStatus === "stale" ? () => changeContext() : undefined,
     imageTargetWarning: imageTargetWarning(activeModelSet),
     handleSend,
     handleCancel,

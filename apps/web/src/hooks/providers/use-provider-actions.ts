@@ -6,72 +6,61 @@ import {
 } from "@/api/hooks/useProviders";
 import { useUpdateSettings } from "@/api/hooks/useSettings";
 
-import { activeModelSetFromWorkspaceSettings } from "@/components/providers/model-selection";
 import { shouldDismissProviderDialog } from "@/components/providers/provider-feedback";
 import type { WorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import type { WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
-import type { ApplicationCopy } from "@/messages";
-import type { ProviderProfileInput } from "@cove/api-contract";
+import type { ProviderProfile, ProviderProfileInput } from "@cove/api-contract";
 import type { ModelSelection } from "./use-model-selection";
 
 type Dependencies = Pick<
   WorkspaceState,
-  | "providerProfiles"
-  | "activeModelSet"
-  | "setActiveModelSet"
-  | "settings"
-  | "setSettings"
+  "activeModelSet" | "setActiveModelSet" | "settings" | "setSettings"
 > &
-  Pick<WorkspaceUi, "setFeedback" | "setSettingsEntry"> &
-  Pick<ModelSelection, "clearActiveSelectionForProvider"> & {
-    copy: ApplicationCopy;
-  };
+  Pick<WorkspaceUi, "setSettingsEntry"> &
+  Pick<ModelSelection, "clearActiveSelectionForProvider">;
 
 export function useProviderActions({
-  providerProfiles,
   activeModelSet,
   setActiveModelSet,
   settings,
   setSettings,
-  setFeedback,
   setSettingsEntry,
   clearActiveSelectionForProvider,
-  copy,
 }: Dependencies) {
   const deleteProviderKey = useDeleteProviderKey().mutateAsync;
   const deleteProviderProfile = useDeleteProvider().mutateAsync;
-  const saveProviderProfile = useSaveProvider().mutateAsync;
+  const handleSaveProvider = useSaveProvider().mutateAsync;
   const testProviderConnection = useTestProviderConnection().mutateAsync;
   const updateSettings = useUpdateSettings().mutateAsync;
 
-  async function handleSaveProvider(input: ProviderProfileInput) {
-    const saved = await saveProviderProfile(input);
-    const nextProfiles = [
-      saved,
-      ...providerProfiles.filter((profile) => profile.id !== saved.id),
-    ];
-
-    if (activeModelSet.length === 0 && saved.configured && saved.model_id) {
-      const nextModelSet = [{ providerId: saved.id, modelId: saved.model_id }];
-      setActiveModelSet(nextModelSet);
+  // The profile and its credentials are already saved. Retry only the
+  // workspace selection and expose a target once the service confirms it.
+  async function handleFinishProviderSetup(saved: ProviderProfile) {
+    if (!shouldDismissProviderDialog(saved)) return true;
+    if (activeModelSet.length === 0) {
       try {
         const updated = await updateSettings({
           ...settings,
-          active_model_set: nextModelSet.map((target) => ({
-            provider_id: target.providerId,
-            model_id: target.modelId,
-          })),
+          active_model_set: [{ provider_id: saved.id, model_id: saved.model_id }],
         });
+        const [target] = updated.active_model_set;
+        if (
+          updated.active_model_set.length !== 1 ||
+          target?.provider_id !== saved.id ||
+          target.model_id !== saved.model_id
+        ) {
+          return false;
+        }
         setSettings(updated);
-        setActiveModelSet(
-          activeModelSetFromWorkspaceSettings(updated, nextProfiles),
-        );
+        setActiveModelSet([
+          { providerId: target.provider_id, modelId: target.model_id },
+        ]);
       } catch {
-        setFeedback(copy.settingsFailed);
+        return false;
       }
     }
-    if (shouldDismissProviderDialog(saved)) setSettingsEntry(undefined);
-    return saved;
+    setSettingsEntry(undefined);
+    return true;
   }
 
   async function handleTestProvider(input: ProviderProfileInput) {
@@ -92,6 +81,7 @@ export function useProviderActions({
 
   return {
     handleSaveProvider,
+    handleFinishProviderSetup,
     handleTestProvider,
     handleDeleteProvider,
     handleDeleteProviderKey,

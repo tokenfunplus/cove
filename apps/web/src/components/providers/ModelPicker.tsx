@@ -112,7 +112,7 @@ export function ModelPicker({
             keywords: source.name + " " + modelSearchText(id,details),
             displayLabel: details?.name ?? id,
             selectedLabel: <span className="flex w-full min-w-0 flex-1 items-center gap-2">
-              {connections && <span className="max-w-[42%] shrink-0 truncate text-xs text-muted-foreground">{source.name}</span>}
+              {connections && props.label && <span className="max-w-[42%] shrink-0 truncate text-xs text-muted-foreground">{source.name}</span>}
               <ModelOptionLabel compact {...label} />
             </span>,
             label: <span className="flex items-start gap-2">

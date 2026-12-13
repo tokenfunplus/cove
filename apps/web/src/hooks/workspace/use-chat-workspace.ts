@@ -293,7 +293,6 @@ export function useChatWorkspace({
     ...workspaceState,
     ...workspaceUi,
     ...modelSelection,
-    copy,
   });
 
   async function handleQuickPanelSend() {

@@ -1,5 +1,6 @@
 import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
 import { localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
+import { postQuickPanelMessage } from "@/lib/quick-panel";
 import { AudioLines, ScanText, Scissors, Check, Ellipsis, LayoutGrid, FileSearch, Globe, HardDrive, Link, ListFilter, LockKeyhole } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
@@ -11,7 +12,7 @@ import { englishConversationCopy as copy } from "@/messages";
 type ToolAction = { open: () => void; disabled: boolean };
 
 type Props = {
-  attachments: AttachmentDraft;
+  attachments: Pick<AttachmentDraft, "addRetrievedSources">;
   disabled: boolean;
   webpage?: ToolAction;
   context?: ToolAction;
@@ -107,6 +108,7 @@ export function QuickPanelTools({ attachments, disabled, webpage, context, webSe
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       {tool && onUseText && <LocalFileToolsDialog tool={tool} onClose={() => setTool(undefined)}
+        onSavePNG={png => postQuickPanelMessage({ action: "save-photo-result", png })}
         onUseText={value => {onUseText(value); return true;}} />}
       {documentSearchOpen && <LocalDocumentsDialog
         onClose={() => setDocumentSearchOpen(false)}

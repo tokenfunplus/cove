@@ -81,6 +81,12 @@ test("new conversation opens with a private assistant welcome and suggested prom
   );
   expect(markup).toContain("Suggested");
   expect(markup).toContain("Summarize a document");
+  expect(markup).toContain("Polish my writing");
+  expect(markup).not.toContain("Compare answers");
+  const withComparison = renderToStaticMarkup(
+    <ConversationPanel view={view} onSend={() => {}} onDraftChange={() => {}} onCompare={() => {}} />,
+  );
+  expect(withComparison).toContain("Compare answers");
 });
 
 test("new conversation keeps the NearAI empty state free of conversation title controls", () => {

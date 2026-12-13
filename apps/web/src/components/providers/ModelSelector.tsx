@@ -16,6 +16,7 @@ import {
   type ActiveSelection,
   availableModelsForAddedTarget,
   isDuplicateModelTarget,
+  providerSelectionStatus,
   type ModelCatalogs,
   type ModelCatalogState,
 } from "@/components/providers/model-selection";
@@ -33,6 +34,8 @@ import {
 } from "@headlessui/react";
 import { ChevronDown, GitCompareArrows, Plus, Search, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
+
+const emptyCatalog: ModelCatalogState = { status: "idle", models: [] };
 
 export function ModelSelector({
   onOpenLocalModels,
@@ -83,21 +86,29 @@ export function ModelSelector({
         : [];
   const targetCatalogs: ModelCatalogs =
     catalogs ?? (activeProviderId ? { [activeProviderId]: catalog } : {});
-  const selectedTargetIndex = Math.min(
-    editingTargetIndex,
-    Math.max(targets.length - 1, 0),
-  );
+  const unified = onApplyModelSet && catalogs;
+  // The recovery action focuses the header picker. Offer the first unavailable
+  // target there, while each failed chip can be repaired in any order.
+  const needsRepair = targets.map((target) => {
+    const status = providerSelectionStatus(
+      configuredProfiles.find((profile) => profile.id === target.providerId),
+      targetCatalogs[target.providerId] ?? emptyCatalog,
+      target.modelId,
+    );
+    return status !== "ready" && status !== "catalog-loading";
+  });
+  const repairIndex = unified ? needsRepair.indexOf(true) : -1;
+  const selectedTargetIndex =
+    repairIndex >= 0
+      ? repairIndex
+      : Math.min(editingTargetIndex, Math.max(targets.length - 1, 0));
   const selectedTarget = targets[selectedTargetIndex];
   const selectedProfile = configuredProfiles.find(
     (profile) => profile.id === selectedTarget?.providerId,
   );
   const selectedCatalog: ModelCatalogState = selectedTarget
-    ? (targetCatalogs[selectedTarget.providerId] ?? {
-        status: "idle",
-        models: [],
-        metadata: {},
-      })
-    : { status: "idle", models: [], metadata: {} };
+    ? (targetCatalogs[selectedTarget.providerId] ?? emptyCatalog)
+    : emptyCatalog;
   const selectedModelUnavailable =
     selectedCatalog.status === "ready" &&
     selectedTarget?.modelId !== "" &&
@@ -143,7 +154,25 @@ export function ModelSelector({
       if (targetIndex === 0) onModelChange(modelId);
     });
 
-  const unified = onApplyModelSet && catalogs;
+  function connectionsFor(targetIndex: number) {
+    if (!unified) return;
+    return {
+      profiles: configuredProfiles,
+      catalogs: targetCatalogs,
+      otherTargets: targets.filter((_, index) => index !== targetIndex),
+      choose: (target: ActiveSelection) => {
+        setEditingTargetIndex(targetIndex);
+        if (targets[targetIndex] && onTargetModelChange) {
+          onTargetModelChange(targetIndex, target.modelId, target.providerId);
+        } else {
+          const next = targets.slice();
+          next[targetIndex] = target;
+          onApplyModelSet(next);
+        }
+      },
+    };
+  }
+
   const canChoose = configuredProfiles.some(profile => targetCatalogs[profile.id]?.models.length);
   return (
     <div
@@ -170,21 +199,10 @@ export function ModelSelector({
             }
           />}
           <ModelPicker
+            key={selectedTargetIndex}
             ariaLabel={copy.model}
             label={unified ? "Model & provider" : copy.model}
-            connections={unified ? {
-              profiles: configuredProfiles, catalogs: targetCatalogs,
-              otherTargets: targets.filter((_, index) => index !== selectedTargetIndex),
-              choose: target => {
-                if (selectedTarget && onTargetModelChange) {
-                  onTargetModelChange(selectedTargetIndex, target.modelId, target.providerId);
-                } else {
-                  const next = targets.slice();
-                  next[selectedTargetIndex] = target;
-                  onApplyModelSet(next);
-                }
-              },
-            } : undefined}
+            connections={connectionsFor(selectedTargetIndex)}
             copy={copy}
             providerId={selectedTarget?.providerId ?? ""}
             models={selectedCatalog.models}
@@ -256,11 +274,10 @@ export function ModelSelector({
             <div className={modelsStyles.modelSelector_chips} role="list">
               {targets.map((target, targetIndex) => {
                 const profileName = connectionNames.get(target.providerId) ?? target.providerId;
-                const chipCatalog = targetCatalogs[target.providerId] ?? {
-                  status: "idle" as const,
-                  models: [],
-                  metadata: {},
-                };
+                const chipCatalog = targetCatalogs[target.providerId] ?? emptyCatalog;
+                const recovery = needsRepair[targetIndex]
+                  ? connectionsFor(targetIndex)
+                  : undefined;
                 return (
                   <span
                     className={cn(
@@ -272,11 +289,13 @@ export function ModelSelector({
                   >
                     <span className={modelsStyles.modelSelector_chipProvider}>
                       {profileName}
+                      {recovery && " · Unavailable"}
                     </span>
                     <ModelPicker
                       ariaLabel={`${copy.model}: ${profileName} ${target.modelId}`}
                       copy={copy}
                       providerId={target.providerId}
+                      connections={recovery}
                       models={chipCatalog.models}
                       metadata={chipCatalog.metadata}
                       showPrivacyMode={
@@ -300,8 +319,9 @@ export function ModelSelector({
                       )}
                       disabled={
                         disabled ||
-                        chipCatalog.status !== "ready" ||
-                        !chipCatalog.models.length
+                        (recovery
+                          ? !canChoose
+                          : chipCatalog.status !== "ready" || !chipCatalog.models.length)
                       }
                     />
                     {onRemoveModel && targets.length > 1 ? (

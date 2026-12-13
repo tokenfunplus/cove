@@ -383,6 +383,7 @@ function ChatWorkspacePage({
                           <AppDraftScope value={bindMainAppDraft}>
                             <ConversationPanel
                               contextChangePending={workspace.contextChangePending}
+                              retryContextRefresh={workspace.retryContextRefresh}
                               interactive={{
                                 enabled: workspace.interactiveEnabled,
                                 onContinue: (

@@ -1331,6 +1331,8 @@ func writeGenerationError(writer http.ResponseWriter, err error) {
 		writeError(writer, http.StatusConflict, "context_disposition_required", "Select an answer or continue without an answer before starting the next Generation Batch.")
 	case errors.Is(err, persistence.ErrContextDispositionFrozen):
 		writeError(writer, http.StatusConflict, "context_disposition_frozen", "A later Generation Batch already captured this answer choice.")
+	case errors.Is(err, persistence.ErrContextDispositionChanged):
+		writeError(writer, http.StatusConflict, "context_disposition_changed", "This turn is still running or has changed. Review its latest replies and try again.")
 	case errors.Is(err, chat.ErrAppTurnUnavailable):
 		writeError(writer, http.StatusConflict, "app_scope_changed", "Choose an enabled Mini App, permitted actions and one compatible model, then retry.")
 	case errors.Is(err, chat.ErrGenerationSelectionChanged), errors.Is(err, persistence.ErrProviderProfileChanged):

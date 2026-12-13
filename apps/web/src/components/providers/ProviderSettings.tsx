@@ -38,6 +38,7 @@ export function ProviderSettings({
   initialProviderId,
   initialPreset,
   onSave,
+  onFinishSetup,
   onTest,
   onDelete,
   onDeleteKey,
@@ -49,6 +50,7 @@ export function ProviderSettings({
   initialProviderId?: string;
   initialPreset?: string;
   onSave: (input: ProviderProfileInput) => Promise<ProviderProfile>;
+  onFinishSetup?: (saved: ProviderProfile) => Promise<boolean>;
   onTest: (
     input: ProviderProfileInput,
   ) => Promise<string[] | ProviderValidationResponse>;
@@ -94,7 +96,9 @@ export function ProviderSettings({
   const [connectionTest, setConnectionTest] = useState<
     "idle" | "verified" | "failed"
   >("idle");
-  const [feedback, setFeedback] = useState<ProviderFeedback>();
+  const [feedback, setFeedback] = useState<
+    ProviderFeedback & { retrySelection?: ProviderProfile }
+  >();
   const [rotateOpen, setRotateOpen] = useState(false);
   const preferredSelection = useRef({
     id: initialProviderId,
@@ -264,6 +268,18 @@ export function ProviderSettings({
     }
   }
 
+  async function finishSetup(saved: ProviderProfile) {
+    if (onFinishSetup && !(await onFinishSetup(saved))) {
+      setFeedback({
+        text: "Provider saved. Could not save your model selection.",
+        tone: "error",
+        retrySelection: saved,
+      });
+      return;
+    }
+    setFeedback({ text: copy.providerSaved, tone: "success" });
+  }
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -282,6 +298,10 @@ export function ProviderSettings({
     setIsSaving(true);
     const revision = testRevision.current;
     try {
+      if (feedback?.retrySelection) {
+        await finishSetup(feedback.retrySelection);
+        return;
+      }
       const draft = input();
       let savedTestStatus = connectionTest;
       // Saving a keyed profile only validates a newly supplied key. Check a
@@ -310,7 +330,7 @@ export function ProviderSettings({
       setModels(saved.model_id ? [saved.model_id] : models);
       setSecret("");
       setConnectionTest(secret || keyless ? "verified" : savedTestStatus);
-      setFeedback({ text: copy.providerSaved, tone: "success" });
+      await finishSetup(saved);
     } catch (error) {
       if (revision === testRevision.current) setFeedback(connectionFeedback(error));
     } finally {
@@ -486,7 +506,10 @@ export function ProviderSettings({
                 {copy.displayName}
                 <Input
                   value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setFeedback(undefined);
+                  }}
                 />
               </label>
               <label>
@@ -608,7 +631,11 @@ export function ProviderSettings({
                 {copy.rotateKey}
               </Button>}
               <Button variant="default" type="submit" disabled={busy}>
-                {isSaving ? copy.saving : copy.saveProvider}
+                {isSaving
+                  ? copy.saving
+                  : feedback?.retrySelection
+                    ? "Retry model selection"
+                    : copy.saveProvider}
               </Button>
             </div>
             {selectedProfile && (

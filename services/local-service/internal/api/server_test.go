@@ -27,6 +27,19 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
 )
 
+func TestGenerationContextConflictsDistinguishActiveAndFrozenTurns(t *testing.T) {
+	for code, err := range map[string]error{
+		"context_disposition_changed": persistence.ErrContextDispositionChanged,
+		"context_disposition_frozen":  persistence.ErrContextDispositionFrozen,
+	} {
+		response := httptest.NewRecorder()
+		writeGenerationError(response, err)
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), code) {
+			t.Errorf("expected conflict %s, got %d %s", code, response.Code, response.Body)
+		}
+	}
+}
+
 func TestNearAIProxyAPIUsesTheBrowserSessionAndDoesNotExposeTheProviderKey(t *testing.T) {
 	var authorization string
 	proxy := provider.NewNearAIProxy(apiNearAIResolver{}, &http.Client{Transport: apiRoundTripFunc(func(request *http.Request) (*http.Response, error) {

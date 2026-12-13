@@ -6,14 +6,16 @@ import { CoveMark } from "@/components/ui/CoveMark";
 import { FileText, GitCompareArrows, PenLine, Sparkles } from "lucide-react";
 import { type ApplicationCopy } from "@/messages";
 
-type Starter = "summarize" | "polish" | "compare";
+type Starter = "summarize" | "polish";
 
 export function ConversationWelcome({
   copy,
   onSelectPrompt,
+  onCompare,
 }: {
   copy: ApplicationCopy;
   onSelectPrompt?: (value: Starter) => void;
+  onCompare?: () => void;
 }) {
   const skin = useSkin();
   return (
@@ -61,7 +63,7 @@ export function ConversationWelcome({
         )}
       </div>
       {onSelectPrompt ? (
-        <SuggestedPrompts copy={copy} onSelect={onSelectPrompt} />
+        <SuggestedPrompts copy={copy} onSelect={onSelectPrompt} onCompare={onCompare} />
       ) : null}
     </div>
   );
@@ -70,9 +72,11 @@ export function ConversationWelcome({
 function SuggestedPrompts({
   copy,
   onSelect,
+  onCompare,
 }: {
   copy: ApplicationCopy;
   onSelect: (value: Starter) => void;
+  onCompare?: () => void;
 }) {
   return (
     <section
@@ -113,20 +117,22 @@ function SuggestedPrompts({
             {copy.suggest02Detail}
           </span>
         </Button>
-        <Button
-          variant="outline"
-          className={welcomeStyles.suggest}
-          type="button"
-          onClick={() => onSelect("compare")}
-        >
-          <span className={welcomeStyles.suggest_no}>
-            <GitCompareArrows size={15} aria-hidden="true" />
-          </span>
-          <span className={welcomeStyles.suggest_t}>{copy.suggest03Title}</span>
-          <span className={welcomeStyles.suggest_d}>
-            {copy.suggest03Detail}
-          </span>
-        </Button>
+        {onCompare && (
+          <Button
+            variant="outline"
+            className={welcomeStyles.suggest}
+            type="button"
+            onClick={onCompare}
+          >
+            <span className={welcomeStyles.suggest_no}>
+              <GitCompareArrows size={15} aria-hidden="true" />
+            </span>
+            <span className={welcomeStyles.suggest_t}>{copy.suggest03Title}</span>
+            <span className={welcomeStyles.suggest_d}>
+              {copy.suggest03Detail}
+            </span>
+          </Button>
+        )}
       </div>
     </section>
   );
