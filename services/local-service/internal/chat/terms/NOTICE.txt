@@ -1,0 +1,18 @@
+Chinese-English term index for installed App suggestions
+
+Dictionary content from CC-CEDICT, published by MDBG and contributed by the
+CC-CEDICT community. The original CEDICT is copyright (C) 1997, 1998 Paul
+Andrew Denisowski. https://cc-cedict.org/wiki/
+Source: https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+Export date: 2026-12-11T21:45:05Z
+Original gzip SHA-256: 70c9e123cfe25a98d64971d780d65d2a7221f3f2b818282465bc75eefb61081d
+
+Cove filtered headwords and short glosses, omitted pronunciation and examples,
+and combined simplified and traditional spellings into a compressed lookup
+table. The index is licensed under Creative Commons Attribution-ShareAlike 4.0
+International, https://creativecommons.org/licenses/by-sa/4.0/.
+
+Rebuild from a CC-CEDICT text export using:
+python3 scripts/build-app-term-index.py cedict_1_0_ts_utf-8_mdbg.txt.gz
+
+The bundled index is used offline. No build or runtime download is required.

@@ -87,6 +87,9 @@ jobs:
           cache: true
           cache-dependency-path: services/local-service/go.sum
       - run: pnpm install --frozen-lockfile
+      - name: Test native app suggestion matching
+        working-directory: services/local-service
+        run: ../../scripts/go test ./internal/chat -run '^TestSuggestApps'
       - name: Test macOS launcher
         run: make test-macos
       - name: Install pinned DMG build tools

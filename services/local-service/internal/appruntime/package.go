@@ -35,9 +35,11 @@ type Assistant struct {
 	Fields        []apprefs.Field `json:"fields,omitempty"`
 }
 type Views struct {
-	Inline string `json:"inline,omitempty"`
-	Panel  string `json:"panel,omitempty"`
-	Page   string `json:"page,omitempty"`
+	SuggestFor []string `json:"suggestFor,omitempty"`
+	Accepts    []string `json:"accepts,omitempty"`
+	Inline     string   `json:"inline,omitempty"`
+	Panel      string   `json:"panel,omitempty"`
+	Page       string   `json:"page,omitempty"`
 }
 
 type Manifest struct {
@@ -274,6 +276,17 @@ func validatePackage(pkg *Package) (*Package, error) {
 		}
 	}
 	if m.Views != nil {
+		if m.Views.SuggestFor != nil && (m.Views.Panel == "" || len(m.Views.SuggestFor) < 1 || len(m.Views.SuggestFor) > 4) {
+			return nil, errors.New("views.suggestFor requires a panel and one to four example requests")
+		}
+		for _, sample := range m.Views.SuggestFor {
+			if strings.TrimSpace(sample) == "" || strings.ContainsRune(sample, 0) || utf8.RuneCountInString(sample) > 160 {
+				return nil, errors.New("panel examples must contain between 1 and 160 characters")
+			}
+		}
+		if m.Views.Accepts != nil && (len(m.Views.Accepts) != 1 || m.Views.Accepts[0] != "text/plain" || m.Views.Panel == "") {
+			return nil, errors.New("views.accepts requires a panel and a supported chat result type")
+		}
 		for _, entry := range []string{m.Views.Inline, m.Views.Panel, m.Views.Page} {
 			if entry == "" {
 				continue

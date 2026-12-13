@@ -87,7 +87,20 @@ func TestOriginalDownloadIsLocalAttachmentAndDisappearsWithHistory(t *testing.T)
 	}
 	server := NewServer(Config{LaunchToken: "launch-token", Chat: historyFakeChat(store)})
 	token, _ := launchBrowserSession(t, server)
-	route := "http://127.0.0.1:47123/api/generation-batches/" + batch.ID + "/attachments/" + source.ID
+	batchURL := "http://127.0.0.1:47123/api/generation-batches/" + batch.ID
+	requestView := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47123/api/conversations/"+conversation.ID, nil)
+	requestView.Header.Set("X-Cove-Session-Token", token)
+	saved := httptest.NewRecorder()
+	server.Handler().ServeHTTP(saved, requestView)
+	var view conversationViewEnvelope
+	if saved.Code != 200 || json.Unmarshal(saved.Body.Bytes(), &view) != nil || len(view.GenerationBatches) != 1 {
+		t.Fatal("conversation read did not return the saved batch")
+	}
+	snapshot := view.GenerationBatches[0]
+	if snapshot.SubmittedPrompt != "Read" || snapshot.InputContent != documents.Prompt("Read", []documents.Prepared{source}) {
+		t.Fatal("batch did not distinguish the submitted prompt from its provider-formatted attachment input")
+	}
+	route := batchURL + "/attachments/" + source.ID
 	for _, deleted := range []bool{false, true} {
 		if deleted {
 			if err := store.DeleteConversation(ctx, conversation.ID); err != nil {

@@ -55,7 +55,8 @@
     if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
       if (!data.value || typeof data.value !== "object") return;
-      const needsDocument = data.documentId !== undefined || Object.hasOwn(data.value, "browserSelection");
+      const needsDocument = data.documentId !== undefined ||
+        Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText");
       if (needsDocument && data.documentId !== documentId) return;
       hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});
       contextReceived = true; finishReady();

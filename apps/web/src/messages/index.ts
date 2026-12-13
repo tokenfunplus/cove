@@ -368,6 +368,8 @@ const messages = {
   egressThroughOwnServers: "through Cove's own servers",
   proofChainsIntact: "Generation proof chains intact",
   appearance: "Appearance",
+  appSuggestions: "App suggestions",
+  appSuggestionsDetail: "Suggest an installed app when it can help with a chat answer.",
   settingsGeneralLede:
     "Interface preferences are saved on this Mac. Cove has no account system.",
   settingsLanguageDetail:

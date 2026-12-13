@@ -364,3 +364,96 @@ test.each(["external", "cove-local"])("local-only model requests never open clou
     vi.restoreAllMocks();
   }
 });
+
+test("a ready panel receives and clears a recovered text handoff in the same document", async () => {
+  const app: BrowserApp = {
+    id: "notes", releaseId: "release", generation: 1, revision: 1, name: "Notes",
+    enabled: true, cloudEnabled: false, grants: [],
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes", name: "Notes",
+      version: "1.0.0", capabilities: [], entry: "panel.html",
+      views: { panel: "panel.html", accepts: ["text/plain"] },
+    },
+  };
+  const initial = { app, surface: "panel" as const, attach: vi.fn() };
+  const { container, rerender } = render(createElement(BrowserAppFrame, initial));
+  const frame = container.querySelector("iframe")!;
+  const send = vi.spyOn(frame.contentWindow!, "postMessage");
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent("message", {
+      source: frame.contentWindow, origin: window.location.origin,
+      data: { namespace: "cove-spike", type: "sdk-ready", documentId: "notes-document" },
+    }));
+  });
+  const handoff = { origin: "passage" as const, text: "The selected meeting notes." };
+  send.mockClear();
+  rerender(createElement(BrowserAppFrame, { ...initial, suggestedText: handoff }));
+  expect(container.querySelector("iframe")).toBe(frame);
+  expect(send).toHaveBeenCalledWith({
+    namespace: "cove-spike", type: "host-context", documentId: "notes-document", value: { suggestedText: handoff },
+  }, window.location.origin);
+  send.mockClear();
+  rerender(createElement(BrowserAppFrame, { ...initial, suggestedText: { ...handoff } }));
+  expect(send).not.toHaveBeenCalled();
+  rerender(createElement(BrowserAppFrame, initial));
+  expect(send).toHaveBeenCalledWith({
+    namespace: "cove-spike", type: "host-context", documentId: "notes-document", value: { suggestedText: undefined },
+  }, window.location.origin);
+  cleanup();
+});
+
+test.each(["ready first", "load first", "load without pagehide"])("navigation cannot replay a text handoff when the replacement is %s", (order) => {
+  const app: BrowserApp = {
+    id: "notes", releaseId: "release", generation: 1, revision: 1, name: "Notes",
+    enabled: true, cloudEnabled: false, grants: [],
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes", name: "Notes",
+      version: "1.0.0", capabilities: [], entry: "panel.html",
+      views: { panel: "panel.html", accepts: ["text/plain"] },
+    },
+  };
+  const initial = {
+    app, surface: "panel" as const, attach: vi.fn(),
+    suggestedText: { origin: "passage" as const, text: "The selected meeting notes." },
+  };
+  const view = render(createElement(BrowserAppFrame, initial));
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const reply = vi.spyOn(source, "postMessage");
+  const send = (data: Record<string, unknown>) => act(() => {
+    window.dispatchEvent(new MessageEvent("message", {
+      source, origin: window.location.origin, data: { namespace: "cove-spike", ...data },
+    }));
+  });
+  try {
+    send({ type: "loaded" });
+    expect(reply).not.toHaveBeenCalled();
+    send({ type: "sdk-ready", documentId: "recipient" });
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+      type: "host-context", documentId: "recipient",
+      value: expect.objectContaining({ suggestedText: initial.suggestedText }),
+    }), window.location.origin);
+    reply.mockClear();
+
+    const replacement = { type: "sdk-ready", documentId: "replacement" };
+    if (order === "ready first") {
+      send(replacement);
+      send({ type: "loaded" });
+    } else {
+      if (order === "load first") send({ type: "sdk-pagehide", documentId: "recipient" });
+      send({ type: "loaded" });
+      send(replacement);
+    }
+    view.rerender(createElement(BrowserAppFrame, {
+      ...initial, suggestedText: { ...initial.suggestedText, text: "A recovered passage." },
+    }));
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+      type: "host-context", documentId: "replacement",
+    }), window.location.origin);
+    for (const [message] of reply.mock.calls) {
+      if (message.type === "host-context") expect(message.value).not.toHaveProperty("suggestedText");
+    }
+  } finally {
+    cleanup();
+    vi.restoreAllMocks();
+  }
+});

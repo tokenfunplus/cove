@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, expect, test, vi } from "vitest";
+import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { AppDraftScope, AppWorkspaceProvider, useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
+import { setAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
+import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
+import { AnswerActions } from "./AnswerActions";
+import { setupControlTests } from "@/test/control-helpers";
+
+setupControlTests();
+
+const source = { origin: "passage" as const, text: "Buy rice for the recipe." };
+const input = { instruction: "Make a grocery list.", source };
+const examples = ["Plan a grocery list."];
+const panel = {
+  id: "first", releaseId: "v1", name: "Pantry", enabled: true,
+  manifest: { name: "Pantry", views: { panel: "index.html", suggestFor: examples } },
+} as BrowserApp;
+const receiver = { ...panel, id: "second", name: "Recipe notes",
+  manifest: { ...panel.manifest, views: { ...panel.manifest.views, accepts: ["text/plain"] } } };
+afterEach(() => { cleanup(); vi.restoreAllMocks(); setAppSuggestionsPreference(true); });
+
+function renderIdeas(apps: BrowserApp[], suggestion: AppSuggestionInput = input) {
+  const cache = new QueryClient();
+  cache.setQueryData(["browser-apps"], { enabled: true, apps });
+  const list = vi.spyOn(browserApps, "list").mockResolvedValue({enabled: true, apps});
+  const match = vi.spyOn(browserApps, "suggestPanels").mockResolvedValue([0]);
+  const bind = vi.fn(() => vi.fn());
+  function CurrentPanel() {
+    const workspace = useAppWorkspace()!;
+    return <output aria-label="Current panel">{JSON.stringify(workspace.panel ?? null)}</output>;
+  }
+  render(<QueryClientProvider client={cache}><AppWorkspaceProvider><AppDraftScope value={bind}>
+    <textarea aria-label="Draft" />
+    <AnswerActions source={{ messageId: "answer", conversationId: "chat", body: "Answer." }} suggestion={suggestion}>
+      <p>Answer.</p>
+    </AnswerActions>
+    <CurrentPanel />
+  </AppDraftScope></AppWorkspaceProvider></QueryClientProvider>);
+  return { cache, match, bind, list };
+}
+
+test("the conversation stays quiet without a compatible installed panel", () => {
+  const { match, bind } = renderIdeas([{ ...panel, enabled: false }]);
+  expect(match).not.toHaveBeenCalled();
+  expect(bind).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("a single receiver offers to send the selected source and keeps draft focus until clicked", async () => {
+  const { bind, match } = renderIdeas([receiver]);
+  const draft = screen.getByRole("textbox");
+  draft.focus();
+  const send = await screen.findByRole("button", { name: "Send to Recipe notes" });
+  expect(document.activeElement).toBe(draft);
+  expect(match).toHaveBeenCalledWith(input.instruction, [examples], expect.any(AbortSignal));
+  act(() => send.focus());
+  expect((await screen.findByRole("tooltip")).textContent).toBe("Send this passage to Recipe notes.");
+  expect(bind).not.toHaveBeenCalled();
+  await userEvent.click(send);
+  const opened = JSON.parse(screen.getByRole("status").textContent!);
+  expect(opened.id).toBe(receiver.id);
+  expect(opened.handoff).toEqual({ instanceId: receiver.id, releaseId: receiver.releaseId, source });
+});
+
+test("a single receiver opens without a handoff when there is no source", async () => {
+  renderIdeas([receiver], { instruction: input.instruction });
+  await userEvent.click(await screen.findByRole("button", { name: "Open Recipe notes" }));
+  expect(JSON.parse(screen.getByRole("status").textContent!)).not.toHaveProperty("handoff");
+});
+
+test("the lightbulb reveals all matches, dismisses with Escape, and only sends to the chosen copy", async () => {
+  const user = userEvent.setup();
+  const { bind } = renderIdeas([panel, receiver, ...["Shopping list", "Weekly menu"].map(name => ({ ...panel, id: name, name }))]);
+  const bulb = await screen.findByRole("button", { name: "Choose an app" });
+  expect(screen.getAllByRole("button")).toEqual([bulb]);
+  bulb.focus();
+  await user.keyboard("{Enter}");
+  const chooser = within(await screen.findByRole("dialog", { name: "Choose an app" }));
+  expect(chooser.getAllByRole("button").map(button => button.textContent)).toEqual([
+    "Open Pantry", "Send to Recipe notes", "Open Shopping list", "Open Weekly menu",
+  ]);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(bulb);
+  expect(bind).not.toHaveBeenCalled();
+  await user.click(bulb);
+  await user.click(screen.getByRole("button", { name: "Send to Recipe notes" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(JSON.parse(screen.getByRole("status").textContent!).handoff).toEqual({
+    instanceId: receiver.id, releaseId: receiver.releaseId, source,
+  });
+});
+
+test("removing a copy from an open chooser leaves a single direct action", async () => {
+  const { cache, list } = renderIdeas([panel, { ...panel, id: "removed", name: "Old copy" }]);
+  list.mockResolvedValue({ enabled: true, apps: [panel] });
+  fireEvent.click(await screen.findByRole("button", { name: "Choose an app" }));
+  await screen.findByRole("button", { name: "Open Old copy" });
+  await act(async () => { cache.setQueryData(["browser-apps"], { enabled: true, apps: [panel] }); });
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Open Old copy" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Open Pantry" }));
+  expect(JSON.parse(screen.getByRole("status").textContent!)).not.toHaveProperty("handoff");
+});
+
+test("turning suggestions off skips matching", () => {
+  setAppSuggestionsPreference(false);
+  const { match } = renderIdeas([panel]);
+  expect(match).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("naming an installed copy offers only to open it, even when it accepts text", async () => {
+  const { match, bind } = renderIdeas([panel, receiver], { ...input, instruction: "Open Recipe notes." });
+  const button = await screen.findByRole("button", { name: "Open Recipe notes" });
+  expect(match).not.toHaveBeenCalled();
+  expect(bind).not.toHaveBeenCalled();
+  await userEvent.click(button);
+  expect(JSON.parse(screen.getByRole("status").textContent!)).not.toHaveProperty("handoff");
+});
+
+test("a named but uninstalled copy never offers an unrelated replacement", () => {
+  const { match } = renderIdeas([panel], { ...input, instruction: "Please launch Missing app." });
+  expect(match).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+
+test.each<[string, BrowserApp[]]>([
+  ["uninstalled", []],
+  ["disabled", [{ ...receiver, enabled: false }]],
+  ["updated", [{ ...receiver, releaseId: "v2" }]],
+  ["no longer accepting text", [{ ...receiver, manifest: panel.manifest }]],
+])("clicking a stale suggestion for an app that is %s never opens a panel", async (_, apps) => {
+  const { list, bind } = renderIdeas([receiver]);
+  list.mockResolvedValue({enabled: true, apps});
+  await userEvent.click(await screen.findByRole("button", {name: "Send to Recipe notes"}));
+  await screen.findByText("Recipe notes is no longer available for this action.");
+  expect(bind).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Current panel").textContent).toBe("null");
+});
+
+test("a failed inventory check keeps the draft and allows retrying", async () => {
+  const { list, bind } = renderIdeas([receiver]);
+  list.mockRejectedValueOnce(new Error("Unavailable"));
+  const send = await screen.findByRole("button", {name: "Send to Recipe notes"});
+  await userEvent.click(send);
+  await screen.findByText("Could not check installed apps. Try again.");
+  expect(bind).not.toHaveBeenCalled();
+  await userEvent.click(send);
+  expect(JSON.parse(screen.getByLabelText("Current panel").textContent!).handoff.source).toEqual(source);
+});

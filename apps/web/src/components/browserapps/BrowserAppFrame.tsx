@@ -1,3 +1,4 @@
+import type { SuggestedText } from "@/lib/chat/app-suggestions";
 import { inlineSnapshot } from "@/lib/app-inline-snapshot";
 import { useConfirmation } from "@/components/ui/use-confirmation";
 import { FrontSelect } from "@/components/ui/front-select";
@@ -58,6 +59,7 @@ export function BrowserAppFrame({
   requestExpand,
   actionsOpen,
   onActionsClose,
+  suggestedText,
   contextOpen = false,
   onContextClose,
   snapshot,
@@ -65,6 +67,7 @@ export function BrowserAppFrame({
 }: {
   app: BrowserApp;
   attach: AppReferenceTarget;
+  suggestedText?: SuggestedText;
   contextOpen?: boolean;
   onContextClose?: () => void;
   snapshot?: AppReference;
@@ -76,12 +79,18 @@ export function BrowserAppFrame({
   onActionsClose?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null),
-    latest = useRef({ app, attach, requestExpand, snapshot, openPanel });
-  latest.current = { app, attach, requestExpand, snapshot, openPanel };
+    latest = useRef({ app, attach, requestExpand, snapshot, openPanel, suggestedText });
+  latest.current = { app, attach, requestExpand, snapshot, openPanel, suggestedText };
   const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
   useEffect(() => cancelApproval, [app.revision, cancelApproval]);
   const [reload, setReload] = useState(0);
   const hostDocument = useRef<string | undefined>(undefined);
+  // Undefined awaits the first SDK document. Null closes the handoff on navigation.
+  const suggestionDocument = useRef<string | null | undefined>(undefined);
+  const canSendSuggestion = useCallback(
+    () => hostDocument.current !== undefined && suggestionDocument.current === hostDocument.current,
+    [],
+  );
   const send = useCallback(
     (data: Record<string, unknown>) =>
       frame.current?.contentWindow?.postMessage(
@@ -108,6 +117,14 @@ export function BrowserAppFrame({
   const currentHostTools = useRef(hostTools);
   currentHostTools.current = hostTools;
   const [startup, setStartup] = useState<"loading" | "ready" | "failed">("loading");
+  const publishedSuggestion = useRef<SuggestedText | undefined>(undefined);
+  const panelSuggestion = surface === "panel" ? suggestedText : undefined;
+  useEffect(() => {
+    if (!canSendSuggestion() || (publishedSuggestion.current?.text === panelSuggestion?.text &&
+        publishedSuggestion.current?.origin === panelSuggestion?.origin)) return;
+    publishedSuggestion.current = panelSuggestion;
+    send({ type: "host-context", value: { suggestedText: panelSuggestion } });
+  }, [canSendSuggestion, panelSuggestion, send]);
   const speechRoles = useRef<BrowserSpeechRole[]>([]);
   const hasSpeechGrant = app.grants.includes("speech.speak");
   useEffect(() => {
@@ -174,6 +191,8 @@ export function BrowserAppFrame({
       hostDocumentEpoch++;
       actionRequests.closeDocument();
       cancelApproval();
+      suggestionDocument.current = null;
+      publishedSuggestion.current = undefined;
       hostDocument.current = next;
       currentHostTools.current.resetDocument();
     }
@@ -186,6 +205,11 @@ export function BrowserAppFrame({
     setRegistered([]);
     const startupTimer = setTimeout(() => { if (active) setStartup("failed"); }, 10000);
     const theme = () => {
+      const suggestion = hostSurface.current === "panel" ? latest.current.suggestedText : undefined;
+      // Let cove.ready resolve with the shared text on the initial handshake.
+      if (suggestion && suggestionDocument.current === undefined) return;
+      const includeSuggestion = canSendSuggestion() && (suggestion !== undefined || publishedSuggestion.current !== undefined);
+      if (includeSuggestion) publishedSuggestion.current = suggestion;
       const dark = document.documentElement.dataset.theme === "dark";
       const methods = ["ui.getContext", "ui.onContextChange"];
       if (hostSurface.current !== "inline") methods.push("sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.generateLocal", "ai.cancel", "chat.addToDraft", "actions.register");
@@ -218,6 +242,7 @@ export function BrowserAppFrame({
           surface: hostSurface.current,
           readOnly: hostSurface.current === "inline",
           snapshot: inlineSnapshot(latest.current.snapshot),
+          ...(includeSuggestion && { suggestedText: suggestion }),
           width: frame.current?.clientWidth ?? 0,
           height: frame.current?.clientHeight ?? 0,
         },
@@ -256,10 +281,14 @@ export function BrowserAppFrame({
       )
         return;
       if (data.type === "sdk-ready") {
-        if (typeof data.documentId === "string") {
+        if (typeof data.documentId === "string" && data.documentId) {
+          // Pair a late handshake with the load that already happened.
+          if (hasLoadedDocument && loadedDocument === undefined && hostDocument.current === undefined)
+            loadedDocument = data.documentId;
           if (hostDocument.current !== undefined && hostDocument.current !== data.documentId)
             replaceHostDocument(data.documentId);
           else hostDocument.current = data.documentId;
+          if (suggestionDocument.current === undefined) suggestionDocument.current = data.documentId;
         }
         clearTimeout(startupTimer);
         setStartup("ready");
@@ -479,7 +508,7 @@ ${String(params.prompt)}`,
       for (const controller of controllers) controller.abort();
       actionRequests.closeDocument();
     };
-  }, [app.id, app.generation, reload, send, ask, cancelApproval, actionRequests]);
+  }, [app.id, app.generation, reload, send, ask, cancelApproval, actionRequests, canSendSuggestion]);
   const action = app.manifest.actions?.find((item) => item.name === actionName);
   async function invokeAction(
     name: string,

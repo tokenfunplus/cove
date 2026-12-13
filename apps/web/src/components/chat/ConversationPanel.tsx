@@ -1,3 +1,4 @@
+import { suggestionForAnswer } from "@/lib/chat/app-suggestions";
 import {
   InteractiveAnswer,
   type CardContinue,
@@ -151,6 +152,18 @@ export function ConversationPanel({
   activeModelSet?: ActiveModelSet;
   profiles?: ProviderProfile[];
 }) {
+  const allGenerationBatches =
+    generationBatch &&
+    !generationBatches.some((batch) => batch.id === generationBatch.id)
+      ? [...generationBatches, generationBatch]
+      : generationBatches;
+  const lastBatch = allGenerationBatches.at(-1);
+  const lastAnswer = view?.messages.at(-1);
+  const appSuggestion = useMemo(() => {
+    if (!view || !lastBatch || !lastAnswer || quickPanel || isSending || navigationBusy ||
+        view.archived || view.debate_id) return;
+    return suggestionForAnswer(lastBatch, lastAnswer);
+  }, [view, lastBatch, lastAnswer, quickPanel, isSending, navigationBusy]);
   const promptsWithAppSources = useMemo(() => {
     const prompts = new Map<string, string>();
     for (const message of view?.messages ?? []) {
@@ -246,11 +259,6 @@ export function ConversationPanel({
     onSend &&
     onDraftChange;
   const canStopFromComposer = showComposer && isSending && onCancel;
-  const allGenerationBatches =
-    generationBatch &&
-    !generationBatches.some((batch) => batch.id === generationBatch.id)
-      ? [...generationBatches, generationBatch]
-      : generationBatches;
   const batchTargetByAssistantMessageID = new Map<
     string,
     { batch: GenerationBatch; target: GenerationBatch["targets"][number] }
@@ -644,6 +652,7 @@ export function ConversationPanel({
                             )}
                             {message.role === "assistant" ? (
                               <AnswerActions
+                                suggestion={message.id === lastAnswer?.id ? appSuggestion : undefined}
                                 source={{
                                   messageId: message.id,
                                   conversationId: message.conversation_id,

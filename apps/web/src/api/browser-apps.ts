@@ -37,7 +37,7 @@ export interface Manifest {
     contextAction?: string;
     fields?: { name: string; description: string }[];
   };
-  views?: { inline?: string; panel?: string; page?: string };
+  views?: { suggestFor?: string[]; accepts?: string[]; inline?: string; panel?: string; page?: string };
 }
 export interface BrowserModelRole {
   id: string;
@@ -113,7 +113,28 @@ export interface AppUpdate {
   removed: string[];
 }
 const base = "/api/browser-apps";
+type AppMatch = { panel: number; distance: number };
+
+async function suggestPanels(instruction: string, panels: string[][], signal?: AbortSignal) {
+  const matches: AppMatch[] = [];
+  for (let offset = 0; offset < panels.length; offset += 24) {
+    const batch = panels.slice(offset, offset + 24);
+    const found = await request<AppMatch[]>("/api/chat/app-suggestions", {
+      method: "POST",
+      body: JSON.stringify({ instruction, panels: batch }),
+      signal,
+    });
+    for (const match of found) {
+      if (batch[match.panel]) matches.push({ panel: offset + match.panel, distance: match.distance });
+    }
+  }
+  matches.sort((a, b) => a.distance - b.distance);
+  const best = matches[0];
+  return best ? matches.filter(match => match.distance <= best.distance + 0.06).map(match => match.panel) : [];
+}
+
 export const browserApps = {
+  suggestPanels,
   list: () => request<{ enabled: boolean; apps: BrowserApp[] }>(base),
   status: () => request<Record<string, LibraryStatus>>(base + "/status"),
   updates: () => request<Record<string, AppUpdate>>(base + "/updates", { method: "POST" }),
@@ -163,11 +184,14 @@ export const browserApps = {
   },
   importReview: (id: string, signal: AbortSignal) =>
     request<ImportPreview>(base + "/import/" + encodeURIComponent(id), { signal }),
-  install: (preview: string, target: string, name: string, grants: string[], cloud: boolean) =>
-    request<BrowserApp>(base + "/install", {
+  async install(preview: string, target: string, name: string, grants: string[], cloud: boolean) {
+    const app = await request<BrowserApp>(base + "/install", {
       method: "POST",
       body: JSON.stringify({ preview, target, name, grants, cloud }),
-    }),
+    });
+    announceMiniAppInventoryChange();
+    return app;
+  },
   async configure(app: BrowserApp) {
     const result = await request<BrowserApp>(base + "/instances/" + app.id, {
       method: "POST",
@@ -186,14 +210,18 @@ export const browserApps = {
     return result;
   },
   async recover(app: BrowserApp) {
-    await request(base + "/instances/" + app.id, {
+    const result = await request(base + "/instances/" + app.id, {
       method: "POST",
       body: JSON.stringify({ operation: "recover", generation: app.generation, releaseId: app.releaseId }),
     });
     announceMiniAppInventoryChange();
+    return result;
   },
-  remove: (app: BrowserApp) =>
-    request(base + "/instances/" + app.id, { method: "DELETE" }),
+  async remove(app: BrowserApp) {
+    const result = await request(base + "/instances/" + app.id, { method: "DELETE" });
+    announceMiniAppInventoryChange();
+    return result;
+  },
   rpc: <T>(
     app: BrowserApp,
     method: string,

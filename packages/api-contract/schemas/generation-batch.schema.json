@@ -35,6 +35,9 @@
     "user_message_id": {
       "type": "string"
     },
+    "submitted_prompt": {
+      "type": "string"
+    },
     "input_content": {
       "type": "string"
     },

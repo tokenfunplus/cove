@@ -581,6 +581,8 @@ export interface GenerationBatch {
   conversation_id: string;
   client_request_id: string;
   user_message_id?: string;
+  /** Original user message for this batch, before attachment or card formatting. */
+  submitted_prompt?: string;
   /** Text portion of the current user input. PNG attachments supply additional image parts. */
   input_content?: string;
   attachments?: AttachmentSnapshot[];
