@@ -129,7 +129,7 @@ type createExtensionConversation func() (string, error)
 func (s *Server) withExtensionConversation(ctx context.Context, use func(createExtensionConversation) (string, error)) (string, error) {
 	var createdID string
 	result, err := use(func() (string, error) {
-		conversation, err := s.chat.CreateConversation(ctx, "Ask Cove in Chrome")
+		conversation, err := s.chat.CreateBrowserConversation(ctx)
 		if err != nil {
 			return "", err
 		}

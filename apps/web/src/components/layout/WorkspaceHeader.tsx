@@ -27,6 +27,7 @@ import {
 import { useEffect, useRef } from "react";
 
 export function WorkspaceHeader({
+  hideModelControls,
   onOpenLocalModels,
 	debateMode = false,
   focusMode = false,
@@ -60,6 +61,7 @@ export function WorkspaceHeader({
 }: {
 	debateMode?: boolean;
   focusMode?: boolean;
+  hideModelControls?: boolean;
   onOpenLocalModels?: () => void;
   onEnterFocus?: () => void;
   onExitFocus?: () => void;
@@ -71,7 +73,7 @@ export function WorkspaceHeader({
   catalogs?: ModelCatalogs;
   onProviderChange: (providerId: string) => void;
   onModelChange: (modelId: string) => void;
-  onTargetModelChange?: (targetIndex: number, modelId: string) => void;
+  onTargetModelChange?: (targetIndex: number, modelId: string, providerId?: string) => void;
   onAddModel?: (profile: ProviderProfile, modelId: string) => void;
   onRemoveModel?: (target: ActiveSelection) => void;
   onApplyModelSet?: (targets: ActiveModelSet) => void;
@@ -124,7 +126,7 @@ export function WorkspaceHeader({
       ) : null}
       <div className={focusMode ? workspaceStyles.focusIdentity : workspaceStyles.workspace_headerIdentity}>
         {focusMode && <span className={workspaceStyles.focusBadge}>{copy.focusMode}</span>}
-        <div className={cn(workspaceStyles.masthead_eyebrow, focusMode && "hidden")} hidden={focusMode}>
+        <div className="sr-only" hidden={focusMode}>
           <span>{debateMode ? "Debate workspace" : copy.conversationSection}</span>
         </div>
         <div className={focusMode ? workspaceStyles.focusTitle : workspaceStyles.masthead_title} title={title}>
@@ -137,8 +139,8 @@ export function WorkspaceHeader({
         )}
       </div>
       <div
-        className={focusMode || debateMode ? "hidden" : workspaceStyles.workspace_headerModel}
-        hidden={focusMode || debateMode}
+        className={focusMode || debateMode || hideModelControls ? "hidden" : workspaceStyles.workspace_headerModel}
+        hidden={focusMode || debateMode || hideModelControls}
         data-workspace-model-controls="compact"
       >
         <ModelSelector onOpenLocalModels={onOpenLocalModels}
@@ -226,7 +228,7 @@ export function WorkspaceHeader({
             aria-hidden="true"
             className={primitivesStyles.workspace_securityIcon}
           />
-          <span className={cn("workspace__status-label", focusMode && "sr-only")}>{copy[connection]}</span>
+          <span className={cn("workspace__status-label", (focusMode || connection === "ready") && "sr-only")}>{copy[connection]}</span>
         </div>
         {!debateMode && !focusMode && (onVerifyPrivateConnection || onOpenPrivateVerification) ? (
           <Menu

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { clearChatData } from "@/api";
-import { useClearChatData } from "@/api/hooks/useConversations";
+import { clearChatData, getConversations } from "@/api";
+import { useClearChatData, useConversations } from "@/api/hooks/useConversations";
+import { conversationKeys } from "@/api/queryKeys";
 import { localDocumentsKey, localModelKey } from "@/api/hooks/useLocalModels";
 import { createLocalServiceQueryClient } from "@/api/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -9,9 +10,30 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("@/api", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/api")>(), clearChatData: vi.fn(),
+  ...await importOriginal<typeof import("@/api")>(), clearChatData: vi.fn(), getConversations: vi.fn(),
 }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });
+
+test("the first browser thread refreshes an open history list and its searches", async () => {
+  vi.useFakeTimers();
+  const client = createLocalServiceQueryClient();
+  const search = conversationKeys.search("Chrome", false, { kind: "browser" });
+  client.setQueryData(search, []);
+  const now = new Date().toISOString();
+  const thread = { id: "thread", title: "Ask Cove in Chrome", kind: "browser", created_at: now, updated_at: now } as const;
+  vi.mocked(getConversations).mockResolvedValueOnce([]).mockResolvedValue([thread]);
+  const hook = renderHook(() => useConversations(), {
+    wrapper: ({children}) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(hook.result.current.data).toEqual([]);
+  expect(client.getQueryState(search)?.isInvalidated).toBe(false);
+  await act(async () => vi.advanceTimersByTimeAsync(15010));
+  expect(hook.result.current.data).toEqual([thread]);
+  expect(client.getQueryState(search)?.isInvalidated).toBe(true);
+  hook.unmount();
+  client.clear();
+});
 
 test("clearing chat data also removes cached library names and cancels an older library read", async () => {
   const client = createLocalServiceQueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity}}});

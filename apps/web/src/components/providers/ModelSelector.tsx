@@ -2,6 +2,7 @@ import {
   ModelOptionLabel,
   modelSearchText,
 } from "@/components/providers/ModelOptionLabel";
+import { connectionLabel } from "@/lib/provider-presets";
 import { ModelPresets } from "./ModelPresets";
 import { ModelPicker } from "./ModelPicker";
 import { modelCatalogCopy } from "@/messages/model-catalog";
@@ -15,6 +16,7 @@ import {
   type ActiveSelection,
   availableModelsForAddedTarget,
   isDuplicateModelTarget,
+  providerSelectionStatus,
   type ModelCatalogs,
   type ModelCatalogState,
 } from "@/components/providers/model-selection";
@@ -32,6 +34,8 @@ import {
 } from "@headlessui/react";
 import { ChevronDown, GitCompareArrows, Plus, Search, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
+
+const emptyCatalog: ModelCatalogState = { status: "idle", models: [] };
 
 export function ModelSelector({
   onOpenLocalModels,
@@ -60,7 +64,7 @@ export function ModelSelector({
   catalogs?: ModelCatalogs;
   onProviderChange: (providerId: string) => void;
   onModelChange: (modelId: string) => void;
-  onTargetModelChange?: (targetIndex: number, modelId: string) => void;
+  onTargetModelChange?: (targetIndex: number, modelId: string, providerId?: string) => void;
   onAddModel?: (profile: ProviderProfile, modelId: string) => void;
   onRemoveModel?: (target: ActiveSelection) => void;
   onApplyModelSet?: (targets: ActiveModelSet) => void;
@@ -71,6 +75,9 @@ export function ModelSelector({
   const [editingTargetIndex, setEditingTargetIndex] = useState(0);
   const [addModelQuery, setAddModelQuery] = useState("");
   const configuredProfiles = profiles.filter((profile) => profile.configured);
+  const connectionNames = new Map(profiles.map(profile => [
+    profile.id, profile.configured ? connectionLabel(profile, configuredProfiles) : profile.name.trim(),
+  ]));
   const targets =
     activeModelSet.length > 0
       ? activeModelSet
@@ -79,21 +86,29 @@ export function ModelSelector({
         : [];
   const targetCatalogs: ModelCatalogs =
     catalogs ?? (activeProviderId ? { [activeProviderId]: catalog } : {});
-  const selectedTargetIndex = Math.min(
-    editingTargetIndex,
-    Math.max(targets.length - 1, 0),
-  );
+  const unified = onApplyModelSet && catalogs;
+  // The recovery action focuses the header picker. Offer the first unavailable
+  // target there, while each failed chip can be repaired in any order.
+  const needsRepair = targets.map((target) => {
+    const status = providerSelectionStatus(
+      configuredProfiles.find((profile) => profile.id === target.providerId),
+      targetCatalogs[target.providerId] ?? emptyCatalog,
+      target.modelId,
+    );
+    return status !== "ready" && status !== "catalog-loading";
+  });
+  const repairIndex = unified ? needsRepair.indexOf(true) : -1;
+  const selectedTargetIndex =
+    repairIndex >= 0
+      ? repairIndex
+      : Math.min(editingTargetIndex, Math.max(targets.length - 1, 0));
   const selectedTarget = targets[selectedTargetIndex];
   const selectedProfile = configuredProfiles.find(
     (profile) => profile.id === selectedTarget?.providerId,
   );
   const selectedCatalog: ModelCatalogState = selectedTarget
-    ? (targetCatalogs[selectedTarget.providerId] ?? {
-        status: "idle",
-        models: [],
-        metadata: {},
-      })
-    : { status: "idle", models: [], metadata: {} };
+    ? (targetCatalogs[selectedTarget.providerId] ?? emptyCatalog)
+    : emptyCatalog;
   const selectedModelUnavailable =
     selectedCatalog.status === "ready" &&
     selectedTarget?.modelId !== "" &&
@@ -139,6 +154,27 @@ export function ModelSelector({
       if (targetIndex === 0) onModelChange(modelId);
     });
 
+  function connectionsFor(targetIndex: number) {
+    if (!unified) return;
+    return {
+      profiles: configuredProfiles,
+      currentName: connectionNames.get(targets[targetIndex]?.providerId ?? ""),
+      catalogs: targetCatalogs,
+      otherTargets: targets.filter((_, index) => index !== targetIndex),
+      choose: (target: ActiveSelection) => {
+        setEditingTargetIndex(targetIndex);
+        if (targets[targetIndex] && onTargetModelChange) {
+          onTargetModelChange(targetIndex, target.modelId, target.providerId);
+        } else {
+          const next = targets.slice();
+          next[targetIndex] = target;
+          onApplyModelSet(next);
+        }
+      },
+    };
+  }
+
+  const canChoose = configuredProfiles.some(profile => targetCatalogs[profile.id]?.models.length);
   return (
     <div
       className={cn(modelsStyles.modelSelector, "model-selector--nearai")}
@@ -146,14 +182,14 @@ export function ModelSelector({
       data-selection-valid={activeModelInvalid ? "false" : "true"}
     >
       <div className={modelsStyles.modelSelector_topline}>
-        <div className={modelsStyles.modelSelector_fields}>
-          <FrontSelect
+        <div className={cn(modelsStyles.modelSelector_fields, unified && "block w-[min(400px,42vw)] flex-1 min-w-0")}>
+          {!unified && <FrontSelect
             ariaLabel={copy.provider}
             className={modelsStyles.modelSelector_providerSelect}
             label={copy.provider}
             options={configuredProfiles.map((profile) => ({
               value: profile.id,
-              label: profile.name,
+              label: connectionNames.get(profile.id) ?? profile.name,
               group: profile.kind === "local" ? "On this Mac" : "Connected Providers",
             }))}
             placeholder={copy.selectProvider}
@@ -162,10 +198,12 @@ export function ModelSelector({
             disabled={
               disabled || targets.length > 1 || configuredProfiles.length === 0
             }
-          />
+          />}
           <ModelPicker
+            key={selectedTargetIndex}
             ariaLabel={copy.model}
-            label={copy.model}
+            label={unified ? "Model & provider" : copy.model}
+            connections={connectionsFor(selectedTargetIndex)}
             copy={copy}
             providerId={selectedTarget?.providerId ?? ""}
             models={selectedCatalog.models}
@@ -187,13 +225,13 @@ export function ModelSelector({
             }
             disabled={
               disabled ||
-              !selectedTarget ||
+              (unified ? !canChoose : !selectedTarget ||
               selectedCatalog.status !== "ready" ||
-              !selectedCatalog.models.length
+              !selectedCatalog.models.length)
             }
           />
         </div>
-        {onOpenLocalModels && <Button variant="ghost" size="sm" disabled={disabled} onClick={onOpenLocalModels}>On this Mac</Button>}
+        {onOpenLocalModels && <Button variant="ghost" size="sm" className="h-10 max-md:hidden" disabled={disabled} onClick={onOpenLocalModels}>On this Mac</Button>}
         <Popover className="static shrink-0">
           <PopoverButton
             as={Button}
@@ -225,17 +263,22 @@ export function ModelSelector({
                 {targets.length}/4
               </span>
             </div>
+            {onApplyModelSet && (
+              <ModelPresets
+                targets={targets}
+                catalogs={targetCatalogs}
+                profiles={configuredProfiles}
+                disabled={disabled}
+                onApply={onApplyModelSet}
+              />
+            )}
             <div className={modelsStyles.modelSelector_chips} role="list">
               {targets.map((target, targetIndex) => {
-                const profileName =
-                  configuredProfiles.find(
-                    (profile) => profile.id === target.providerId,
-                  )?.name ?? target.providerId;
-                const chipCatalog = targetCatalogs[target.providerId] ?? {
-                  status: "idle" as const,
-                  models: [],
-                  metadata: {},
-                };
+                const profileName = connectionNames.get(target.providerId) ?? target.providerId;
+                const chipCatalog = targetCatalogs[target.providerId] ?? emptyCatalog;
+                const recovery = needsRepair[targetIndex]
+                  ? connectionsFor(targetIndex)
+                  : undefined;
                 return (
                   <span
                     className={cn(
@@ -247,11 +290,13 @@ export function ModelSelector({
                   >
                     <span className={modelsStyles.modelSelector_chipProvider}>
                       {profileName}
+                      {recovery && " · Unavailable"}
                     </span>
                     <ModelPicker
                       ariaLabel={`${copy.model}: ${profileName} ${target.modelId}`}
                       copy={copy}
                       providerId={target.providerId}
+                      connections={recovery}
                       models={chipCatalog.models}
                       metadata={chipCatalog.metadata}
                       showPrivacyMode={
@@ -275,8 +320,9 @@ export function ModelSelector({
                       )}
                       disabled={
                         disabled ||
-                        chipCatalog.status !== "ready" ||
-                        !chipCatalog.models.length
+                        (recovery
+                          ? !canChoose
+                          : chipCatalog.status !== "ready" || !chipCatalog.models.length)
                       }
                     />
                     {onRemoveModel && targets.length > 1 ? (
@@ -371,7 +417,7 @@ export function ModelSelector({
                             filteredAddableProfiles.map(
                               ({ profile, models }) => (
                                 <div
-                                  aria-label={profile.name}
+                                  aria-label={connectionNames.get(profile.id)}
                                   className="model-selector__add-provider"
                                   key={profile.id}
                                   role="group"
@@ -381,7 +427,7 @@ export function ModelSelector({
                                       primitivesStyles.modelSelector_addProviderName
                                     }
                                   >
-                                    {profile.name}
+                                    {connectionNames.get(profile.id)}
                                   </span>
                                   {models.map((modelId) => (
                                     <ComboboxOption
@@ -424,15 +470,6 @@ export function ModelSelector({
                 </PopoverPanel>
               </Popover>
             ) : null}
-            {onApplyModelSet && (
-              <ModelPresets
-                targets={targets}
-                catalogs={targetCatalogs}
-                profiles={configuredProfiles}
-                disabled={disabled}
-                onApply={onApplyModelSet}
-              />
-            )}
           </PopoverPanel>
         </Popover>
         {trailingAction}

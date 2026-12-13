@@ -95,7 +95,22 @@ func TestAutonomousWebSearchBudgetsCacheRetryAndBranchEvidence(t *testing.T) {
 	upstream := &webFixtureProvider{}
 	service := NewServiceWithSettings(store, fakeProviderProfiles("provider-a"), upstream, store)
 	service.SetWebSearchService(search)
-	batch, err := service.StartGenerationBatch(ctx, SendInput{ConversationID: conversation.ID, ClientRequestID: "search-1", Body: "Research", WebSearchEnabled: true})
+	input := SendInput{ConversationID: conversation.ID, ClientRequestID: "search-1", Body: "Research", WebSearchEnabled: true}
+	before := network.Load()
+	for _, stale := range []WebSearchExpectation{
+		{Provider: "exa", MaxSearches: policy.MaxSearches},
+		{Provider: policy.Provider, MaxSearches: policy.MaxSearches + 1},
+	} {
+		input.ExpectedWebSearch = &stale
+		if _, err := service.StartGenerationBatch(ctx, input); !errors.Is(err, ErrWebSearchChanged) {
+			t.Fatalf("stale search expectation returned %v", err)
+		}
+	}
+	if upstream.requests.Load() != 0 || network.Load() != before {
+		t.Fatal("changed search settings must stop before model or search requests")
+	}
+	input.ExpectedWebSearch = &WebSearchExpectation{Provider: policy.Provider, MaxSearches: policy.MaxSearches}
+	batch, err := service.StartGenerationBatch(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Check, ChevronDown, Clock3, Folder, FolderOpen, LayoutGrid, Pencil, Pin, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Clock3, Folder, FolderOpen, LayoutGrid, Library, List, Pencil, Pin, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
@@ -75,15 +75,21 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
   const selected = installed.find(app => app.id === panel?.id);
   const query = searchText.trim().toLocaleLowerCase();
   const current = typeof view === "object" && !layout.groups.includes(view.group) ? "all" : view;
-  const counts = {
-    all: installed.length,
-    pinned: installed.filter(app => prefs.pinned.includes(app.id)).length,
-    recent: installed.filter(app => prefs.recent.includes(app.id)).length,
-  };
-  const listed = (current === "all" ? all : orderedApps(installed, prefs, layout, current)).filter(app =>
-    [app.name, app.manifest.name, app.manifest.description, app.manifest.publisher]
+  const matches = query ? all.filter(app =>
+    [app.name, app.manifest.name, app.manifest.description, app.manifest.publisher, layout.membership[app.id]]
       .some(value => value?.toLocaleLowerCase().includes(query)),
-  );
+  ) : all;
+  const counts = {
+    all: matches.length,
+    pinned: matches.filter(app => prefs.pinned.includes(app.id)).length,
+    recent: matches.filter(app => prefs.recent.includes(app.id)).length,
+  };
+  const listed = current === "all" ? matches : orderedApps(matches, prefs, layout, current);
+  const display = layout.display ?? "grid";
+  function clearSearch() {
+    setSearchText("");
+    search.current?.focus();
+  }
   const count = installed.filter(app => updates.data?.[app.id]?.from === app.manifest.version).length;
   function pin(id: string) {
     const value = readAppPreferences();
@@ -177,10 +183,30 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
         </>
       ) : (
         <section aria-label="Installed apps" className="browser-library">
+          <div className="browser-library-banner">
+            <div>
+              <h1>My apps</h1>
+              <p>{installed.length} installed on this Mac</p>
+            </div>
+            <div className="browser-library-search">
+              <Search size={16} aria-hidden="true" />
+              <Input ref={search} type="search" aria-label="Find an installed app" aria-keyshortcuts="/" placeholder="Search apps, groups or publishers"
+                value={searchText} onChange={event => setSearchText(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === "Escape" && searchText && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    clearSearch();
+                  }
+                }} />
+              {searchText ? (
+                <Button variant="ghost" size="icon-xs" aria-label="Clear app search" onClick={clearSearch}><X /></Button>
+              ) : <kbd aria-hidden="true">/</kbd>}
+            </div>
+          </div>
           <div className="browser-library-toolbar">
             <div className="browser-library-filters" role="group" aria-label="Filter installed apps">
               {(["all", "pinned", "recent"] as const).map(key => {
-                const Icon = { all: LayoutGrid, pinned: Pin, recent: Clock3 }[key];
+                const Icon = { all: Library, pinned: Pin, recent: Clock3 }[key];
                 return <Button size="sm" variant="ghost" key={key} aria-pressed={current === key} onClick={() => setView(key)}>
                   <Icon aria-hidden="true" />{{ all: "All apps", pinned: "Pinned", recent: "Recent" }[key]}{" "}
                   <span>{counts[key]}</span>
@@ -193,28 +219,37 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="start" className="grid w-56 gap-1 p-1.5 [&_button]:justify-start">
-                  {layout.groups.map(group => <Button size="sm" variant="ghost" key={group} onClick={() => { setView({ group }); setGroupsOpen(false); }}>
+                  {layout.groups.map(group => <Button size="sm" variant="ghost" key={group} aria-pressed={typeof current === "object" && current.group === group} onClick={() => { setView({ group }); setGroupsOpen(false); }}>
+                    {typeof current === "object" && current.group === group && <Check aria-hidden="true" />}
                     <span className="truncate">{group}</span>
-                    <span className="ml-auto text-xs text-muted-foreground">{installed.filter(app => layout.membership[app.id] === group).length}</span>
+                    <span className="ml-auto text-xs text-muted-foreground">{matches.filter(app => layout.membership[app.id] === group).length}</span>
                   </Button>)}
                   <Button size="sm" variant="ghost" onClick={() => show("groups")}><Pencil />Manage groups</Button>
                   {!!layout.order.length && <Button size="sm" variant="ghost" onClick={() => { save({ order: [] }); setGroupsOpen(false); }}>Reset app order</Button>}
                 </PopoverContent>
               </Popover>
+            </div>
+            <div className="browser-library-tools">
               <Button size="sm" variant="ghost" onClick={() => show("updates")} title={updates.isError ? "Could not check for updates" : "Check for updates"}>
-                <RefreshCw aria-hidden="true" />Updates{count > 0 && <span className="text-primary">{count}</span>}
+                <RefreshCw aria-hidden="true" /><span className="max-sm:sr-only">Updates</span>{count > 0 && <span className="text-primary">{count}</span>}
                 {updates.isError && <span className="text-destructive" aria-label="Check failed">!</span>}
               </Button>
+              <div role="group" aria-label="App layout" className="flex rounded-lg border border-border bg-card p-0.5">
+                {(["grid", "list"] as const).map(mode => {
+                  const Icon = mode === "grid" ? LayoutGrid : List;
+                  const label = mode === "grid" ? "Grid view" : "List view";
+                  return <Button key={mode} variant="ghost" size="icon-sm" title={label} aria-label={label}
+                    aria-pressed={mode === display} onClick={() => save({ display: mode })}
+                    className="size-8 rounded-md aria-pressed:bg-accent aria-pressed:text-primary"><Icon /></Button>;
+                })}
+              </div>
             </div>
-            <label className="browser-library-search">
-              <Search size={16} aria-hidden="true" />
-              <Input ref={search} type="search" aria-label="Find an installed app" aria-keyshortcuts="/" placeholder="Search apps or publishers"
-                value={searchText} onChange={event => setSearchText(event.target.value)} />
-              {!searchText && <kbd aria-hidden="true">/</kbd>}
-            </label>
           </div>
+          {query && !!listed.length && <p aria-live="polite" className="mb-3 text-xs text-muted-foreground">
+            {listed.length} {listed.length === 1 ? "matching app" : "matching apps"}
+          </p>}
           {status.isError && <p className="mb-2 text-xs text-muted-foreground">Live app status is unavailable.</p>}
-          <div ref={grid} className="browser-app-grid">
+          <div ref={grid} className="browser-app-grid" data-display={display}>
             {listed.map((app, index) => <AppLibraryCard key={app.id} app={app} group={layout.membership[app.id]}
               status={status.isError ? undefined : status.data?.[app.id]} update={updates.data?.[app.id]} updateFailed={failed[app.id] === app.releaseId}
               pinned={prefs.pinned.includes(app.id)} pin={() => pin(app.id)} open={settings => open(app, !!settings || !app.enabled)}
@@ -247,9 +282,12 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
           {!listed.length && <div className="browser-library-empty">
             <Search aria-hidden="true" />
             <h3 role="status">{emptyTitle}</h3>
-            <p>{query ? "Try another app name or publisher." : current === "recent" ? "Open an app to find it here." :
+            <p>{query && matches.length ? "Matching apps are available outside this view." : query ? "Try another app name, group or publisher." : current === "recent" ? "Open an app to find it here." :
               current === "pinned" ? "Pin an app from All apps to find it here." : "Choose Move to group from an app’s options."}</p>
-            <Button size="sm" variant="outline" onClick={() => query ? setSearchText("") : setView("all")}>{query ? "Clear search" : "Show all apps"}</Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              {query && <Button size="sm" variant="outline" onClick={clearSearch}>Clear search</Button>}
+              {current !== "all" && <Button size="sm" variant="outline" onClick={() => setView("all")}>Show all apps</Button>}
+            </div>
           </div>}
         </section>
       )}

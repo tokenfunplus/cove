@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as api from "@/api/web-search";
 import { useWebSearch } from "./use-web-search";
@@ -47,4 +47,28 @@ test.each(["resolve", "reject"])("a late settings %s cannot open setup in anothe
   expect(feedback).not.toHaveBeenCalled();
   act(() => result.current.configured({ ...settings, providers: [{ provider: "tavily", configured: true }] }));
   expect(result.current.enabled).toBe(false);
+});
+
+test("restored search identifies its destination without opening setup or changing disabled chats", async () => {
+  localStorage.setItem("cove.web-search-conversations.v1", JSON.stringify({ "chat-1": true }));
+  vi.mocked(api.getWebSearchSettings).mockResolvedValue({
+    ...settings,
+    providers: [{ provider: "tavily", configured: true }],
+  });
+  const open = vi.fn();
+  const feedback = vi.fn();
+  const { result, rerender } = renderHook(
+    (id: string) => useWebSearch(id, open, feedback),
+    { initialProps: "chat-2" },
+  );
+  expect(api.getWebSearchSettings).not.toHaveBeenCalled();
+  rerender("chat-1");
+  await waitFor(() => expect(result.current.searchProvider).toBe("Tavily"));
+  expect(result.current.enabled).toBe(true);
+  expect(result.current.budgetLabel(2)).toContain("6 search requests");
+  rerender("chat-2");
+  expect(result.current.enabled).toBe(false);
+  expect(api.getWebSearchSettings).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  expect(feedback).not.toHaveBeenCalled();
 });

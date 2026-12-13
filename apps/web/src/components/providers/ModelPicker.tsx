@@ -1,4 +1,7 @@
+import type { ActiveSelection, ModelCatalogs } from "./model-selection";
+import { connectionLabel } from "@/lib/provider-presets";
 import { useState, type ComponentProps } from "react";
+import { Description, Field } from "@headlessui/react";
 import { SlidersHorizontal, Star } from "lucide-react";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Button } from "@/components/ui/button";
@@ -13,7 +16,7 @@ import {
 } from "@/hooks/providers/use-model-preferences";
 import { browseModels, defaultCatalogFilter } from "@/lib/models/catalog";
 import type { ApplicationCopy } from "@/messages";
-import type { ProviderModelMetadata } from "@cove/api-contract";
+import type { ProviderModelMetadata, ProviderProfile } from "@cove/api-contract";
 
 type Props = Omit<
   ComponentProps<typeof FrontSelect>,
@@ -25,6 +28,13 @@ type Props = Omit<
   copy: ApplicationCopy;
   showPrivacyMode?: boolean;
   unavailableModels?: string[];
+  connections?: {
+    profiles: ProviderProfile[];
+    currentName?: string;
+    catalogs: ModelCatalogs;
+    choose: (target: ActiveSelection) => void;
+    otherTargets: ActiveSelection[];
+  };
 };
 export function ModelPicker({
   providerId,
@@ -32,6 +42,7 @@ export function ModelPicker({
   metadata,
   copy,
   showPrivacyMode,
+  connections,
   unavailableModels = [],
   onValueChange,
   ...props
@@ -42,76 +53,83 @@ export function ModelPicker({
   const favorite = preferences.favorites.some((item) =>
     sameModel(item, selected),
   );
-  const filtered = browseModels(
-    models,
-    metadata,
-    providerId,
-    preferences,
-    filter,
+  const sources = connections
+    ? connections.profiles.map(profile => ({
+        providerId: profile.id,
+        name: connectionLabel(profile, connections.profiles),
+        models: connections.catalogs[profile.id]?.models ?? [],
+        metadata: connections.catalogs[profile.id]?.metadata,
+        showPrivacyMode: profile.kind === "nearai",
+      }))
+    : [{ providerId, name: "", models, metadata, showPrivacyMode }];
+  const filtered = sources.flatMap(source =>
+    browseModels(source.models, source.metadata, source.providerId, preferences, filter)
+      .map(item => ({ ...item, source, hidden: false })),
   );
+  // A model ID can occur on several connections. Resolve the selected option
+  // against this render's catalog instead of parsing an untrusted identifier.
+  const valueFor = (target: ActiveSelection) => connections
+    ? JSON.stringify([target.providerId, target.modelId]) : target.modelId;
   const modified =
     filter.view !== "all" ||
     !!filter.capability ||
     !!filter.minimumContext ||
     !!filter.maximumPrice;
-  const selectedOption =
-    models.includes(props.value) &&
-    !filtered.some((item) => item.id === props.value)
-      ? [
-          {
-            id: props.value,
-            favorite,
-            group: "Current selection",
-            hidden: true,
-          },
-        ]
-      : [];
+  // A saved connection can lose its key. Keep its label for display only,
+  // outside the configured sources used for search and replacement.
+  const currentSource = sources.find(source => source.providerId === providerId) ?? {
+    providerId, name: connections?.currentName || providerId, models: [], metadata: undefined, showPrivacyMode,
+  };
+  const Container = connections ? Field : "div";
+  const options = [...filtered];
+  if (props.value && !filtered.some(item => item.id === props.value && item.source === currentSource)) {
+    options.push({id: props.value, favorite, group: "Current selection", hidden: true, source: currentSource});
+  }
   return (
-    <div className="relative min-w-0" data-model-picker>
+    <Container className="relative min-w-0" data-model-picker>
+      {connections && props.value && (
+        <Description hidden>Selected connection is {currentSource.name}.</Description>
+      )}
       <FrontSelect
         {...props}
-        onValueChange={(id) => {
-          remember({ providerId, modelId: id });
-          onValueChange(id);
+        value={valueFor(selected)}
+        onValueChange={value => {
+          const item = filtered.find(({id,source}) => valueFor({providerId:source.providerId, modelId:id}) === value);
+          if (!item) return;
+          const target = {providerId:item.source.providerId, modelId:item.id};
+          remember(target);
+          if (connections) connections.choose(target);
+          else onValueChange(item.id);
         }}
         searchable
         panelClassName={modelsStyles.modelCatalogPanel}
         notice={modelCatalogCopy.catalogNotice}
         searchPlaceholder={copy.searchModels}
         emptyText={copy.noMatchingModels}
-        options={[...filtered, ...selectedOption].map((item) => ({
-          value: item.id,
-          group: item.group,
-          hidden: "hidden" in item,
-          keywords: modelSearchText(item.id, metadata?.[item.id]),
-          displayLabel: metadata?.[item.id]?.name,
-          selectedLabel: (
-            <ModelOptionLabel
-              compact
-              modelId={item.id}
-              metadata={metadata?.[item.id]}
-              copy={copy}
-              showPrivacyMode={showPrivacyMode}
-            />
-          ),
-          label: (
-            <span className="flex items-start gap-2">
-              <ModelOptionLabel
-                modelId={item.id}
-                metadata={metadata?.[item.id]}
-                copy={copy}
-                showPrivacyMode={showPrivacyMode}
-              />
-              {item.favorite && (
-                <Star
-                  aria-label="Favorite"
-                  className="mt-2 size-3 shrink-0 fill-primary text-primary"
-                />
-              )}
-            </span>
-          ),
-          disabled: unavailableModels.includes(item.id),
-        }))}
+        options={options.map(({source, id, group, hidden, favorite}) => {
+          const target = {providerId:source.providerId, modelId:id};
+          const details = source.metadata?.[id];
+          const label = {modelId:id, metadata:details, copy, showPrivacyMode:source.showPrivacyMode};
+          return {
+            value: valueFor(target),
+            group: connections ? source.name + (group === "All models" ? "" : " · " + group) : group,
+            hidden,
+            keywords: source.name + " " + modelSearchText(id,details),
+            displayLabel: details?.name ?? id,
+            selectedLabel: <span className="flex w-full min-w-0 flex-1 items-center gap-2">
+              {connections && props.label && <span className="max-w-[42%] shrink-0 truncate text-xs text-muted-foreground">{source.name}</span>}
+              <ModelOptionLabel compact {...label} />
+            </span>,
+            label: <span className="flex items-start gap-2">
+              {connections && <span className="sr-only">{source.name},</span>}{" "}
+              <ModelOptionLabel {...label} />
+              {favorite && <Star aria-label="Favorite" className="mt-2 size-3 shrink-0 fill-primary text-primary" />}
+            </span>,
+            disabled: connections
+              ? connections.otherTargets.some(other => sameModel(target, other))
+              : unavailableModels.includes(id),
+          };
+        })}
       />
       {props.label && (
         <div className="absolute right-0 -top-1 flex items-center gap-1">
@@ -226,7 +244,7 @@ export function ModelPicker({
                 />
               </label>
               <p className="text-muted-foreground">
-                {filtered.length} matching models. Models with missing details
+                {filtered.length} matching {filtered.length === 1 ? "model" : "models"}. Models with missing details
                 are excluded by the corresponding filters.
               </p>
               <Button
@@ -240,6 +258,6 @@ export function ModelPicker({
           </Popover>
         </div>
       )}
-    </div>
+    </Container>
   );
 }

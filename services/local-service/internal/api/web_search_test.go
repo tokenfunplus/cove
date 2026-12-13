@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
@@ -59,5 +60,26 @@ func TestWebSearchSettingsRequireSessionAndCSRFAndReturnNoSecrets(t *testing.T) 
 		if strings.Contains(response.Body.String(), "synthetic-private-key") {
 			t.Fatal("secret returned by settings")
 		}
+	}
+}
+
+func TestGenerationRejectsChangedWebSearchDestination(t *testing.T) {
+	fake := &fakeChat{startErr: chat.ErrWebSearchChanged}
+	server := NewServer(Config{LaunchToken: "launch-token", Chat: fake})
+	token, csrf := launchBrowserSession(t, server)
+	body := `{"client_request_id":"test-search","body":"Question","web_search_enabled":true,"expected_web_search":{"provider":"exa","max_searches":2}}`
+	request := httptest.NewRequest("POST", "http://127.0.0.1:47123/api/conversations/conversation-1/messages", strings.NewReader(body))
+	request.Host = "127.0.0.1:47123"
+	request.Header.Set("Origin", "http://127.0.0.1:47123")
+	request.Header.Set("X-Cove-CSRF-Token", csrf)
+	request.Header.Set("X-Cove-Session-Token", token)
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	expected := fake.batchStartInput.ExpectedWebSearch
+	if expected == nil || expected.Provider != "exa" || expected.MaxSearches != 2 {
+		t.Fatal("missing expected web search destination or budget")
+	}
+	if response.Code != 409 || !strings.Contains(response.Body.String(), "web_search_changed") {
+		t.Fatalf("expected a recoverable search conflict, got HTTP %d", response.Code)
 	}
 }

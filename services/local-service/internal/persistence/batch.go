@@ -14,6 +14,7 @@ import (
 
 var ErrContextDispositionRequired = errors.New("each earlier Generation Batch needs a Selected Answer or context skip")
 var ErrContextDispositionFrozen = errors.New("a later Generation Batch has already captured this context disposition")
+var ErrContextDispositionChanged = errors.New("the Generation Batch is active or changed during context selection")
 
 func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginGenerationBatchInput) (GenerationBatch, error) {
 	input.ClientRequestID = strings.TrimSpace(input.ClientRequestID)
@@ -102,6 +103,10 @@ func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginG
 	}
 	requestPrefix := input.ConversationID + "/"
 	if input.ContinueAfterUnanswered && input.LocalOnly && strings.HasPrefix(input.ClientRequestID, requestPrefix) {
+		// An older, still-paired extension can send its first turn after the upgrade.
+		if _, err := tx.ExecContext(ctx, `UPDATE conversations SET kind='browser' WHERE id=? AND kind='chat'`, input.ConversationID); err != nil {
+			return GenerationBatch{}, fmt.Errorf("record browser conversation: %w", err)
+		}
 		// Preserve selected answers and commit the disposition only if the follow-up is admitted.
 		if _, err := tx.ExecContext(ctx, `UPDATE generation_batches SET context_skipped = 1, updated_at = ?
 WHERE conversation_id = ? AND substr(client_request_id, 1, ?) = ? AND local_only = 1
@@ -462,20 +467,28 @@ WHERE id = ? AND context_frozen = 0 AND (? = '' OR EXISTS (
 }
 
 func (store *SQLiteStore) SkipGenerationBatchContext(ctx context.Context, batchID string) error {
-	batch, err := store.GetGenerationBatch(ctx, batchID)
+	// A follow-up can freeze the selection or a retry can restart the batch
+	// while the caller is reviewing it. Check both conditions at the write.
+	result, err := store.db.ExecContext(ctx, `UPDATE generation_batches
+SET selected_generation_id = NULL, context_skipped = 1, updated_at = ?
+WHERE id = ? AND context_frozen = 0 AND state IN (?, ?, ?, ?)`,
+		time.Now().UTC().UnixNano(), batchID, GenerationBatchCompleted, GenerationBatchCompletedWithErrors, GenerationBatchStopped, GenerationBatchFailed)
 	if err != nil {
-		return err
-	}
-	if !isTerminalBatchState(batch.State) {
-		return errors.New("an active generation batch cannot be context-skipped")
-	}
-	if batch.ContextFrozen {
-		return ErrContextDispositionFrozen
-	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE generation_batches SET selected_generation_id = NULL, context_skipped = 1, updated_at = ? WHERE id = ?`, time.Now().UTC().UnixNano(), batch.ID); err != nil {
 		return fmt.Errorf("skip generation batch context: %w", err)
 	}
-	return nil
+	if n, err := result.RowsAffected(); err != nil {
+		return fmt.Errorf("check skipped generation batch: %w", err)
+	} else if n == 1 {
+		return nil
+	}
+	var frozen bool
+	if err := store.db.QueryRowContext(ctx, `SELECT context_frozen FROM generation_batches WHERE id = ?`, batchID).Scan(&frozen); err != nil {
+		return fmt.Errorf("check batch context disposition: %w", err)
+	}
+	if frozen {
+		return ErrContextDispositionFrozen
+	}
+	return ErrContextDispositionChanged
 }
 
 func (store *SQLiteStore) LoadBatchContext(ctx context.Context, conversationID string) ([]ContextItem, error) {
@@ -595,10 +608,6 @@ func deriveGenerationBatchState(targets []GenerationTarget) GenerationBatchState
 
 func isTerminalGenerationState(state GenerationState) bool {
 	return state == GenerationCompleted || state == GenerationFailed || state == GenerationStopped
-}
-
-func isTerminalBatchState(state GenerationBatchState) bool {
-	return state == GenerationBatchCompleted || state == GenerationBatchCompletedWithErrors || state == GenerationBatchStopped || state == GenerationBatchFailed
 }
 
 func scanGenerationBatch(row rowScanner) (GenerationBatch, error) {

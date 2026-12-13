@@ -45,6 +45,13 @@ type ExpectedGenerationTarget struct {
 	RequirePrivateTEE bool   `json:"require_private_tee,omitempty"`
 }
 
+// WebSearchExpectation describes the destination and per-model budget shown
+// to the user. The service remains the source of the actual search policy.
+type WebSearchExpectation struct {
+	Provider    string `json:"provider"`
+	MaxSearches int    `json:"max_searches"`
+}
+
 type SendInput struct {
 	MiniApp              *persistence.MiniAppScope
 	Interactive          bool
@@ -56,6 +63,7 @@ type SendInput struct {
 	PreviewOnly          bool
 	ExpectedProject      *persistence.ProjectExpectation
 	WebSearchEnabled     bool
+	ExpectedWebSearch    *WebSearchExpectation
 	EditOfBatchID        string
 	ExpectedTargets      []ExpectedGenerationTarget
 	ConversationID       string
@@ -82,6 +90,7 @@ type GenerationBatchStart struct {
 
 var ErrGenerationInProgress = errors.New("a Generation is already in progress")
 var ErrGenerationBatchInProgress = errors.New("a Generation Batch is already in progress")
+var ErrWebSearchChanged = errors.New("web search provider or limit changed")
 var ErrGenerationSelectionChanged = errors.New("active model selection changed")
 var ErrLocalOnly = errors.New("Only on this Mac requires an installed Cove local chat model and Web search turned off.")
 var ErrPrivateTEEUnavailable = errors.New("the required Private TEE transport is unavailable")
@@ -103,6 +112,7 @@ type Chat interface {
 	ReadAttachment(ctx context.Context, batchID, documentID string) (documents.Input, error)
 	PreviewGenerationContext(ctx context.Context, input SendInput) ([]provider.ProviderMessage, error)
 	CreateConversation(ctx context.Context, title string) (persistence.Conversation, error)
+	CreateBrowserConversation(ctx context.Context) (persistence.Conversation, error)
 	ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error)
 	SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error)
 	ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error)
@@ -360,6 +370,10 @@ func (service *Service) GetGeneration(ctx context.Context, generationID string) 
 
 func (service *Service) CreateConversation(ctx context.Context, title string) (persistence.Conversation, error) {
 	return service.store.CreateConversation(ctx, title)
+}
+
+func (service *Service) CreateBrowserConversation(ctx context.Context) (persistence.Conversation, error) {
+	return service.store.CreateBrowserConversation(ctx, "Ask Cove in Chrome")
 }
 
 func (service *Service) ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error) {

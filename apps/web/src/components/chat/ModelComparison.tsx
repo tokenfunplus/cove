@@ -109,15 +109,15 @@ export function ModelComparisonResultGrid({
                   <Button
                     variant="outline"
                     className={comparisonStyles.pick}
-                    aria-pressed={
-                      batch.selected_generation_id === target.generation.id
-                    }
-                    onClick={() =>
-                      onSelectAnswer(batch.id, target.generation.id)
-                    }
+                    disabled={busy}
+                    aria-pressed={selected}
+                    aria-disabled={selected}
+                    onClick={() => {
+                      if (!selected) onSelectAnswer(batch.id, target.generation.id);
+                    }}
                     type="button"
                   >
-                    {selected ? copy.answerOfRecord : copy.useForNextTurn}
+                    {selected ? copy.selectedAnswer : copy.useForNextTurn}
                   </Button>
                 ) : null}
               </>
@@ -151,6 +151,7 @@ export function ModelComparisonResultGrid({
                     target.generation.snapshot.provider_name
                   }
                   selected={selected}
+                  showSelectionBadge={!canSelectAnswer || !onSelectAnswer}
                   snapshot={liveTarget?.snapshot ?? target.generation.snapshot}
                   verification={target.generation.verification}
                   onVerifyAgain={
@@ -170,7 +171,6 @@ export function ModelComparisonResultGrid({
         targetCount={batch.targets.length}
         verifiedCount={verifiedCount}
         skipped={Boolean(batch?.context_skipped)}
-        selected={Boolean(batch?.selected_generation_id)}
         copy={copy}
       />
     </section>
@@ -232,7 +232,7 @@ export function LiveModelComparisonGrid({
       <div className={comparisonStyles.modelComparisonGrid_cards}>
         {targets.map((target, index) => {
           const selected =
-            batch?.selected_generation_id === target.generationId;
+            Boolean(target.generationId && batch?.selected_generation_id === target.generationId);
           const actions = (
             <>
               {(target.phase === "pending" ||
@@ -272,15 +272,15 @@ export function LiveModelComparisonGrid({
                 <Button
                   variant="outline"
                   className={comparisonStyles.pick}
-                  aria-pressed={
-                    batch?.selected_generation_id === target.generationId
-                  }
-                  onClick={() =>
-                    onSelectAnswer(batch!.id, target.generationId!)
-                  }
+                  disabled={busy}
+                  aria-pressed={selected}
+                  aria-disabled={selected}
+                  onClick={() => {
+                    if (!selected) onSelectAnswer(batch!.id, target.generationId!);
+                  }}
                   type="button"
                 >
-                  {selected ? copy.answerOfRecord : copy.useForNextTurn}
+                  {selected ? copy.selectedAnswer : copy.useForNextTurn}
                 </Button>
               ) : null}
             </>
@@ -307,6 +307,7 @@ export function LiveModelComparisonGrid({
                 phase={target.phase}
                 providerName={target.snapshot?.provider_name}
                 selected={selected}
+                showSelectionBadge={!terminal || batch?.context_frozen || !onSelectAnswer}
                 snapshot={target.snapshot}
                 verification={
                   batch?.targets.find(
@@ -331,7 +332,6 @@ export function LiveModelComparisonGrid({
         targetCount={targets.length}
         verifiedCount={verifiedCount}
         skipped={Boolean(batch?.context_skipped)}
-        selected={Boolean(batch?.selected_generation_id)}
         copy={copy}
       />
     </section>

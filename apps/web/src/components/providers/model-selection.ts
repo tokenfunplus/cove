@@ -42,14 +42,17 @@ function privateTeeTargetSelected(
 }
 
 export function activeModelSetFromWorkspaceSettings(
-  settings: WorkspaceSettings,
+  settings: Partial<WorkspaceSettings>,
   profiles: ProviderProfile[],
 ): ActiveModelSet {
-  const selections = settings.active_model_set.map((target) => ({
-    providerId: target.provider_id,
-    modelId: target.model_id,
-  }));
-  if (selections.length > 0) return selections;
+  // An explicit empty set means there is no saved selection, including
+  // after a partial setup. Only legacy responses can omit this field.
+  if (settings.active_model_set !== undefined) {
+    return settings.active_model_set.map((target) => ({
+      providerId: target.provider_id,
+      modelId: target.model_id,
+    }));
+  }
   const configuredProfiles = profiles.filter(
     (profile) => profile.configured && profile.model_id,
   );

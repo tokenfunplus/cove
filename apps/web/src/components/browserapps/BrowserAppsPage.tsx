@@ -215,7 +215,6 @@ export function BrowserAppsPage({
         >
           <ArrowLeft size={14} aria-hidden="true" />{current ? "My apps" : "Cove Chat"}
         </TextLink>
-        {!current && !!installed.length && <h1>My apps</h1>}
         {current && <>
           <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-muted-foreground/60" />
           <h1 title={current.name} className="min-w-0 truncate text-sm font-semibold">{current.name}</h1>

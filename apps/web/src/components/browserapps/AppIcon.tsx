@@ -6,7 +6,8 @@ export function AppIcon({
   app: { manifest: BrowserApp["manifest"]; releaseId?: string };
 }) {
   return (
-    <span className="browser-app-icon" aria-hidden="true">
+    <span className="browser-app-icon" aria-hidden="true"
+      data-tint={app.manifest.icon ? undefined : app.manifest.name.charCodeAt(0) % 5}>
       {app.manifest.icon && app.releaseId ? (
         <img
           alt=""
@@ -18,7 +19,7 @@ export function AppIcon({
           }
         />
       ) : (
-        app.manifest.name.slice(0, 1)
+        Array.from(app.manifest.name)[0]
       )}
     </span>
   );

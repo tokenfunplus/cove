@@ -7,7 +7,7 @@ import {
   localDocumentsKey,
 } from "@/api/queryKeys";
 import type { ConversationUpdateInput } from "@cove/api-contract";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CancelledError, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 function conversationListOptions(archived = false, projectId?: string) {
@@ -27,39 +27,37 @@ export function useConversations(
   enabled = true,
 ) {
   const cache = useQueryClient();
-  const previousDebateMetadata = useRef<string | undefined>(undefined);
+  const previousActivity = useRef<string | undefined>(undefined);
   const query = useQuery({
     ...conversationListOptions(archived, projectId),
     enabled,
     refetchOnWindowFocus: true,
-    refetchInterval: (query) =>
-      query.state.data?.some(
-        (item) =>
-          item.debate_status === "running" || item.debate_status === "pausing",
-      )
-        ? 3000
-        : query.state.data?.some((item) => item.debate_id)
-          ? 15000
-          : false,
+    refetchInterval: ({ state: { data } }) => {
+      if (!data) return false;
+      if (data.some(item => item.debate_status === "running" || item.debate_status === "pausing")) return 3000;
+      // The extension can create the first Browser thread while History is open.
+      if (!archived && projectId === undefined) return 15000;
+      return data.some(item => item.debate_id || item.kind === "browser") ? 15000 : false;
+    },
   });
-  const debateMetadata = query.data
-    ?.filter((item) => item.debate_id)
+  const activity = query.data
+    ?.filter((item) => item.debate_id || item.kind === "browser")
     .map(
       (item) =>
-        `${item.id}:${item.debate_status}:${item.debate_round}:${item.updated_at}`,
+        `${item.id}:${item.kind}:${item.debate_status}:${item.debate_round}:${item.updated_at}`,
     )
     .join("|");
   useEffect(() => {
-    if (debateMetadata === undefined) return;
+    if (activity === undefined) return;
     if (
-      previousDebateMetadata.current !== undefined &&
-      previousDebateMetadata.current !== debateMetadata
+      previousActivity.current !== undefined &&
+      previousActivity.current !== activity
     ) {
       // A state or activity change can alter both badges and filtered membership.
       void cache.invalidateQueries({ queryKey: conversationKeys.searches });
     }
-    previousDebateMetadata.current = debateMetadata;
-  }, [cache, debateMetadata]);
+    previousActivity.current = activity;
+  }, [cache, activity]);
   return query;
 }
 
@@ -137,6 +135,7 @@ export function useDeleteConversation() {
         queryKey: conversationKeys.detail(id),
         exact: true,
       });
+      cache.removeQueries({ queryKey: conversationKeys.contextChange(id), exact: true });
       cache.removeQueries({ queryKey: ["interactive-card"] });
       cache.removeQueries({ queryKey: generationKeys.all });
       cache.removeQueries({ queryKey: debateKeys.session(id) });
@@ -173,13 +172,22 @@ export function useClearChatData() {
 export function useConversationCache() {
   const cache = useQueryClient();
   return {
-    loadConversation: async (id: string) => {
+    loadConversation: async (id: string, { requireFresh = false } = {}) => {
+      const queryKey = conversationKeys.detail(id);
+      if (requireFresh) await cache.cancelQueries({ queryKey, exact: true });
+      let readSignal: AbortSignal | undefined;
       const view = await cache.fetchQuery({
-        queryKey: conversationKeys.detail(id),
-        queryFn: () => api.getConversation(id),
+        queryKey,
+        queryFn: (context) => {
+          if (requireFresh) readSignal = context.signal;
+          return api.getConversation(id);
+        },
         staleTime: 0,
         retry: false,
       });
+      // A cancelled fetch can resolve with the previous cached view. Only a
+      // read started here and completed without cancellation confirms a write.
+      if (requireFresh && (!readSignal || readSignal.aborted)) throw new CancelledError();
       // Refresh visible searches alongside authoritative detail reconciliation.
       void cache.invalidateQueries({ queryKey: conversationKeys.searches });
       return view;

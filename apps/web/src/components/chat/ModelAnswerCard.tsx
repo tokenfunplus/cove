@@ -48,6 +48,7 @@ export function ModelAnswerCard({
   createdAt,
   actions,
   selected = false,
+  showSelectionBadge = true,
   copy,
   onVerifyAgain,
   onStop,
@@ -70,6 +71,7 @@ export function ModelAnswerCard({
   createdAt?: string;
   actions?: ReactNode;
   selected?: boolean;
+  showSelectionBadge?: boolean;
   copy: ApplicationCopy;
   onVerifyAgain?: VerificationRefresh;
   onStop?:()=>void;
@@ -114,7 +116,7 @@ export function ModelAnswerCard({
           {mode || verification ? (
             <VerificationStatus verification={verification} mode={mode}/>
           ) : null}
-          {selected ? (
+          {selected && showSelectionBadge ? (
             <span className={comparisonStyles.modelAnswerCard_selected}>
               {copy.selectedAnswer}
             </span>

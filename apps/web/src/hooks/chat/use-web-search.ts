@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getWebSearchSettings } from "@/api/web-search";
 import type { WebSearchSettings } from "@cove/api-contract";
 
@@ -19,6 +19,14 @@ export function useWebSearch(conversationId: string | undefined, openSettings: (
   current.current = conversationId;
   const pendingSetup = useRef<string | undefined>(undefined);
   const enabled = Boolean(conversationId && choices[conversationId]);
+  useEffect(() => {
+    if (!enabled || settings) return;
+    let active = true;
+    void getWebSearchSettings().then(result => {
+      if (active) setSettings(result);
+    }).catch(() => { /* Retain the generic disclosure while settings are unavailable. */ });
+    return () => { active = false; };
+  }, [enabled, settings]);
   function setEnabled(id: string, value: boolean) {
     setChoices(previous => {
       const next = { ...previous, [id]: value };
@@ -56,5 +64,14 @@ export function useWebSearch(conversationId: string | undefined, openSettings: (
       feedback("Web search is on for this conversation.", "success");
     }
   }
-  return { enabled, busy, toggle, configured, budgetLabel: (models: number) => settings ? `Web search on · up to ${settings.policy.max_searches * models} search requests across ${models} model${models === 1 ? "" : "s"}` : "Web search on · per-model limits in Settings" };
+  const policy = settings?.policy;
+  return {
+    enabled, busy, toggle, configured,
+    invalidate: () => setSettings(undefined),
+    expectation: policy ? { provider: policy.provider, max_searches: policy.max_searches } : undefined,
+    searchProvider: policy ? { tavily: "Tavily", exa: "Exa", linkup: "Linkup" }[policy.provider] : undefined,
+    budgetLabel: (models: number) => policy
+      ? `Web search on · up to ${policy.max_searches * models} search requests across ${models} model${models === 1 ? "" : "s"}`
+      : "Web search on · per-model limits in Settings",
+  };
 }

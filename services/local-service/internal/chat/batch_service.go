@@ -64,6 +64,10 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		if err != nil {
 			return GenerationBatchStart{}, err
 		}
+		if expected := input.ExpectedWebSearch; expected != nil &&
+			(expected.Provider != policy.Provider || expected.MaxSearches != policy.MaxSearches) {
+			return GenerationBatchStart{}, ErrWebSearchChanged
+		}
 		searchPolicy = &policy
 	}
 	activeModelSet, systemPrompt, parameters, err := service.activeModelSet(ctx, input)

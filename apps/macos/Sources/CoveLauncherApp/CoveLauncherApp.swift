@@ -44,6 +44,11 @@ struct CoveLauncherApp: App {
 
                 if isReady && desktop.providerSetupRequired == true {
                     Button {
+                        desktop.openModelSettings()
+                    } label: {
+                        Label(localized("Set Up Local Models…"), systemImage: "desktopcomputer")
+                    }
+                    Button {
                         launcher.openChatOrRecover(destination: .providerSetup)
                     } label: {
                         Label(localized("Set Up Provider…"), systemImage: "key")
@@ -260,6 +265,14 @@ struct CoveLauncherApp: App {
         case .starting:
             return localized("Starting…")
         case .ready:
+            var activity: [String] = []
+            if desktop.modelWorkActive == true { activity.append(localized("Model task running")) }
+            if !desktop.downloads.isEmpty {
+                activity.append(desktop.downloads.count == 1
+                    ? modelDownloadStatus(desktop.downloads[0])
+                    : String(format: localized("%lld model downloads"), Int64(desktop.downloads.count)))
+            }
+            if !activity.isEmpty { return activity.joined(separator: " · ") }
             return localized(desktop.providerSetupRequired == true ? "Set Up Required" : "Ready")
         case .failed:
             return localized("Unavailable")

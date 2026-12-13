@@ -111,7 +111,7 @@ test("a Model Comparison renders one independent answer card per Generation Targ
   expect(markup).toContain("Answer A");
   expect(markup).toContain("Answer B");
   expect(markup).toContain("Use for next turn");
-  expect(markup).toContain("Continue without an answer");
+  expect(markup).toContain("Skip this turn");
   expect(markup).toContain("conversation-panel__skip-context");
   expect(markup).toContain("note-band");
 });

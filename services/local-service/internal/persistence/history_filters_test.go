@@ -15,6 +15,10 @@ func TestHistoryFiltersApplyBeforeSearchLimitAndRetainDebateMetadata(t *testing.
 		t.Fatal(err)
 	}
 	defer store.Close()
+	browser, err := store.CreateBrowserConversation(ctx, "Needle browser")
+	if err != nil {
+		t.Fatal(err)
+	}
 	old, err := store.CreateDebate(ctx, DebateSession{ClientRequestID: "older-debate", Topic: "Needle older debate", Status: "paused", Round: 4})
 	if err != nil {
 		t.Fatal(err)
@@ -48,9 +52,13 @@ func TestHistoryFiltersApplyBeforeSearchLimitAndRetainDebateMetadata(t *testing.
 		t.Fatal("chat search lost its bounded result cap", err)
 	}
 	for _, item := range matched {
-		if item.DebateID != "" {
-			t.Fatal("chat filter included a debate")
+		if item.Kind != "chat" || item.DebateID != "" {
+			t.Fatal("chat filter included a non-chat result")
 		}
+	}
+	matched, err = store.SearchFilteredConversations(ctx, "Needle", false, ConversationSearchFilter{Kind: "browser"})
+	if err != nil || len(matched) != 1 || matched[0].ID != browser.ID || matched[0].Kind != "browser" {
+		t.Fatal("browser search lost an older matching result", err)
 	}
 	if err = store.SetConversationArchived(ctx, old.ID, true); err != nil {
 		t.Fatal(err)
@@ -66,6 +74,69 @@ func TestHistoryFiltersApplyBeforeSearchLimitAndRetainDebateMetadata(t *testing.
 	listed, err := store.ListArchivedConversations(ctx)
 	if err != nil || len(listed) != 1 || listed[0].DebateStatus != "running" || listed[0].DebateRound != 8 {
 		t.Fatal("list metadata did not reflect current Debate state", err)
+	}
+}
+
+func TestBrowserHistoryMigrationPreservesRenamesAndSkipsLookalikes(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "old.sqlite")
+	store, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordinary, err := store.CreateConversation(ctx, "Ask Cove in Chrome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	debate, err := store.CreateDebate(ctx, DebateSession{ClientRequestID: "old-debate", Topic: "Debate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser, err := store.CreateConversation(ctx, "Renamed reading notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := store.BeginGenerationBatch(ctx, BeginGenerationBatchInput{
+		ConversationID: browser.ID, ClientRequestID: browser.ID + "/f97bdc10-ed5d-4276-9377-06a5893c921f",
+		Body: "Browser history needle", LocalOnly: true,
+		Targets: []GenerationTargetInput{{ProviderID: "cove-local", ModelID: "local", Snapshot: ProviderSnapshot{ProviderID: "cove-local", ModelID: "local"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetConversationArchived(ctx, browser.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`ALTER TABLE conversations DROP COLUMN kind; PRAGMA user_version=33;`); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	store, err = OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for id, kind := range map[string]string{ordinary.ID: "chat", debate.ID: "debate", browser.ID: "browser"} {
+		if view, err := store.LoadConversation(ctx, id); err != nil || view.Kind != kind {
+			t.Fatalf("history migration lost %s identity: %v", kind, err)
+		}
+	}
+	list, err := store.ListArchivedConversations(ctx)
+	if err != nil || len(list) != 1 || list[0].Kind != "browser" || list[0].Title != browser.Title {
+		t.Fatal("browser archive or title changed during migration", err)
+	}
+	if err := store.RenameConversation(ctx, browser.ID, "New title"); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"browser", "chat", "debate"} {
+		project := ""
+		hits, err := store.SearchFilteredConversations(ctx, "needle", true, ConversationSearchFilter{Kind: kind, ProjectID: &project})
+		if err != nil || (kind != "browser" && len(hits) != 0) {
+			t.Fatal("archived browser body matched the wrong scope", err)
+		}
+		if kind == "browser" && (len(hits) != 1 || hits[0].Title != "New title" || hits[0].MessageID != batch.UserMessageID) {
+			t.Fatal("renamed browser chat lost its body match")
+		}
 	}
 }
 

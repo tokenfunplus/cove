@@ -246,6 +246,31 @@ async function cardAction(action: string) {
   fireEvent.click(await screen.findByRole("button", { name: action }));
 }
 
+test("List view keeps app groups, search counts and shortcuts across visits", async () => {
+  localStorage.setItem("cove.app-library.v1", JSON.stringify({
+    groups: ["Finance"], membership: { [ledger.id]: "Finance" }, automatic: false,
+  }));
+  const first = renderLibrary();
+  fireEvent.click(await screen.findByRole("button", { name: "List view" }));
+  fireEvent.click(screen.getByRole("button", { name: "Keep Ledger pinned" }));
+  first.unmount();
+  renderLibrary();
+  expect((await screen.findByRole("button", { name: "List view" })).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Keep Ledger pinned" }).getAttribute("aria-pressed")).toBe("true");
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "FINANCE" } });
+  expect(screen.getByRole("button", { name: "All apps 1" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: escapedApp.name })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Recent 0" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show all apps" }));
+  expect(input).toHaveProperty("value", "FINANCE");
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(input).toHaveProperty("value", "");
+  expect(document.activeElement).toBe(input);
+  expect(screen.getByRole("link", { name: escapedApp.name })).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem("cove.app-library.v1")!)).toMatchObject({ automatic: false, display: "list" });
+});
+
 test("Recent, slash, arrows and Enter open the selected app and keep native actions available", async () => {
   localStorage.setItem("cove.app-workspace.v1", JSON.stringify({ recent: [ledger.id] }));
   renderLibrary();

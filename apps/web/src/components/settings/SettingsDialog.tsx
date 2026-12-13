@@ -12,7 +12,8 @@ import {
 import { Cpu, Database, Globe, Network, Settings2, SlidersHorizontal, X } from "lucide-react";
 import { localModelsCopy } from "@/messages/local-models";
 import { Portal } from "@headlessui/react";
-import { Children, isValidElement, cloneElement, type ReactNode, useEffect, useRef, useState } from "react";
+import { Children, isValidElement, cloneElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SettingsSearch, type SettingDestination } from "./SettingsSearch";
 
 import { SettingsNavigation, type SettingsSection as SettingsDialogSection } from "./settings-navigation";
 
@@ -32,6 +33,11 @@ export function SettingsDialog({
   copy?: ApplicationCopy;
 }) {
   const popoverTarget = useRef<HTMLDivElement>(null);
+  function focusActiveTab() {
+    const tab = popoverTarget.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    tab?.focus({ preventScroll: true });
+    return Boolean(tab);
+  }
   return (
     <Dialog
       className={cn(settingsStyles.settingsDialog, "settings-dialog--nearai")}
@@ -43,8 +49,16 @@ export function SettingsDialog({
         <DialogContent
           ref={popoverTarget}
           className={settingsStyles.settingsDialog_layer}
+          onOpenAutoFocus={event => {
+            if (focusActiveTab()) event.preventDefault();
+          }}
           onEscapeKeyDown={(event) => {
             // Radix handles Escape before the nested Combobox receives it.
+            if (popoverTarget.current?.querySelector('[data-settings-search][aria-expanded="true"]')) {
+              event.preventDefault();
+              focusActiveTab();
+              return;
+            }
             const toggle = popoverTarget.current?.querySelector<HTMLButtonElement>(
               '.front-select__toggle[aria-expanded="true"]',
             );
@@ -95,17 +109,37 @@ export function SettingsDialogContent({
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const contentRef = useRef<HTMLDivElement>(null);
   useEffect(()=>setActiveSection(initialSection),[initialSection]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [activeSection]);
   const sections = [
-    { id: "general" as const, icon: SlidersHorizontal, label: copy.general },
-    { id: "provider" as const, icon: Settings2, label: copy.providerSettings },
-    { id: "local-models" as const, icon: Cpu, label: localModelsCopy.navigation },
-    { id: "network" as const, icon: Network, label: "Network" },
-    { id: "web-search" as const, icon: Globe, label: "Web search" },
-    { id: "chat-data" as const, icon: Database, label: copy.chatData },
+    { id: "general" as const, icon: SlidersHorizontal, label: copy.general, hint: "Appearance, chat, Chrome" },
+    { id: "provider" as const, icon: Settings2, label: copy.providerSettings, hint: "Connections and keys" },
+    { id: "local-models" as const, icon: Cpu, label: localModelsCopy.navigation, hint: "Local models and speech" },
+    { id: "network" as const, icon: Network, label: "Network", hint: "Download proxy" },
+    { id: "web-search" as const, icon: Globe, label: "Web search", hint: "Search provider and limits" },
+    { id: "chat-data" as const, icon: Database, label: copy.chatData, hint: "Export or clear history" },
   ];
+  function selectSection(section: SettingsDialogSection) {
+    setActiveSection(section);
+    onSectionChange?.(section);
+  }
+  function jumpTo({ section, anchor }: SettingDestination) {
+    selectSection(section);
+    // The combobox restores input focus as it closes. Focus the destination afterwards.
+    requestAnimationFrame(() => {
+      const root = contentRef.current;
+      if (!root || root.dataset.activeSettingsSection !== section) return;
+      const target = anchor && root.querySelector<HTMLElement>(`[data-setting="${anchor}"]`);
+      if (target) {
+        target.focus({ preventScroll: true });
+        target.scrollIntoView?.({ block: "center" });
+      } else {
+        root.scrollTop = 0;
+        tabRefs.current[sections.findIndex(item => item.id === section)]?.focus();
+      }
+    });
+  }
   return (
     <>
       <header className={settingsStyles.settingsDialog_header}>
@@ -113,6 +147,7 @@ export function SettingsDialogContent({
           <CoveMark />
         </span>
         {heading}
+        <SettingsSearch sections={sections} navigate={jumpTo} />
         <Button
           variant="ghost"
           size="icon"
@@ -152,28 +187,24 @@ export function SettingsDialogContent({
                     : event.key === "End"
                       ? sections.length - 1
                       : (index + offset + sections.length) % sections.length;
-                setActiveSection(sections[next].id);
-                onSectionChange?.(sections[next].id);
+                selectSection(sections[next].id);
                 tabRefs.current[next]?.focus();
               }}
               id={`settings-tab-${section.id}`}
               aria-controls={`settings-${section.id}`}
               aria-selected={activeSection === section.id}
               key={section.id}
-              onClick={() => { setActiveSection(section.id); onSectionChange?.(section.id); }}
+              onClick={() => selectSection(section.id)}
               role="tab"
               aria-label={section.label}
               type="button"
             >
               <section.icon size={16} aria-hidden="true" />
-              {section.id === "provider" ? (
-                <>
-                  <span className="hidden md:inline">{section.label}</span>
-                  <span className="md:hidden">{copy.providers}</span>
-                </>
-              ) : (
-                <span>{section.label}</span>
-              )}
+              <span className="min-w-0 md:grid md:gap-0.5 md:text-left">
+                <span className={section.id === "provider" ? "hidden md:inline" : undefined}>{section.label}</span>
+                {section.id === "provider" && <span className="md:hidden">{copy.providers}</span>}
+                <span className={cn("hidden text-[11px] font-normal leading-4 md:block", activeSection !== section.id && "text-muted-foreground")}>{section.hint}</span>
+              </span>
             </Button>
           ))}
         </nav>
@@ -183,7 +214,7 @@ export function SettingsDialogContent({
           data-active-settings-section={activeSection}
         >
           <SettingsNavigation.Provider value={section => {
-            setActiveSection(section); onSectionChange?.(section);
+            selectSection(section);
             tabRefs.current[sections.findIndex(item => item.id === section)]?.focus();
           }}>{Children.map(children, child => {
             if (!isValidElement<{ "data-settings-section"?: SettingsDialogSection; hidden?: boolean; inert?: boolean }>(child) || !child.props["data-settings-section"]) return child;

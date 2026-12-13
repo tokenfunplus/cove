@@ -3,7 +3,7 @@ import {
   InteractiveAnswer,
   type CardContinue,
 } from "@/components/interactive/InteractiveAnswer";
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
 import { EditPromptDialog } from "./EditPromptDialog";
 import {
   ChatExperienceContext,
@@ -28,6 +28,7 @@ import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
+import { ChatSetup, type ChatSetupActions } from "./ChatSetup";
 import { ConversationWelcome } from "@/components/chat/ConversationWelcome";
 import { generationFailureMessage } from "@/components/chat/generation-status";
 import { StopGenerationButton } from "@/components/chat/GenerationProgress";
@@ -58,6 +59,7 @@ import {
   type VerificationEvidence,
 } from "@cove/api-contract";
 import { ArrowRight } from "lucide-react";
+import { useWorkspaceActive } from "@/lib/workspace-active";
 import { useConversationScroll } from "@/hooks/chat/use-conversation-scroll";
 import type { ConversationNavigation } from "@/lib/workspace-types";
 
@@ -84,6 +86,10 @@ export function ConversationPanel({
   onCreateConversation,
   onOpenSettings,
   onChooseModel,
+  onCompare,
+  setup,
+  onRetryCatalogs,
+  refreshing,
   onEditPrompt,
   generationBatch,
   navigation,
@@ -97,6 +103,8 @@ export function ConversationPanel({
   onDraftChange,
   privateMode = true,
   isSending = false,
+  contextChangePending = false,
+  retryContextRefresh,
   navigationBusy = false,
   providerStatus = "ready",
   onCancelTarget,
@@ -123,6 +131,10 @@ export function ConversationPanel({
   onCreateConversation?: (body?: string) => void;
   onOpenSettings?: () => void;
   onChooseModel?: () => void;
+  onCompare?: () => void;
+  setup?: ChatSetupActions;
+  onRetryCatalogs?: () => void;
+  refreshing?: boolean;
   onEditPrompt?: (
     batchId: string,
     body: string,
@@ -140,6 +152,8 @@ export function ConversationPanel({
   onDraftChange?: (value: string) => void;
   privateMode?: boolean;
   isSending?: boolean;
+  contextChangePending?: boolean;
+  retryContextRefresh?: () => void;
   navigationBusy?: boolean;
   providerStatus?: ProviderSelectionStatus;
   onCancelTarget?: (batchID: string, generationID: string) => void;
@@ -181,6 +195,7 @@ export function ConversationPanel({
     body: string;
   }>();
   const [editError, setEditError] = useState<string>();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const {
     messageListRef,
     contentRef,
@@ -202,6 +217,13 @@ export function ConversationPanel({
     quickPanel,
   });
 
+  const active = useWorkspaceActive();
+  useEffect(() => {
+    if (!active || quickPanel || setup || isLoading || !view || view.messages.length || view.archived ||
+        navigationBusy || navigation || document.activeElement !== document.body) return;
+    composerRef.current?.focus({preventScroll: true});
+  }, [active, quickPanel, setup, isLoading, view, navigationBusy, navigation, composerRef]);
+
   if (isLoading) {
     return (
       <section
@@ -211,6 +233,13 @@ export function ConversationPanel({
         <p className={chatStyles.conversationPanel_empty}>
           {copy.loadingConversation}
         </p>
+      </section>
+    );
+  }
+  if (setup && !quickPanel && providerStatus === "unconfigured") {
+    return (
+      <section className={cn(chatStyles.conversationPanel, "overflow-y-auto")} data-workspace-chat-style="nearai">
+        <ChatSetup actions={setup} localOnly={execution?.localOnly} />
       </section>
     );
   }
@@ -243,6 +272,10 @@ export function ConversationPanel({
         </div>
         {providerStatus !== "ready" && providerStatus !== "catalog-loading" ? (
           <ProviderStatusNotice
+            onOpenLocalModels={execution?.openLocalModels}
+            onRetry={onRetryCatalogs}
+            refreshing={refreshing}
+            onChooseModel={onChooseModel}
             onOpenSettings={onOpenSettings}
             status={providerStatus}
             copy={copy}
@@ -252,10 +285,8 @@ export function ConversationPanel({
     );
   }
 
-  const catalogLoading = providerStatus === "catalog-loading";
   const showComposer =
     !view.archived &&
-    (quickPanel || providerStatus === "ready" || catalogLoading) &&
     onSend &&
     onDraftChange;
   const canStopFromComposer = showComposer && isSending && onCancel;
@@ -499,6 +530,10 @@ export function ConversationPanel({
             providerStatus !== "ready" &&
             providerStatus !== "catalog-loading" ? (
             <ProviderStatusNotice
+              onOpenLocalModels={execution?.openLocalModels}
+              onRetry={onRetryCatalogs}
+              refreshing={refreshing}
+              onChooseModel={onChooseModel}
               onOpenSettings={onOpenSettings}
               status={providerStatus}
               copy={copy}
@@ -538,7 +573,14 @@ export function ConversationPanel({
                   ? !quickPanel && (
                       <ConversationWelcome
                         copy={copy}
-                        onSelectPrompt={onDraftChange}
+                        onCompare={onCompare}
+                        onSelectPrompt={!draft && !attachmentDraft?.attachments.length && onDraftChange && !navigationBusy && !view.archived
+                          ? (task) => {
+                              onDraftChange(task === "summarize" ? "Summarize the attached document and list the next steps." : "Polish the following text while keeping my meaning and tone.\n\n");
+                              composerRef.current?.focus();
+                              if (task === "summarize") fileInputRef.current?.click();
+                            }
+                          : undefined}
                       />
                     )
                   : view.messages.length === 0
@@ -575,7 +617,7 @@ export function ConversationPanel({
                           return (
                             <ModelComparisonResultGrid
                               localOnly={retryLocalOnly}
-                              busy={isSending}
+                              busy={isSending || contextChangePending}
                               batch={generationTarget.batch}
                               copy={copy}
                               key={generationTarget.batch.id}
@@ -835,7 +877,7 @@ export function ConversationPanel({
                   <LiveModelComparisonGrid
                     appSourcePrompt={liveAppSource}
                     localOnly={retryLocalOnly}
-                    busy={isSending}
+                    busy={isSending || contextChangePending}
                     batch={liveBatch}
                     copy={copy}
                     onCancelTarget={onCancelTarget}
@@ -1007,6 +1049,7 @@ export function ConversationPanel({
                         onSelectAnswer ? (
                           <Button
                             variant="outline"
+                            disabled={isSending || contextChangePending}
                             aria-pressed={
                               liveBatch.selected_generation_id ===
                               target.generationId
@@ -1080,7 +1123,7 @@ export function ConversationPanel({
                 {terminalFailedBatches.map((batch) => (
                   <ModelComparisonResultGrid
                     localOnly={retryLocalOnly}
-                    busy={isSending}
+                    busy={isSending || contextChangePending}
                     batch={batch}
                     copy={copy}
                     key={batch.id}
@@ -1122,7 +1165,18 @@ export function ConversationPanel({
           >
             {showComposer && !isSending && !navigationBusy && onDraftChange && <SelectedTextToApp key={view.id} conversation={view.id} draft={draft ?? ""} change={onDraftChange} localRequired={retryLocalOnly} surface={quickPanel ? "panel" : "chat"}/>}
             {quickPanel && latestButton}
-            {contextDispositionBatch && onSkipContext ? (
+            {retryContextRefresh ? (
+              <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-1 text-xs">
+                <span>Could not confirm the context for your next message. Refresh before sending.</span>
+                <Button type="button" size="xs" variant="outline" disabled={isSending || navigationBusy} onClick={retryContextRefresh}>
+                  Refresh context
+                </Button>
+              </div>
+            ) : contextChangePending ? (
+              <p role="status" className="px-4 py-1 text-xs text-muted-foreground">
+                Saving context selection…
+              </p>
+            ) : contextDispositionBatch && onSkipContext ? (
               <div
                 className={cn(
                   chatStyles.noteBand,
@@ -1180,6 +1234,7 @@ export function ConversationPanel({
                 quickPanelModelControl={quickPanelModelControl}
                 connectionReady={connectionReady}
                 attachmentDraft={attachmentDraft}
+                fileInputRef={fileInputRef}
                 imageTargetWarning={imageTargetWarning}
                 view={view}
                 copy={copy}
@@ -1191,12 +1246,13 @@ export function ConversationPanel({
                 onCancel={onCancel}
                 isSending={isSending}
                 navigationBusy={navigationBusy}
-                catalogLoading={
-                  quickPanel ? providerStatus !== "ready" : catalogLoading
-                }
+                catalogLoading={providerStatus !== "ready"}
+                onChooseModel={activeModelSet.length > 1 && onCompare ? onCompare : onChooseModel}
+                onSkipComparison={lastBatch && !navigationBusy && onSkipContext ? () => onSkipContext(lastBatch.id) : undefined}
+                latestComparison={!contextChangePending && lastBatch && lastBatch.targets.length > 1 && isTerminalBatch(lastBatch) ? lastBatch : undefined}
                 privateMode={privateMode}
                 composerRef={composerRef}
-                requiresContextChoice={Boolean(contextDispositionBatch)}
+                requiresContextChoice={contextChangePending || Boolean(contextDispositionBatch)}
               />
             ) : null}
           </div>

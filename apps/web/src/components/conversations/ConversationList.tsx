@@ -5,16 +5,18 @@ import { workspaceStyles } from "@/styles/workspace";
 import { primitivesStyles } from "@/styles/primitives";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { groupConversations } from "@/components/conversations/group-conversations";
 import { englishConversationCopy, type ApplicationCopy } from "@/messages";
 import { type Conversation, type ConversationSearchFilter, type ConversationSearchResult } from "@cove/api-contract";
 import { HistoryToolbar } from "./HistoryToolbar";
-import { defaultHistoryFilters, filterHistory, historyQueryFilter, type HistoryFilters } from "./history-filters";
+import { conversationKind, defaultHistoryFilters, filterHistory, historyCounts, historyQueryFilter, type HistoryFilters } from "./history-filters";
 import { historyCopy } from "@/messages/history";
 import { historyStyles } from "@/styles/history";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import {
   Archive,
+  Globe,
   MessageCircleMore,
   MessageCircle,
   MessagesSquare,
@@ -23,8 +25,13 @@ import {
   Search,
   Settings2,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+
+const browserActivity = new Intl.DateTimeFormat("en", {
+  month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
 
 export function ConversationList({
   conversations,
@@ -91,6 +98,10 @@ export function ConversationList({
     onHistoryFiltersChange?.(value);
   }
   const query = searchQuery ?? localQuery;
+  function changeQuery(value: string) {
+    setQuery(value);
+    onSearchQueryChange?.(value);
+  }
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!active) return;
@@ -122,7 +133,9 @@ export function ConversationList({
         conversation.title.toLowerCase().includes(normalizedQuery),
       )
     : conversations;
-  const visibleConversations = filterHistory(matchingConversations, historyQueryFilters ?? historyQueryFilter(filters));
+  const scope = historyQueryFilters ?? historyQueryFilter(filters);
+  const dated = filterHistory(matchingConversations, { updatedAfter: scope.updatedAfter });
+  const visibleConversations = filterHistory(dated, { kind: scope.kind });
   const groups = groupConversations(visibleConversations, !showingArchived);
   const matches = new Map((normalizedQuery ? searchResults ?? [] : []).map((result) => [result.id, result]));
 
@@ -145,24 +158,35 @@ export function ConversationList({
           <span>{copy.newChat}</span>
         </Button>
       </div>
-      <label className={workspaceStyles.conversationList_search}>
+      <div className={workspaceStyles.conversationList_search}>
         <Search aria-hidden="true" size={12} strokeWidth={1.8} />
         <Input
           aria-label={copy.searchPlaceholder}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            onSearchQueryChange?.(event.target.value);
-          }}
+          onChange={(event) => changeQuery(event.target.value)}
           placeholder={copy.searchPlaceholder}
           ref={searchRef}
           type="text"
           maxLength={256}
           value={query}
         />
-        <kbd className="pointer-coarse:hidden">⌘K</kbd>
-      </label>
+        {query ? (
+          <Button
+            type="button" variant="ghost" size="icon-xs" aria-label={historyCopy.clearSearch}
+            onClick={() => { changeQuery(""); searchRef.current?.focus(); }}
+          >
+            <X aria-hidden="true" className="size-3.5" />
+          </Button>
+        ) : <kbd className="pointer-coarse:hidden">⌘K</kbd>}
+      </div>
       {navigation}
-      <HistoryToolbar filters={filters} onChange={changeFilters} count={visibleConversations.length} pending={Boolean(normalizedQuery) && searchPending} archived={showingArchived} />
+      <HistoryToolbar
+        filters={filters}
+        onChange={changeFilters}
+        count={visibleConversations.length}
+        counts={normalizedQuery ? undefined : historyCounts(dated)}
+        pending={Boolean(normalizedQuery) && searchPending}
+        archived={showingArchived}
+      />
       {normalizedQuery && (searchPending || searchFailed) ? (
         <p className={workspaceStyles.conversationList_empty} role="status">
           {searchFailed ? copy.searchFailed : copy.searchingConversations}
@@ -186,65 +210,83 @@ export function ConversationList({
           aria-label={copy.chats}
         >
           {groups.map((group) => (
-            <section
+            <Disclosure
+              defaultOpen
               className={workspaceStyles.conversationList_group}
-              key={group.id}
+              key={`${group.id}:${showingArchived}:${filters.kind}:${filters.activity}:${normalizedQuery}`}
             >
-              <p className={workspaceStyles.conversationList_sectionLabel}>
+              <DisclosureTrigger className={workspaceStyles.conversationList_sectionLabel}>
                 {group.label(copy)}
-              </p>
-              {group.conversations.map((conversation) => (
-                <div
-                  className={workspaceStyles.conversationRow}
-                  key={conversation.id}
-                >
-                  <Button
-                    variant="ghost"
-                    title={conversation.title}
-                    className={cn(
-                      workspaceStyles.conversation,
-                      conversation.id === selectedId
-                        ? "conversation conversation--selected"
-                        : "conversation",
-                    )}
-                    aria-current={
-                      conversation.id === selectedId ? "page" : undefined
-                    }
-                    onClick={() => onSelect(conversation.id, matches.get(conversation.id)?.turn_message_id ?? matches.get(conversation.id)?.message_id)}
-                    type="button"
-                  >
-                    <span className="flex min-w-0 flex-col items-start gap-1">
-                      <span className={historyStyles.rowTitle}>
-                        {conversation.debate_id ? <MessagesSquare className={historyStyles.rowIcon} aria-hidden="true" /> : <MessageCircle className={historyStyles.rowIcon} aria-hidden="true" />}
-                        <span className={cn(workspaceStyles.conversation_title, "min-w-0 max-w-full")}>{conversation.title}</span>
-                      </span>
-                      {conversation.debate_id && <span className={historyStyles.status}>
-                        <span className={cn(historyStyles.dot, (conversation.debate_status === "running" || conversation.debate_status === "pausing") && historyStyles.activeDot)} aria-hidden="true" />
-                        <span>{conversation.debate_status ? historyCopy.status[conversation.debate_status] : historyCopy.debate}{conversation.debate_round ? ` · Round ${conversation.debate_round}` : ""}</span>
-                      </span>}
-                      {matches.get(conversation.id)?.excerpt ? (
-                        <span className="line-clamp-2 max-w-full whitespace-normal break-words text-left text-xs font-normal text-muted-foreground">
-                          {matches.get(conversation.id)?.role === "user" ? copy.you : copy.assistant}: {matches.get(conversation.id)?.excerpt}
+                <span className="ml-auto tabular-nums">{group.conversations.length}</span>
+              </DisclosureTrigger>
+              <DisclosureContent>
+                {group.conversations.map((conversation) => {
+                  const kind = conversationKind(conversation);
+                  const match = matches.get(conversation.id);
+                  const Icon = kind === "browser" ? Globe : kind === "debate" ? MessagesSquare : MessageCircle;
+                  return (
+                    <div
+                      className={workspaceStyles.conversationRow}
+                      key={conversation.id}
+                      data-kind={kind}
+                    >
+                      <Button
+                        variant="ghost"
+                        title={conversation.title}
+                        className={cn(
+                          workspaceStyles.conversation,
+                          conversation.id === selectedId
+                            ? "conversation conversation--selected"
+                            : "conversation",
+                        )}
+                        aria-current={
+                          conversation.id === selectedId ? "page" : undefined
+                        }
+                        onClick={() => onSelect(conversation.id, match?.turn_message_id ?? match?.message_id)}
+                        type="button"
+                      >
+                        <span className="flex w-full min-w-0 flex-col items-start gap-0.5">
+                          <span className={historyStyles.rowTitle}>
+                            <Icon className={cn(historyStyles.rowIcon, kind === "browser" && "text-primary")} aria-hidden="true" />
+                            <span className={cn(workspaceStyles.conversation_title, "min-w-0 max-w-full")}>{conversation.title}</span>
+                          </span>
+                          {kind === "browser" && <span className={historyStyles.status}>
+                            {historyCopy.browser}
+                            <span aria-hidden="true">·</span>
+                            <time dateTime={conversation.updated_at} className="truncate tabular-nums">
+                              {browserActivity.format(new Date(conversation.updated_at))}
+                            </time>
+                          </span>}
+                          {kind === "debate" && <span className={historyStyles.status}>
+                            <span className={cn(historyStyles.dot, (conversation.debate_status === "running" || conversation.debate_status === "pausing") && historyStyles.activeDot)} aria-hidden="true" />
+                            <span>{conversation.debate_status ? historyCopy.status[conversation.debate_status] : historyCopy.debate}{conversation.debate_round ? ` · Round ${conversation.debate_round}` : ""}</span>
+                          </span>}
+                          {match?.excerpt ? (
+                            <span className="line-clamp-2 w-full whitespace-normal pl-[22px] text-left text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
+                              {match.role === "user" ? copy.you : copy.assistant}: {match.excerpt}
+                            </span>
+                          ) : null}
                         </span>
+                      </Button>
+                      {onRename || onPin || onArchive || onDownload || onMoveToProject || onDelete ? (
+                        <ConversationActions
+                          className={historyStyles.rowActions}
+                          conversation={conversation}
+                          disabled={deleteDisabled}
+                          onArchive={onArchive}
+                          onDelete={onDelete}
+                          onMoveToProject={onMoveToProject}
+                          onDownload={onDownload}
+                          onPin={onPin}
+                          onRename={onRename}
+                          copy={copy}
+                        />
                       ) : null}
-                    </span>
-                  </Button>
-                  {onRename || onPin || onArchive || onDownload || onMoveToProject || onDelete ? (
-                    <ConversationActions
-                      conversation={conversation}
-                      disabled={deleteDisabled}
-                      onArchive={onArchive}
-                      onDelete={onDelete}
-                      onMoveToProject={onMoveToProject}
-                      onDownload={onDownload}
-                      onPin={onPin}
-                      onRename={onRename}
-                      copy={copy}
-                    />
-                  ) : null}
-                </div>
-              ))}
-            </section>
+                    </div>
+                  );
+                })}
+              </DisclosureContent>
+            </Disclosure>
           ))}
         </nav>
       )}
@@ -307,6 +349,7 @@ export function ConversationList({
 }
 
 export function ConversationActions({
+  className,
   conversation,
   disabled,
   onRename,
@@ -317,6 +360,7 @@ export function ConversationActions({
   onDelete,
   copy,
 }: {
+  className?: string;
   conversation: Conversation;
   disabled: boolean;
   onRename?: (conversation: Conversation) => void;
@@ -328,7 +372,7 @@ export function ConversationActions({
   copy: ApplicationCopy;
 }) {
   return (
-    <Menu as="div" className={workspaceStyles.conversationActions}>
+    <Menu as="div" className={cn(workspaceStyles.conversationActions, className)}>
       <MenuButton
         as={Button}
         variant="ghost"

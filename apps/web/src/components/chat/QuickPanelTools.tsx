@@ -1,4 +1,7 @@
-import { Check, Ellipsis, LayoutGrid, FileSearch, Globe, HardDrive, Link, ListFilter, LockKeyhole } from "lucide-react";
+import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
+import { localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
+import { postQuickPanelMessage } from "@/lib/quick-panel";
+import { AudioLines, ScanText, Scissors, Check, Ellipsis, LayoutGrid, FileSearch, Globe, HardDrive, Link, ListFilter, LockKeyhole } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
 import { LocalDocumentsDialog } from "@/components/settings/LocalDocumentsDialog";
@@ -9,19 +12,21 @@ import { englishConversationCopy as copy } from "@/messages";
 type ToolAction = { open: () => void; disabled: boolean };
 
 type Props = {
-  attachments: AttachmentDraft;
+  attachments: Pick<AttachmentDraft, "addRetrievedSources">;
   disabled: boolean;
   webpage?: ToolAction;
   context?: ToolAction;
   webSearch?: { enabled: boolean; disabled: boolean; toggle: () => void; budgetLabel?: string };
   localOnly?: { enabled: boolean; disabled: boolean; toggle: (enabled: boolean) => void };
   onApps?: () => void;
+  onUseText?: (text: string) => void;
   onManage?: () => void;
 };
 
 const itemStyle = "flex min-h-8 cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium outline-none data-highlighted:bg-muted data-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
 
-export function QuickPanelTools({ attachments, disabled, webpage, context, webSearch, localOnly, onManage, onApps }: Props) {
+export function QuickPanelTools({ attachments, disabled, webpage, context, webSearch, localOnly, onManage, onApps, onUseText }: Props) {
+  const [tool, setTool] = useState<LocalFileTool>();
   const [documentSearchOpen, setDocumentSearchOpen] = useState(false);
   const afterClose = useRef<(() => void) | undefined>(undefined);
 
@@ -83,6 +88,16 @@ export function QuickPanelTools({ attachments, disabled, webpage, context, webSe
               <LockKeyhole aria-hidden="true" />Only on this Mac
               <DropdownMenu.ItemIndicator className="ml-auto"><Check aria-hidden="true" /></DropdownMenu.ItemIndicator>
             </DropdownMenu.CheckboxItem>}
+            {onUseText && <>
+              <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Process files on this Mac</DropdownMenu.Label>
+              {(["ocr","background_removal","transcription"] as const).map(id => {
+                const Icon = {ocr: ScanText, background_removal: Scissors, transcription: AudioLines}[id];
+                return <DropdownMenu.Item key={id} className={itemStyle} onSelect={() => { afterClose.current = () => setTool(id); }}>
+                  <Icon aria-hidden="true" />{localFileTools[id].title}
+                </DropdownMenu.Item>;
+              })}
+              <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            </>}
             {onApps && <DropdownMenu.Item className={itemStyle} onSelect={() => { afterClose.current = onApps; }}>
               <LayoutGrid aria-hidden="true" />Mini Apps
             </DropdownMenu.Item>}
@@ -92,6 +107,9 @@ export function QuickPanelTools({ attachments, disabled, webpage, context, webSe
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      {tool && onUseText && <LocalFileToolsDialog tool={tool} onClose={() => setTool(undefined)}
+        onSavePNG={png => postQuickPanelMessage({ action: "save-photo-result", png })}
+        onUseText={value => {onUseText(value); return true;}} />}
       {documentSearchOpen && <LocalDocumentsDialog
         onClose={() => setDocumentSearchOpen(false)}
         onUseSources={attachments.addRetrievedSources}

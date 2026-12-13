@@ -1,8 +1,8 @@
-import type { Conversation, ConversationSearchFilter } from "@cove/api-contract";
+import type { Conversation, ConversationKind, ConversationSearchFilter } from "@cove/api-contract";
 
 export type HistoryFilters = {
   activity: "all" | "today" | "7d" | "30d";
-  kind: "all" | "chat" | "debate";
+  kind: "all" | ConversationKind;
 };
 export const defaultHistoryFilters: HistoryFilters = { activity: "all", kind: "all" };
 export const historyFiltersStorageKey = "cove:history-filters:v1";
@@ -15,7 +15,7 @@ export function parseHistoryFilters(raw: string | null): HistoryFilters {
     const value = data as Record<string, unknown>;
     return {
       activity: typeof value.activity === "string" && ["all", "today", "7d", "30d"].includes(value.activity) ? value.activity as HistoryFilters["activity"] : "all",
-      kind: typeof value.kind === "string" && ["all", "chat", "debate"].includes(value.kind) ? value.kind as HistoryFilters["kind"] : "all",
+      kind: value.kind === "chat" || value.kind === "browser" || value.kind === "debate" ? value.kind : "all",
     };
   } catch { return defaultHistoryFilters; }
 }
@@ -31,10 +31,21 @@ export function historyQueryFilter(filters: HistoryFilters, now = new Date()): C
   return result;
 }
 
+export function conversationKind(conversation: Conversation): ConversationKind {
+  return conversation.debate_id ? "debate" : conversation.kind ?? "chat";
+}
+
+export function historyCounts(conversations: Conversation[]) {
+  const counts = { all: conversations.length, chat: 0, browser: 0, debate: 0 };
+  for (const item of conversations) counts[conversationKind(item)]++;
+  return counts;
+}
+
 export function filterHistory<T extends Conversation>(conversations: T[], filter: ConversationSearchFilter): T[] {
+  if (!filter.updatedAfter && !filter.kind) return conversations;
   const cutoff = filter.updatedAfter ? Date.parse(filter.updatedAfter) : undefined;
   return conversations.filter(conversation =>
-    (filter.kind === undefined || (filter.kind === "debate") === Boolean(conversation.debate_id)) &&
+    (filter.kind === undefined || filter.kind === conversationKind(conversation)) &&
     (cutoff === undefined || Date.parse(conversation.updated_at) >= cutoff),
   );
 }

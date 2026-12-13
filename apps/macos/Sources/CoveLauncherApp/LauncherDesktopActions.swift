@@ -15,6 +15,7 @@ final class LauncherDesktopActions: ObservableObject {
     @Published private(set) var screenCaptureShortcutEnabled = false
     @Published private(set) var checkingForUpdates = false
     @Published private(set) var capturingScreen = false
+    @Published private(set) var modelWorkActive: Bool?
     @Published private(set) var downloads: [LauncherDownload] = []
     @Published private(set) var cancellingDownloads: Set<String> = []
     @Published private(set) var voiceNoteState: VoiceNoteState = .idle
@@ -129,6 +130,7 @@ final class LauncherDesktopActions: ObservableObject {
 
     private func serviceStateChanged() {
         providerSetupRequired = nil
+        modelWorkActive = nil
         downloads = []
         if case let .ready(readiness) = launcher.state {
             if let previous = panelReadiness, previous != readiness, previous.baseURL == readiness.baseURL {
@@ -226,6 +228,7 @@ final class LauncherDesktopActions: ObservableObject {
             defer { self.checkingModelTasks = false }
             let status = try? await self.service.modelTasks()
             guard self.launcher.state == .ready(readiness) else { return }
+            self.modelWorkActive = status?.working
             self.downloads = status?.downloads ?? []
         }
     }

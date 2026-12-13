@@ -33,12 +33,14 @@ type Props = {
     | "generationBatch"
     | "setPrivacyStatusOpen"
     | "handleVerifyAgain"
+    | "setupPreset"
     | "settingsEntry"
     | "setSettingsEntry"
     | "localCapabilityEntry"
     | "settings"
     | "handleSaveSettings"
     | "handleSaveProvider"
+    | "handleFinishProviderSetup"
     | "handleTestProvider"
     | "handleDeleteProvider"
     | "handleDeleteProviderKey"
@@ -158,8 +160,10 @@ export function WorkspaceOverlays({ workspace }: Props) {
             id="provider-settings"
             copy={copy}
             profiles={providerProfiles}
+            initialPreset={workspace.setupPreset}
             initialProviderId={activeSelection.providerId}
             onSave={handleSaveProvider}
+            onFinishSetup={workspace.handleFinishProviderSetup}
             onTest={handleTestProvider}
             onDelete={handleDeleteProvider}
             onDeleteKey={handleDeleteProviderKey}

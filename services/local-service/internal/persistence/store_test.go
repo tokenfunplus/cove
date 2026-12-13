@@ -314,6 +314,9 @@ func TestLocalFollowUpSkipsOnlyUnansweredTurnsInItsRequestScope(t *testing.T) {
 	}
 	prefix := conversation.ID + "/"
 	answered := begin(prefix + "answered")
+	if view, err := store.LoadConversation(ctx, conversation.ID); err != nil || view.Kind != "browser" {
+		t.Fatal("the first extension turn should identify a previously unmarked conversation", err)
+	}
 	if err := store.CompleteGeneration(ctx, CompleteGenerationInput{GenerationID: answered.Targets[0].Generation.ID, Body: "Answer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -381,6 +384,13 @@ func TestSQLiteStoreMakesAnInFlightTargetRetryIdempotent(t *testing.T) {
 	}
 	if duplicate.ID != first.ID || duplicate.State != GenerationPending {
 		t.Fatalf("idempotent retry = %#v, want pending retry %q", duplicate, first.ID)
+	}
+	if err := store.SkipGenerationBatchContext(ctx, batch.ID); !errors.Is(err, ErrContextDispositionChanged) {
+		t.Fatalf("skip during retry = %v, want an active batch conflict", err)
+	}
+	current, err := store.GetGenerationBatch(ctx, batch.ID)
+	if err != nil || current.ContextSkipped || current.ContextFrozen {
+		t.Fatalf("skip during retry changed the disposition: skipped=%t frozen=%t err=%v", current.ContextSkipped, current.ContextFrozen, err)
 	}
 }
 

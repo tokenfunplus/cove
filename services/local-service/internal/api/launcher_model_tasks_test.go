@@ -21,6 +21,8 @@ type launcherModelTaskFixture struct {
 	voiceID string
 }
 
+func (fixture *launcherModelTaskFixture) HasActiveGenerationBatch() bool { return true }
+
 func (fixture *launcherModelTaskFixture) LocalModels() ([]localmodels.Status, error) {
 	return fixture.models, nil
 }
@@ -65,13 +67,14 @@ func TestLauncherModelTasksAndVoiceNotesUseControlToken(t *testing.T) {
 		t.Fatalf("launcher model list: status %d, body %s", list.Code, list.Body)
 	}
 	var status struct {
+		Working   bool               `json:"working"`
 		Downloads []launcherDownload `json:"downloads"`
 		VoiceNote launcherModel      `json:"voice_note_model"`
 	}
 	if err := json.Unmarshal(list.Body.Bytes(), &status); err != nil {
 		t.Fatal(err)
 	}
-	if len(status.Downloads) != 1 || status.Downloads[0].Downloaded != 40 || status.Downloads[0].ID != "downloading-fixture" || status.VoiceNote.ID != localmodels.WhisperSmallID {
+	if !status.Working || len(status.Downloads) != 1 || status.Downloads[0].Downloaded != 40 || status.Downloads[0].ID != "downloading-fixture" || status.VoiceNote.ID != localmodels.WhisperSmallID {
 		t.Fatalf("unexpected model tasks: %+v", status)
 	}
 	if response := post(cancel, "fixture-control", "", ""); response.Code != http.StatusNoContent || fixture.stopped != "downloading-fixture" {

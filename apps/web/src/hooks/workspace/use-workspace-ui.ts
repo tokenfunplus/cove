@@ -54,6 +54,13 @@ export function useWorkspaceUi() {
 
   const [settingsEntry, setSettingsEntry] = useState<"general" | "provider" | "web-search" | "local-models" | "chat-data" | "network">();
   const [localCapabilityEntry, setLocalCapabilityEntry] = useState<{tab:"installed"|"discover"|"speech";purpose?:"speak"|"vision"|"image_generation";modelId?:string}>();
+  const [setupPreset, setSetupPreset] = useState<string>();
+  useEffect(() => {
+    if (!settingsEntry) {
+      setSetupPreset(undefined);
+      setLocalCapabilityEntry(undefined);
+    }
+  }, [settingsEntry]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -121,7 +128,7 @@ export function useWorkspaceUi() {
     setWorkspaceVerification,
     privateConnectionProgress,
     setPrivateConnectionProgress,
-    localOnly, setLocalOnly,
+    localOnly, setLocalOnly, setupPreset, setSetupPreset,
     privacyStatusOpen,
     setPrivacyStatusOpen,
     isClearingChatData,

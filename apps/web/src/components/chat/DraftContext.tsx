@@ -21,6 +21,8 @@ export function DraftContext({
   disabled,
   compact = false,
   destinations = [],
+  hasLocal,
+  searchNotice,
   renderTrigger,
 }: {
   interactive?: boolean;
@@ -30,6 +32,8 @@ export function DraftContext({
   disabled: boolean;
   compact?: boolean;
   destinations?: string[];
+  hasLocal?: boolean;
+  searchNotice?: string;
   renderTrigger?: (open: () => void, disabled: boolean) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -98,12 +102,12 @@ export function DraftContext({
             type="button"
             variant="ghost"
             size={compact ? "icon-sm" : "sm"}
-            className={compact ? "rounded-lg text-muted-foreground" : undefined}
+            className={compact ? "rounded-lg text-muted-foreground" : "text-xs max-sm:size-8 max-sm:p-0"}
             disabled={triggerDisabled}
             onClick={review}
           >
-            {compact && <ListFilter aria-hidden="true" size={16} />}
-            <span className={compact ? "sr-only" : undefined}>
+            <ListFilter aria-hidden="true" size={16} />
+            <span className={compact ? "sr-only" : "max-sm:sr-only"}>
               {copy.reviewContext}
             </span>
           </Button>
@@ -117,7 +121,7 @@ export function DraftContext({
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
         >
           <DialogOverlay />
-          <DialogContent className="flex max-h-[85dvh] w-full max-w-3xl flex-col gap-3 rounded-2xl p-4 sm:p-6">
+          <DialogContent className="flex max-h-[85dvh] w-full max-w-3xl flex-col gap-3 overflow-y-auto rounded-2xl p-4 [overflow-wrap:anywhere] sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-semibold">{copy.reviewContext}</h2>
               <Button variant="outline" onClick={() => setOpen(false)}>
@@ -127,9 +131,8 @@ export function DraftContext({
             <p className="text-sm text-muted-foreground">
               {copy.draftContextNotice}
             </p>
-            {destinations.some((destination) =>
-              destination.includes("On this Mac"),
-            ) && (
+            {searchNotice && <p className="text-xs text-muted-foreground">{searchNotice}</p>}
+            {hasLocal && (
               <p className="text-sm text-muted-foreground">
                 Local chat supports 4,096 tokens, including up to 1,024 output
                 tokens. Character counts are not token counts; long history or
@@ -137,9 +140,16 @@ export function DraftContext({
               </p>
             )}
             {destinations.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                Selected destinations: {destinations.join("; ")}
-              </p>
+              <div className="rounded-lg bg-muted p-3 text-xs">
+                <p className="font-medium">Selected destinations</p>
+                <ul className="mt-1 space-y-1">
+                  {destinations.map((detail, index) => <li key={index}>{detail}</li>)}
+                </ul>
+                <p className="mt-2 text-muted-foreground">
+                  Each model receives your question, selected history and any included project context.
+                  {attachments.attachments.length > 0 && " Attached text and images are shared with these models. Original documents stay on this Mac."}
+                </p>
+              </div>
             )}
             {projectPreview && (
               <ProjectContextUsage

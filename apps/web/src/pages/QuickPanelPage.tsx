@@ -198,6 +198,9 @@ export function QuickPanelPage() {
           )}
         </header>
       )}
+      {canContinue && hasDraft && <p className="shrink-0 px-4 py-1 text-xs text-muted-foreground" role="status">
+        Continue in Cove opens the saved chat. Unsent text and attachments stay in this panel.
+      </p>}
       {workspace.feedback && (
         <div className="relative shrink-0 [&_.workspace__feedback]:relative [&_.workspace__feedback]:inset-auto [&_.workspace__feedback]:mx-3 [&_.workspace__feedback]:my-1">
           <WorkspaceToast
@@ -302,6 +305,8 @@ export function QuickPanelPage() {
         </section>
       )}
       <ConversationPanel
+        contextChangePending={workspace.contextChangePending}
+        retryContextRefresh={workspace.retryContextRefresh}
         interactive={{
           enabled: workspace.interactiveEnabled,
           onContinue: (interaction, question, callbacks) =>
@@ -338,6 +343,7 @@ export function QuickPanelPage() {
         imageTargetWarning={workspace.imageTargetWarning}
         execution={{
           localOnly: workspace.localOnly,
+          localChoice: workspace.localChoice,
           setLocalOnly: workspace.setLocalOnly,
           openLocalModels: () => workspace.setSettingsEntry("local-models"),
         }}
@@ -361,6 +367,8 @@ export function QuickPanelPage() {
         onCancelTarget={(batchId, generationId) =>
           void workspace.handleCancelTarget(batchId, generationId)
         }
+        onRetryCatalogs={workspace.retryCatalogs}
+        refreshing={workspace.refreshing}
         onChooseModel={() => setModelsOpen(true)}
         onOpenSettings={openProviderSettings}
         onSelectAnswer={(batchId, generationId) =>
@@ -425,9 +433,7 @@ export function QuickPanelPage() {
             onModelChange={(modelId) =>
               void workspace.handleModelChange(modelId)
             }
-            onTargetModelChange={(index, modelId) =>
-              void workspace.handleTargetModelChange(index, modelId)
-            }
+            onTargetModelChange={workspace.handleTargetModelChange}
             onAddModel={(profile, modelId) =>
               void workspace.handleAddModel(profile, modelId)
             }

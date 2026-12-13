@@ -91,7 +91,7 @@ export function useChatWorkspace({
     if (!narrowLayout) setMobileSidebarOpen(false);
   }, [narrowLayout]);
 
-  const { catalogs, activeSelection, catalog, selectionStatus } =
+  const { catalogs, activeSelection, catalog, selectionStatus, retryCatalogs, refreshing } =
     useProviderCatalogs(
       providerProfiles,
       activeModelSet,
@@ -231,6 +231,8 @@ export function useChatWorkspace({
   const generationCommands = useGenerationCommands({
     interactiveEnabled,
     webSearchEnabled: webSearch.enabled && !workspaceUi.localOnly,
+    expectedWebSearch: webSearch.expectation,
+    invalidateWebSearch: webSearch.invalidate,
     attachmentDraft,
     ...workspaceState,
     ...workspaceUi,
@@ -251,6 +253,14 @@ export function useChatWorkspace({
     catalogs,
     copy,
   });
+
+  const localCatalog = catalogs["cove-local"];
+  const localCandidates = localCatalog?.models.filter(id => !attachmentDraft.hasImage || localCatalog.metadata?.[id]?.capabilities?.includes("image_input"));
+  const singleLocalModel = localCandidates?.length === 1 ? localCandidates[0] : undefined;
+  const localChoice = singleLocalModel ? {
+    name: localCatalog?.metadata?.[singleLocalModel]?.name ?? singleLocalModel,
+    select: () => void modelSelection.handleApplyModelSet([{providerId: "cove-local", modelId: singleLocalModel}]),
+  } : undefined;
 
   const conversationLifecycle = useConversationLifecycle({
     ...workspaceState,
@@ -283,7 +293,6 @@ export function useChatWorkspace({
     ...workspaceState,
     ...workspaceUi,
     ...modelSelection,
-    copy,
   });
 
   async function handleQuickPanelSend() {
@@ -522,6 +531,7 @@ export function useChatWorkspace({
     catalogs,
     catalog,
     selectionStatus,
+    localChoice, retryCatalogs, refreshing,
   };
 }
 

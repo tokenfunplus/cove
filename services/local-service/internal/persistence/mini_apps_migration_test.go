@@ -49,7 +49,8 @@ func TestMiniAppsMigrationUpgradesSchema29WithoutChangingConversationOrCard(t *t
 
 // Historical database fixtures must omit every Mini App addition, including the
 // Generation field, rather than relying on duplicate-column migration guards.
-const removeMiniAppsSchema = `DROP TABLE mini_app_activity;
+const removeMiniAppsSchema = `ALTER TABLE conversations DROP COLUMN kind;
+DROP TABLE mini_app_activity;
 DROP TABLE mini_app_tasks; DROP TABLE mini_app_invocations; DROP TABLE mini_app_blobs;
 DROP TABLE mini_app_records; DROP TABLE mini_app_instances; DROP TABLE mini_app_releases;
 ALTER TABLE generations DROP COLUMN mini_app_scope; `
