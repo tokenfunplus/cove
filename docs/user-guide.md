@@ -8,7 +8,9 @@ See the [Beta 24 release notes](releases/0.1.0-beta.24.md) for what changed in t
 
 ## Install and upgrade
 
-**Beta 24** upgrades the local database to schema 34. To keep the option of returning to beta 23, quit Cove and back up `~/Library/Application Support/cove/` before opening Beta 24. Restore that backup before reopening beta 23.
+**Beta 24** upgrades the local database to schema 34. To keep the option of returning to beta 23, quit Cove and back up your data directory before opening Beta 24. Use `~/Library/Application Support/cove/` unless you set `COVE_DATA_DIR`, in which case back up that directory instead.
+
+To roll back, quit Cove and move the current data directory to a separate location to preserve your Beta 24 conversations and settings. Restore the pre-upgrade backup at the original path before reopening beta 23.
 
 Download [0.1.0-beta.24](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.24), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
 

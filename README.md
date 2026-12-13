@@ -22,7 +22,7 @@ Requires an Apple Silicon Mac running macOS 13 or later.
 > 🎁 **NEAR AI starter key** · [Sign in to Cove Web](https://www.hicove.io/account) to claim an API key with a $1 spending limit. One key per verified account, while supplies last.
 
 1. Download [Cove 0.1.0-beta.24 for Mac](https://github.com/tokenfunplus/cove/releases/download/v0.1.0-beta.24/Cove-0.1.0-beta.24-arm64.dmg).
-2. Quit Cove before upgrading. Beta 24 upgrades the local database to schema 34. Before opening it, back up `~/Library/Application Support/cove/` to keep the option of rolling back. Open the DMG and drag **Cove.app** to **Applications**.
+2. Quit Cove before upgrading. Beta 24 upgrades the local database to schema 34. Before opening it, back up your data directory (`~/Library/Application Support/cove/` by default, or the path in `COVE_DATA_DIR`). See the [rollback steps](docs/releases/0.1.0-beta.24.md#before-upgrading) before restoring a backup. Open the DMG and drag **Cove.app** to **Applications**.
 3. Launch Cove. For offline chat, open **Settings → On this Mac** and install a chat model. For a cloud account or a running local server, open **Settings → Provider settings**, choose a preset, enter a key if needed, test the connection, select a model and save.
 4. Confirm the Provider/model target in the workspace, then send your first message. Use **Model comparison** to select up to four targets.
 
