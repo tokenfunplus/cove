@@ -9,11 +9,12 @@ export function SkinPicker() {
       <legend className="mb-3 text-xs font-semibold">Workspace skin</legend>
       <RadioGroup aria-label="Workspace skin" name="workspace-skin" value={current} onValueChange={value=>selectSkin(value as typeof current)} className="grid-cols-2 sm:grid-cols-4">
         {skins.map((skin) => (
-          <RadioCard key={skin.id} value={skin.id} aria-label={skin.name} aria-describedby={`skin-${skin.id}-detail`}>
+          <RadioCard key={skin.id} value={skin.id} aria-label={skin.name} aria-describedby={`skin-${skin.id}-detail`}
+            className="flex min-w-0 flex-col data-[state=checked]:bg-card">
               <span
                 data-skin={skin.id}
                 aria-hidden="true"
-                className="mb-2 flex h-12 overflow-hidden rounded-md border border-border bg-card"
+                className="mb-2 flex h-12 w-full overflow-hidden rounded-md border border-border bg-card"
               >
                 <span className="w-1/4 border-r border-border bg-sidebar p-1.5">
                   <span className="block h-1 w-full rounded-full bg-primary" />
@@ -23,7 +24,7 @@ export function SkinPicker() {
                   <span className="h-3 w-full rounded-sm border border-border bg-accent" />
                 </span>
               </span>
-              <span className="flex items-center justify-between gap-1 text-xs font-semibold">
+              <span className="flex w-full items-center justify-between gap-1 text-xs font-semibold">
                 {skin.name}
                 {skin.id === current && <Check aria-hidden="true" size={13} />}
               </span>

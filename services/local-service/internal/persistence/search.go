@@ -61,6 +61,21 @@ DROP TRIGGER messages_search_update;
 DROP VIEW message_search_content;
 ` + messageSearchViewAndTriggers + `PRAGMA user_version = 33;`
 
+// Earlier extension turns use a conversation-scoped request UUID and run
+// locally. Titles are editable and an ordinary chat may have the same name.
+// History classification never grants access to an extension.
+const conversationKindMigration = `
+ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'
+  CHECK(kind IN ('chat','browser','debate'));
+UPDATE conversations SET kind='browser' WHERE id IN (
+  SELECT conversation_id FROM generation_batches
+  WHERE local_only=1 AND client_request_id GLOB conversation_id || '/????????-????-????-????-????????????'
+    AND substr(client_request_id, -36) NOT GLOB '*[^0-9a-f-]*'
+    AND length(replace(substr(client_request_id, -36), '-', ''))=32
+);
+UPDATE conversations SET kind='debate' WHERE id IN (SELECT id FROM debate_sessions);
+PRAGMA user_version = 34;`
+
 func init() {
 	// Normalize both index input and literal verification with the same Unicode rules.
 	// Blob arguments preserve embedded NULs across the SQLite scalar-function bridge.
@@ -98,7 +113,7 @@ func (store *SQLiteStore) SearchFilteredConversations(ctx context.Context, query
 		var item ConversationSearchResult
 		var createdAt, updatedAt int64
 		var messageID, role, body, turnMessageID sql.NullString
-		if err := rows.Scan(&item.ID, &item.Title, &item.Pinned, &item.Archived, &createdAt, &updatedAt, &item.DebateID, &item.DebateStatus, &item.DebateRound, &item.ProjectID, &item.MembershipRevision, &item.ProjectRevision, &messageID, &role, &body, &turnMessageID); err != nil {
+		if err := rows.Scan(&item.ID, &item.Title, &item.Kind, &item.Pinned, &item.Archived, &createdAt, &updatedAt, &item.DebateID, &item.DebateStatus, &item.DebateRound, &item.ProjectID, &item.MembershipRevision, &item.ProjectRevision, &messageID, &role, &body, &turnMessageID); err != nil {
 			return nil, fmt.Errorf("read conversation search result: %w", err)
 		}
 		item.CreatedAt, item.UpdatedAt = time.Unix(0, createdAt).UTC(), time.Unix(0, updatedAt).UTC()
@@ -139,7 +154,7 @@ WITH matching_messages AS MATERIALIZED (
   WHERE conversation_id IN (SELECT c.id FROM conversations c WHERE (c.archived_at IS NOT NULL) = ?` + filterSQL + `)
     AND role IN ('user', 'assistant') AND ` + predicate + `
 )
-SELECT c.id, c.title, c.pinned_at IS NOT NULL, c.archived_at IS NOT NULL, c.created_at, c.updated_at,
+SELECT c.id, c.title, c.kind, c.pinned_at IS NOT NULL, c.archived_at IS NOT NULL, c.created_at, c.updated_at,
        COALESCE(d.id,''), COALESCE(d.status,''), COALESCE(json_extract(d.record,'$.round'),0), COALESCE(c.project_id,''), c.membership_revision, COALESCE((SELECT revision FROM projects WHERE id=c.project_id),0),
        m.id, m.role, m.body,
        COALESCE((SELECT user_message_id FROM generations WHERE assistant_message_id = m.id LIMIT 1), CASE WHEN m.role = 'user' THEN m.id END)
@@ -162,11 +177,9 @@ func conversationSearchFilterSQL(filter ConversationSearchFilter) (string, []any
 		condition += " AND COALESCE(c.project_id,'')=?"
 		args = append(args, *filter.ProjectID)
 	}
-	if filter.Kind == "chat" {
-		condition += " AND NOT EXISTS (SELECT 1 FROM debate_sessions WHERE id=c.id)"
-	}
-	if filter.Kind == "debate" {
-		condition += " AND EXISTS (SELECT 1 FROM debate_sessions WHERE id=c.id)"
+	if filter.Kind != "" && filter.Kind != "all" {
+		condition += " AND c.kind=?"
+		args = append(args, filter.Kind)
 	}
 	if filter.UpdatedAfter != nil {
 		condition += " AND c.updated_at >= ?"

@@ -39,30 +39,32 @@ export const settingsStyles = {
     animate-[cove-rise_230ms_var(--ease-out)_both]
   `),
   settingsDialog_header: cn(String.raw`
-    settings-dialog__header flex items-center gap-3 py-4 px-6.5 border-b border-border shrink-0
-    [&_.eyebrow]:mb-1 [&_h2]:text-xl max-[767px]:p-4.5
+    settings-dialog__header relative z-20 flex items-center gap-3 py-3.5 px-5 border-b border-border shrink-0
+    [&_h2]:text-xl max-md:gap-2 max-md:p-3 max-md:[&_h2]:text-base
   `),
   settingsDialog_mark: cn(String.raw`
-    settings-dialog__mark w-9.5 h-9.5 p-2 rounded-[calc(var(--radius)*0.875)] bg-accent text-primary
+    settings-dialog__mark size-9 shrink-0 p-2 rounded-xl bg-accent text-primary max-sm:hidden
   `),
   settingsDialog_close: cn(String.raw`
-    settings-dialog__close ml-auto w-8.5 h-8.5 p-0 bg-muted border-0 rounded-[calc(var(--radius)*0.75)]
+    settings-dialog__close size-9 p-0 border-0 rounded-lg text-muted-foreground
   `),
   settingsDialog_content: cn(String.raw`
-    settings-dialog__content grid grid-cols-[200px_minmax(0,_1fr)] min-h-0 flex-1 max-[767px]:flex
-    max-[767px]:flex-col
+    settings-dialog__content grid grid-cols-[224px_minmax(0,_1fr)] min-h-0 flex-1 max-md:flex max-md:flex-col
   `),
   settingsDialog_navigation: cn(String.raw`
-    settings-dialog__navigation flex shrink-0 flex-col gap-1 border-r border-border bg-sidebar p-3
-    [&_button]:h-10 [&_button]:justify-start [&_button]:gap-2.5 [&_button]:rounded-lg [&_button]:px-3
-    [&_button]:font-medium [&_button]:text-[13px] [&_button]:text-muted-foreground
+    settings-dialog__navigation flex min-h-0 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-sidebar p-3
+    [&_button]:h-auto [&_button]:shrink-0 [&_button]:justify-start [&_button]:gap-2.5 [&_button]:rounded-xl [&_button]:px-3 [&_button]:py-3
+    [&_button]:font-semibold [&_button]:text-[13px] [&_button_svg]:text-muted-foreground
+    [&_button[aria-selected="true"]_svg]:text-primary
     [&_button[aria-selected="true"]]:bg-accent [&_button[aria-selected="true"]]:text-primary
-    max-[767px]:flex-row max-[767px]:overflow-x-auto max-[767px]:border-r-0 max-[767px]:border-b max-[767px]:p-2
-    max-[767px]:[&_button]:shrink-0 max-[767px]:[&_button]:justify-center max-[767px]:[&_button]:gap-1.5
-    max-[767px]:[&_button]:px-1 max-[767px]:[&_button]:text-xs
+    max-md:grid max-md:grid-cols-3 max-md:gap-0.5 max-md:border-r-0 max-md:border-b max-md:p-1.5
+    max-md:[&_button]:justify-center max-md:[&_button]:gap-1 max-md:[&_button]:rounded-lg
+    max-md:[&_button]:px-0 max-md:[&_button]:py-2.5 max-md:[&_button]:text-xs
+    max-md:[&_button_svg]:size-3.5 max-[374px]:[&_button_svg]:hidden
   `),
   settingsDialog_sections: cn(String.raw`
-    settings-dialog__sections min-h-0 flex-1 overflow-y-auto min-w-0 p-6.5 [&_>_.settings-dialog\_\_section]:hidden
+    settings-dialog__sections min-h-0 flex-1 overflow-y-auto overscroll-contain min-w-0 p-6 [&_>_.settings-dialog\_\_section]:hidden
+    [&_[data-setting]:focus-visible]:outline-2 [&_[data-setting]:focus-visible]:outline-offset-2 [&_[data-setting]:focus-visible]:outline-ring
     [&[data-active-settings-section="general"]_>_[data-settings-section="general"]]:block
     [&[data-active-settings-section="provider"]_>_[data-settings-section="provider"]]:block
     [&[data-active-settings-section="local-models"]_>_[data-settings-section="local-models"]]:block
@@ -70,10 +72,10 @@ export const settingsStyles = {
     [&[data-active-settings-section="web-search"]]:scroll-pb-36
     [&[data-active-settings-section="web-search"]_>_[data-settings-section="web-search"]]:block
     [&[data-active-settings-section="chat-data"]_>_[data-settings-section="chat-data"]]:block
-    max-[767px]:py-5 max-[767px]:px-4.5
+    max-md:p-4
   `),
   workspaceSettings_heading: cn(String.raw`
-    workspace-settings__heading flex justify-between items-center gap-3 mb-[9px] [&_h2]:text-xl
+    workspace-settings__heading flex justify-between items-center gap-2 mb-3 [&_h2]:text-xl
   `),
   providerSettings_heading: cn(String.raw`
     provider-settings__heading flex justify-between items-center gap-3 mb-[9px] [&_h2]:text-xl
@@ -99,14 +101,14 @@ export const settingsStyles = {
     max-[767px]:col-start-1 max-[767px]:[grid-row:auto]
   `),
   seg: cn(String.raw`
-    seg flex rounded-[calc(var(--radius)*0.75)] bg-muted p-1 [&_button]:bg-transparent
-    [&_button]:border-0 [&_button]:rounded-[calc(var(--radius)*0.5625)] [&_button]:text-[11px]
-    [&_button]:py-[7px] [&_button]:px-[11px] [&_.is-on]:text-primary [&_.is-on]:bg-popover
+    seg flex max-w-full flex-wrap rounded-xl bg-muted p-1 [&_button]:bg-transparent
+    [&_button]:border-0 [&_button]:rounded-lg [&_button]:text-xs [&_button]:h-8 [&_button]:gap-1.5
+    [&_button]:px-2.5 max-[375px]:[&_button]:px-1.5 [&_.is-on]:text-primary [&_.is-on]:bg-popover
     [&_.is-on]:[box-shadow:0_2px_5px_color-mix(in_srgb,var(--foreground)_7%,transparent)]
   `),
   workspaceSettings_prompt: cn(String.raw`
-    workspace-settings__prompt grid gap-[9px] text-xs font-[550] pt-5.5 [&_small]:font-normal
-    [&_textarea]:font-normal [&_textarea]:text-xs
+    workspace-settings__prompt grid gap-2 text-[13px] font-semibold pt-4 [&_small]:font-normal
+    [&_small]:text-xs [&_small]:text-muted-foreground [&_textarea]:font-normal [&_textarea]:text-[13px]
   `),
   workspaceSettings_parameters: cn(String.raw`
     workspace-settings__parameters [margin:20px_0_0] p-4 border border-border
@@ -118,7 +120,7 @@ export const settingsStyles = {
     [&_input]:rounded-[calc(var(--radius)*0.6875)]
   `),
   workspaceSettings_actions: cn(String.raw`
-    workspace-settings__actions flex justify-end mt-5 [&_button]:bg-primary
+    workspace-settings__actions flex flex-wrap items-center gap-3 justify-between mt-4 [&_button]:bg-primary
     [&_button]:text-primary-foreground [&_button]:[border-color:transparent]
     [&_button:hover:not(:disabled)]:bg-primary-hover
   `),

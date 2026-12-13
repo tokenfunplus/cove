@@ -27,39 +27,37 @@ export function useConversations(
   enabled = true,
 ) {
   const cache = useQueryClient();
-  const previousDebateMetadata = useRef<string | undefined>(undefined);
+  const previousActivity = useRef<string | undefined>(undefined);
   const query = useQuery({
     ...conversationListOptions(archived, projectId),
     enabled,
     refetchOnWindowFocus: true,
-    refetchInterval: (query) =>
-      query.state.data?.some(
-        (item) =>
-          item.debate_status === "running" || item.debate_status === "pausing",
-      )
-        ? 3000
-        : query.state.data?.some((item) => item.debate_id)
-          ? 15000
-          : false,
+    refetchInterval: ({ state: { data } }) => {
+      if (!data) return false;
+      if (data.some(item => item.debate_status === "running" || item.debate_status === "pausing")) return 3000;
+      // The extension can create the first Browser thread while History is open.
+      if (!archived && projectId === undefined) return 15000;
+      return data.some(item => item.debate_id || item.kind === "browser") ? 15000 : false;
+    },
   });
-  const debateMetadata = query.data
-    ?.filter((item) => item.debate_id)
+  const activity = query.data
+    ?.filter((item) => item.debate_id || item.kind === "browser")
     .map(
       (item) =>
-        `${item.id}:${item.debate_status}:${item.debate_round}:${item.updated_at}`,
+        `${item.id}:${item.kind}:${item.debate_status}:${item.debate_round}:${item.updated_at}`,
     )
     .join("|");
   useEffect(() => {
-    if (debateMetadata === undefined) return;
+    if (activity === undefined) return;
     if (
-      previousDebateMetadata.current !== undefined &&
-      previousDebateMetadata.current !== debateMetadata
+      previousActivity.current !== undefined &&
+      previousActivity.current !== activity
     ) {
       // A state or activity change can alter both badges and filtered membership.
       void cache.invalidateQueries({ queryKey: conversationKeys.searches });
     }
-    previousDebateMetadata.current = debateMetadata;
-  }, [cache, debateMetadata]);
+    previousActivity.current = activity;
+  }, [cache, activity]);
   return query;
 }
 

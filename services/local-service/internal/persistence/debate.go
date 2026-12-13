@@ -241,7 +241,7 @@ func (store *SQLiteStore) CreateDebate(ctx context.Context, session DebateSessio
 		return DebateSession{}, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)`, id, conversationTitleFromMessage(session.Topic), session.CreatedAt.UnixNano(), session.UpdatedAt.UnixNano()); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO conversations(id,title,kind,created_at,updated_at) VALUES(?,?,'debate',?,?)`, id, conversationTitleFromMessage(session.Topic), session.CreatedAt.UnixNano(), session.UpdatedAt.UnixNano()); err != nil {
 		return DebateSession{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO debate_sessions(id,client_request_id,status,record) VALUES(?,?,?,?)`, id, session.ClientRequestID, session.Status, string(data)); err != nil {

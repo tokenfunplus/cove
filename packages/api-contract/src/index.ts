@@ -36,7 +36,11 @@ export interface ActiveModelTarget {
   model_id: string;
 }
 
+export type ConversationKind = "chat" | "browser" | "debate";
+
 export interface Conversation {
+  /** Assigned by Cove at creation. Older responses identify only Debates. */
+  kind?: ConversationKind;
   project_id?: string;
   membership_revision?: number;
   project_revision?: number;
@@ -204,7 +208,7 @@ export interface ConversationSearchResult extends Conversation {
 
 export interface ConversationSearchFilter {
   projectId?: string;
-  kind?: "chat" | "debate";
+  kind?: ConversationKind;
   updatedAfter?: string;
 }
 

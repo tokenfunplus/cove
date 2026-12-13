@@ -8,6 +8,7 @@ export type LibraryLayout = {
   membership: Record<string, string>;
   order: string[];
   automatic: boolean;
+  display?: "grid" | "list";
 };
 export type LibraryView = "all" | "pinned" | "recent" | { group: string };
 
@@ -25,6 +26,7 @@ export function readLayout(): LibraryLayout {
       )),
       order: Array.isArray(saved.order) ? [...new Set<string>(saved.order.filter(isConversationId))] : [],
       automatic: saved.automatic !== false,
+      display: saved.display === "list" ? "list" : "grid",
     };
   } catch {
     return defaults;

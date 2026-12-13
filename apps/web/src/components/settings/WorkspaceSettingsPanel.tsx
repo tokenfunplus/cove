@@ -25,6 +25,7 @@ import {
   type WorkspaceSettings,
 } from "@cove/api-contract";
 import { useEffect, useState } from "react";
+import { ArrowDown, Globe, Monitor, Moon, Sun } from "lucide-react";
 
 export function WorkspaceSettingsPanel({
   settings,
@@ -47,6 +48,11 @@ export function WorkspaceSettingsPanel({
     modelParameterFormValue(settings.max_tokens),
   );
   const [feedback, setFeedback] = useState<ProviderFeedback>();
+
+  const changed = systemPrompt !== settings.system_prompt ||
+    temperature !== modelParameterFormValue(settings.temperature) ||
+    topP !== modelParameterFormValue(settings.top_p) ||
+    maxTokens !== modelParameterFormValue(settings.max_tokens);
 
   useEffect(() => {
     setSystemPrompt(settings.system_prompt);
@@ -112,74 +118,65 @@ export function WorkspaceSettingsPanel({
       aria-label={copy.settings}
     >
       <div className={settingsStyles.workspaceSettings_heading}>
-        <div>
-          <h2>{copy.general}</h2>
-        </div>
+        <h2>{copy.general}</h2>
+        <Button variant="ghost" size="sm" type="button" className="text-xs text-primary" onClick={() => {
+          const extension = document.getElementById("chrome-extension-heading");
+          extension?.focus({ preventScroll: true });
+          extension?.scrollIntoView?.({ block: "start" });
+        }}>
+          Chrome extension <ArrowDown aria-hidden="true" />
+        </Button>
       </div>
-      <p className={settingsStyles.settingsSection_lede}>
-        {copy.settingsGeneralLede}
-      </p>
-      <form className="workspace-settings__form" onSubmit={save}>
-        <div className={settingsStyles.workspaceSettings_row}>
-          <label className={settingsStyles.workspaceSettings_rowKey} htmlFor="chat-app-suggestions">{copy.appSuggestions}</label>
-          <p className={settingsStyles.workspaceSettings_rowDetail}>{copy.appSuggestionsDetail}</p>
-          <div className={settingsStyles.workspaceSettings_rowControl}>
-            <Checkbox id="chat-app-suggestions" checked={suggestApps} onCheckedChange={checked => setAppSuggestionsPreference(checked === true)} />
-          </div>
-        </div>
-        <div className={settingsStyles.workspaceSettings_row}>
-          <div className={settingsStyles.workspaceSettings_rowKey}>
-            <span>{copy.language}</span>
-            <small>Interface</small>
-          </div>
-          <p className={settingsStyles.workspaceSettings_rowDetail}>
-            {copy.settingsLanguageDetail}
-          </p>
-          <div className={settingsStyles.workspaceSettings_rowControl}>
-            <span aria-label={copy.language}>{copy.english}</span>
-          </div>
-        </div>
-        <div className={settingsStyles.workspaceSettings_row}>
-          <div className={settingsStyles.workspaceSettings_rowKey}>
-            <span>{copy.theme}</span>
-            <small>{copy.appearance}</small>
-          </div>
-          <p className={settingsStyles.workspaceSettings_rowDetail}>
-            {copy.settingsThemeDetail}
-          </p>
-          <div className={settingsStyles.workspaceSettings_rowControl}>
-            <div
-              className={settingsStyles.seg}
-              role="group"
-              aria-label={copy.theme}
-            >
-              {(
-                [
-                  ["light", copy.light],
-                  ["dark", copy.dark],
-                  ["system", copy.followSystem],
-                ] as const
-              ).map(([value, label]) => (
-                <Button
-                  variant="outline"
-                  aria-pressed={theme === value}
+      <form className="workspace-settings__form" onSubmit={save} onChange={() => setFeedback(undefined)}>
+        <section className="rounded-2xl border border-border bg-background/50 px-4 sm:px-5" aria-label={copy.appearance}>
+          <div data-setting="theme" tabIndex={-1} role="group" aria-label={copy.theme}
+            className="flex flex-wrap items-center justify-between gap-3 border-b py-4">
+            <span className="text-[13px] font-semibold">{copy.theme}</span>
+            <div className={settingsStyles.seg}>
+              {([
+                ["light", copy.light, Sun],
+                ["dark", copy.dark, Moon],
+                ["system", copy.followSystem, Monitor],
+              ] as const).map(([value, label, Icon]) => (
+                <Button variant="outline" aria-pressed={theme === value}
                   className={theme === value ? "is-on" : ""}
-                  key={value}
-                  onClick={() => void persistAppearance({ theme: value })}
-                  type="button"
-                >
-                  {label}
+                  key={value} onClick={() => void persistAppearance({ theme: value })} type="button">
+                  <Icon className="size-3.5 max-[420px]:hidden" aria-hidden="true" />{label}
                 </Button>
               ))}
             </div>
           </div>
+          <div className="pt-4" data-setting="skin" tabIndex={-1} role="group" aria-label="Workspace skin">
+            <SkinPicker />
+          </div>
+          <div className="flex items-center justify-between gap-3 py-3.5" data-setting="language" tabIndex={-1} role="group" aria-label="Interface language">
+            <span className="text-[13px] font-semibold">{copy.language}</span>
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-label={copy.language} title={copy.settingsLanguageDetail}>
+              <Globe aria-hidden="true" size={14} />{copy.english}
+            </span>
+          </div>
+        </section>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-semibold">Chat defaults</h3>
+          {changed && <span className="text-xs font-medium text-primary">Unsaved changes</span>}
         </div>
-        <div className="pt-4">
-          <SkinPicker />
+        <div className="flex items-center justify-between gap-4 border-b py-3">
+          <div>
+            <label className="cursor-pointer text-[13px] font-semibold" htmlFor="chat-app-suggestions">{copy.appSuggestions}</label>
+            <p id="app-suggestions-detail" className={settingsStyles.workspaceSettings_rowDetail}>{copy.appSuggestionsDetail}</p>
+          </div>
+          <Checkbox id="chat-app-suggestions" data-setting="suggestions" aria-describedby="app-suggestions-detail"
+            className="size-5" checked={suggestApps} onCheckedChange={checked => setAppSuggestionsPreference(checked === true)} />
         </div>
         <label className={settingsStyles.workspaceSettings_prompt}>
-          {copy.systemPrompt}
+          <span className="flex items-center justify-between gap-2">
+            {copy.systemPrompt}
+            <span className="text-xs font-normal tabular-nums text-muted-foreground" aria-hidden="true">
+              {Array.from(systemPrompt).length.toLocaleString("en-US")} / 8,192
+            </span>
+          </span>
           <Textarea
+            data-setting="prompt"
             value={systemPrompt}
             rows={4}
             aria-describedby="system-prompt-hint"
@@ -191,7 +188,7 @@ export function WorkspaceSettingsPanel({
           />
           <small id="system-prompt-hint">{copy.systemPromptHint}</small>
         </label>
-        <fieldset className={settingsStyles.workspaceSettings_parameters}>
+        <fieldset className={settingsStyles.workspaceSettings_parameters} data-setting="parameters" tabIndex={-1}>
           <legend>{copy.modelParameters}</legend>
           <small id="model-parameters-hint">{copy.modelParametersHint}</small>
           <div className={settingsStyles.workspaceSettings_parameterFields}>
@@ -199,6 +196,7 @@ export function WorkspaceSettingsPanel({
               {copy.temperature}
               <Input
                 aria-describedby="model-parameters-hint"
+                placeholder="Default"
                 inputMode="decimal"
                 max="2"
                 min="0"
@@ -212,6 +210,7 @@ export function WorkspaceSettingsPanel({
               {copy.topP}
               <Input
                 aria-describedby="model-parameters-hint"
+                placeholder="Default"
                 inputMode="decimal"
                 max="1"
                 min="0"
@@ -225,6 +224,7 @@ export function WorkspaceSettingsPanel({
               {copy.maxTokens}
               <Input
                 aria-describedby="model-parameters-hint"
+                placeholder="Default"
                 inputMode="numeric"
                 min="1"
                 onChange={(event) => setMaxTokens(event.target.value)}
@@ -236,6 +236,7 @@ export function WorkspaceSettingsPanel({
           </div>
         </fieldset>
         <div className={settingsStyles.workspaceSettings_actions}>
+          <p className="text-xs leading-relaxed text-muted-foreground">Save your prompt and model parameters for future messages.</p>
           <Button variant="default" type="submit">
             {copy.saveSettings}
           </Button>
@@ -301,9 +302,9 @@ function ChromeExtensionSettings() {
   }
 
   return (
-    <section aria-labelledby="chrome-extension-heading" className="mt-8 grid gap-3 border-t pt-5">
-      <h3 className="font-semibold" id="chrome-extension-heading">Chrome extension</h3>
-      <p className={settingsStyles.settingsSection_lede}>
+    <section aria-labelledby="chrome-extension-heading" className="mt-6 grid gap-3 border-t pt-5">
+      <h3 className="scroll-mt-5 text-base font-semibold" id="chrome-extension-heading" data-setting="chrome" tabIndex={-1}>Chrome extension</h3>
+      <p className="text-xs leading-relaxed text-muted-foreground">
         Ask Cove uses a local model selected in Chrome. Changing it leaves your chat models here unchanged. Pairing a new browser replaces the previous connection.
       </p>
       <div className="flex flex-wrap gap-2">

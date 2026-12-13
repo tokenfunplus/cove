@@ -58,9 +58,13 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
           </h3>
           <div className="browser-library-publisher">
             <span className="truncate">{app.manifest.publisher}{!app.enabled && " · Disabled"}</span>
-            {pinned && <Pin className="shrink-0 text-primary" size={12} aria-label="Pinned" />}
+            {group && <span className="truncate" title={group}>· {group}</span>}
           </div>
         </div>
+        <Button size="icon-sm" variant="ghost" className="browser-library-pin" aria-pressed={pinned}
+          aria-label={"Keep " + app.name + " pinned"} title={pinned ? "Unpin" : "Pin"} onClick={pin}>
+          <Pin aria-hidden="true" fill={pinned ? "currentColor" : "none"} />
+        </Button>
         <Popover open={menu} onOpenChange={setMenu}>
           <PopoverTrigger asChild>
             <Button size="icon-sm" variant="ghost" className="relative z-10 text-muted-foreground" aria-label={"Options for " + app.name}>
@@ -103,14 +107,14 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
       <div className="browser-library-card-actions">
         {app.enabled ? (
           <Button asChild size="sm" variant="ghost" className="text-primary">
-            <TextLink href={miniAppWindowLink(app.id)} draggable={false} onClick={remember}>
+            <TextLink href={miniAppWindowLink(app.id)} draggable={false} onClick={remember} title="Mac window">
               <AppWindow aria-hidden="true" />Mac window
             </TextLink>
           </Button>
         ) : (
-          <Button size="sm" variant="ghost" onClick={() => open(true)}><Settings2 />Manage</Button>
+          <Button size="sm" variant="ghost" title="Manage" onClick={() => open(true)}><Settings2 />Manage</Button>
         )}
-        <Button size="sm" variant="ghost" disabled={!app.enabled} onClick={() => {
+        <Button size="sm" variant="ghost" title="Use in Chat" disabled={!app.enabled} onClick={() => {
           remember();
           navigateWorkspace("/?app=" + app.id);
         }}><MessageSquare aria-hidden="true" />Use in Chat</Button>

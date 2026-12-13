@@ -314,6 +314,9 @@ func TestLocalFollowUpSkipsOnlyUnansweredTurnsInItsRequestScope(t *testing.T) {
 	}
 	prefix := conversation.ID + "/"
 	answered := begin(prefix + "answered")
+	if view, err := store.LoadConversation(ctx, conversation.ID); err != nil || view.Kind != "browser" {
+		t.Fatal("the first extension turn should identify a previously unmarked conversation", err)
+	}
 	if err := store.CompleteGeneration(ctx, CompleteGenerationInput{GenerationID: answered.Targets[0].Generation.ID, Body: "Answer"}); err != nil {
 		t.Fatal(err)
 	}

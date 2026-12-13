@@ -61,6 +61,7 @@ export function ChatDataPanel({
         </div>
       </div>
       <div
+        data-setting="export" tabIndex={-1} role="group" aria-label={copy.exportConversationHistory}
         className={cn(
           settingsStyles.workspaceSettings_row,
           settingsStyles.chatData_export,
@@ -131,7 +132,7 @@ export function ChatDataPanel({
           </ul>
         )}
       </div>
-      <div className={settingsStyles.danger}>
+      <div data-setting="clear" tabIndex={-1} role="group" aria-label={copy.clearChatData} className={settingsStyles.danger}>
         <div>
           <div className={settingsStyles.danger_t}>{copy.clearChatData}</div>
           <div className={settingsStyles.danger_d}>

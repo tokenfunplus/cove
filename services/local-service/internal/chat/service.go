@@ -112,6 +112,7 @@ type Chat interface {
 	ReadAttachment(ctx context.Context, batchID, documentID string) (documents.Input, error)
 	PreviewGenerationContext(ctx context.Context, input SendInput) ([]provider.ProviderMessage, error)
 	CreateConversation(ctx context.Context, title string) (persistence.Conversation, error)
+	CreateBrowserConversation(ctx context.Context) (persistence.Conversation, error)
 	ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error)
 	SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error)
 	ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error)
@@ -369,6 +370,10 @@ func (service *Service) GetGeneration(ctx context.Context, generationID string) 
 
 func (service *Service) CreateConversation(ctx context.Context, title string) (persistence.Conversation, error) {
 	return service.store.CreateConversation(ctx, title)
+}
+
+func (service *Service) CreateBrowserConversation(ctx context.Context) (persistence.Conversation, error) {
+	return service.store.CreateBrowserConversation(ctx, "Ask Cove in Chrome")
 }
 
 func (service *Service) ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error) {

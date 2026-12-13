@@ -518,6 +518,13 @@ func (fake *fakeChat) CreateConversation(ctx context.Context, title string) (per
 	return fake.createConversation(ctx, title)
 }
 
+func (fake *fakeChat) CreateBrowserConversation(ctx context.Context) (persistence.Conversation, error) {
+	if fake.attachmentStore == nil {
+		return persistence.Conversation{}, sql.ErrNoRows
+	}
+	return fake.attachmentStore.CreateBrowserConversation(ctx, "Ask Cove in Chrome")
+}
+
 func (fake *fakeChat) ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error) {
 	if fake.listConversations == nil {
 		return []persistence.Conversation{}, nil

@@ -1,4 +1,5 @@
 import { runBrowserAppsAcceptance } from "./browser-apps.mjs";
+import { runLibrarySettings } from "./library-settings.mjs";
 import { miniAppFixtures, fixtureInstaller } from "./mini-app-fixtures.mjs";
 import { runMiniAppTurn } from "./mini-app-turn.mjs";
 import { runMiniAppDialogs } from "./mini-app-dialogs.mjs";
@@ -728,7 +729,13 @@ try {
     );
     await cdp("Input.insertText", { text: value });
   }
-  if (process.env.COVE_BROWSER_SCENARIO === "browser-apps") {
+  if (process.env.COVE_BROWSER_SCENARIO === "library-settings") {
+    const axeSource = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
+    await runLibrarySettings({api, cdp, evaluate, until, click, fill, snapshot, loadPage, origin, headers, axeSource});
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("App library and Settings acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "browser-apps") {
     await runBrowserAppsAcceptance({api,cdp,evaluate,until,click,snapshot,loadPage,origin,headers,requests,debugURL:tab.webSocketDebuggerUrl.replace(/^ws:/,"http:")});
     assert.equal(exceptions.length,0);
     socket.close();

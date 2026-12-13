@@ -450,8 +450,7 @@ test("history filters compose with local search and preserve the open conversati
   const { composer, user } = await openWorkspace();
   await user.type(composer, "Keep this draft while filtering.");
   await user.click(screen.getByRole("button", { name: "Filter history" }));
-  await user.click(screen.getByRole("combobox", { name: "Conversation type" }));
-  await user.click(await screen.findByRole("option", { name: "Debate" }));
+  await user.click(screen.getByRole("radio", { name: "Debate" }));
   await user.click(screen.getByRole("combobox", { name: "Last activity" }));
   await user.click(await screen.findByRole("option", { name: "Last 7 days" }));
   await user.keyboard("{Escape}");
@@ -467,6 +466,37 @@ test("history filters compose with local search and preserve the open conversati
   expect(JSON.parse(window.localStorage.getItem(historyFiltersStorageKey)!)).toEqual({ activity: "7d", kind: "debate" });
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
   expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.secondConversation.id);
+});
+
+test("Browser history filters by source, composes with search and leaves the draft intact", async () => {
+  fixture.secondConversation.kind = "browser";
+  fixture.secondConversation.title = "Reading notes";
+  fixture.secondConversation.pinned = true;
+  vi.mocked(transport.searchConversations).mockResolvedValue([
+    { ...fixture.secondConversation, excerpt: "needle from the browser", role: "user" },
+  ]);
+  const { composer, user } = await openWorkspace();
+  await user.type(composer, "Unsent");
+  await user.click(screen.getByRole("button", { name: "Filter history" }));
+  const browser = screen.getByRole("radio", { name: "Browser" });
+  expect(browser.textContent).toContain("1");
+  await user.click(browser);
+  await user.keyboard("{Escape}");
+  const list = screen.getByRole("navigation", { name: "Chats" });
+  expect(within(list).getByText("Reading notes")).toBeTruthy();
+  expect(within(list).queryByText("First chat")).toBeNull();
+  expect(within(list).getByText("Browser")).toBeTruthy();
+  expect(JSON.parse(window.localStorage.getItem(historyFiltersStorageKey)!)).toEqual({ activity: "all", kind: "browser" });
+  const search = screen.getByRole("textbox", { name: "Search conversations" });
+  await user.type(search, "needle");
+  await screen.findByText(/needle from the browser/);
+  expect(transport.searchConversations).toHaveBeenCalledWith("needle", false, expect.any(AbortSignal), { kind: "browser", projectId: "" });
+  await user.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(document.activeElement).toBe(search);
+  await user.click(screen.getByRole("button", { name: "Clear type filter" }));
+  expect(screen.getByText("First chat", { selector: ".conversation__title" })).toBeTruthy();
+  expect((composer as HTMLTextAreaElement).value).toBe("Unsent");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
 test("saved history filters restore and an empty filtered list offers a direct reset", async () => {

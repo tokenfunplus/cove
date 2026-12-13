@@ -8,6 +8,8 @@ See the [Beta 23 release notes](releases/0.1.0-beta.23.md) for what changed in t
 
 ## Install and upgrade
 
+**Unreleased source builds** upgrade the local database to schema 34. To keep the option of returning to beta 23, quit Cove and back up `~/Library/Application Support/cove/` before opening a source build. Restore that backup before reopening beta 23.
+
 Download [0.1.0-beta.23](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.23), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
 
 For an upgrade, quit Cove from its menu-bar menu before replacing the app. Beta 23 uses core database schema 33. If you're upgrading from beta 15, Cove migrates the database from schema 32 to 33. To return to beta 15, restore a copy of `~/Library/Application Support/cove/` made before that migration. Existing Cove history and settings remain in the local data directory. Provider Keys remain in macOS Keychain. Under Check for Updates, Check Stable Releases follows the stable channel; Check Beta Releases explicitly checks for newer betas, release candidates, or final versions. Builds before beta.4 can download beta updates from GitHub Releases.
@@ -34,15 +36,17 @@ Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-
 
 You can also drop one `.coveapp` file onto **My apps** to open the same review.
 Click a card to open it, or choose **Mac window** or **Use in Chat**.
-Press `/` to search, use the arrow keys to focus an app and press Enter to open it.
+Press `/` to search by name, description, group or publisher. Use the arrow keys to focus an app and press Enter to open it. Press Esc in the search field to clear the query.
 
-![My apps with sample tasks, approval requests and an available update](images/my-apps-library.png)
+![My apps showing a pinned app, filters and layout controls](images/my-apps-library.png)
 
-Use **All apps**, **Pinned**, **Recent** or **Groups** to find an app. Open a
-card's **•••** menu to pin, rename, manage, open in a new tab or move the app
+Choose **Grid view** to browse descriptions or **List view** to fit more apps on screen.
+Use **All apps**, **Pinned**, **Recent** or **Groups** to narrow your results.
+The counts follow your search. Pin an app directly from its card or row.
+Open its **•••** menu to rename, manage, open in a new tab or move the app
 to a group. Drag cards or choose **Earlier** or **Later** to reorder them.
 **Recent** always follows opening time. Choose **Groups → Reset app order**
-to return to pins first, then recent apps. Groups, ordering and pins are
+to return to pins first, then recent apps. The layout, groups, ordering and pins are
 saved in this browser profile.
 
 **Updates** checks public release metadata from hicove.io when you open a
@@ -273,11 +277,17 @@ Bookmarks save conversation/message identifiers only in this browser profile for
 
 ![History filter menu with synthetic conversations](images/history-filters.png)
 
-Use the filter button beside **History** below the sidebar search field. **Last activity** offers All time, Today, Last 7 days, and Last 30 days; **Conversation type** offers All types, Chat, and Debate. Dates follow your local timezone and include today. Filters combine with search and the archive view. The toolbar shows the matching count and removable filter chips; **Reset filters** returns to the full list. Filtering preserves the conversation and draft already open.
+Open the filter button beside **History**. Choose **All types**, **Chat**, **Browser** or **Debate** directly. **Last activity** offers All time, Today, Last 7 days and Last 30 days. Dates follow your local timezone and include today. The counts beside each type reflect the selected period and archive view. While searching, the heading shows the number of returned results.
+
+Choose **Browser** for threads created in the Ask Cove extension. A globe and local activity time help distinguish threads with the same title. Renaming or archiving a thread preserves its type. Older extension threads with saved turns are recognized on upgrade. An older empty thread stays under Chat until the extension sends its first message.
+
+![Browser history with an active type filter and a draft in the open chat](images/history-browser.png)
+
+Select a group heading to collapse or expand its conversations. Changing a filter or search reopens matching groups. Remove one filter using its chip, use **Reset filters** to clear both, or clear the search field separately. The open conversation and draft stay in place.
 
 Only the two filter choices are remembered in this browser profile for the Local Service address. Search phrases and conversation content are not stored with those preferences. Activity uses the conversation's existing update time, including completed model responses and Debate updates.
 
-Debates show Running, Pausing, Paused, or Stopped and their current round. State labels reconcile with the Local Service while the page is open. Reading or filtering history does not start Provider work. Debate body search remains limited to its title; ordinary Chat search also matches locally saved user/assistant text.
+Debates show Running, Pausing, Paused or Stopped and their current round. The visible sidebar checks the Local Service for new Browser threads and Debate activity. Reading or filtering history does not start Provider work. Search matches Debate titles and the titles and saved message text of Chat and Browser conversations.
 
 ## Read webpages
 
@@ -319,6 +329,12 @@ If a local chat, document search, or speech model cannot reach its source, choos
 **Direct connection** bypasses proxies for these downloads. Changes apply to the next download or retry without restarting Cove. See [download connection details](configuration.md#model-download-connections) for scope and storage.
 
 ## Appearance and local data
+
+Use **Search settings** to find an option by name or task. For example, search for **pair** to jump to the Chrome extension or **proxy** to open Network. Select a result with the arrow keys and Enter. Esc closes the results first. Search uses built-in labels and keywords only.
+
+![General settings with appearance controls and chat defaults](images/settings-general.png)
+
+Changes to theme, skin and app suggestions apply immediately. Choose **Save settings** to apply edits to the System Prompt or model parameters. Switching sections keeps those edits while Settings stays open.
 
 Settings offers Continuum, Blueprint, Studio, and Grove workspace skins, with Light, Dark, and System appearance. Skin choice is saved in the browser for the Local Service address.
 

@@ -521,7 +521,11 @@ func (server *Server) searchConversations(writer http.ResponseWriter, request *h
 		value := request.URL.Query().Get("project_id")
 		filter.ProjectID = &value
 	}
-	if filter.Kind != "" && filter.Kind != "all" && filter.Kind != "chat" && filter.Kind != "debate" {
+	switch filter.Kind {
+	case "all":
+		filter.Kind = ""
+	case "", "chat", "browser", "debate":
+	default:
 		writeError(writer, http.StatusBadRequest, "validation", "Choose a valid conversation type.")
 		return
 	}
@@ -534,7 +538,7 @@ func (server *Server) searchConversations(writer http.ResponseWriter, request *h
 		filter.UpdatedAfter = &cutoff
 	}
 	var results []persistence.ConversationSearchResult
-	if filter.Kind == "chat" || filter.Kind == "debate" || filter.UpdatedAfter != nil || filter.ProjectID != nil {
+	if filter.Kind != "" || filter.UpdatedAfter != nil || filter.ProjectID != nil {
 		service, ok := server.chat.(persistence.FilteredConversationSearcher)
 		if !ok {
 			writeError(writer, http.StatusServiceUnavailable, "service_unavailable", "Filtered local history is unavailable.")

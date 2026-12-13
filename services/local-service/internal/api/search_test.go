@@ -74,6 +74,9 @@ func TestHistorySearchFilterValidationAndStatusMetadata(t *testing.T) {
 	if _, err = store.CreateConversation(ctx, "Needle chat"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = store.CreateBrowserConversation(ctx, "Needle browser"); err != nil {
+		t.Fatal(err)
+	}
 	server := NewServer(Config{LaunchToken: "launch-token", Store: store})
 	token, _ := launchBrowserSession(t, server)
 	for _, scenario := range []struct {
@@ -82,7 +85,8 @@ func TestHistorySearchFilterValidationAndStatusMetadata(t *testing.T) {
 	}{
 		{"q=Needle&kind=debate", 200, 1},
 		{"q=Needle&kind=chat", 200, 1},
-		{"q=Needle&kind=all", 200, 2},
+		{"q=Needle&kind=browser", 200, 1},
+		{"q=Needle&kind=all", 200, 3},
 		{"q=Needle&updated_after=" + url.QueryEscape(time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)), 200, 0},
 		{"q=Needle&kind=invalid", 400, 0},
 		{"q=Needle&updated_after=yesterday", 400, 0},
@@ -102,6 +106,9 @@ func TestHistorySearchFilterValidationAndStatusMetadata(t *testing.T) {
 			}
 			if strings.Contains(scenario.parameters, "kind=debate") && (result[0].DebateID != debate.ID || result[0].DebateStatus != "paused" || result[0].DebateRound != 3) {
 				t.Fatal("search lost debate metadata")
+			}
+			if scenario.count == 1 && result[0].Kind != request.URL.Query().Get("kind") {
+				t.Fatal("unexpected conversation kind", result[0].Kind)
 			}
 		}
 	}

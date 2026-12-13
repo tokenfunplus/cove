@@ -126,6 +126,10 @@ _Avoid_: Automatic renewal, password reset
 The locally retained ordered record of a conversation's user messages, completed assistant messages, Generations, and their Provider Snapshots.
 _Avoid_: Cloud transcript, remote conversation
 
+**Browser Conversation**
+
+A Conversation created by pairing the Ask Cove browser extension or starting a new thread in it. History retains this type across renames, moves and archiving. Opening an ordinary chat in a web browser leaves it classified as Chat. See [ADR-0092](docs/adr/0092-identify-browser-conversations-in-history.md).
+
 **Live Turn**:
 The non-persistent, screen-local representation of a submitted user message and its Generation while the Chat Surface awaits or renders its result. It reconciles with Conversation History when the Local Service has authoritative state.
 _Avoid_: Optimistic message, temporary message, streaming message

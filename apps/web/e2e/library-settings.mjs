@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+
+// All app packages, browser preferences and database writes live in the disposable fixture.
+export async function runLibrarySettings({ api, cdp, evaluate, until, click, fill, snapshot, loadPage, origin, headers, axeSource }) {
+  async function resize(width, height) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 768 });
+    await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  }
+  async function capture(name) {
+    await evaluate("document.fonts.ready.then(() => true)");
+    await snapshot(name);
+    assert(await evaluate(`document.documentElement.scrollWidth <= innerWidth &&
+      [...document.querySelectorAll('.browser-apps-page,.settings-dialog__sections')].every(e => e.scrollWidth <= e.clientWidth + 1)`),
+      name + " exceeds the viewport");
+  }
+  async function audit(selector) {
+    if (await evaluate("typeof globalThis.axe === 'undefined'")) await evaluate(axeSource);
+    const findings = await evaluate(`axe.run(document.querySelector(${JSON.stringify(selector)}), {
+      runOnly: {type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"]}
+    }).then(result => result.violations.filter(item => ["serious", "critical"].includes(item.impact))
+      .map(item => [item.id, item.nodes.map(node => node.target)]))`);
+    assert.deepEqual(findings, [], "Check accessible names and contrast in " + selector);
+  }
+  async function key(key) {
+    for (const type of ["keyDown", "keyUp"]) {
+      await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "Escape" ? 27 : 13 });
+    }
+  }
+  await resize(1360, 880);
+  await click('button[aria-label="Settings"]');
+  await until("!!document.querySelector('#settings-general')");
+  await capture("settings");
+  const search = "[data-settings-search]";
+  await fill(search, "prompt");
+  await until(`document.querySelector('[role="option"]')?.textContent.includes("System Prompt")`);
+  await key("Enter");
+  await until(`document.activeElement.matches('[data-setting="prompt"]')`);
+  await cdp("Input.insertText", { text: "Use concise answers." });
+  await fill(search, "proxy");
+  await key("Enter");
+  await until(`document.querySelector('#settings-tab-network').getAttribute('aria-selected')==='true'`);
+  await fill(search, "pair");
+  await until(`document.querySelector('[role="option"]')?.textContent.includes("Chrome extension")`);
+  await capture("settings-search");
+  await audit(".settings-dialog__panel");
+  await click('[role="option"]');
+  await until(`document.activeElement.matches('[data-setting="chrome"]')`);
+  assert(await evaluate(`document.querySelector('[data-setting=prompt]').value==='Use concise answers.'`));
+  await capture("settings-chrome");
+  await fill(search, "unknownSetting");
+  await until("document.body.textContent.includes('No matching settings')");
+  await key("Escape");
+  await until(`document.querySelector('[data-settings-search]')?.getAttribute("aria-expanded")==="false"`);
+  await resize(390, 844);
+  for (const section of ["network", "provider", "chat-data", "local-models", "web-search", "general"]) {
+    await click("#settings-tab-" + section);
+    await until(`document.querySelector('#settings-tab-${section}').getAttribute("aria-selected")==="true"`);
+    assert(await evaluate(`["navigation", "sections"].every(part => {
+      const panel = document.querySelector(".settings-dialog__" + part);
+      return panel.scrollWidth <= panel.clientWidth + 1;
+    })`), "Narrow Settings overflowed in " + section);
+  }
+  await capture("settings-mobile");
+  await resize(320, 640);
+  await capture("settings-small");
+  await resize(1360, 880);
+  await click('button[aria-label="Close settings"]');
+  await evaluate(`localStorage.setItem("cove.app-library.v1", JSON.stringify({automatic:false}))`);
+  await loadPage("Page.navigate", { url: origin + "/apps" });
+  await until("!!document.querySelector('.browser-library-empty')");
+  await capture("apps-empty");
+  const examples = [
+    ["Reading Room", "Save highlights and turn your notes into a reading list."],
+    ["Focus Timer", "Plan focused work sessions and short breaks."],
+    ["Notebook", "Collect quick ideas, meeting notes and small reminders."],
+    ["Palette", "Explore accessible color combinations for a new project."],
+    ["Daily Planner", "Organize tasks for the week ahead."],
+    ["Word Counter", "Review character counts and reading time."],
+    ["Journal", "Write a daily reflection and revisit earlier entries."],
+    ["Study Cards for Language Practice", "Practice terms with a deck of flashcards."],
+  ];
+  for (const [name, description] of examples) {
+    const manifest = { format: "cove.browser-app/1", publisher: "studio", app: name.toLowerCase().replaceAll(" ", "-"),
+      name, description, version: "1.0.0", entry: "index.html", capabilities: [] };
+    const body = new FormData();
+    body.set("file:manifest.json", new Blob([JSON.stringify(manifest)]), "manifest.json");
+    body.set("file:index.html", new Blob(["<!doctype html><title>" + name + "</title>"]), "index.html");
+    const { "Content-Type": ignored, ...uploadHeaders } = headers;
+    const response = await fetch(origin + "/api/browser-apps/import", { method: "POST", headers: uploadHeaders, body });
+    assert.equal(response.status, 200);
+    const preview = await response.json();
+    await api("/api/browser-apps/install", "POST", { preview: preview.id, target: "", name, grants: [] });
+  }
+  await loadPage("Page.reload");
+  await until("document.querySelectorAll('.browser-app-card').length===8");
+  await click('button[aria-label="Keep Reading Room pinned"]');
+  await until(`document.querySelector(".browser-app-open").textContent==="Reading Room"`);
+  await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
+  await capture("apps");
+  await audit(".browser-apps-page");
+  await resize(390, 844);
+  await capture("apps-mobile");
+  await click('button[aria-label="List view"]');
+  await capture("apps-list-mobile");
+  await audit(".browser-apps-page");
+  await resize(320, 640);
+  await capture("apps-list-small");
+  await resize(1360, 880);
+  await loadPage("Page.reload");
+  await until(`!!document.querySelector('.browser-app-grid[data-display="list"] .browser-app-open')`);
+  await capture("apps-list");
+  await fill('input[aria-label="Find an installed app"]', "week ahead");
+  await until(`document.querySelectorAll('.browser-app-card').length===1 && document.querySelector('.browser-app-open').textContent==='Daily Planner'`);
+  await click('button[aria-label="Clear app search"]');
+  assert(await evaluate(`document.activeElement.matches('input[aria-label="Find an installed app"]')`));
+  await click('button[aria-label="Grid view"]');
+  await until("document.querySelectorAll('.browser-app-card').length===8");
+}

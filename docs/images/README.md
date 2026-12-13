@@ -2,6 +2,10 @@
 
 | File | Content and source |
 | --- | --- |
+| [`my-apps-library.png`](my-apps-library.png) | Unreleased source build, 2026-12-13, 1360 × 880. Grid view with eight synthetic packages and one pinned app. |
+| [`settings-general.png`](settings-general.png) | The same isolated Chrome fixture showing Settings search, workspace appearance and chat defaults. |
+| [`history-filters.png`](history-filters.png) | Unreleased source build, 2026-12-13, 1440 × 900. Type counts and activity filters in a temporary Chrome profile with synthetic history. |
+| [`history-browser.png`](history-browser.png) | The same fixture with Browser selected and a draft preserved in another conversation. |
 | [`chat-setup.png`](chat-setup.png) | Unreleased source build, 2026-12-13, 1240 × 780. The three setup choices in a source build without the bundled inference runtime. |
 | [`chat-starters.png`](chat-starters.png) | Unreleased source build, 2026-12-13, 1240 × 780. A new conversation with the combined model picker and three starter actions. |
 | [`chat-comparison-context.png`](chat-comparison-context.png) | Unreleased source build, 2026-12-13, 1240 × 780. One reply is selected for context while both simulated models remain recipients. |

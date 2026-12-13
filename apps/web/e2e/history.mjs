@@ -47,6 +47,7 @@ export async function runHistoryAcceptance({ api, cdp, evaluate, until, click, s
     return created;
   }
   const recent = await api("/api/conversations", "POST", { title: "History recent chat" });
+  const browser = await api("/api/conversations", "POST", { title: "Ask Cove in Chrome" });
   const older = await api("/api/conversations", "POST", { title: "History older pinned chat" });
   await api("/api/conversations/" + older.id, "PATCH", { pinned: true });
   const oldDebate = await debate("history-older", "History older debate", "paused");
@@ -56,6 +57,7 @@ export async function runHistoryAcceptance({ api, cdp, evaluate, until, click, s
   const db = new DatabaseSync(path.join(dataDir, "cove.sqlite"));
   try {
     db.exec("PRAGMA busy_timeout=3000");
+    db.prepare("UPDATE conversations SET kind='browser' WHERE id=?").run(browser.id);
     const oldTime = BigInt(Date.now() - 40 * 86400_000) * 1_000_000n;
     const update = db.prepare("UPDATE conversations SET updated_at=? WHERE id=?");
     for (const id of [older.id, oldDebate.id]) update.run(oldTime, id);
@@ -73,7 +75,18 @@ export async function runHistoryAcceptance({ api, cdp, evaluate, until, click, s
   await click('button[aria-label="Filter history"]');
   await until(`!!document.querySelector('[data-slot="popover-content"]')`);
   await snapshot("history-filter-menu");
-  await choose("Conversation type", "Debate");
+  await click('[role="radio"][aria-label="Browser"]');
+  await escape();
+  await until(`document.querySelectorAll('.conversation-row').length===1 && !!document.querySelector('.conversation-row[data-kind="browser"] time')`);
+  await snapshot("history-browser");
+  await click(".conversation-list__section-label");
+  await until(`!!document.querySelector('.conversation-list__section-label[aria-expanded="false"]') && document.querySelector('.conversation').getClientRects().length===0`);
+  await setSearch("Chrome");
+  await until(`document.querySelectorAll('.conversation-row').length===1 && document.querySelector('.conversation').title==='Ask Cove in Chrome' && document.querySelector('.conversation').getClientRects().length>0`);
+  await click('button[aria-label="Clear search"]');
+  await until(`document.querySelector('input[aria-label="Search conversations"]').value===''`);
+  await click('button[aria-label="Filter history"]');
+  await click('[role="radio"][aria-label="Debate"]');
   await choose("Last activity", "Last 7 days");
   await escape();
   await until(`!document.querySelector('[data-slot="popover-content"]')`);
@@ -111,7 +124,7 @@ export async function runHistoryAcceptance({ api, cdp, evaluate, until, click, s
   await click('button[aria-label="Expand sidebar"]');
   await until(`!!document.querySelector('#conversation-sidebar .history-toolbar')`);
   await click('button[aria-label="Filter history"]');
-  await choose("Conversation type", "Chat");
+  await click('[role="radio"][aria-label="Chat"]');
   await snapshot("history-mobile-menu");
   await escape();
   await until(`!document.querySelector('[data-slot="popover-content"]')`);

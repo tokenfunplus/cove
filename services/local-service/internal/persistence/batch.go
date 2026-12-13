@@ -103,6 +103,10 @@ func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginG
 	}
 	requestPrefix := input.ConversationID + "/"
 	if input.ContinueAfterUnanswered && input.LocalOnly && strings.HasPrefix(input.ClientRequestID, requestPrefix) {
+		// An older, still-paired extension can send its first turn after the upgrade.
+		if _, err := tx.ExecContext(ctx, `UPDATE conversations SET kind='browser' WHERE id=? AND kind='chat'`, input.ConversationID); err != nil {
+			return GenerationBatch{}, fmt.Errorf("record browser conversation: %w", err)
+		}
 		// Preserve selected answers and commit the disposition only if the follow-up is admitted.
 		if _, err := tx.ExecContext(ctx, `UPDATE generation_batches SET context_skipped = 1, updated_at = ?
 WHERE conversation_id = ? AND substr(client_request_id, 1, ?) = ? AND local_only = 1

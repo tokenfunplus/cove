@@ -22,7 +22,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 33
+const schemaVersion = 34
 
 const defaultConversationTitle = "New conversation"
 
@@ -33,6 +33,7 @@ type SQLiteStore struct {
 // ChatStore is the domain-facing persistence seam used by API adapters.
 type ChatStore interface {
 	CreateConversation(ctx context.Context, title string) (Conversation, error)
+	CreateBrowserConversation(ctx context.Context, title string) (Conversation, error)
 	ListConversations(ctx context.Context) ([]Conversation, error)
 	ListArchivedConversations(ctx context.Context) ([]Conversation, error)
 	SearchConversations(ctx context.Context, query string, archived bool) ([]ConversationSearchResult, error)
@@ -128,6 +129,7 @@ type ActiveModelTarget struct {
 }
 
 type Conversation struct {
+	Kind               string    `json:"kind"`
 	ProjectID          string    `json:"project_id,omitempty"`
 	MembershipRevision int64     `json:"membership_revision"`
 	ProjectRevision    int64     `json:"project_revision"`
@@ -848,6 +850,12 @@ PRAGMA user_version=22;`); err != nil {
 		if _, err := tx.Exec(imageTurnSearchMigration); err != nil {
 			return fmt.Errorf("apply SQLite migration 33: %w", err)
 		}
+		version = 33
+	}
+	if version == 33 {
+		if _, err := tx.Exec(conversationKindMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 34: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit SQLite migration: %w", err)
@@ -856,6 +864,14 @@ PRAGMA user_version=22;`); err != nil {
 }
 
 func (store *SQLiteStore) CreateConversation(ctx context.Context, title string) (Conversation, error) {
+	return store.createConversation(ctx, title, "chat")
+}
+
+func (store *SQLiteStore) CreateBrowserConversation(ctx context.Context, title string) (Conversation, error) {
+	return store.createConversation(ctx, title, "browser")
+}
+
+func (store *SQLiteStore) createConversation(ctx context.Context, title, kind string) (Conversation, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		title = defaultConversationTitle
@@ -865,8 +881,8 @@ func (store *SQLiteStore) CreateConversation(ctx context.Context, title string) 
 	if err != nil {
 		return Conversation{}, fmt.Errorf("create conversation ID: %w", err)
 	}
-	conversation := Conversation{ID: id, Title: title, CreatedAt: now, UpdatedAt: now}
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)`, conversation.ID, conversation.Title, now.UnixNano(), now.UnixNano()); err != nil {
+	conversation := Conversation{ID: id, Title: title, Kind: kind, CreatedAt: now, UpdatedAt: now}
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO conversations (id, title, kind, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, conversation.ID, conversation.Title, kind, now.UnixNano(), now.UnixNano()); err != nil {
 		return Conversation{}, fmt.Errorf("create conversation: %w", err)
 	}
 	return conversation, nil
@@ -1866,13 +1882,13 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-const conversationSelect = `SELECT id, title, CASE WHEN pinned_at IS NULL THEN 0 ELSE 1 END, CASE WHEN archived_at IS NULL THEN 0 ELSE 1 END, created_at, updated_at, COALESCE((SELECT id FROM debate_sessions WHERE id=conversations.id),''), COALESCE((SELECT status FROM debate_sessions WHERE id=conversations.id),''), COALESCE((SELECT json_extract(record,'$.round') FROM debate_sessions WHERE id=conversations.id),0), COALESCE(project_id,''), membership_revision, COALESCE((SELECT revision FROM projects WHERE id=conversations.project_id),0) FROM conversations`
+const conversationSelect = `SELECT id, title, kind, CASE WHEN pinned_at IS NULL THEN 0 ELSE 1 END, CASE WHEN archived_at IS NULL THEN 0 ELSE 1 END, created_at, updated_at, COALESCE((SELECT id FROM debate_sessions WHERE id=conversations.id),''), COALESCE((SELECT status FROM debate_sessions WHERE id=conversations.id),''), COALESCE((SELECT json_extract(record,'$.round') FROM debate_sessions WHERE id=conversations.id),0), COALESCE(project_id,''), membership_revision, COALESCE((SELECT revision FROM projects WHERE id=conversations.project_id),0) FROM conversations`
 
 func scanConversation(row rowScanner) (Conversation, error) {
 	var conversation Conversation
 	var pinned, archived int
 	var createdAt, updatedAt int64
-	if err := row.Scan(&conversation.ID, &conversation.Title, &pinned, &archived, &createdAt, &updatedAt, &conversation.DebateID, &conversation.DebateStatus, &conversation.DebateRound, &conversation.ProjectID, &conversation.MembershipRevision, &conversation.ProjectRevision); err != nil {
+	if err := row.Scan(&conversation.ID, &conversation.Title, &conversation.Kind, &pinned, &archived, &createdAt, &updatedAt, &conversation.DebateID, &conversation.DebateStatus, &conversation.DebateRound, &conversation.ProjectID, &conversation.MembershipRevision, &conversation.ProjectRevision); err != nil {
 		return Conversation{}, err
 	}
 	conversation.Pinned = pinned != 0

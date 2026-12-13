@@ -64,8 +64,13 @@ func TestChromeConversationRollback(t *testing.T) {
 			t.Fatalf("got %d conversations, want %d", len(history), len(ids))
 		}
 		for _, id := range ids {
-			if _, err := service.ReadConversation(t.Context(), id); err != nil {
-				t.Fatal("existing conversation was lost")
+			if view, err := service.ReadConversation(t.Context(), id); err != nil || view.Kind != "browser" {
+				t.Fatal("extension conversation was lost or has the wrong kind", err)
+			}
+		}
+		for _, item := range history {
+			if item.Kind != "browser" {
+				t.Fatal("extension conversation is missing its history type")
 			}
 		}
 	}

@@ -62,7 +62,7 @@ export const workspaceStyles = {
     [&.conversation-sidebar--collapsed_.conversation-list-shell_:is(button,a)]:px-0
   `),
   workspaceSidebar_brand: cn(String.raw`
-    workspace-sidebar__brand flex items-center justify-between gap-2 [padding:0_2px_24px] shrink-0
+    workspace-sidebar__brand flex items-center justify-between gap-2 [padding:0_2px_16px] shrink-0
   `),
   workspaceSidebar_identity: cn(String.raw`
     workspace-sidebar__identity flex items-center gap-2.5 min-w-0 [&_strong]:text-base
@@ -87,26 +87,28 @@ export const workspaceStyles = {
   `),
   conversationList_search: cn(String.raw`
     conversation-list__search flex items-center gap-[7px] border border-border
-    rounded-[calc(var(--radius)*0.75)] py-0 px-[9px] [margin:13px_0_17px]
+    rounded-[calc(var(--radius)*0.75)] py-0 px-[9px] [margin:10px_0_9px]
     [background:color-mix(in_srgb,_var(--card)_65%,_transparent)] text-muted-foreground
-    [&_input]:border-0 [&_input]:bg-transparent [&_input]:py-2.5 [&_input]:px-0 [&_input]:text-[11px]
+    [&_input]:border-0 [&_input]:bg-transparent [&_input]:h-9 [&_input]:py-2 [&_input]:px-0 [&_input]:text-xs
     [&_input]:rounded-none [&_input]:shadow-none focus-within:[outline:2px_solid_var(--ring)]
     focus-within:[outline-offset:2px] [&_kbd]:text-[9px] [&_kbd]:whitespace-nowrap
   `),
   conversationList: cn(String.raw`
-    conversation-list flex-1 min-h-0 overflow-y-auto my-0 mx-[-5px] py-0 px-[5px]
+    conversation-list flex-1 min-h-0 overflow-y-auto overscroll-contain my-0 mx-[-5px] py-0 px-[5px]
   `),
   conversationList_group: cn(String.raw`
-    conversation-list__group mb-4.5
+    conversation-list__group mb-2
   `),
   conversationList_sectionLabel: cn(String.raw`
-    conversation-list__section-label text-[10px] font-[550] text-muted-foreground [padding:0_10px_7px]
+    conversation-list__section-label cursor-pointer gap-1.5 rounded-lg px-2.5
+    min-h-7 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-foreground/5
   `),
   conversationRow: cn(String.raw`
-    conversation-row relative mb-[3px]
+    conversation-row group/history-row relative mb-0.5
   `),
-  projectNavigation: cn("project-navigation", sidebarRow, "mb-2 gap-2 aria-[current=page]:bg-accent aria-[current=page]:text-primary aria-[current=page]:font-semibold"),
+  projectNavigation: cn("project-navigation", sidebarRow, "min-h-9 py-2 gap-2 aria-[current=page]:bg-accent aria-[current=page]:text-primary aria-[current=page]:font-semibold"),
   conversation: cn("conversation", sidebarRow, String.raw`
+    min-h-9 py-2 leading-[18px]
     [&.conversation--selected]:bg-accent [&.conversation--selected]:text-primary [&.conversation--selected]:font-semibold
   `),
   conversation_title: cn(String.raw`
