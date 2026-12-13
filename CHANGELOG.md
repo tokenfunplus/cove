@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+## 0.1.0-beta.24 - 2026-12-13
+
 ### Added
+
+- Use Ask Cove 0.4.0 or later for browser reading tools, PDF annotations, image text extraction, on-device vision chat, writing help, dictation and speech. Save complete articles with Reading Inbox 3.3.0 or later.
+- Start separate browser chats and optionally reconnect on the same port for up to 12 hours.
 
 - Filter History by Browser to find conversations created in the Ask Cove extension. Collapse groups, see counts by type and clear search while keeping your draft.
 - Local database schema 34 records conversation types. Back up the Cove data directory before upgrading if you may return to beta 23.
@@ -11,7 +16,6 @@
 
 - Switch between grid and list views in My apps, pin apps directly and search within groups. The browser remembers the layout.
 - Find settings by name or task. Jump directly to Chrome pairing, the System Prompt or network preferences. All six sections fit on narrow screens.
-
 - Start with a managed offline model, cloud account or local server. Choose a writing, document or comparison task from a new chat.
 - Search models across connections, restore saved comparisons, and review which reply enters context separately from where the next question goes.
 - Keep editing during a catalog failure, refresh missing models, or explicitly switch to an available local model. Review recipients and web search before sending.
