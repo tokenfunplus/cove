@@ -15,7 +15,7 @@ The browser client source and its packaging instructions are in the
 The extension remembers the model choice in Chrome. The choice applies to
 extension chat turns. See [ADR 0086](adr/0086-select-the-chrome-chat-model-independently.md).
 
-The code includes the actual port chosen by Cove and expires after five minutes or one use. A new pairing replaces the previous one and creates a fresh **Ask Cove in Chrome** conversation. The connection expires after 12 hours and can be revoked from Cove Settings. By default a restart requires a new pairing. Ask Cove 0.4.0 offers **Remember on this Mac** with the reader preview build. This option lets Chrome reconnect on the same port until the original 12-hour deadline or revocation. Chrome keeps the grant in extension-only local storage for this option. Cove stores the verifier, scope, original expiry and bound port. If the port changes or the saved connection predates port binding, pair again. If disconnect reports a cleanup error, retry Disconnect or revoke from Cove Settings. Prior turns remain in Cove history. Questions in one pairing share that conversation and its context.
+The code includes the actual port chosen by Cove and expires after five minutes or one use. A new pairing replaces the previous one and creates a fresh **Ask Cove in Chrome** conversation. The connection expires after 12 hours and can be revoked from Cove Settings. By default a restart requires a new pairing. Ask Cove 0.4.0 offers **Remember on this Mac** with Cove 0.1.0-beta.24 or later. This option lets Chrome reconnect on the same port until the original 12-hour deadline or revocation. Chrome keeps the grant in extension-only local storage for this option. Cove stores the verifier, scope, original expiry and bound port. If the port changes or the saved connection predates port binding, pair again. If disconnect reports a cleanup error, retry Disconnect or revoke from Cove Settings. Prior turns remain in Cove history. Questions in one pairing share that conversation and its context.
 
 ## Build and verify
 
@@ -84,11 +84,11 @@ watch page, use **Save YouTube time to Reading Inbox** to store the current
 timestamp. Markdown exports the selected highlights. JSON backs up browser
 highlights, including their locations, and imports merge by highlight ID.
 
-## Reader preview
+## Reading and voice tools
 
-Use the reader preview DMG, Ask Cove 0.4.0 and Reading Inbox 3.3.0 together.
-The preview uses the beta.23 base version. Earlier beta.23 packages lack the
-reader and voice routes. Update an existing Inbox copy to preserve its shelf.
+Use Cove 0.1.0-beta.24 or later with Ask Cove 0.4.0 or later. Install Reading
+Inbox 3.3.0 or later for full article saves. Update your existing copy to
+preserve its shelf. The public Beta 23 DMG lacks the reader and voice routes.
 
 * Click Cove on a webpage and open **Chat → Page**. Enable the optional site
   toolbar to annotate selections, translate, ask, edit saved marks and review
