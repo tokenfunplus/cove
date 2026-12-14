@@ -463,11 +463,12 @@ test("a saved selection reaches the opening panel document once per activation",
   const props = { app, attach: vi.fn(), surface: "panel" as const };
   const handoff = { id: 1, text: "trial", snapshot: { text: "Saved" } };
   const view = render(<BrowserAppFrame {...props} handoff={handoff} />);
-  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const originalFrame = view.container.querySelector("iframe")!;
+  const source = originalFrame.contentWindow!;
   const reply = vi.spyOn(source, "postMessage");
-  const ready = (documentId: string) => act(() => {
+  const ready = (documentId: string, sender = source) => act(() => {
     window.dispatchEvent(new MessageEvent("message", {
-      source, origin: window.location.origin,
+      source: sender, origin: window.location.origin,
       data: { namespace: "cove-spike", type: "sdk-ready", documentId },
     }));
   });
@@ -480,7 +481,28 @@ test("a saved selection reaches the opening panel document once per activation",
     expect(sent.every(m => m.documentId === "first")).toBe(true);
     reply.mockClear();
     ready("replacement");
-    view.rerender(<BrowserAppFrame {...props} handoff={{...handoff, id: 3}} />);
+    view.rerender(<BrowserAppFrame {...props} handoff={{ ...handoff, id: 2 }} />);
+    expect(view.container.querySelector("iframe")).toBe(originalFrame);
+    expect(reply.mock.calls.some(([message]) => message.value?.handoff)).toBe(false);
+
+    const next = { id: 3, snapshot: { text: "Another saved selection" } };
+    view.rerender(<BrowserAppFrame {...props} handoff={next} />);
+    const newFrame = view.container.querySelector("iframe")!;
+    expect(newFrame).not.toBe(originalFrame);
+    const fresh = newFrame.contentWindow!;
+    const freshReply = vi.spyOn(fresh, "postMessage");
+    ready("replacement");
+    expect(freshReply).not.toHaveBeenCalled();
+    ready("reopened", fresh);
+    ready("reopened", fresh);
+    const delivered = freshReply.mock.calls.map(([message]) => message)
+      .filter(message => message.value?.handoff);
+    expect(delivered).toEqual([
+      expect.objectContaining({
+        documentId: "reopened",
+        value: expect.objectContaining({ handoff: next }),
+      }),
+    ]);
     expect(reply.mock.calls.some(([message]) => message.value?.handoff)).toBe(false);
   } finally {
     cleanup();

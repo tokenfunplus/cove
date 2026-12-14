@@ -136,9 +136,19 @@ export function BrowserAppFrame({
     send({ type: "host-context", value: { suggestedText: panelSuggestion } });
   }, [canSendPanelContext, panelSuggestion, send]);
   const publishedHandoff = useRef<number | undefined>(undefined);
+  const reopenForSelection = useRef(false);
   const activation = handoff?.id;
   useEffect(() => {
-    if (surface !== "panel" || !canSendPanelContext() || publishedHandoff.current === activation) return;
+    if (surface !== "panel" || publishedHandoff.current === activation) return;
+    if (!canSendPanelContext()) {
+      // A new selection after navigation needs a fresh App entry. Never grant
+      // the replacement document access to the saved selection.
+      if (activation !== undefined && panelDocument.current !== undefined) {
+        reopenForSelection.current = true;
+        setReload(value => value + 1);
+      }
+      return;
+    }
     publishedHandoff.current = activation;
     send({type: "host-context", value: {handoff: latest.current.handoff}});
   }, [activation, canSendPanelContext, send, surface]);
@@ -200,6 +210,10 @@ export function BrowserAppFrame({
   }
   useEffect(() => {
     const epoch = ++lifetime.current;
+    if (reopenForSelection.current) {
+      reopenForSelection.current = false;
+      panelDocument.current = undefined;
+    }
     let active = true;
     let loadedDocument: string | undefined;
     let hasLoadedDocument = false;
