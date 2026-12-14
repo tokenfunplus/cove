@@ -25,6 +25,8 @@ test("preset matching normalizes origins and preserves API paths", () => {
     ["https://api.minimax.cn:443/v1", "minimax"],
     ["https://api.trustedrouter.com:443/v1", "trustedrouter"],
     ["https://api.trustedrouter.com/", "trustedrouter"],
+    ["https://api.atlara.ai:443/v1", "atlara"],
+    ["https://API.ATLARA.AI/v1/", "atlara"],
     ["http://127.0.0.1:11434/v1/", "ollama"],
     ["http://127.0.0.1:1234", "lmstudio"],
     ["https://api.openai.com:8443/v1", "openai_compatible"],
