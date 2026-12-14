@@ -70,6 +70,41 @@ test("A native package handoff opens the existing installation review", async ()
   expect(window.location.search).toBe("");
 });
 
+test("closing a native launch during review loading releases the slot and ignores a late response", async () => {
+  const id = "c".repeat(48);
+  window.history.replaceState(null, "", "/apps?review=" + id);
+  const discard = vi.spyOn(browserApps, "discardReview").mockResolvedValue();
+  const incoming = { id, manifest: escapedApp.manifest, matches: [] };
+  let finish!: (value: typeof incoming) => void;
+  const review = vi.spyOn(browserApps, "importReview").mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const view = renderLibrary([], true);
+  expect(review).toHaveBeenCalledTimes(2);
+  expect(discard).not.toHaveBeenCalled();
+
+  fireEvent(window, new PageTransitionEvent("pagehide"));
+  expect(discard).toHaveBeenCalledExactlyOnceWith(id);
+  expect(review.mock.calls.at(-1)?.[1].aborted).toBe(true);
+  await act(async () => finish(incoming));
+  expect(screen.queryByRole("dialog", { name: "Install app" })).toBeNull();
+  view.unmount();
+  expect(discard).toHaveBeenCalledTimes(1);
+});
+
+test("a cached native launch keeps its pending review and closing never discards a submitted install", async () => {
+  const id = "d".repeat(48);
+  window.history.replaceState(null, "", "/apps?review=" + id);
+  const discard = vi.spyOn(browserApps, "discardReview").mockResolvedValue();
+  vi.spyOn(browserApps, "importReview").mockResolvedValue({ id, manifest: escapedApp.manifest, matches: [] });
+  const install = vi.spyOn(browserApps, "install").mockReturnValue(new Promise(() => {}));
+  renderLibrary([]);
+  fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+  fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  fireEvent.click(await screen.findByRole("button", { name: "Install app" }));
+  expect(install).toHaveBeenCalledTimes(1);
+  fireEvent(window, new PageTransitionEvent("pagehide"));
+  expect(discard).not.toHaveBeenCalled();
+});
+
 test("Leaving a pending package review releases the installed app settings", async () => {
   const discard = vi.spyOn(browserApps, "discardReview").mockResolvedValue();
   const id = "b".repeat(48);
@@ -237,12 +272,13 @@ test.each([
 
 const ledger = { ...escapedApp, id: "22222222-2222-4222-8222-222222222222", name: "Ledger" };
 
-function renderLibrary(apps = [escapedApp, ledger]) {
+function renderLibrary(apps = [escapedApp, ledger], reactStrictMode = false) {
   vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps });
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
       <BrowserAppsPage attach={vi.fn()} />
     </QueryClientProvider>,
+    { reactStrictMode },
   );
 }
 

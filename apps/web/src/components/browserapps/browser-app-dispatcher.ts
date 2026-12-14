@@ -53,7 +53,7 @@ export function createAppRpcDispatcher(host: Host) {
       host.send({ type: "response", id, error: "App request rate exceeded; wait before retrying" });
       return;
     }
-    const bound = routesTo(method, "tool") || routesTo(method, "model");
+    const bound = routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
     // Older SDKs omitted document IDs on host requests. Local-only generation
     // has always required the current document.
     if ((method === "ai.generateLocal" || (bound && documentId !== undefined)) &&
@@ -66,9 +66,8 @@ export function createAppRpcDispatcher(host: Host) {
     inflight.add(id);
     const { signal } = lifetime;
     const { app, attach, openPanel, requestExpand, surface } = host.current();
-    const currentCopy = () => active && host.current().app.id === app.id &&
-      host.current().app.generation === app.generation;
-    const mayReply = () => currentCopy() && (!bound || !signal.aborted);
+    const isCurrent = () => active && host.current().app.id === app.id &&
+      host.current().app.generation === app.generation && (!bound || !signal.aborted);
     try {
       const params = input ?? {};
       let value: unknown;
@@ -82,21 +81,21 @@ export function createAppRpcDispatcher(host: Host) {
         value = await host.handleTool(method, params);
       } else if (routesTo(method, "draft")) {
         if (!app.grants.includes("chat.attach")) throw new Error("Allow chat.attach in this app's settings");
-        await attachAppReference(app, attach, params.text, currentCopy);
+        await attachAppReference(app, attach, params.text, isCurrent);
         value = { ok: true };
       } else if (routesTo(method, "model")) {
         value = await generateForApp({
           app, method, params, signal, ask: host.ask, reportError: host.reportError,
-          isCurrent: () => mayReply() && app.revision === host.current().app.revision,
+          isCurrent: () => isCurrent() && app.revision === host.current().app.revision,
         });
       } else if (routesTo(method, "service")) {
         value = await browserApps.rpc(app, method, params);
       } else {
         throw new Error("Unsupported app operation");
       }
-      if (mayReply()) host.send({ type: "response", id, value });
+      if (isCurrent()) host.send({ type: "response", id, value });
     } catch (error) {
-      if (mayReply()) host.send({
+      if (isCurrent()) host.send({
         type: "response", id,
         error: error instanceof Error ? error.message : "App request failed",
         code: (error as { envelope?: { error?: { code?: string } } })?.envelope?.error?.code,

@@ -138,6 +138,14 @@ export function BrowserAppsPage({
     const controller = new AbortController();
     let pending = true;
     const isCurrent = () => !controller.signal.aborted && window.location.pathname === path && requestedReview() === review;
+    // Before the dialog takes ownership, the launch URL is the only handle to this review.
+    const leave = (event: PageTransitionEvent) => {
+      if (event.persisted || !pending) return;
+      pending = false;
+      controller.abort();
+      discardReview(review);
+    };
+    window.addEventListener("pagehide", leave, { signal: controller.signal });
     setReviewLoading(true);
     setError("");
     void browserApps.importReview(review, controller.signal).then(incoming => {
@@ -148,6 +156,7 @@ export function BrowserAppsPage({
     }).catch(error => {
       if (isCurrent()) setError(String(error));
     }).finally(() => {
+      window.removeEventListener("pagehide", leave);
       if (!controller.signal.aborted) setReviewLoading(false);
       if (!isCurrent()) return;
       const address = new URL(window.location.href);

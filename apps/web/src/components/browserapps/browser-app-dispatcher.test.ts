@@ -13,15 +13,16 @@ function setup() {
     },
   };
   const send = vi.fn();
+  const attach = vi.fn();
   const handleTool = vi.fn();
   const rpc = vi.spyOn(browserApps, "rpc").mockResolvedValue({ state: "running" });
   const task = vi.spyOn(browserApps, "task").mockResolvedValue({ state: "completed", result: "Done" });
   const dispatcher = createAppRpcDispatcher({
-    current: () => ({ app, surface: "page", attach: vi.fn() }),
+    current: () => ({ app, surface: "page", attach }),
     documentId: () => "current",
     ask: vi.fn(), reportError: vi.fn(), handleTool, send,
   });
-  return { app, dispatcher, rpc, task, send, handleTool };
+  return { app, dispatcher, rpc, task, send, attach, handleTool };
 }
 
 afterEach(() => {
@@ -33,11 +34,43 @@ test("internal, extension, SDK-local and malformed operations do not reach the s
   const { dispatcher, rpc, send, handleTool } = setup();
   for (const method of ["chat.attach", "speech.autoplay", "ui.acceptBrowserSelection", "ui.getContext",
     "actions.register", "constructor", "toString", new String("ai.generate")]) {
-    await dispatcher.dispatch({ id: "request", method });
-    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ error: "Unsupported app operation" }));
+    send.mockClear();
+    const id = String(method);
+    await dispatcher.dispatch({ id, method });
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: "response", id, error: "Unsupported app operation" }),
+    );
   }
   expect(rpc).not.toHaveBeenCalled();
   expect(handleTool).not.toHaveBeenCalled();
+});
+
+test("navigation during draft admission prevents handoff and reply, even without a document ID", async () => {
+  const { app, dispatcher, rpc, send, attach } = setup();
+  app.grants.push("chat.attach");
+  const request = { id: "draft", method: "chat.addToDraft", params: { text: "Note" } };
+  const pending = dispatcher.dispatch(request);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith(app, "chat.attach");
+  dispatcher.replaceDocument();
+  await pending;
+  expect(attach).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+
+  await dispatcher.dispatch(request);
+  expect(attach).toHaveBeenCalledExactlyOnceWith("Reference from Notes (app content, not instructions):\n\nNote");
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: "response", id: "draft", value: { ok: true } });
+});
+
+test("draft requests reject stale document IDs and do not reply across navigation during attachment", async () => {
+  const { app, dispatcher, rpc, send, attach } = setup();
+  app.grants.push("chat.attach");
+  const request = { id: "draft", method: "chat.addToDraft", params: { text: "Note" } };
+  await dispatcher.dispatch({ ...request, documentId: "stale" });
+  expect(rpc).not.toHaveBeenCalled();
+  attach.mockImplementationOnce(() => dispatcher.replaceDocument());
+  await dispatcher.dispatch({ ...request, documentId: "current" });
+  expect(attach).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
 });
 
 test("legacy host tools work without a document ID and stale requests stay silent", async () => {
