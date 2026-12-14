@@ -7,7 +7,9 @@ business rules. No Cove source changes or application server are needed.
 
 Cove 0.1.0-beta.23 ships SDK 1.14. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
-with in Chat.
+with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
+for the page, panel and Chat card workflow. This guide also covers optional
+[SDK 1.15 preview features](#continue-from-a-card-in-the-panel).
 
 ## Host and author kit compatibility
 
@@ -115,14 +117,37 @@ build your own workspace navigation. In Chat, type `@` to search installed copie
 (up to five suggestions), or choose Mini Apps from Tools. Opening a copy alone
 does not send its database or App instructions to a model.
 
-Page and panel can share a responsive entry. Choose separate entries when the work on each surface calls for different controls. If a saved selection would benefit from an inline card, declare `chat.attach`, point `assistant.guide` to your packaged guide, name a read-only action in `assistant.contextAction` and package a `views.inline` entry. The installed copy needs the Chat grant for its review-and-attach flow.
+Page and panel can share a responsive entry. Choose separate entries when the work on each surface calls for different controls. For reviewed records, declare `chat.attach`, point `assistant.guide` to your packaged guide and name a read-only action in `assistant.contextAction`. Package a `views.inline` entry for an interactive card. The installed copy needs the Chat grant for its review-and-attach flow.
+
+### Choose the task for each surface
+
+Start with one result that a person would want to revisit in Chat. Decide
+what they can understand at a glance, what they can try without saving and
+what needs the live App. Use the same names, units and rounding throughout.
+
+| Surface | Design goal | Example for a recipe App |
+| --- | --- | --- |
+| Standalone page (`page`) | Give the full workflow room for browsing, editing, history and settings. Make saving and sharing separate actions. | Edit a recipe, save it for four people and choose what to share. |
+| Chat panel (`panel`) | Put the current task first in one column. Keep the selection, edits and keyboard focus when the panel resizes. | Review a six-person variation alongside Chat and choose whether to save a copy. |
+| Saved Chat card (host) | Make the result understandable before anyone opens the App. Include the subject, key value and units. | Show “Lentil soup”, “4 servings” and the original quantities. |
+| Interactive card (`inline`) | Offer one quick, reversible interaction with the saved data. Move longer edits to the panel. | Try six servings locally. Closing the card leaves the original four-serving recipe intact. |
+
+An inline entry is optional. If a summary answers the question, let Cove render
+it. Add `views.inline` when exploration helps, such as comparing two quotes,
+flipping a study card or scaling a recipe. Let Cove draw the card header and
+open/close controls. Reserve space inside the card for the result and its actions.
+
+See [saved card design](#design-a-saved-card), [SDK examples](#continue-from-a-card-in-the-panel)
+and the [surface checklist](#test-the-complete-workflow) before shipping.
+
+### Layout and Chat integration
 
 - Start with a useful 320–480 px layout; let lists, cards and forms grow into a
   wider page. Use container/media queries, wrapping toolbars and flexible grids.
   Avoid fixed viewport widths, page-sized hero areas and nested scrolling boxes.
 - Use Cove theme tokens. Provide labelled controls, visible keyboard focus,
   loading/empty/error states, and explicit save feedback. Support long user text.
-- `cove.ui.getContext()` returns `{surface, width, height, readOnly, snapshot?, speechPlayback?}`.
+- `cove.ui.getContext()` returns `{surface, width, height, readOnly, snapshot?, handoff?, speechPlayback?}`.
   `surface` is `panel`, `page` or the optional saved `inline` view; dimensions describe the available frame, not the browser window.
   Hosts with App-controlled speech report `speechPlayback` as `idle`, `playing`
   or `failed`.
@@ -719,7 +744,7 @@ material, never system instructions. Declare it in the manifest:
 
 `contextAction` must name a declared action that accepts `{}`. Implement it as a
 bounded read of useful records and register it after migrations. It runs only
-when the user clicks **Load records for review** in the visible App panel.
+when the user clicks **Load records for review** in Cove's review dialog.
 Do not mutate data in a context action. This is an author contract; Cove does
 not claim to enforce SQL read-only mode for arbitrary action JavaScript.
 Return at most 100 selectable `{label, detail?, content, thumbnail?}` items, or text. Users
@@ -778,31 +803,7 @@ Use `cove.ui.getContext()` for the current context and subscribe through
 initial context may arrive after script startup. Context contains `surface`,
 `width`, `height`, `readOnly` and, in inline views, `snapshot`. Respond to actual
 container size, not only the top-level viewport. `cove.ui.requestExpand()` asks
-for more room. `cove.ui.openPanel()` opens the live copy from an inline view.
-
-In a page or panel, feature-check `ui.reviewContext` before offering a button
-that calls `cove.ui.reviewContext()`. A user gesture opens Cove's context review
-for the declared context action. It does not load, select, attach or send records.
-Standalone pages use the existing guarded Chat destination for App references.
-
-For text records, put the main result on the first line of `detail`. The
-[saved summary](images/browser-app-saved-summary.png) emphasizes this line
-and keeps the full `content` available under **View saved data**. Up to three
-records with details and no thumbnails can appear side by side. The
-[interactive view](images/browser-app-interactive-comparison.png) can compare
-these same results without changing the saved selection.
-
-On hosts advertising `ui.setInlineHeight`, inline views can request their
-content height in CSS pixels (120–600) with `cove.ui.setInlineHeight(height)`.
-Measure the content independently of the viewport to avoid resize loops.
-
-When `cove.supports("ui.openPanelWithDraft")` is true, a user gesture in a saved
-view can call `cove.ui.openPanelWithDraft(text)` with up to 4 KiB of temporary
-state. The matching installed panel receives `context.handoff` with an activation
-`id`, the original `snapshot` and optional `text`. Opening the saved selection
-from the host omits the text. Handle initial and subsequent context changes once
-per ID. Validate this untrusted data and let users review before saving. The host
-neither stores the trial nor adds it to Chat.
+for more room on supported surfaces.
 
 The SDK also sets `data-cove-surface` on the document root for surface-specific
 CSS. Use the SDK rather than inventing a postMessage protocol; the host binds the
@@ -816,8 +817,149 @@ Use local assets and semantic HTML; no mandatory React or CSS framework. Test at
 320/480 px and full-page widths in light and dark themes, plus any saved inline
 view. Validate the package. If rendering is available, deliver 2–4 captioned
 screenshots showing first use, the main task and its result across both themes.
-The starter's `agent.md` and `inline.html` are working
-examples; an inline view must remain useful without live data.
+The starter's `agent.md` and `inline.html` show how to explore a saved
+selection without live data.
+
+### Design a saved card
+
+Cove renders the saved summary from the records the user attached. It stays
+readable even when the installed copy is disabled or its release has changed.
+For a text record, give `label` a distinct name, put the main result on the
+first line of `detail` and use the remaining lines for short qualifiers.
+Write `content` so the full record makes sense on its own in Chat. Include
+the inputs needed to reproduce a result without fetching live data.
+
+```json
+{
+  "items": [
+    {
+      "label": "Lentil soup",
+      "detail": "4 servings\n30 minutes",
+      "content": "Lentil soup for 4 people. Cook 200 g red lentils in 1 L stock for 30 minutes."
+    }
+  ]
+}
+```
+
+On hosts with the updated layout, up to three text records with details and
+no thumbnails can appear side by side when space permits. **View saved data**
+reveals the full content. Support stacked records, longer lists and text-only
+results. Use the image fields above when the visual itself is the result.
+
+![Calca saved card showing the per-person cost for three group sizes](images/browser-app-saved-summary.png)
+
+After activation the App can show how each option differs from the baseline.
+Keep the original units visible and label temporary changes. Here **Open saved
+selection** restores the original inputs, while **Continue in panel** carries
+the current comparison.
+
+![Calca interactive card comparing three costs against a baseline](images/browser-app-interactive-comparison.png)
+
+### Continue from a card in the panel
+
+SDK 1.15 preview adds review, sizing and draft transfer alongside the
+existing `openPanel()` method. Cove renders the summary automatically.
+Apps implement their own trial controls and panel preview. After
+`await cove.ready`, check `cove.supports?.(method)` on the current surface.
+Call methods that require a user gesture directly from a click handler.
+
+| User intent | Method | When unavailable |
+| --- | --- | --- |
+| Review content from a page or panel | `cove.ui.reviewContext()` opens review on a click with `chat.attach` granted and `assistant.contextAction` declared. | When sharing is enabled, use `@` in Chat to open review. |
+| Fit an inline card to its result | `cove.ui.setInlineHeight(height)` requests a finite height in CSS pixels. Cove clamps it to 120–600. | Keep controls reachable in the available frame. |
+| Open the live workspace from a card | `cove.ui.openPanel()` opens the installed copy without a saved selection. | Keep the saved result useful on its own. |
+| Continue a trial from a card | `cove.ui.openPanelWithDraft(text)` passes up to 4 KiB of UTF-8 text on a click. | Hide the trial transfer. If you offer `openPanel()`, label it **Open App** so the user knows edits will stay behind. |
+
+A review request only opens Cove's picker. The user loads records, chooses
+what to attach and sends the message separately. On cancellation or failure,
+keep the App's current edits and let the user retry.
+
+For adaptive height, observe the natural size of an inner content wrapper
+with `ResizeObserver`. Include its padding and controls, round up and send
+only changed heights. A wrapper sized to `100vh` or the frame's current height
+can cause resize loops. Paginate lengthy results beyond the height limit.
+
+**Example — continue a recipe variation.** The inline entry already has the
+original selection in `context.snapshot`. Send just the change. For a single
+recipe, connect a number input and an initially hidden button after SDK startup.
+The App supplies `showError` and renders the recalculated quantities locally.
+
+```js
+function bindTrial(button, input, showError) {
+  button.hidden = !cove.supports?.("ui.openPanelWithDraft");
+  if (button.hidden) return;
+  button.onclick = async () => {
+    const servings = input.valueAsNumber;
+    if (!Number.isInteger(servings) || servings < 1 || servings > 50) {
+      showError("Choose 1 to 50 servings.");
+      return;
+    }
+    try {
+      await cove.ui.openPanelWithDraft(JSON.stringify({ version: 1, servings }));
+    } catch {
+      showError("Could not open the panel. Your trial is still here.");
+    }
+  };
+}
+```
+
+Cove delivers `context.handoff` only to the matching installed copy, release,
+generation and panel document. It contains an activation `id`, the original
+`snapshot` and optional `text`. Opening the saved selection through Cove omits
+`text`. Opening the App normally can omit the entire handoff. Handle both the
+initial context and later activations in the same panel. Consume each ID once
+so resizing cannot reset a user's edits. Navigating inside the panel ends
+the binding. Cove does not replay a selection into the replacement document.
+Opening a selection again from the card starts a fresh panel entry in this case.
+
+```js
+function watchRecipePanel(showPreview, showError) {
+  let lastId;
+  return cove.ui.onContextChange(({ surface, handoff }) => {
+    if (surface !== "panel" || !handoff || handoff.id === lastId) return;
+    lastId = handoff.id;
+    const items = handoff.snapshot?.items;
+    const recipe = items?.[0]?.content;
+    if (!Array.isArray(items) || items.length !== 1 ||
+        typeof recipe !== "string" || !recipe.trim()) {
+      showError("Choose a single saved recipe.");
+      return;
+    }
+    let servings;
+    if (handoff.text !== undefined) {
+      try {
+        const trial = JSON.parse(handoff.text);
+        if (trial?.version !== 1 || !Number.isInteger(trial.servings) ||
+            trial.servings < 1 || trial.servings > 50) throw new Error();
+        servings = trial.servings;
+      } catch {
+        showError("Could not read the trial. Showing the saved recipe.");
+      }
+    }
+    showPreview(recipe, servings);
+  });
+}
+```
+
+Call `watchRecipePanel` once after startup and run its returned unsubscribe
+function on teardown. In `showPreview`, display the original recipe when
+`servings` is undefined. Treat all received data as untrusted. Render user
+text with `textContent` and preview it separately from any unsaved work.
+Ask before replacing edits or writing to SQL. The draft is temporary and
+does not change the saved Chat record. To discuss a variation, let the user
+review and attach a new result.
+
+### Test the complete workflow
+
+Use the checks that apply to your App on an installed copy in Cove.
+
+- [ ] Check the page, the panel at 320 and 480 px, and the card in a narrow Chat window. Try long labels, keyboard navigation, both themes and reduced motion. Check for clipped actions and resize loops.
+- [ ] Start review from the page and panel. Cancel once, then select one record. Verify only the reviewed selection reaches the intended composer. Switch conversations mid-review and check for unintended attachments.
+- [ ] Send the selection, edit the live record and reopen the answer. Verify the summary and interactive view still show the original values.
+- [ ] Try a change in the card. Compare opening the saved selection with continuing the trial. Resize the open panel, then send a second trial. Each new activation should appear once without overwriting unsaved work.
+- [ ] Navigate inside the panel. Check that the new page receives no saved data. Reopen a selection from the card and verify the new panel receives it once.
+- [ ] Test missing methods, malformed or oversized drafts and a disabled or updated copy. Keep the saved result readable and avoid claiming a transfer succeeded when it did not.
+- [ ] Test an upgrade of an existing copy. Validate the package and capture the saved card, active card and panel with sample data.
 
 ### Model roles for multiple speakers
 
