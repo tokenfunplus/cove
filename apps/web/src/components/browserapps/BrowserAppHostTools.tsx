@@ -1,3 +1,4 @@
+import { hostGrant } from "@/lib/browser-app-contract";
 import { FilePicker } from "@/components/ui/file-input";
 import { BrowserAppImageReview, isReadyPixelModel, type GeneratedImage } from "./BrowserAppImageReview";
 import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
@@ -233,9 +234,8 @@ export function useBrowserAppHostTools(
   async function authorize(method: HostToolMethod | "speech.autoplay", signal?: AbortSignal) {
     const version = epoch.current;
     const frozen = current.current;
-    const capability = method === "speech.stop" || method === "speech.read" || method === "speech.setAutoplay" || method === "speech.autoplay" ? "speech.speak" :
-      method === "images.generatePixel" ? "images.generate" : method;
-    if (!method.startsWith("ui.") && !frozen.grants.includes(capability))
+    const capability = hostGrant(method);
+    if (capability && !frozen.grants.includes(capability))
       throw new Error(`Allow ${capability} in App settings first.`);
     if (signal) await browserApps.rpc(frozen, method, {}, signal);
     else await browserApps.rpc(frozen, method);
