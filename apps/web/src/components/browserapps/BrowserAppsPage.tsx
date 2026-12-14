@@ -1,3 +1,5 @@
+import { discardReview, useImportReview } from "./useImportReview";
+import { providerCatalogQueryOptions, useProviders } from "@/api/hooks/useProviders";
 import { AppLibrary } from "./AppLibrary";
 import { RestoreDatabase, useAppStorageActions } from "./AppStorage";
 import { useConfirmation } from "@/components/ui/use-confirmation";
@@ -63,7 +65,6 @@ export function BrowserAppsPage({
   const session = useLocalSession();
   const client = useQueryClient();
   const [settings, setSettings] = useState(false),
-    [preview, setPreview] = useState<ImportPreview>(),
     [cloudEnabled, setCloudEnabled] = useState(false),
     [target, setTarget] = useState(""),
     [name, setName] = useState(""),
@@ -76,6 +77,8 @@ export function BrowserAppsPage({
     subscribeAddress,
     () => window.location.pathname,
   );
+  const reviewDialog = useImportReview(path);
+  const { preview } = reviewDialog;
   const route = readAppRoute(path);
   const mounted = useRef(true);
   useEffect(() => {
@@ -118,8 +121,13 @@ export function BrowserAppsPage({
     }));
     setCloudEnabled(copy?.manifest.capabilities.includes("ai.generate") ? copy.cloudEnabled : preview.manifest.capabilities.includes("ai.generate"));
   }
+  function dismissImportReview() {
+    if (busy) return;
+    reviewDialog.dismiss();
+    setError("");
+  }
   function showImportReview(incoming: ImportPreview) {
-    setPreview(incoming);
+    reviewDialog.show(incoming);
     chooseInstallTarget(incoming, incoming.matches[0]);
     setName(incoming.manifest.name);
   }
@@ -128,11 +136,15 @@ export function BrowserAppsPage({
     const review = requestedReview();
     if (session.status !== "success" || path !== "/apps" || !review) return;
     const controller = new AbortController();
+    let pending = true;
     const isCurrent = () => !controller.signal.aborted && window.location.pathname === path && requestedReview() === review;
     setReviewLoading(true);
     setError("");
     void browserApps.importReview(review, controller.signal).then(incoming => {
-      if (isCurrent()) showImportReview(incoming);
+      if (isCurrent()) {
+        pending = false;
+        showImportReview(incoming);
+      }
     }).catch(error => {
       if (isCurrent()) setError(String(error));
     }).finally(() => {
@@ -144,6 +156,8 @@ export function BrowserAppsPage({
     });
     return () => {
       controller.abort();
+      // Effect replay on the same launch URL still needs this review.
+      if (pending && requestedReview() !== review) discardReview(review);
       setReviewLoading(false);
     };
   }, [path, session.status]);
@@ -154,7 +168,7 @@ export function BrowserAppsPage({
     setError("");
     try {
       const preview = await browserApps.preview(files, isFolder);
-      if (!onThisPage()) return;
+      if (!onThisPage()) return discardReview(preview.id);
       showImportReview(preview);
     } catch (e) {
       if (onThisPage()) setError(String(e));
@@ -169,16 +183,16 @@ export function BrowserAppsPage({
     setBusy(true);
     setError("");
     try {
-      const app = await browserApps.install(preview.id, target, name, grants, grants.includes("ai.generate") && cloudEnabled);
+      const app = await reviewDialog.install(target, name, grants, grants.includes("ai.generate") && cloudEnabled);
+      if (!app) return;
       await reload();
       if (!onThisPage()) return;
       setFailed(value => ({ ...value, [app.id]: "" }));
-      setPreview(undefined);
       setCurrent(app);
       setSettings(false);
     } catch (e) {
       if (onThisPage()) {
-        setError(String(e));
+        setError(e instanceof Error ? e.message : "Could not install this app.");
         const copy = preview.matches.find(item => item.id === target);
         if (copy) setFailed(value => ({ ...value, [copy.id]: copy.releaseId }));
       }
@@ -355,7 +369,7 @@ export function BrowserAppsPage({
         <Dialog
           open
           layer="app"
-          onClose={() => !busy && setPreview(undefined)}
+          onClose={dismissImportReview}
           className="fixed inset-0 flex items-center justify-center p-4"
         >
           <DialogOverlay />
@@ -425,7 +439,7 @@ export function BrowserAppsPage({
               <Button
                 variant="ghost"
                 disabled={busy}
-                onClick={() => setPreview(undefined)}
+                onClick={dismissImportReview}
               >
                 Cancel
               </Button>
@@ -460,21 +474,9 @@ function AppSettings({
   const { ask, dialog } = useConfirmation();
   const storage = useAppStorageActions(app, restored, busy);
   const [value, setValue] = useState(app);
-  const profiles = useQuery({
-    queryKey: ["browser-app-providers"],
-    queryFn: () =>
-      request<{ id: string; name: string; endpoint: string }[]>("/api/models"),
-  });
-  const models = useQuery({
-    queryKey: ["browser-app-models", value.providerId],
-    queryFn: () =>
-      request<{ models: string[] }>(
-        "/api/models/" +
-          encodeURIComponent(value.providerId ?? "") +
-          "/catalog",
-      ),
-    enabled: !!value.providerId,
-  });
+  const profiles = useProviders();
+  const allowAI = value.grants.includes("ai.generate");
+  const models = useQuery(providerCatalogQueryOptions(allowAI ? value.providerId ?? "" : ""));
   const tasks = useQuery({
     queryKey: ["browser-app-tasks", app.id],
     queryFn: () =>
@@ -537,7 +539,7 @@ function AppSettings({
           {capabilityLabels[grant] ?? grant}
         </label>
       ))}
-      {value.grants.includes("ai.generate") && (
+      {allowAI && (
         <>
           <FrontSelect
             label="Model provider"
@@ -559,6 +561,12 @@ function AppSettings({
               ...(models.data?.models ?? []).map(model => ({ value: model, label: model })),
             ]}
           />}
+          {models.isError && (
+            <p role="alert">
+              Could not load this provider's models.{" "}
+              <Button size="sm" variant="link" onClick={() => void models.refetch()}>Retry</Button>
+            </p>
+          )}
           <label className="browser-grant">
             <Checkbox
               checked={value.cloudEnabled}
@@ -570,7 +578,7 @@ function AppSettings({
           </label>
         </>
       )}
-      {(value.grants.includes("ai.generate") || value.grants.includes("speech.speak")) && (
+      {(allowAI || value.grants.includes("speech.speak")) && (
         <AppModelRoles app={value} providers={profiles.data ?? []}
           change={modelRoles => setValue({...value, modelRoles})} />
       )}

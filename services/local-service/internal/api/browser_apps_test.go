@@ -97,8 +97,16 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if contextDenied := call("POST", "/api/browser-apps/instances/"+app.ID+"/context", "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`); contextDenied.Code != 400 {
 		t.Fatal("context without chat.attach grant admitted")
 	}
+	review, err := runtime.Preview(token, pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := runtime.Configure(app.ID, app.Revision, "Notes", true, []string{"chat.attach"}, false, "", "", nil); err != nil {
 		t.Fatal(err)
+	}
+	body := `{"preview":"` + review.ID + `","target":"` + app.ID + `","name":"Notes","grants":[],"cloud":false}`
+	if stale := call("POST", "/api/browser-apps/install", host, body); stale.Code != http.StatusConflict || responseErrorCode(t, stale) != "refresh_required" {
+		t.Fatalf("stale update review status = %d", stale.Code)
 	}
 	if allowed := call("POST", "/api/browser-apps/instances/"+app.ID+"/rpc", "http://127.0.0.1:47123", `{"generation":1,"method":"chat.attach"}`); allowed.Code != 200 {
 		t.Fatal("granted RPC failed", allowed.Code, allowed.Body)

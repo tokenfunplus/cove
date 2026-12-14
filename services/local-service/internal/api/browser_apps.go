@@ -36,6 +36,7 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 	mux.Handle("POST /api/browser-apps/instances/{copy}/activity", middleware(http.HandlerFunc(s.browserActivity)))
 	mux.Handle("POST /api/browser-apps/import", middleware(http.HandlerFunc(s.browserImport)))
 	mux.Handle("GET /api/browser-apps/import/{review}", middleware(http.HandlerFunc(s.browserImportReview)))
+	mux.Handle("DELETE /api/browser-apps/import/{review}", middleware(http.HandlerFunc(s.browserDiscardReview)))
 	control := localsecurity.RequireControlToken(s.controlToken, s.writeSecurityError)
 	mux.Handle("POST /internal/control/browser-app-import", control(http.HandlerFunc(s.stageBrowserImport)))
 	mux.Handle("POST /api/browser-apps/install", middleware(http.HandlerFunc(s.browserInstall)))
@@ -122,7 +123,7 @@ func browserReply(w http.ResponseWriter, value any, err error) {
 	if err != nil {
 		code := "app_request_failed"
 		status := 400
-		if errors.Is(err, persistence.ErrAppGeneration) {
+		if errors.Is(err, persistence.ErrAppGeneration) || errors.Is(err, appruntime.ErrReviewChanged) {
 			code = "refresh_required"
 			status = 409
 		}
@@ -211,6 +212,17 @@ func (s *Server) browserImport(w http.ResponseWriter, r *http.Request) {
 	out, err := s.browserAppsRuntime.Preview(session.ID, pkg)
 	browserReply(w, out, err)
 }
+
+func (s *Server) browserDiscardReview(w http.ResponseWriter, r *http.Request) {
+	if s.browserAppsRuntime == nil {
+		http.NotFound(w, r)
+		return
+	}
+	session, _ := localsecurity.SessionFromRequest(r)
+	s.browserAppsRuntime.DiscardPreview(session.ID, r.PathValue("review"))
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) browserInstall(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Preview, Target, Name string

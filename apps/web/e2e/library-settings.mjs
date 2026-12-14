@@ -115,4 +115,34 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   assert(await evaluate(`document.activeElement.matches('input[aria-label="Find an installed app"]')`));
   await click('button[aria-label="Grid view"]');
   await until("document.querySelectorAll('.browser-app-card').length===8");
+
+  // Exercise the same exported package through the UI beyond the eight-review cap.
+  const [copy] = (await api("/api/browser-apps")).apps;
+  const copyPath = "/api/browser-apps/instances/" + copy.id;
+  const archive = await fetch(origin + copyPath + "?export=package", { headers });
+  assert.equal(archive.status, 200);
+  const bytes = Buffer.from(await archive.arrayBuffer()).toString("base64");
+  for (let attempt = 0; attempt < 9; attempt++) {
+    await evaluate(`(() => {
+      const dataTransfer = new DataTransfer();
+      const bytes = Uint8Array.from(atob(${JSON.stringify(bytes)}), c => c.charCodeAt(0));
+      dataTransfer.items.add(new File([bytes], "example.coveapp"));
+      window.dispatchEvent(new DragEvent("drop", { dataTransfer }));
+    })()`);
+    await until(`document.querySelector(".browser-import-dialog")?.textContent.includes("Back up & update")`);
+    if (attempt === 0) {
+      // A different session edits this copy between review and submission.
+      await api(copyPath, "POST", { revision: copy.revision, name: "Revised", enabled: true, grants: [] });
+      await evaluate(`[...document.querySelectorAll(".browser-import-dialog button")]
+        .find(button => button.textContent === "Back up & update").click()`);
+      await until(`document.querySelector(".browser-import-dialog [role=alert]")?.textContent.includes("copy changed")`);
+      await snapshot("apps-review-conflict");
+    }
+    await key("Escape");
+    await until('!document.querySelector(".browser-import-dialog")');
+  }
+  const current = await api(copyPath);
+  assert.equal(current.name, "Revised");
+  assert.equal(current.revision, copy.revision + 1);
+  assert.equal(current.generation, copy.generation);
 }

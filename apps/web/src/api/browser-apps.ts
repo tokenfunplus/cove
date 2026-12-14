@@ -184,6 +184,8 @@ export const browserApps = {
   },
   importReview: (id: string, signal: AbortSignal) =>
     request<ImportPreview>(base + "/import/" + encodeURIComponent(id), { signal }),
+  discardReview: (id: string) =>
+    request<void>(base + "/import/" + encodeURIComponent(id), { method: "DELETE", keepalive: true }),
   async install(preview: string, target: string, name: string, grants: string[], cloud: boolean) {
     const app = await request<BrowserApp>(base + "/install", {
       method: "POST",
