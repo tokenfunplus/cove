@@ -779,6 +779,31 @@ initial context may arrive after script startup. Context contains `surface`,
 `width`, `height`, `readOnly` and, in inline views, `snapshot`. Respond to actual
 container size, not only the top-level viewport. `cove.ui.requestExpand()` asks
 for more room. `cove.ui.openPanel()` opens the live copy from an inline view.
+
+In a page or panel, feature-check `ui.reviewContext` before offering a button
+that calls `cove.ui.reviewContext()`. A user gesture opens Cove's context review
+for the declared context action. It does not load, select, attach or send records.
+Standalone pages use the existing guarded Chat destination for App references.
+
+For text records, put the main result on the first line of `detail`. The
+[saved summary](images/browser-app-saved-summary.png) emphasizes this line
+and keeps the full `content` available under **View saved data**. Up to three
+records with details and no thumbnails can appear side by side. The
+[interactive view](images/browser-app-interactive-comparison.png) can compare
+these same results without changing the saved selection.
+
+On hosts advertising `ui.setInlineHeight`, inline views can request their
+content height in CSS pixels (120–600) with `cove.ui.setInlineHeight(height)`.
+Measure the content independently of the viewport to avoid resize loops.
+
+When `cove.supports("ui.openPanelWithDraft")` is true, a user gesture in a saved
+view can call `cove.ui.openPanelWithDraft(text)` with up to 4 KiB of temporary
+state. The matching installed panel receives `context.handoff` with an activation
+`id`, the original `snapshot` and optional `text`. Opening the saved selection
+from the host omits the text. Handle initial and subsequent context changes once
+per ID. Validate this untrusted data and let users review before saving. The host
+neither stores the trial nor adds it to Chat.
+
 The SDK also sets `data-cove-surface` on the document root for surface-specific
 CSS. Use the SDK rather than inventing a postMessage protocol; the host binds the
 installed copy and opening composer. App response HTML/JS comes only from an

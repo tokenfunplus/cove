@@ -142,7 +142,7 @@ export function AppContextReview({
                   : "Load records for review"}
             </Button>
             <p className="text-xs text-muted-foreground">
-              Runs the App's declared context action in its visible panel.
+              Runs the context action in the open App.
               Nothing is selected automatically.
             </p>
           </div>

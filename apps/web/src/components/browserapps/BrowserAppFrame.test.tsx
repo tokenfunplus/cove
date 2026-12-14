@@ -457,3 +457,73 @@ test.each(["ready first", "load first", "load without pagehide"])("navigation ca
     vi.restoreAllMocks();
   }
 });
+
+test("a saved selection reaches the opening panel document once per activation", () => {
+  const app = {id:"copy",generation:1,releaseId:"release",name:"Notes",grants:[],manifest:{entry:"index.html",capabilities:[]}} as unknown as BrowserApp;
+  const props = { app, attach: vi.fn(), surface: "panel" as const };
+  const handoff = { id: 1, text: "trial", snapshot: { text: "Saved" } };
+  const view = render(<BrowserAppFrame {...props} handoff={handoff} />);
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const reply = vi.spyOn(source, "postMessage");
+  const ready = (documentId: string) => act(() => {
+    window.dispatchEvent(new MessageEvent("message", {
+      source, origin: window.location.origin,
+      data: { namespace: "cove-spike", type: "sdk-ready", documentId },
+    }));
+  });
+  try {
+    ready("first");
+    ready("first");
+    view.rerender(<BrowserAppFrame {...props} handoff={{...handoff, id: 2}} />);
+    const sent = reply.mock.calls.map(([message]) => message).filter(m => m.value?.handoff);
+    expect(sent.map(m => m.value.handoff)).toEqual([handoff, {...handoff, id: 2}]);
+    expect(sent.every(m => m.documentId === "first")).toBe(true);
+    reply.mockClear();
+    ready("replacement");
+    view.rerender(<BrowserAppFrame {...props} handoff={{...handoff, id: 3}} />);
+    expect(reply.mock.calls.some(([message]) => message.value?.handoff)).toBe(false);
+  } finally {
+    cleanup();
+    vi.restoreAllMocks();
+  }
+});
+
+test("only the active saved document can size its card and hand off a bounded draft", async () => {
+  const openPanel = vi.fn(), setInlineHeight = vi.fn();
+  const app = {id:"copy",generation:1,releaseId:"release",name:"Notes",grants:[],manifest:{entry:"index.html",capabilities:[]}} as unknown as BrowserApp;
+  const snapshot = {format:"cove.app-context/1", instance:"copy",release:"release",name:"Notes", publisher:"example",app:"notes", version:"1.0.0",result:{text:"Saved"},capturedAt:"2026-12-14"} as const;
+  const view = render(<BrowserAppFrame app={app} attach={vi.fn()} surface="inline" snapshot={snapshot} openPanel={openPanel} setInlineHeight={setInlineHeight} />);
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const activation = {isActive:false};
+  const old = Object.getOwnPropertyDescriptor(navigator,"userActivation");
+  Object.defineProperty(navigator,"userActivation",{configurable:true,value:activation});
+  let id=0;
+  const send = (data:Record<string,unknown>) => act(()=>{
+    window.dispatchEvent(new MessageEvent("message",{source, origin:window.location.origin,
+      data:{namespace:"cove-spike", documentId:"current",type:"request", id:String(++id), ...data}}));
+  });
+  try {
+    send({type:"sdk-ready"});
+    const draft = {method:"ui.openPanelWithDraft",params:{text:"draft"}};
+    send(draft);
+    const reply = vi.spyOn(source,"postMessage");
+    activation.isActive=true;
+    send({method:"ui.reviewContext"});
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({error:expect.stringContaining("context review")}),window.location.origin);
+    reply.mockRestore();
+    send({...draft,documentId:"expired"});
+    send({...draft,params:{text:"\u00a3".repeat(2049)}});
+    expect(openPanel).not.toHaveBeenCalled();
+    send(draft);
+    expect(openPanel).toHaveBeenCalledWith("draft");
+    for(const height of [NaN,-10,271.5,999]) send({method:"ui.setInlineHeight",params:{height}});
+    expect(setInlineHeight.mock.calls).toEqual([[120],[272],[600]]);
+    send({type:"sdk-pagehide"});
+    send(draft);
+    expect(openPanel).toHaveBeenCalledTimes(1);
+  } finally {
+    if (old) Object.defineProperty(navigator,"userActivation",old);
+    else Reflect.deleteProperty(navigator,"userActivation");
+    cleanup();
+  }
+});

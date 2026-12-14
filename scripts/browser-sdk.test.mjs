@@ -336,3 +336,27 @@ test("excerpt fixture saves and acknowledges a selection while history reads fai
   await started;
   assert.equal(status.textContent, "History read failed");
 });
+
+test("saved view height and panel draft requests are tied to the SDK document", async () => {
+  const f = await fixture();
+  for (const [method, value, key] of [["reviewContext",undefined,"text"],["setInlineHeight",240,"height"],["openPanelWithDraft","trial","text"]]) {
+    const pending = f.cove.ui[method](value);
+    const message = f.sent.at(-1);
+    assert.equal(message.documentId, f.sent[0].documentId);
+    assert.equal(message.method,"ui."+method);
+    assert.equal(message.params[key],value);
+    await f.emit({type:"response",id:message.id,value:{ok:true}});
+    assert.equal((await pending).ok,true);
+  }
+});
+
+test("panel handoffs require the intended SDK document", async () => {
+  const f = await fixture();
+  const handoff = {id: 1, snapshot: {text: "Saved"}, text: "Trial"};
+  const context = {type: "host-context", value: {surface: "panel", handoff}};
+  await f.emit(context);
+  await f.emit({...context, documentId: "different"});
+  assert.equal(f.cove.ui.getContext().handoff, undefined);
+  await f.emit({...context, documentId: f.sent[0].documentId});
+  assert.equal(f.cove.ui.getContext().handoff, handoff);
+});

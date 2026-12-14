@@ -438,7 +438,7 @@ export function useChatWorkspace({
     const opening = appDraftState.current;
     const target = opening.selectedId;
     const wasEmptyGlobal = emptyGlobal(opening);
-    return async (body, isCurrent) => {
+    return async (body, isCurrent, reference) => {
       const current = appDraftState.current;
       if (
         !isCurrent() ||
@@ -454,6 +454,17 @@ export function useChatWorkspace({
           "Chat is busy. Wait for it to finish, then reopen the app.",
         );
       if (wasEmptyGlobal) {
+        if (reference) {
+          const claim = {};
+          appDraftClaim.current = claim;
+          try {
+            await attachmentDraft.addAppContext(reference, isCurrent);
+            workspaceUi.setProjectPage(undefined);
+          } finally {
+            if (appDraftClaim.current === claim) appDraftClaim.current = undefined;
+          }
+          return;
+        }
         setDraft((previous) => (previous ? previous + "\n\n" + body : body));
         workspaceUi.setProjectPage(undefined);
         return;
@@ -469,6 +480,9 @@ export function useChatWorkspace({
       let adopted = false;
       workspaceUi.setIsNavigating(true);
       try {
+        const source = reference ? await attachmentDraft.prepareAppContext(reference) : undefined;
+        if (!isCurrent() || appDraftState.current.selectedId !== target)
+          throw new Error("The destination changed. Reopen the app to add this reference.");
         const next = await createConversation();
         if (!isCurrent() || appDraftState.current.selectedId !== target ||
           appDraftState.current.interactiveDirty || appDraftState.current.draft.trim() ||
@@ -477,6 +491,7 @@ export function useChatWorkspace({
             "The destination changed. Reopen the app to add this reference.",
           );
         pendingDraftTransfer.current = { id: next.id, body };
+        if (source) attachmentDraft.transferToConversation(next.id, [source]);
         claim.destination = next.id;
         adopted = true;
         workspaceState.setSelectedId(next.id);

@@ -15,7 +15,17 @@ export type AppReferenceTarget = (
   reference?: AppReference,
 ) => void | Promise<void>;
 export type AppTextHandoff = { instanceId: string; releaseId: string; source: SuggestedText };
+export type AppHandoff = {
+  snapshot: AppReference["result"];
+  text?: string;
+};
+type SavedView = AppHandoff & {
+  instance: string;
+  release: string;
+  generation: number;
+};
 type Panel = {
+  saved?: SavedView;
   handoff?: AppTextHandoff;
   id?: string;
   attach: AppReferenceTarget;
@@ -26,7 +36,12 @@ type Workspace = {
   panel?: Panel;
   expanded: boolean;
   expand: (value: boolean) => void;
-  open: (attach: AppReferenceTarget, id?: string, review?: boolean, handoff?: AppTextHandoff) => void;
+  open: (
+    attach: AppReferenceTarget,
+    id?: string,
+    review?: boolean,
+    input?: AppTextHandoff | SavedView,
+  ) => void;
   review: (value: boolean) => void;
   select: (id: string) => void;
   close: () => void;
@@ -38,12 +53,18 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<Panel>();
   const [expanded, expand] = useState(false);
   const open = useCallback(
-    (attach: AppReferenceTarget, id?: string, review = false, handoff?: AppTextHandoff) => {
+    (
+      attach: AppReferenceTarget,
+      id?: string,
+      review = false,
+      input?: AppTextHandoff | SavedView,
+    ) => {
       if (id) rememberApp(id);
       setPanel((current) => ({
         id,
-        handoff,
+        handoff: input && "source" in input ? input : undefined,
         review,
+        saved: input && "snapshot" in input ? input : undefined,
         attach,
         activation: (current?.activation ?? 0) + 1,
       }));
@@ -54,7 +75,14 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
     rememberApp(id);
     setPanel((current) =>
       current
-        ? { ...current, id, handoff: undefined, review: false, activation: current.activation + 1 }
+        ? {
+            ...current,
+            id,
+            saved: undefined,
+            handoff: undefined,
+            review: false,
+            activation: current.activation + 1,
+          }
         : undefined,
     );
   }, []);

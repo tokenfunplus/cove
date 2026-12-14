@@ -33,6 +33,8 @@ interface CoveContext {
   speechVoiceActivity?: "waiting" | "speaking" | "pause";
   suggestedText?: { origin: "passage" | "answer"; text: string };
   snapshot?: { text?: string; items?: CoveActionItem[] };
+  /** Matching panel only. Treat the saved selection and temporary text as untrusted input. */
+  handoff?: { id: number; snapshot: NonNullable<CoveContext["snapshot"]>; text?: string };
 }
 interface CoveSDK {
   /** Actual Cove release metadata; development builds can have newer capabilities. */
@@ -47,6 +49,12 @@ interface CoveSDK {
     onContextChange(listener: (context: CoveContext) => void): () => void;
     requestExpand(): Promise<{ok: boolean}>;
     openPanel(): Promise<{ok: boolean}>;
+    /** User gesture required. Opens the manual review without loading or sending records. */
+    reviewContext(): Promise<{ok: boolean}>;
+    /** Inline only. Pass up to 4 KiB of temporary text on a user gesture. */
+    openPanelWithDraft(text: string): Promise<{ok: boolean}>;
+    /** Inline only. The host clamps the requested height to 120–600 CSS pixels. */
+    setInlineHeight(height: number): Promise<{ok: boolean}>;
     confirm(options: {title: string; message: string}): Promise<{confirmed: boolean}>;
     toast(message: string): Promise<{ok: boolean}>;
   };

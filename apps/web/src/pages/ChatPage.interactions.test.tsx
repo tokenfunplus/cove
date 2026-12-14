@@ -3774,3 +3774,24 @@ test("the picker can replace a failed comparison slot while another catalog is o
   expect((composer as HTMLTextAreaElement).value).toBe("Pending comparison");
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
+
+test("a standalone reviewed selection follows the guarded handoff into a fresh Chat draft", async () => {
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  const reference = {
+    format:"cove.app-context/1" as const, instance:"copy", release:"release",
+    name:"Notes", publisher:"example", app:"notes", version:"1.0.0",
+    result:{items:[{label:"Selected",content:"Reviewed data"}]}, capturedAt:"2026-12-14",
+  };
+  vi.mocked(transport.previewAttachment).mockResolvedValue({
+    id:"a".repeat(64), name:"App context.covecontext", media_type:"text/plain",
+    size:32, characters:13, extraction_version:"cove-text-v1",
+    sections:[{id:"L1",text:"Reviewed data"}],app_context:reference,
+  });
+  const {result}=mountWorkspaceController();
+  await waitFor(()=>expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
+  const handoff=result.current.bindStandaloneAppDraft();
+  vi.mocked(transport.createConversation).mockResolvedValue({...fixture.conversation,id:"new-destination"});
+  await act(async()=>{await handoff("",()=>true,reference)});
+  await waitFor(()=>expect(result.current.attachmentDraft.attachments[0]?.snapshot?.app_context).toEqual(reference));
+  expect(result.current.draft).toBe("");
+});

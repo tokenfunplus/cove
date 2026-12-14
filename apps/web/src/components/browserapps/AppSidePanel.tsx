@@ -218,6 +218,14 @@ export function AppSidePanel() {
             key={current.id + ":" + current.generation + ":" + (panel.handoff ? panel.activation : "manual")}
             app={current}
             surface="panel"
+            allowContextReview
+            handoff={
+              panel.saved?.instance === current.id &&
+              panel.saved.release === current.releaseId &&
+              panel.saved.generation === current.generation
+                ? { id: panel.activation, snapshot: panel.saved.snapshot, text: panel.saved.text }
+                : undefined
+            }
             attach={panel.attach}
             suggestedText={apps.data?.enabled && !apps.isError && current.manifest.views?.accepts?.includes("text/plain") &&
               panel.handoff?.instanceId === current.id && panel.handoff.releaseId === current.releaseId

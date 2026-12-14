@@ -21,7 +21,7 @@ import { startVerifiedAppTask } from "@/lib/inference/mini-app-task";
 import { Button } from "@/components/ui/button";
 import type { AppReference } from "@cove/api-contract";
 import { AppContextReview } from "./AppContextReview";
-import type { AppReferenceTarget } from "./AppWorkspaceContext";
+import type { AppHandoff, AppReferenceTarget } from "./AppWorkspaceContext";
 import { X } from "lucide-react";
 import { useBrowserAppHostTools } from "./BrowserAppHostTools";
 import { hostToolMethods, type HostToolMethod } from "@/lib/browser-app-host-tools";
@@ -61,34 +61,44 @@ export function BrowserAppFrame({
   onActionsClose,
   suggestedText,
   contextOpen = false,
+  allowContextReview = false,
   onContextClose,
   snapshot,
   openPanel,
+  handoff,
+  setInlineHeight,
 }: {
   app: BrowserApp;
   attach: AppReferenceTarget;
   suggestedText?: SuggestedText;
   contextOpen?: boolean;
+  allowContextReview?: boolean;
   onContextClose?: () => void;
   snapshot?: AppReference;
-  openPanel?: () => void;
+  openPanel?: (text?: string) => void;
+  handoff?: AppHandoff & { id: number };
+  setInlineHeight?: (height: number) => void;
   actions?: boolean;
   surface?: "page" | "panel" | "inline";
   requestExpand?: () => void;
   actionsOpen?: boolean;
   onActionsClose?: () => void;
 }) {
-  const frame = useRef<HTMLIFrameElement>(null),
-    latest = useRef({ app, attach, requestExpand, snapshot, openPanel, suggestedText });
-  latest.current = { app, attach, requestExpand, snapshot, openPanel, suggestedText };
+  const [reviewRequested, setReviewRequested] = useState(false);
+  const canReview = allowContextReview && surface !== "inline" &&
+    !!app.manifest.assistant?.contextAction && app.grants.includes("chat.attach");
+  const frame = useRef<HTMLIFrameElement>(null);
+  const props = { app, attach, requestExpand, snapshot, openPanel, suggestedText, handoff, setInlineHeight, canReview };
+  const latest = useRef(props);
+  latest.current = props;
   const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
   useEffect(() => cancelApproval, [app.revision, cancelApproval]);
   const [reload, setReload] = useState(0);
   const hostDocument = useRef<string | undefined>(undefined);
   // Undefined awaits the first SDK document. Null closes the handoff on navigation.
-  const suggestionDocument = useRef<string | null | undefined>(undefined);
-  const canSendSuggestion = useCallback(
-    () => hostDocument.current !== undefined && suggestionDocument.current === hostDocument.current,
+  const panelDocument = useRef<string | null | undefined>(undefined);
+  const canSendPanelContext = useCallback(
+    () => hostDocument.current !== undefined && panelDocument.current === hostDocument.current,
     [],
   );
   const send = useCallback(
@@ -120,11 +130,18 @@ export function BrowserAppFrame({
   const publishedSuggestion = useRef<SuggestedText | undefined>(undefined);
   const panelSuggestion = surface === "panel" ? suggestedText : undefined;
   useEffect(() => {
-    if (!canSendSuggestion() || (publishedSuggestion.current?.text === panelSuggestion?.text &&
+    if (!canSendPanelContext() || (publishedSuggestion.current?.text === panelSuggestion?.text &&
         publishedSuggestion.current?.origin === panelSuggestion?.origin)) return;
     publishedSuggestion.current = panelSuggestion;
     send({ type: "host-context", value: { suggestedText: panelSuggestion } });
-  }, [canSendSuggestion, panelSuggestion, send]);
+  }, [canSendPanelContext, panelSuggestion, send]);
+  const publishedHandoff = useRef<number | undefined>(undefined);
+  const activation = handoff?.id;
+  useEffect(() => {
+    if (surface !== "panel" || !canSendPanelContext() || publishedHandoff.current === activation) return;
+    publishedHandoff.current = activation;
+    send({type: "host-context", value: {handoff: latest.current.handoff}});
+  }, [activation, canSendPanelContext, send, surface]);
   const speechRoles = useRef<BrowserSpeechRole[]>([]);
   const hasSpeechGrant = app.grants.includes("speech.speak");
   useEffect(() => {
@@ -191,8 +208,10 @@ export function BrowserAppFrame({
       hostDocumentEpoch++;
       actionRequests.closeDocument();
       cancelApproval();
-      suggestionDocument.current = null;
+      panelDocument.current = null;
       publishedSuggestion.current = undefined;
+      publishedHandoff.current = undefined;
+      setReviewRequested(false);
       hostDocument.current = next;
       currentHostTools.current.resetDocument();
     }
@@ -206,9 +225,12 @@ export function BrowserAppFrame({
     const startupTimer = setTimeout(() => { if (active) setStartup("failed"); }, 10000);
     const theme = () => {
       const suggestion = hostSurface.current === "panel" ? latest.current.suggestedText : undefined;
-      // Let cove.ready resolve with the shared text on the initial handshake.
-      if (suggestion && suggestionDocument.current === undefined) return;
-      const includeSuggestion = canSendSuggestion() && (suggestion !== undefined || publishedSuggestion.current !== undefined);
+      const saved = hostSurface.current === "panel" ? latest.current.handoff : undefined;
+      // Bind panel data to the first SDK document before resolving cove.ready.
+      if ((suggestion || saved) && panelDocument.current === undefined) return;
+      const includeHandoff = canSendPanelContext() && publishedHandoff.current !== saved?.id;
+      if (includeHandoff) publishedHandoff.current = saved?.id;
+      const includeSuggestion = canSendPanelContext() && (suggestion !== undefined || publishedSuggestion.current !== undefined);
       if (includeSuggestion) publishedSuggestion.current = suggestion;
       const dark = document.documentElement.dataset.theme === "dark";
       const methods = ["ui.getContext", "ui.onContextChange"];
@@ -226,7 +248,12 @@ export function BrowserAppFrame({
         }));
       }
       if (latest.current.requestExpand && hostSurface.current !== "inline") methods.push("ui.requestExpand");
+      if (latest.current.canReview) methods.push("ui.reviewContext");
       if (latest.current.openPanel) methods.push("ui.openPanel");
+      if (hostSurface.current === "inline") {
+        if (latest.current.setInlineHeight) methods.push("ui.setInlineHeight");
+        if (latest.current.openPanel && latest.current.snapshot) methods.push("ui.openPanelWithDraft");
+      }
       send({
         type: "host-context",
         value: {
@@ -243,6 +270,7 @@ export function BrowserAppFrame({
           readOnly: hostSurface.current === "inline",
           snapshot: inlineSnapshot(latest.current.snapshot),
           ...(includeSuggestion && { suggestedText: suggestion }),
+          ...(includeHandoff && {handoff: saved}),
           width: frame.current?.clientWidth ?? 0,
           height: frame.current?.clientHeight ?? 0,
         },
@@ -288,7 +316,7 @@ export function BrowserAppFrame({
           if (hostDocument.current !== undefined && hostDocument.current !== data.documentId)
             replaceHostDocument(data.documentId);
           else hostDocument.current = data.documentId;
-          if (suggestionDocument.current === undefined) suggestionDocument.current = data.documentId;
+          if (panelDocument.current === undefined) panelDocument.current = data.documentId;
         }
         clearTimeout(startupTimer);
         setStartup("ready");
@@ -373,7 +401,27 @@ export function BrowserAppFrame({
       try {
         let value: unknown;
         const params = data.params ?? {};
-        if (data.method === "ui.openPanel") {
+        if (data.method === "ui.reviewContext") {
+          if (!frozen.canReview || !hostDocument.current || data.documentId !== hostDocument.current || !navigator.userActivation?.isActive)
+            throw new Error("Open context review from an enabled App page or panel.");
+          setReviewRequested(true);
+          value = {ok: true};
+        } else if (data.method === "ui.openPanelWithDraft" || data.method === "ui.setInlineHeight") {
+          if (hostSurface.current !== "inline" || !hostDocument.current || data.documentId !== hostDocument.current)
+            throw new Error("This request requires the active saved view.");
+          if (data.method === "ui.setInlineHeight") {
+            if (!frozen.setInlineHeight || !Number.isFinite(params.height))
+              throw new Error("Provide a finite saved view height.");
+            frozen.setInlineHeight(Math.max(120, Math.min(600, Math.ceil(params.height))));
+          } else {
+            if (!frozen.openPanel || !frozen.snapshot || !navigator.userActivation?.isActive)
+              throw new Error("Choose a draft in the saved view first.");
+            if (typeof params.text !== "string" || new TextEncoder().encode(params.text).length > 4096)
+              throw new Error("Provide a draft up to 4 KiB.");
+            frozen.openPanel(params.text);
+          }
+          value = {ok: true};
+        } else if (data.method === "ui.openPanel") {
           frozen.openPanel?.();
           value = { ok: !!frozen.openPanel };
         } else if (data.method === "ui.requestExpand") {
@@ -508,7 +556,7 @@ ${String(params.prompt)}`,
       for (const controller of controllers) controller.abort();
       actionRequests.closeDocument();
     };
-  }, [app.id, app.generation, reload, send, ask, cancelApproval, actionRequests, canSendSuggestion]);
+  }, [app.id, app.generation, reload, send, ask, cancelApproval, actionRequests, canSendPanelContext]);
   const action = app.manifest.actions?.find((item) => item.name === actionName);
   async function invokeAction(
     name: string,
@@ -570,13 +618,16 @@ ${String(params.prompt)}`,
         </div>
       )}
       {runtimeIssue && <div role="alert" className="p-3 text-sm">{runtimeIssue} Inspect saved data before retrying.</div>}
-      {contextOpen && surface !== "inline" && onContextClose && (
+      {surface !== "inline" && (contextOpen || (canReview && reviewRequested)) && (
         <AppContextReview
           app={app}
           registered={registered}
           invoke={invokeAction}
           attach={attach}
-          close={onContextClose}
+          close={() => {
+            setReviewRequested(false);
+            onContextClose?.();
+          }}
         />
       )}
       {actions && surface === "panel" && actionsOpen === undefined && (

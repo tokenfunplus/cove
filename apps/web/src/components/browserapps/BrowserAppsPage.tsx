@@ -58,7 +58,7 @@ const capabilityLabels: Record<string, string> = {
 export function BrowserAppsPage({
   attach,
 }: {
-  attach: (body: string) => Promise<void>;
+  attach: (body: string, reference?: import("@cove/api-contract").AppReference) => Promise<void>;
 }) {
   const session = useLocalSession();
   const client = useQueryClient();
@@ -331,6 +331,7 @@ export function BrowserAppsPage({
             <BrowserAppFrame
               key={current.id + ":" + current.generation}
               app={current}
+              allowContextReview
               attach={attach}
             />
           ) : (
