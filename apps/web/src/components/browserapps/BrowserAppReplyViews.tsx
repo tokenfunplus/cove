@@ -5,6 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { AppReference } from "@cove/api-contract";
 import { browserApps } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
+import {
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+} from "@/components/ui/disclosure";
 import { BrowserAppFrame } from "./BrowserAppFrame";
 import { useAppDraftScope, useAppWorkspace } from "./AppWorkspaceContext";
 import "./browser-apps.css";
@@ -147,12 +152,14 @@ function ReplyView({ reference }: { reference: AppReference }) {
                       </strong>
                       {item.detail.split("\n").slice(1).join("\n")}
                     </p>
-                    <details className="text-xs text-muted-foreground">
-                      <summary className="cursor-pointer py-1 hover:text-foreground">
+                    <Disclosure className="text-xs text-muted-foreground">
+                      <DisclosureTrigger className="cursor-pointer py-1 hover:text-foreground">
                         View saved data
-                      </summary>
-                      <p className="whitespace-pre-wrap py-2">{item.content}</p>
-                    </details>
+                      </DisclosureTrigger>
+                      <DisclosureContent className="whitespace-pre-wrap py-2">
+                        {item.content}
+                      </DisclosureContent>
+                    </Disclosure>
                   </>
                 ) : (
                   <AppReferenceRecord item={item} showDetail />

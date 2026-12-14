@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, isInaccessible, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AppReference } from "@cove/api-contract";
@@ -69,9 +69,15 @@ test("saved selection shows the summary before activation and keeps the full sou
   const { container } = show("matching");
   expect(container.querySelector("iframe")).toBeNull();
   expect(screen.getByText("Result 42")).toBeTruthy();
-  expect(container.querySelector("details")?.open).toBe(false);
-  fireEvent.click(screen.getByText("View saved data"));
-  expect(container.querySelector("details")?.open).toBe(true);
+  const toggle = screen.getByRole("button", { name: "View saved data" });
+  const source = screen.getByText("Full source");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(isInaccessible(source)).toBe(true);
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(isInaccessible(source)).toBe(false);
+  fireEvent.click(toggle);
+  expect(isInaccessible(source)).toBe(true);
   fireEvent.click(screen.getByText("Open beside Chat"));
   expect(container.querySelector("output")?.textContent).toBe("Full source");
 });
