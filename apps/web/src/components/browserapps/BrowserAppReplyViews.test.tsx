@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, isInaccessible, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, isInaccessible, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AppReference } from "@cove/api-contract";
 import {
   AppDraftScope,
   AppWorkspaceProvider,
-  useAppWorkspace,
 } from "./AppWorkspaceContext";
+import { AppSidePanel } from "./AppSidePanel";
+import { browserApps } from "@/api/browser-apps";
+import { WorkspaceActiveContext } from "@/lib/workspace-active";
 import { BrowserAppReplyViews } from "./BrowserAppReplyViews";
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
 });
 const reference: AppReference = {
@@ -33,38 +37,47 @@ const reference: AppReference = {
     ],
   },
 };
-function Panel() {
-  const workspace = useAppWorkspace();
-  return (
-    <output>
-      {workspace?.panel?.saved?.snapshot.items?.[0].content ?? "No selection"}
-    </output>
-  );
-}
 function show(releaseId: string) {
-  const client = new QueryClient();
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false, addEventListener() {}, removeEventListener() {},
+  }));
+  vi.spyOn(browserApps, "activity").mockResolvedValue(undefined);
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(["browser-apps"], {
-    apps: [
-      {
-        id: "copy",
-        enabled: true,
-        releaseId,
-        generation: 1,
-        manifest: { views: { inline: "inline.html" } },
-      },
-    ],
+    enabled: true,
+    apps: [{
+      id: "copy", name: "Notes", enabled: true, releaseId, generation: 1, grants: [],
+      manifest: { name: "Notes", entry: "index.html", capabilities: [], views: { inline: "inline.html" } },
+    }],
   });
-  return render(
+  const tree = (active: boolean) => (
     <QueryClientProvider client={client}>
       <AppWorkspaceProvider>
-        <AppDraftScope value={() => vi.fn()}>
-          <BrowserAppReplyViews references={[reference]} />
-          <Panel />
-        </AppDraftScope>
+        <WorkspaceActiveContext value={active}>
+          <AppDraftScope value={() => vi.fn()}>
+            <BrowserAppReplyViews references={[reference]} />
+            <AppSidePanel />
+          </AppDraftScope>
+        </WorkspaceActiveContext>
       </AppWorkspaceProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree(true));
+  return { ...view, setActive: (active: boolean) => view.rerender(tree(active)) };
 }
+
+function panelReady(documentId: string) {
+  const source = document.querySelector<HTMLIFrameElement>("aside iframe")!.contentWindow!;
+  const reply = vi.spyOn(source, "postMessage");
+  act(() => {
+    window.dispatchEvent(new MessageEvent("message", {
+      source, origin: window.location.origin,
+      data: { namespace: "cove-spike", type: "sdk-ready", documentId },
+    }));
+  });
+  return () => reply.mock.calls.flatMap(([message]) => message.value?.handoff ? [message.value.handoff] : []);
+}
+
 test("saved selection shows the summary before activation and keeps the full source", () => {
   const { container } = show("matching");
   expect(container.querySelector("iframe")).toBeNull();
@@ -79,12 +92,25 @@ test("saved selection shows the summary before activation and keeps the full sou
   fireEvent.click(toggle);
   expect(isInaccessible(source)).toBe(true);
   fireEvent.click(screen.getByText("Open beside Chat"));
-  expect(container.querySelector("output")?.textContent).toBe("Full source");
+  expect(panelReady("first")()).toEqual([{ id: 1, snapshot: reference.result }]);
 });
 test("updated copies cannot render or receive an older saved selection", () => {
   show("other");
   expect(screen.queryByText("Open interactive view")).toBeNull();
   expect(screen.getByText("Full source")).toBeTruthy();
   fireEvent.click(screen.getByText("Open beside Chat"));
-  expect(screen.getByText("No selection")).toBeTruthy();
+  expect(panelReady("updated")()).toEqual([]);
+});
+
+test("restoring the Chat workspace cannot replay a selection into a new panel document", () => {
+  const view = show("matching");
+  fireEvent.click(screen.getByText("Open beside Chat"));
+  expect(panelReady("original")()).toHaveLength(1);
+  view.setActive(false);
+  expect(view.container.querySelector("aside iframe")).toBeNull();
+  view.setActive(true);
+  const received = panelReady("restored");
+  expect(received()).toEqual([]);
+  fireEvent.click(screen.getByText("Open beside Chat"));
+  expect(received()).toEqual([{ id: 2, snapshot: reference.result }]);
 });

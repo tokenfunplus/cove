@@ -18,7 +18,8 @@ addEventListener("message", event => {
     parent.postMessage(data, parentOrigin);
   } else if (event.source === parent && event.origin === parentOrigin) {
     // Navigation can reach the container before the parent receives its notice.
-    if (data.type === "host-context" && data.value?.suggestedText !== undefined &&
+    if (data.type === "host-context" &&
+        (data.value?.suggestedText !== undefined || data.value?.handoff !== undefined) &&
         (!documentId || data.documentId !== documentId)) return;
     frame.contentWindow.postMessage(data, "*");
   }

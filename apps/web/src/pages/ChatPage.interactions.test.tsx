@@ -3775,23 +3775,52 @@ test("the picker can replace a failed comparison slot while another catalog is o
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
-test("a standalone reviewed selection follows the guarded handoff into a fresh Chat draft", async () => {
-  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
-  const reference = {
-    format:"cove.app-context/1" as const, instance:"copy", release:"release",
-    name:"Notes", publisher:"example", app:"notes", version:"1.0.0",
-    result:{items:[{label:"Selected",content:"Reviewed data"}]}, capturedAt:"2026-12-14",
-  };
-  vi.mocked(transport.previewAttachment).mockResolvedValue({
-    id:"a".repeat(64), name:"App context.covecontext", media_type:"text/plain",
-    size:32, characters:13, extraction_version:"cove-text-v1",
-    sections:[{id:"L1",text:"Reviewed data"}],app_context:reference,
-  });
-  const {result}=mountWorkspaceController();
-  await waitFor(()=>expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
-  const handoff=result.current.bindStandaloneAppDraft();
-  vi.mocked(transport.createConversation).mockResolvedValue({...fixture.conversation,id:"new-destination"});
-  await act(async()=>{await handoff("",()=>true,reference)});
-  await waitFor(()=>expect(result.current.attachmentDraft.attachments[0]?.snapshot?.app_context).toEqual(reference));
+const reviewedReference = {
+  format: "cove.app-context/1" as const, instance: "copy", release: "release",
+  name: "Notes", publisher: "example", app: "notes", version: "1.0.0",
+  result: { items: [{ label: "Selected", content: "Reviewed data" }] }, capturedAt: "2026-12-14",
+};
+const reviewedSnapshot = {
+  id: "a".repeat(64), name: "App context.covecontext", media_type: "text/plain" as const,
+  size: 32, characters: 13, extraction_version: "cove-text-v1",
+  sections: [{ id: "L1", text: "Reviewed data" }], app_context: reviewedReference,
+};
+
+test.each(["completed", "archived"])("a standalone selection goes to a fresh draft from a %s chat", async state => {
+  vi.mocked(transport.getConversation).mockResolvedValue(
+    state === "completed" ? fixture.completedView : { ...fixture.conversation, archived: true },
+  );
+  vi.mocked(transport.previewAttachment).mockResolvedValue(reviewedSnapshot);
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
+  const handoff = result.current.bindStandaloneAppDraft();
+  vi.mocked(transport.createConversation).mockResolvedValue({ ...fixture.conversation, id: "new-destination" });
+  await act(async () => { await handoff("", () => true, reviewedReference); });
+  expect(result.current.selectedId).toBe("new-destination");
+  await waitFor(() => expect(result.current.attachmentDraft.attachments[0]?.snapshot?.app_context).toEqual(reviewedReference));
   expect(result.current.draft).toBe("");
+});
+
+test.each(["busy", "edited"])("standalone review stops if Chat becomes %s during preparation", async change => {
+  if (change === "edited") vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  let finish!: (snapshot: typeof reviewedSnapshot) => void;
+  vi.mocked(transport.previewAttachment).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
+  const handoff = result.current.bindStandaloneAppDraft();
+  let pending!: Promise<void>;
+  act(() => { pending = handoff("", () => true, reviewedReference); });
+  await waitFor(() => expect(transport.previewAttachment).toHaveBeenCalled());
+  act(() => {
+    if (change === "busy") result.current.setIsSending(true);
+    else result.current.setDraft("Keep this draft");
+  });
+  await act(async () => {
+    finish(reviewedSnapshot);
+    await expect(pending).rejects.toThrow("destination changed");
+  });
+  expect(transport.createConversation).not.toHaveBeenCalled();
+  expect(result.current.selectedId).toBe(fixture.conversation.id);
+  expect(result.current.attachmentDraft.attachments).toHaveLength(0);
+  if (change === "edited") expect(result.current.draft).toBe("Keep this draft");
 });

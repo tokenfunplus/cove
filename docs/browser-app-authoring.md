@@ -690,11 +690,13 @@ missing, explain that limit rather than modifying Cove or inventing an API.
 Use `type="button"` and explicit click handlers for saving. Do not rely on
 `submit` or `onsubmit`, even with preventDefault: the sandbox blocks form
 submission before that handler can run. Semantic forms may still group fields.
-Standalone Add to Chat appends to this window's existing empty, ungrouped New chat,
-including its unsent text and attachments. If another conversation has an unsent
-draft, the handoff is rejected; open the App from that composer's Tools menu to
-append there. A new ungrouped chat is created only when doing so would discard
-nothing. A changed or busy destination rejects the handoff. Nothing sends automatically.
+Standalone Add to Chat and reviewed selections can use this window's empty,
+ungrouped New chat, preserving its unsent text and attachments. Cove skips
+archived conversations and creates a fresh ungrouped chat only when doing so
+would preserve all existing work. To append to another conversation's unsent
+draft, open the App from that composer's Tools menu. Cove checks the destination
+again after preparing the selection and stops if Chat has changed or become
+busy. Nothing sends automatically.
 
 Host AI outcomes retain up to 30 terminal results per copy for at most seven days.
 Running and pending-save results are retained until settled. Save important results
@@ -871,8 +873,10 @@ Call methods that require a user gesture directly from a click handler.
 | Continue a trial from a card | `cove.ui.openPanelWithDraft(text)` passes up to 4 KiB of UTF-8 text on a click. | Hide the trial transfer. If you offer `openPanel()`, label it **Open App** so the user knows edits will stay behind. |
 
 A review request only opens Cove's picker. The user loads records, chooses
-what to attach and sends the message separately. On cancellation or failure,
-keep the App's current edits and let the user retry.
+what to attach and sends the message separately. If the user revokes
+`chat.attach`, Cove closes the App-requested picker and updates the supported
+methods. On cancellation or failure, keep the App's current edits and let
+the user retry.
 
 For adaptive height, observe the natural size of an inner content wrapper
 with `ResizeObserver`. Include its padding and controls, round up and send
@@ -909,8 +913,9 @@ generation and panel document. It contains an activation `id`, the original
 `text`. Opening the App normally can omit the entire handoff. Handle both the
 initial context and later activations in the same panel. Consume each ID once
 so resizing cannot reset a user's edits. Navigating inside the panel ends
-the binding. Cove does not replay a selection into the replacement document.
-Opening a selection again from the card starts a fresh panel entry in this case.
+the binding. Cove does not replay a delivered selection into a replacement
+document, including when returning to Chat recreates the panel. The user can
+open the selection again from the card.
 
 ```js
 function watchRecipePanel(showPreview, showError) {

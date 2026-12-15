@@ -24,8 +24,23 @@ type SavedView = AppHandoff & {
   release: string;
   generation: number;
 };
+
+// The workspace can outlive its panel frame. Only the first receiving document
+// may take a selection, even if Chat hides and remounts the panel later.
+function pendingSelection({ instance, release, generation, ...selection }: SavedView) {
+  let pending: AppHandoff | undefined = selection;
+  return {
+    instance, release, generation,
+    take() {
+      const value = pending;
+      pending = undefined;
+      return value;
+    },
+  };
+}
+
 type Panel = {
-  saved?: SavedView;
+  saved?: ReturnType<typeof pendingSelection>;
   handoff?: AppTextHandoff;
   id?: string;
   attach: AppReferenceTarget;
@@ -64,7 +79,7 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
         id,
         handoff: input && "source" in input ? input : undefined,
         review,
-        saved: input && "snapshot" in input ? input : undefined,
+        saved: input && "snapshot" in input ? pendingSelection(input) : undefined,
         attach,
         activation: (current?.activation ?? 0) + 1,
       }));

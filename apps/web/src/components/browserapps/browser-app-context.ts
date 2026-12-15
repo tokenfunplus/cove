@@ -15,18 +15,29 @@ export type AppSessionProps = {
   snapshot?: AppReference;
   requestExpand?: () => void;
   openPanel?: (text?: string) => void;
-  handoff?: AppHandoff & { id: number };
+  handoff?: { id: number; take: () => AppHandoff | undefined };
   setInlineHeight?: (height: number) => void;
   allowContextReview?: boolean;
 };
 
 export function canReviewContext({ allowContextReview, surface, app }: AppSessionProps) {
-  return !!allowContextReview && surface !== "inline" &&
+  return !!allowContextReview && surface !== "inline" && app.enabled &&
     !!app.manifest.assistant?.contextAction && app.grants.includes("chat.attach");
 }
 
+export function appMethods(props: AppSessionProps) {
+  return availableMethods(props.surface === "inline", {
+    deviceSpeech: typeof window.speechSynthesis !== "undefined",
+    managedSpeech: typeof window.AudioContext === "function",
+    recording: canRecordMicrophone() && Boolean(navigator.userActivation),
+    expand: !!props.requestExpand, panel: !!props.openPanel,
+    reviewContext: canReviewContext(props),
+    inlineHeight: !!props.setInlineHeight, panelDraft: !!props.openPanel && !!props.snapshot,
+  });
+}
+
 export function publishAppContext({
-  frame, props, tools, speechRoles, send, includeSuggestion, includeHandoff,
+  frame, props, tools, speechRoles, send, includeSuggestion, selection,
 }: {
   frame: HTMLIFrameElement | null;
   props: AppSessionProps;
@@ -34,19 +45,11 @@ export function publishAppContext({
   speechRoles: BrowserSpeechRole[];
   send: (message: Record<string, unknown>) => void;
   includeSuggestion: boolean;
-  includeHandoff: boolean;
+  selection: { handoff?: AppHandoff & { id: number } };
 }) {
   const { surface, app, snapshot } = props;
   const dark = document.documentElement.dataset.theme === "dark";
-  const deviceSpeech = typeof window.speechSynthesis !== "undefined";
-  const managedSpeech = typeof window.AudioContext === "function";
-  const methods = availableMethods(surface === "inline", {
-    deviceSpeech, managedSpeech,
-    recording: canRecordMicrophone() && Boolean(navigator.userActivation),
-    expand: !!props.requestExpand, panel: !!props.openPanel,
-    reviewContext: canReviewContext(props),
-    inlineHeight: !!props.setInlineHeight, panelDraft: !!props.openPanel && !!snapshot,
-  });
+  const methods = appMethods(props);
   send({
     type: "host-context",
     value: {
@@ -63,7 +66,7 @@ export function publishAppContext({
       readOnly: surface === "inline",
       snapshot: inlineSnapshot(snapshot),
       ...(includeSuggestion && { suggestedText: surface === "panel" ? props.suggestedText : undefined }),
-      ...(includeHandoff && surface === "panel" && { handoff: props.handoff }),
+      ...selection,
       width: frame?.clientWidth ?? 0,
       height: frame?.clientHeight ?? 0,
     },

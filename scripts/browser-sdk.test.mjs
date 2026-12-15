@@ -245,7 +245,10 @@ test("the SDK only accepts suggested text addressed to its document", async () =
   assert.equal(f.cove.ui.getContext().suggestedText, undefined);
 });
 
-test("the container drops queued suggested text when its recipient navigates", async () => {
+for (const [kind, value] of Object.entries({
+  suggestion: {suggestedText: {origin: "passage", text: "Selected meeting notes"}},
+  selection: {handoff: {id: 1, snapshot: {text: "Saved"}, text: "Trial"}},
+})) test(`the container drops a queued ${kind} when its recipient navigates`, async () => {
   const source = await readFile(new URL("../services/local-service/internal/appruntime/assets/container.js", import.meta.url), "utf8");
   const received = [];
   let onMessage, onLoad;
@@ -257,7 +260,6 @@ test("the container drops queued suggested text when its recipient navigates", a
   vm.runInNewContext(source, {document, location: {origin}, parent, addEventListener: (_, listener) => { onMessage = listener; }});
 
   const message = (source, data) => onMessage({source, origin, data: {namespace: "cove-spike", ...data}});
-  const value = {suggestedText: {origin: "passage", text: "Selected meeting notes"}};
   const handoff = {type: "host-context", documentId: "recipient", value};
   message(parent, handoff);
   message(contentWindow, {type: "sdk-ready", documentId: "recipient"});

@@ -408,6 +408,7 @@ export function useChatWorkspace({
     draft: generationState.draft,
     attachments: attachmentDraft.attachments,
     interactiveDirty,
+    navigating: workspaceUi.isNavigating,
     busy: false,
   });
   useLayoutEffect(() => {
@@ -418,10 +419,10 @@ export function useChatWorkspace({
       draft: generationState.draft,
       attachments: attachmentDraft.attachments,
       interactiveDirty,
+      navigating: workspaceUi.isNavigating,
       busy:
         generationState.isSending ||
         answerTools.busy ||
-        workspaceUi.isNavigating ||
         workspaceUi.isClearingChatData ||
         !!workspaceUi.confirmation ||
         conversationView?.active_generation_batch?.state === "pending" ||
@@ -430,7 +431,9 @@ export function useChatWorkspace({
   });
   const emptyGlobal = (state: typeof appDraftState.current) =>
     !!state.selectedId &&
-    !!state.conversationView &&
+    state.conversationView?.id === state.selectedId &&
+    !state.conversationView.archived &&
+    !state.conversationView.debate_id &&
     !state.conversationView.project_id &&
     !state.conversationView.messages.length &&
     !state.conversationView.debate_status;
@@ -440,16 +443,14 @@ export function useChatWorkspace({
     const wasEmptyGlobal = emptyGlobal(opening);
     return async (body, isCurrent, reference) => {
       const current = appDraftState.current;
-      if (
-        !isCurrent() ||
-        current.selectedId !== target ||
-        emptyGlobal(current) !== wasEmptyGlobal
-      )
+      const sameDestination = () => isCurrent() && appDraftState.current.selectedId === target &&
+        emptyGlobal(appDraftState.current) === wasEmptyGlobal;
+      if (!sameDestination())
         throw new Error(
           "The destination changed. Reopen the app to add this reference.",
         );
       if (appDraftClaim.current) throw new Error("An App reference handoff is already in progress");
-      if (current.busy)
+      if (current.busy || current.navigating)
         throw new Error(
           "Chat is busy. Wait for it to finish, then reopen the app.",
         );
@@ -458,7 +459,9 @@ export function useChatWorkspace({
           const claim = {};
           appDraftClaim.current = claim;
           try {
-            await attachmentDraft.addAppContext(reference, isCurrent);
+            await attachmentDraft.addAppContext(reference, () =>
+              sameDestination() && !appDraftState.current.busy && !appDraftState.current.navigating,
+            );
             workspaceUi.setProjectPage(undefined);
           } finally {
             if (appDraftClaim.current === claim) appDraftClaim.current = undefined;
@@ -478,18 +481,18 @@ export function useChatWorkspace({
       const claim: { destination?: string } = {};
       appDraftClaim.current = claim;
       let adopted = false;
+      // This handoff owns the navigation flag while preparing the new draft.
+      function checkDestination() {
+        const live = appDraftState.current;
+        if (!sameDestination() || live.busy || live.interactiveDirty || live.draft.trim() || live.attachments.length)
+          throw new Error("The destination changed. Reopen the app to add this reference.");
+      }
       workspaceUi.setIsNavigating(true);
       try {
         const source = reference ? await attachmentDraft.prepareAppContext(reference) : undefined;
-        if (!isCurrent() || appDraftState.current.selectedId !== target)
-          throw new Error("The destination changed. Reopen the app to add this reference.");
+        checkDestination();
         const next = await createConversation();
-        if (!isCurrent() || appDraftState.current.selectedId !== target ||
-          appDraftState.current.interactiveDirty || appDraftState.current.draft.trim() ||
-          appDraftState.current.attachments.length)
-          throw new Error(
-            "The destination changed. Reopen the app to add this reference.",
-          );
+        checkDestination();
         pendingDraftTransfer.current = { id: next.id, body };
         if (source) attachmentDraft.transferToConversation(next.id, [source]);
         claim.destination = next.id;

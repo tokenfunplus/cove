@@ -220,10 +220,11 @@ export function AppSidePanel() {
             surface="panel"
             allowContextReview
             handoff={
+              apps.data?.enabled && !apps.isError &&
               panel.saved?.instance === current.id &&
               panel.saved.release === current.releaseId &&
               panel.saved.generation === current.generation
-                ? { id: panel.activation, snapshot: panel.saved.snapshot, text: panel.saved.text }
+                ? { id: panel.activation, take: panel.saved.take }
                 : undefined
             }
             attach={panel.attach}

@@ -535,8 +535,9 @@ test("collapsing actions and updating the copy preserve the frame and action inp
 test("a saved selection reaches the opening panel document once per activation", () => {
   const app = {id:"copy",generation:1,releaseId:"release",name:"Notes",grants:[],manifest:{entry:"index.html",capabilities:[]}} as unknown as BrowserApp;
   const props = { app, attach: vi.fn(), surface: "panel" as const };
-  const handoff = { id: 1, text: "trial", snapshot: { text: "Saved" } };
-  const view = render(<BrowserAppFrame {...props} handoff={handoff} />);
+  const selection = { text: "trial", snapshot: { text: "Saved" } };
+  const handoff = (id: number) => ({ id, take: () => selection });
+  const view = render(<BrowserAppFrame {...props} handoff={handoff(1)} />);
   const originalFrame = view.container.querySelector("iframe")!;
   const source = originalFrame.contentWindow!;
   const reply = vi.spyOn(source, "postMessage");
@@ -549,18 +550,18 @@ test("a saved selection reaches the opening panel document once per activation",
   try {
     ready("first");
     ready("first");
-    view.rerender(<BrowserAppFrame {...props} handoff={{...handoff, id: 2}} />);
+    view.rerender(<BrowserAppFrame {...props} handoff={handoff(2)} />);
     const sent = reply.mock.calls.map(([message]) => message).filter(m => m.value?.handoff);
-    expect(sent.map(m => m.value.handoff)).toEqual([handoff, {...handoff, id: 2}]);
+    expect(sent.map(m => m.value.handoff)).toEqual([{ id: 1, ...selection }, { id: 2, ...selection }]);
     expect(sent.every(m => m.documentId === "first")).toBe(true);
     reply.mockClear();
     ready("replacement");
-    view.rerender(<BrowserAppFrame {...props} handoff={{ ...handoff, id: 2 }} />);
+    view.rerender(<BrowserAppFrame {...props} handoff={handoff(2)} />);
     expect(view.container.querySelector("iframe")).toBe(originalFrame);
     expect(reply.mock.calls.some(([message]) => message.value?.handoff)).toBe(false);
 
     const next = { id: 3, snapshot: { text: "Another saved selection" } };
-    view.rerender(<BrowserAppFrame {...props} handoff={next} />);
+    view.rerender(<BrowserAppFrame {...props} handoff={{ id: 3, take: () => ({ snapshot: next.snapshot }) }} />);
     const newFrame = view.container.querySelector("iframe")!;
     expect(newFrame).not.toBe(originalFrame);
     const fresh = newFrame.contentWindow!;
@@ -621,5 +622,67 @@ test("only the active saved document can size its card and hand off a bounded dr
     if (old) Object.defineProperty(navigator,"userActivation",old);
     else Reflect.deleteProperty(navigator,"userActivation");
     cleanup();
+  }
+});
+
+test.each(["page", "panel"] as const)("SDK context review on a %s follows the active document and current grant", async surface => {
+  const { browserApps } = await import("@/api/browser-apps");
+  vi.spyOn(browserApps, "activity").mockResolvedValue(undefined);
+  const action = vi.spyOn(browserApps, "action");
+  const app: BrowserApp = {
+    id: "copy", generation: 1, revision: 1, releaseId: "release", name: "Notes",
+    enabled: true, cloudEnabled: false, grants: ["chat.attach"],
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes", version: "1.0.0",
+      name: "Notes", entry: "index.html", capabilities: ["chat.attach"],
+      assistant: { guide: "guide.md", contextAction: "notes.list" },
+    },
+  };
+  const attach = vi.fn();
+  const frame = (copy: BrowserApp) =>
+    <BrowserAppFrame app={copy} surface={surface} attach={attach} allowContextReview />;
+  const view = render(frame(app));
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const reply = vi.spyOn(source, "postMessage");
+  const methods = () => reply.mock.calls.map(([message]) => message.value?.methods).filter(Boolean).at(-1);
+  const activation = { isActive: false };
+  const old = Object.getOwnPropertyDescriptor(navigator, "userActivation");
+  Object.defineProperty(navigator, "userActivation", { configurable: true, value: activation });
+  let id = 0;
+  const send = (type: string, documentId?: string) => act(() => {
+    window.dispatchEvent(new MessageEvent("message", {
+      source, origin: window.location.origin,
+      data: { namespace: "cove-spike", type, id: String(++id), documentId, method: "ui.reviewContext" },
+    }));
+  });
+  try {
+    send("sdk-ready", "first");
+    expect(methods()).toContain("ui.reviewContext");
+    send("request", "first");
+    activation.isActive = true;
+    send("request");
+    send("request", "stale");
+    expect(view.queryByRole("dialog")).toBeNull();
+    send("request", "first");
+    expect(await view.findByRole("dialog")).toBeTruthy();
+    expect(action).not.toHaveBeenCalled();
+    expect(attach).not.toHaveBeenCalled();
+
+    view.rerender(frame({ ...app, revision: 2, grants: [] }));
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(methods()).not.toContain("ui.reviewContext");
+    send("request", "first");
+    view.rerender(frame({ ...app, revision: 3 }));
+    expect(methods()).toContain("ui.reviewContext");
+    expect(view.queryByRole("dialog")).toBeNull();
+    send("request", "first");
+    expect(await view.findByRole("dialog")).toBeTruthy();
+    send("sdk-pagehide", "first");
+    expect(view.queryByRole("dialog")).toBeNull();
+  } finally {
+    if (old) Object.defineProperty(navigator, "userActivation", old);
+    else Reflect.deleteProperty(navigator, "userActivation");
+    cleanup();
+    vi.restoreAllMocks();
   }
 });
