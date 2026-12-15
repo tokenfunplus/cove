@@ -31,6 +31,9 @@ function pendingSelection({ instance, release, generation, ...selection }: Saved
   let pending: AppHandoff | undefined = selection;
   return {
     instance, release, generation,
+    get delivered() {
+      return pending === undefined;
+    },
     take() {
       const value = pending;
       pending = undefined;

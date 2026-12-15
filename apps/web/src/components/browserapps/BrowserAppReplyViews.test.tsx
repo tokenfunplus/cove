@@ -42,7 +42,8 @@ function show(releaseId: string) {
     matches: false, addEventListener() {}, removeEventListener() {},
   }));
   vi.spyOn(browserApps, "activity").mockResolvedValue(undefined);
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  vi.spyOn(browserApps, "list").mockRejectedValue(new Error("Refresh unavailable"));
   client.setQueryData(["browser-apps"], {
     enabled: true,
     apps: [{
@@ -63,7 +64,7 @@ function show(releaseId: string) {
     </QueryClientProvider>
   );
   const view = render(tree(true));
-  return { ...view, setActive: (active: boolean) => view.rerender(tree(active)) };
+  return { ...view, client, setActive: (active: boolean) => view.rerender(tree(active)) };
 }
 
 function panelReady(documentId: string) {
@@ -75,7 +76,9 @@ function panelReady(documentId: string) {
       data: { namespace: "cove-spike", type: "sdk-ready", documentId },
     }));
   });
-  return () => reply.mock.calls.flatMap(([message]) => message.value?.handoff ? [message.value.handoff] : []);
+  return () => reply.mock.calls.flatMap(([message]) =>
+    message.type === "host-context" && Object.hasOwn(message.value, "handoff") ? [message.value.handoff] : [],
+  );
 }
 
 test("saved selection shows the summary before activation and keeps the full source", () => {
@@ -113,4 +116,22 @@ test("restoring the Chat workspace cannot replay a selection into a new panel do
   expect(received()).toEqual([]);
   fireEvent.click(screen.getByText("Open beside Chat"));
   expect(received()).toEqual([{ id: 2, snapshot: reference.result }]);
+});
+
+test.each(["before", "after"])("a failed inventory refresh %s delivery preserves the one-time handoff", async timing => {
+  const view = show("matching");
+  const key = ["browser-apps"];
+  const inventory = view.client.getQueryData(key);
+  fireEvent.click(screen.getByText("Open beside Chat"));
+  const selection = { id: 1, snapshot: reference.result };
+  const delivered = timing === "after" ? panelReady("panel") : undefined;
+  await act(async () => { await view.client.refetchQueries({ queryKey: key }); });
+  expect(view.client.getQueryState(key)?.status).toBe("error");
+  view.setActive(true);
+  const received = delivered ?? panelReady("panel");
+  expect(received()).toEqual(delivered ? [selection] : []);
+
+  view.client.setQueryData(key, inventory);
+  view.setActive(true);
+  expect(received()).toEqual([selection]);
 });
