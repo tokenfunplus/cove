@@ -1,7 +1,7 @@
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { routesTo, type HostToolMethod } from "@/lib/browser-app-contract";
 import type { AppReferenceTarget } from "./AppWorkspaceContext";
-import type { AppSessionProps } from "./browser-app-context";
+import { canReviewContext, type AppSessionProps } from "./browser-app-context";
 import { generateForApp, type ModelApproval } from "./browser-app-model";
 
 type Host = {
@@ -11,6 +11,7 @@ type Host = {
   handleTool: (method: HostToolMethod, params: unknown) => Promise<unknown>;
   ask: ModelApproval;
   reportError: (message: string) => void;
+  requestReview: () => void;
 };
 
 type FrameRequest = {
@@ -53,10 +54,10 @@ export function createAppRpcDispatcher(host: Host) {
       host.send({ type: "response", id, error: "App request rate exceeded; wait before retrying" });
       return;
     }
-    const bound = routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
-    // Older SDKs omitted document IDs on host requests. Local-only generation
-    // has always required the current document.
-    if ((method === "ai.generateLocal" || (bound && documentId !== undefined)) &&
+    const requiresDocument = method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
+    const bound = requiresDocument || routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
+    // Older SDKs omitted document IDs on some host requests.
+    if ((requiresDocument || (bound && documentId !== undefined)) &&
         (typeof documentId !== "string" || documentId !== host.documentId())) return;
     if (inflight.size >= 32) {
       host.send({ type: "response", id, error: "Too many pending app requests" });
@@ -65,13 +66,34 @@ export function createAppRpcDispatcher(host: Host) {
 
     inflight.add(id);
     const { signal } = lifetime;
-    const { app, attach, openPanel, requestExpand, surface } = host.current();
+    const props = host.current();
+    const { app, attach, openPanel, requestExpand, surface } = props;
     const isCurrent = () => active && host.current().app.id === app.id &&
       host.current().app.generation === app.generation && (!bound || !signal.aborted);
     try {
       const params = input ?? {};
       let value: unknown;
-      if (routesTo(method, "navigation")) {
+      if (routesTo(method, "review")) {
+        if (!canReviewContext(props) || !navigator.userActivation?.isActive)
+          throw new Error("Open context review from an enabled App page or panel.");
+        host.requestReview();
+        value = { ok: true };
+      } else if (routesTo(method, "inline")) {
+        if (surface !== "inline") throw new Error("This request requires the active saved view.");
+        if (method === "ui.setInlineHeight") {
+          const height = params.height;
+          if (!props.setInlineHeight || typeof height !== "number" || !Number.isFinite(height))
+            throw new Error("Provide a finite saved view height.");
+          props.setInlineHeight(Math.max(120, Math.min(600, Math.ceil(height))));
+        } else {
+          if (!openPanel || !props.snapshot || !navigator.userActivation?.isActive)
+            throw new Error("Choose a draft in the saved view first.");
+          if (typeof params.text !== "string" || new TextEncoder().encode(params.text).length > 4096)
+            throw new Error("Provide a draft up to 4 KiB.");
+          openPanel(params.text);
+        }
+        value = { ok: true };
+      } else if (routesTo(method, "navigation")) {
         const navigate = method === "ui.openPanel" ? openPanel : requestExpand;
         navigate?.();
         value = { ok: !!navigate };

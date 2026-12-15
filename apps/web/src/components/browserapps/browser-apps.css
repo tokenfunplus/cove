@@ -987,3 +987,23 @@
   border: 0;
   border-radius: 0;
 }
+
+/* A floating jump button would intercept input on an interactive answer. */
+div:has(.browser-app-frame-inline) + .conversation-panel__latest {
+  position: static;
+  transform: none;
+  align-self: center;
+  flex-shrink: 0;
+  margin-block: 4px;
+}
+
+.app-saved-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+}
+.app-saved-items:has(> :nth-child(2)) > div {
+  background: var(--muted);
+  border-radius: 10px;
+  padding: 10px 12px;
+}

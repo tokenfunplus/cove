@@ -20,7 +20,7 @@ function setup() {
   const dispatcher = createAppRpcDispatcher({
     current: () => ({ app, surface: "page", attach }),
     documentId: () => "current",
-    ask: vi.fn(), reportError: vi.fn(), handleTool, send,
+    ask: vi.fn(), reportError: vi.fn(), requestReview: vi.fn(), handleTool, send,
   });
   return { app, dispatcher, rpc, task, send, attach, handleTool };
 }

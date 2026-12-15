@@ -245,7 +245,10 @@ test("the SDK only accepts suggested text addressed to its document", async () =
   assert.equal(f.cove.ui.getContext().suggestedText, undefined);
 });
 
-test("the container drops queued suggested text when its recipient navigates", async () => {
+for (const [kind, value] of Object.entries({
+  suggestion: {suggestedText: {origin: "passage", text: "Selected meeting notes"}},
+  selection: {handoff: {id: 1, snapshot: {text: "Saved"}, text: "Trial"}},
+})) test(`the container drops a queued ${kind} when its recipient navigates`, async () => {
   const source = await readFile(new URL("../services/local-service/internal/appruntime/assets/container.js", import.meta.url), "utf8");
   const received = [];
   let onMessage, onLoad;
@@ -257,7 +260,6 @@ test("the container drops queued suggested text when its recipient navigates", a
   vm.runInNewContext(source, {document, location: {origin}, parent, addEventListener: (_, listener) => { onMessage = listener; }});
 
   const message = (source, data) => onMessage({source, origin, data: {namespace: "cove-spike", ...data}});
-  const value = {suggestedText: {origin: "passage", text: "Selected meeting notes"}};
   const handoff = {type: "host-context", documentId: "recipient", value};
   message(parent, handoff);
   message(contentWindow, {type: "sdk-ready", documentId: "recipient"});
@@ -337,6 +339,30 @@ test("excerpt fixture saves and acknowledges a selection while history reads fai
   assert.equal(status.textContent, "History read failed");
 });
 
+test("saved view height and panel draft requests are tied to the SDK document", async () => {
+  const f = await fixture();
+  for (const [method, value, key] of [["reviewContext",undefined,"text"],["setInlineHeight",240,"height"],["openPanelWithDraft","trial","text"]]) {
+    const pending = f.cove.ui[method](value);
+    const message = f.sent.at(-1);
+    assert.equal(message.documentId, f.sent[0].documentId);
+    assert.equal(message.method,"ui."+method);
+    assert.equal(message.params[key],value);
+    await f.emit({type:"response",id:message.id,value:{ok:true}});
+    assert.equal((await pending).ok,true);
+  }
+});
+
+test("panel handoffs require the intended SDK document", async () => {
+  const f = await fixture();
+  const handoff = {id: 1, snapshot: {text: "Saved"}, text: "Trial"};
+  const context = {type: "host-context", value: {surface: "panel", handoff}};
+  await f.emit(context);
+  await f.emit({...context, documentId: "different"});
+  assert.equal(f.cove.ui.getContext().handoff, undefined);
+  await f.emit({...context, documentId: f.sent[0].documentId});
+  assert.equal(f.cove.ui.getContext().handoff, handoff);
+});
+
 test("host SDK functions and author declarations match the method registry", async () => {
   const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
   const { cove } = await fixture();
@@ -344,7 +370,7 @@ test("host SDK functions and author declarations match the method registry", asy
     members && typeof members === "object"
       ? Object.keys(members).filter(key => typeof members[key] === "function").map(key => group + "." + key)
       : []);
-  assert.equal(cove.sdkVersion, "1.14.0");
+  assert.equal(cove.sdkVersion, "1.15.0");
   assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
 
   // Parse the author kit separately so its global `cove` never enters the host's type environment.
@@ -380,7 +406,7 @@ test("each SDK request uses its registered wire name and document binding", asyn
     const message = f.sent.at(-1);
     assert.equal(message.type, "request", name);
     assert.equal(message.method, name);
-    const bound = entry.route === "tool" || entry.route === "extension" || name === "ai.generateLocal";
+    const bound = ["tool", "extension", "review", "inline"].includes(entry.route) || name === "ai.generateLocal";
     assert.equal(message.documentId, bound ? documentId : undefined, name);
     if (entry.route === "service") {
       assert.deepEqual(Object.keys(message.params), entry.service.fields, name);

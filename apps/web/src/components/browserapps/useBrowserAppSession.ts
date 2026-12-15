@@ -6,7 +6,7 @@ import { BrowserAppActions } from "@/lib/browser-app-actions";
 import type { SuggestedText } from "@/lib/chat/app-suggestions";
 import { useBrowserAppHostTools } from "./BrowserAppHostTools";
 import { attachAppReference, createAppRpcDispatcher } from "./browser-app-dispatcher";
-import { publishAppContext, type AppSessionProps } from "./browser-app-context";
+import { appMethods, canReviewContext, publishAppContext, type AppSessionProps } from "./browser-app-context";
 
 export function useBrowserAppSession(props: AppSessionProps) {
   const { app, attach, surface, suggestedText } = props;
@@ -18,9 +18,9 @@ export function useBrowserAppSession(props: AppSessionProps) {
   const [reload, setReload] = useState(0);
   const hostDocument = useRef<string | undefined>(undefined);
   // Undefined awaits the first SDK document. Null closes the handoff on navigation.
-  const suggestionDocument = useRef<string | null | undefined>(undefined);
-  const canSendSuggestion = useCallback(
-    () => hostDocument.current !== undefined && suggestionDocument.current === hostDocument.current,
+  const panelDocument = useRef<string | null | undefined>(undefined);
+  const canSendPanelContext = useCallback(
+    () => hostDocument.current !== undefined && panelDocument.current === hostDocument.current,
     [],
   );
   const send = useCallback(
@@ -52,11 +52,32 @@ export function useBrowserAppSession(props: AppSessionProps) {
   const publishedSuggestion = useRef<SuggestedText | undefined>(undefined);
   const panelSuggestion = surface === "panel" ? suggestedText : undefined;
   useEffect(() => {
-    if (!canSendSuggestion() || (publishedSuggestion.current?.text === panelSuggestion?.text &&
+    if (!canSendPanelContext() || (publishedSuggestion.current?.text === panelSuggestion?.text &&
         publishedSuggestion.current?.origin === panelSuggestion?.origin)) return;
     publishedSuggestion.current = panelSuggestion;
     send({ type: "host-context", value: { suggestedText: panelSuggestion } });
-  }, [canSendSuggestion, panelSuggestion, send]);
+  }, [canSendPanelContext, panelSuggestion, send]);
+  const publishedHandoff = useRef<number | undefined>(undefined);
+  const activation = props.handoff?.id;
+  const takeSelection = useCallback(() => {
+    const pending = latest.current.handoff;
+    if (latest.current.surface !== "panel" || !canSendPanelContext() ||
+        publishedHandoff.current === pending?.id) return {};
+    publishedHandoff.current = pending?.id;
+    if (!pending) return { handoff: undefined };
+    const selection = pending.take();
+    return selection ? { handoff: { id: pending.id, ...selection } } : {};
+  }, [canSendPanelContext]);
+  useEffect(() => {
+    if (surface !== "panel" || publishedHandoff.current === activation) return;
+    if (activation !== undefined && panelDocument.current === null) {
+      // A new selection after navigation must start at the App's panel entry.
+      setReload(value => value + 1);
+      return;
+    }
+    const value = takeSelection();
+    if ("handoff" in value) send({ type: "host-context", value });
+  }, [activation, takeSelection, send, surface]);
   const speechRoles = useRef<BrowserSpeechRole[]>([]);
   const hasSpeechGrant = app.grants.includes("speech.speak");
   useEffect(() => {
@@ -92,6 +113,13 @@ export function useBrowserAppSession(props: AppSessionProps) {
       close();
     };
   }, [activity, app.id, app.generation, surface]);
+  const [reviewRequested, setReviewRequested] = useState(false);
+  const canReview = canReviewContext(props);
+  useEffect(() => {
+    if (!canReview) setReviewRequested(false);
+    if (hostDocument.current)
+      send({ type: "host-context", value: { methods: appMethods(latest.current) } });
+  }, [canReview, send]);
   const [registered, setRegistered] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [actionRequests] = useState(() => new BrowserAppActions());
@@ -102,7 +130,9 @@ export function useBrowserAppSession(props: AppSessionProps) {
   }
 
   useEffect(() => {
+    panelDocument.current = undefined;
     const dispatcher = createAppRpcDispatcher({
+      requestReview: () => setReviewRequested(true),
       current: () => latest.current,
       documentId: () => hostDocument.current,
       send, ask, reportError: setError,
@@ -115,7 +145,9 @@ export function useBrowserAppSession(props: AppSessionProps) {
       dispatcher.replaceDocument();
       actionRequests.closeDocument();
       cancelApproval();
-      suggestionDocument.current = null;
+      panelDocument.current = null;
+      setReviewRequested(false);
+      setRegistered([]);
       publishedSuggestion.current = undefined;
       hostDocument.current = next;
       currentHostTools.current.resetDocument();
@@ -126,13 +158,14 @@ export function useBrowserAppSession(props: AppSessionProps) {
     const startupTimer = setTimeout(() => setStartup("failed"), 10_000);
     const publishContext = () => {
       const suggestion = latest.current.surface === "panel" ? latest.current.suggestedText : undefined;
-      // Let cove.ready resolve with the shared text on the initial handshake.
-      if (suggestion && suggestionDocument.current === undefined) return;
-      const includeSuggestion = canSendSuggestion() && (suggestion !== undefined || publishedSuggestion.current !== undefined);
+      const saved = latest.current.surface === "panel" ? latest.current.handoff : undefined;
+      // Resolve cove.ready with panel data only after the initial handshake.
+      if ((suggestion || saved) && panelDocument.current === undefined) return;
+      const includeSuggestion = canSendPanelContext() && (suggestion !== undefined || publishedSuggestion.current !== undefined);
       if (includeSuggestion) publishedSuggestion.current = suggestion;
       publishAppContext({
         frame: frame.current, props: latest.current, tools: currentHostTools.current,
-        speechRoles: speechRoles.current, send, includeSuggestion,
+        speechRoles: speechRoles.current, send, includeSuggestion, selection: takeSelection(),
       });
     };
     const observer = new MutationObserver(publishContext);
@@ -161,7 +194,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
           if (hostDocument.current !== undefined && hostDocument.current !== data.documentId)
             replaceHostDocument(data.documentId);
           else hostDocument.current = data.documentId;
-          if (suggestionDocument.current === undefined) suggestionDocument.current = data.documentId;
+          if (panelDocument.current === undefined) panelDocument.current = data.documentId;
         }
         clearTimeout(startupTimer);
         setStartup("ready");
@@ -220,7 +253,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
       window.removeEventListener("message", receive);
       actionRequests.closeDocument();
     };
-  }, [app.id, app.generation, reload, send, ask, cancelApproval, actionRequests, canSendSuggestion]);
+  }, [app.id, app.generation, reload, send, ask, cancelApproval, actionRequests, canSendPanelContext, takeSelection]);
   async function invokeAction(
     name: string,
     values: Record<string, unknown>,
@@ -242,5 +275,6 @@ export function useBrowserAppSession(props: AppSessionProps) {
   return {
     frame, reload, setReload, approvalDialog, toolsView: hostTools.view,
     startup, runtimeIssue, registered, invokeAction, attachReference, error, setError,
+    reviewRequested: reviewRequested && canReview, setReviewRequested,
   };
 }

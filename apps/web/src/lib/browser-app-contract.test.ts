@@ -1,14 +1,24 @@
 import { expect, test } from "vitest";
 import { availableMethods, hostGrant, routesTo, sdkMethods, serviceRule } from "./browser-app-contract";
 
-const features = { deviceSpeech: true, managedSpeech: true, recording: true, expand: true, panel: true };
+const features = {
+  deviceSpeech: true, managedSpeech: true, recording: true, expand: true, panel: true,
+  reviewContext: true, inlineHeight: true, panelDraft: true,
+};
 
 test("installed and inline contexts never advertise internal or Chrome-only operations", () => {
   expect(availableMethods(false, features)).toEqual(
-    Object.keys(sdkMethods).filter(name => name !== "ui.acceptBrowserSelection"),
+    Object.keys(sdkMethods).filter(name => name !== "ui.acceptBrowserSelection" && !routesTo(name, "inline")),
   );
-  expect(availableMethods(true, features)).toEqual(["ui.getContext", "ui.onContextChange", "ui.openPanel"]);
-  expect(availableMethods(true, { ...features, panel: false })).toEqual(["ui.getContext", "ui.onContextChange"]);
+  expect(availableMethods(true, features)).toEqual([
+    "ui.getContext", "ui.onContextChange", "ui.openPanel", "ui.setInlineHeight", "ui.openPanelWithDraft",
+  ]);
+  expect(availableMethods(true, { ...features, panel: false, panelDraft: false, inlineHeight: false }))
+    .toEqual(["ui.getContext", "ui.onContextChange"]);
+  expect(availableMethods(false, { ...features, reviewContext: false })).not.toContain("ui.reviewContext");
+  for (const method of ["ui.reviewContext", "ui.setInlineHeight", "ui.openPanelWithDraft"]) {
+    expect(serviceRule(method)).toBeUndefined();
+  }
   for (const method of ["speech.autoplay", "chat.attach"]) {
     expect(serviceRule(method)).toBeDefined();
     expect(availableMethods(false, features)).not.toContain(method);

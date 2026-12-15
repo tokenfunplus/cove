@@ -552,10 +552,41 @@ export async function runBrowserAppsAcceptance({
     );
   }
   await snapshot("browser-app-answer-inline-snapshot");
+  assert.equal(await app("cove.supports('ui.setInlineHeight') && cove.supports('ui.openPanelWithDraft')"), true);
+  await app("cove.ui.setInlineHeight(252)");
+  await waitApp("cove.ui.getContext().height === 252");
   await app("document.getElementById('open').click();true");
   await until("!!document.querySelector('.app-side-panel')");
+  const panelFrame = ".app-side-panel .browser-app-frame>iframe";
+  await waitForBrowserState(
+    signal => app("cove.ui.getContext().surface === 'panel'", signal, panelFrame),
+    "The live App panel did not start",
+  );
+  assert.equal(await app("!!cove.ui.getContext().handoff", undefined, panelFrame), false);
   await snapshot("browser-app-answer-open-live");
 
+  await app(() => cove.ui.openPanelWithDraft("Temporary note"), undefined, ".browser-app-frame-inline>iframe");
+  await waitForBrowserState(
+    signal => app("cove.ui.getContext().handoff?.text === 'Temporary note'", signal, panelFrame),
+    "The trial did not reach the matching panel",
+  );
+  const trial = await app("cove.ui.getContext().handoff", undefined, panelFrame);
+  assert.deepEqual(trial.snapshot, reference.result);
+  await evaluate(
+    `[...document.querySelectorAll('[aria-label="Saved App references"] button')].find(button => button.textContent === 'Open saved selection').click()`,
+  );
+  await waitForBrowserState(
+    signal => app(id => cove.ui.getContext().handoff?.id > id, signal, panelFrame, [trial.id]),
+    "The panel did not receive a fresh saved selection",
+  );
+  const reopened = await app("cove.ui.getContext().handoff", undefined, panelFrame);
+  assert.deepEqual(reopened.snapshot, reference.result);
+  assert.equal(reopened.text, undefined);
+  await app(() => cove.ui.reviewContext(), undefined, panelFrame);
+  await until("!!document.querySelector('[role=dialog]')");
+  assert.equal(await evaluate("document.querySelectorAll('[role=dialog] [role=checkbox]').length"), 0);
+  await evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent === 'Close').click()`);
+  await until("!document.querySelector('[role=dialog]')");
   await click('[aria-label="Close app panel"]');
   await evaluate(
     "[...document.querySelectorAll('[aria-label=\"Saved App references\"] button')].find(button=>button.textContent==='Close interactive view')?.click()",

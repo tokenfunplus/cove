@@ -107,3 +107,16 @@ test("exports reject non-empty destinations without retaining preview-only files
   }
   assert.deepEqual((await filesUnder(stableOutput)).sort(), [...Object.keys(kit.files), "contract.json"].sort());
 });
+
+test("the preview kit includes every local image in its author guide", async t => {
+  const output = await mkdtemp(join(tmpdir(), "cove-preview-guide-"));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  const kit = await exportAuthorKit({ output });
+  const guide = await readFile(join(output, "browser-authoring.md"), "utf8");
+  const images = [...guide.matchAll(/!\[[^\]]*\]\((images\/[^)]+)\)/g)];
+  assert.ok(images.length > 0);
+  for (const [, path] of images) {
+    assert.ok(path in kit.files, `Missing guide image: ${path}`);
+    assert.equal(digest(await readFile(join(output, path))), kit.files[path]);
+  }
+});

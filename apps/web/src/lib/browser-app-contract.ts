@@ -4,9 +4,10 @@ type ServiceRule = {
   fields: readonly string[];
   revision?: "always" | "role";
 };
-type Feature = "deviceSpeech" | "managedSpeech" | "speech" | "recording" | "expand" | "panel";
+type Feature = "deviceSpeech" | "managedSpeech" | "speech" | "recording" | "expand" | "panel"
+  | "reviewContext" | "inlineHeight" | "panelDraft";
 type Method = { preview?: boolean; requires?: Feature } & (
-  | { route: "context" | "action" | "draft" | "extension" | "navigation" }
+  | { route: "context" | "action" | "draft" | "extension" | "navigation" | "review" | "inline" }
   | { route: "service" | "model"; service: ServiceRule }
   | { route: "tool"; params: readonly string[] } & (
       | { service: ServiceRule; grant: string | null }
@@ -54,6 +55,9 @@ export const sdkMethods = {
   "images.removeBackground": { route: "tool", params: [], service: review, grant: "images.removeBackground" },
   "ui.requestExpand": { route: "navigation", requires: "expand", preview: true },
   "ui.openPanel": { route: "navigation", requires: "panel" },
+  "ui.reviewContext": { route: "review", requires: "reviewContext" },
+  "ui.setInlineHeight": { route: "inline", requires: "inlineHeight" },
+  "ui.openPanelWithDraft": { route: "inline", requires: "panelDraft" },
   "ui.acceptBrowserSelection": { route: "extension" },
 } as const satisfies Record<string, Method>;
 
@@ -92,7 +96,8 @@ export function availableMethods(inline: boolean, features: Record<Exclude<Featu
   return names.filter(name => {
     const entry: Method = sdkMethods[name];
     if (entry.route === "extension") return false;
-    if (inline && entry.route !== "context" && name !== "ui.openPanel") return false;
+    if (inline && entry.route !== "context" && entry.route !== "inline" && name !== "ui.openPanel") return false;
+    if (!inline && entry.route === "inline") return false;
     if (entry.requires === "speech") return features.deviceSpeech || features.managedSpeech;
     return !entry.requires || features[entry.requires];
   });

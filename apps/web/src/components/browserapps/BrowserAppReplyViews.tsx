@@ -5,6 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { AppReference } from "@cove/api-contract";
 import { browserApps } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
+import {
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+} from "@/components/ui/disclosure";
 import { BrowserAppFrame } from "./BrowserAppFrame";
 import { useAppDraftScope, useAppWorkspace } from "./AppWorkspaceContext";
 import "./browser-apps.css";
@@ -29,6 +34,7 @@ export function BrowserAppReplyViews({
 function ReplyView({ reference }: { reference: AppReference }) {
   const [active, setActive] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [height, setHeight] = useState(360);
   const bind = useAppDraftScope();
   const workspace = useAppWorkspace();
   const apps = useQuery({
@@ -41,8 +47,24 @@ function ReplyView({ reference }: { reference: AppReference }) {
   );
   const sameRelease = current?.releaseId === reference.release;
   const canRender = sameRelease && !!current?.manifest.views?.inline;
-  function open() {
-    if (current && workspace && bind) workspace.open(bind(), current.id);
+  const items = reference.result.items ?? [];
+  const compact = items.length <= 3 && items.every((item) => item.detail && !item.thumbnail);
+  function open(text?: string, includeSelection = true) {
+    if (!current || !workspace || !bind) return;
+    workspace.open(
+      bind(),
+      current.id,
+      false,
+      canRender && includeSelection
+        ? {
+            instance: reference.instance,
+            release: reference.release,
+            generation: current.generation,
+            snapshot: reference.result,
+            text,
+          }
+        : undefined,
+    );
   }
   if (
     (!active || !canRender) &&
@@ -52,7 +74,7 @@ function ReplyView({ reference }: { reference: AppReference }) {
       <SavedVisualRecord
         reference={reference}
         onOpen={canRender ? () => setActive(true) : undefined}
-        onPanel={current && bind && workspace ? open : undefined}
+        onPanel={current && bind && workspace ? () => open() : undefined}
       />
     );
   }
@@ -68,25 +90,31 @@ function ReplyView({ reference }: { reference: AppReference }) {
             Saved context · v{reference.version}
           </span>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-1">
           {canRender && (
             <Button
-              variant="outline"
+              variant={active ? "outline" : "default"}
               size="xs"
-              onClick={() => setActive((value) => !value)}
+              aria-expanded={active}
+              onClick={() => {
+                setExpanded(false);
+                setActive((value) => !value);
+              }}
             >
               {active ? "Close interactive view" : "Open interactive view"}
             </Button>
           )}
           {current && bind && workspace && (
-            <Button variant="ghost" size="xs" onClick={open}>
-              Open beside Chat
+            <Button variant="ghost" size="xs" onClick={() => open()}>
+              {active && canRender
+                ? "Open saved selection"
+                : "Open beside Chat"}
             </Button>
           )}
         </div>
       </header>
       {active && canRender && current ? (
-        <div style={{ height: expanded ? 600 : 360 }}>
+        <div style={{ height: expanded ? 600 : height }}>
           <BrowserAppFrame
             key={current.id + ":" + current.generation}
             app={current}
@@ -96,7 +124,8 @@ function ReplyView({ reference }: { reference: AppReference }) {
               throw new Error("Open the App panel to add a new reference");
             }}
             requestExpand={() => setExpanded((value) => !value)}
-            openPanel={open}
+            openPanel={workspace && bind ? (text) => open(text, text !== undefined) : undefined}
+            setInlineHeight={setHeight}
           />
         </div>
       ) : (
@@ -108,20 +137,45 @@ function ReplyView({ reference }: { reference: AppReference }) {
             </p>
           )}
           {reference.result.items?.length === 0 && <p>No records selected.</p>}
-          {reference.result.items?.map((item, index) => (
-            <div key={index}>
-              <AppReferenceRecord item={item} />
-            </div>
-          ))}
+          <div className={compact ? "app-saved-items" : "space-y-3"}>
+            {items.map((item, index) => (
+              <div
+                key={index}
+                className="min-w-0 space-y-1 [overflow-wrap:anywhere]"
+              >
+                {item.detail && !item.thumbnail ? (
+                  <>
+                    <div className="text-sm font-medium">{item.label}</div>
+                    <p className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground tabular-nums">
+                      <strong className="block text-base font-semibold text-foreground">
+                        {item.detail.split("\n", 1)[0]}
+                      </strong>
+                      {item.detail.split("\n").slice(1).join("\n")}
+                    </p>
+                    <Disclosure className="text-xs text-muted-foreground">
+                      <DisclosureTrigger className="cursor-pointer py-1 hover:text-foreground">
+                        View saved data
+                      </DisclosureTrigger>
+                      <DisclosureContent className="whitespace-pre-wrap py-2">
+                        {item.content}
+                      </DisclosureContent>
+                    </Disclosure>
+                  </>
+                ) : (
+                  <AppReferenceRecord item={item} showDetail />
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
-      <footer className="border-t px-4 py-2 text-xs text-muted-foreground">
-        {current && !sameRelease
-          ? "This app has changed. The original context is preserved above."
-          : !current && apps.isSuccess
-            ? "This app is unavailable. The saved context is still readable."
-            : "This view uses the saved snapshot. Live data and changes are available in the App panel."}
-      </footer>
+      {((current && !sameRelease) || (!current && apps.isSuccess)) && (
+        <footer className="border-t px-4 py-2 text-xs text-muted-foreground">
+          {current
+            ? "This app has changed. The original context is preserved above."
+            : "This app is unavailable. The saved context is still readable."}
+        </footer>
+      )}
     </section>
   );
 }

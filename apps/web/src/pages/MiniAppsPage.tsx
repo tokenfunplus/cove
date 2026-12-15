@@ -70,7 +70,7 @@ function recoveryDestination(address: string) {
 function LegacyMiniAppsPage({
   attach,
 }: {
-  attach: (body: string) => Promise<void>;
+  attach: (body: string, reference?: import("@cove/api-contract").AppReference) => Promise<void>;
 }) {
   const scroll = useMiniAppScroll();
   const address = useSyncExternalStore(
@@ -208,7 +208,7 @@ function StandaloneTheme() {
 
 export default function MiniAppsPage({ standalone, ...props }: {
   standalone: boolean;
-  attach: (body: string) => Promise<void>;
+  attach: (body: string, reference?: import("@cove/api-contract").AppReference) => Promise<void>;
 }) {
   const session = useLocalSession();
   const address = useSyncExternalStore(subscribe, () => window.location.pathname + window.location.search);

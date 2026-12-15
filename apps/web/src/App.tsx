@@ -91,7 +91,7 @@ export function App() {
         <Suspense fallback={<p role="status">Opening apps…</p>}>
           <MiniAppsPage
             standalone={!chatOpened}
-            attach={async (body) => {
+            attach={async (body, reference) => {
               const token = attempt.current;
               const origin = window.location.href;
               const isCurrent = () =>
@@ -121,7 +121,7 @@ export function App() {
                 );
               const append = appDraftTarget.current ?? current.bindStandalone();
               appDraftTarget.current = append;
-              await append(body, isCurrent);
+              await append(body, isCurrent, reference);
               if (!isCurrent())
                 throw new Error(
                   "The destination changed. Reopen the app to add this reference.",

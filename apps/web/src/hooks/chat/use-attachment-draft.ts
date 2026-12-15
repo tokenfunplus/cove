@@ -93,7 +93,20 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     count.current = items.length;
     setAttachments(expireAttachments(items));
   }
-  async function addAppContext(reference: AppReference) {
+  function appSource(reference: AppReference) {
+    const key = crypto.randomUUID();
+    const bytes = new TextEncoder().encode(JSON.stringify(reference));
+    const input: AttachmentInput = {
+      name: "App context.covecontext",
+      data: btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join("")),
+    };
+    return { key, name: reference.name + " context", input };
+  }
+  async function prepareAppContext(reference: AppReference) {
+    const source = appSource(reference);
+    return {...source, snapshot: await preview(source.input)};
+  }
+  async function addAppContext(reference: AppReference, isCurrent = () => true) {
     if (currentConversation.current !== conversationId) {
       throw new Error("The destination changed. Reopen the app from this chat.");
     }
@@ -101,18 +114,14 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
       throw new Error("Attach at most four sources. Remove a source before adding App context.");
     }
     const currentEpoch = epoch.current;
-    const key = crypto.randomUUID();
-    const bytes = new TextEncoder().encode(JSON.stringify(reference));
-    const input: AttachmentInput = {
-      name: "App context.covecontext",
-      data: btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join("")),
-    };
+    const source = appSource(reference);
+    const { key, input } = source;
     count.current++;
     // Reserve a pending source so Send stays disabled during preparation.
-    setAttachments(current => [...current, { key, name: reference.name + " context", input }]);
+    setAttachments(current => [...current, source]);
     try {
       const snapshot = await preview(input);
-      if (currentEpoch !== epoch.current || currentConversation.current !== conversationId) {
+      if (!isCurrent() || currentEpoch !== epoch.current || currentConversation.current !== conversationId) {
         throw new Error("The destination changed. Reopen the app from this chat.");
       }
       if (!attachmentsRef.current.some(item => item.key === key)) {
@@ -278,6 +287,7 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     addScreenCapture,
     hasImage: attachments.some(item => item.snapshot?.media_type === "image/png"),
     addAppContext,
+    prepareAppContext,
     addWebSource,
     removeAttachment,
     clearAttachments,

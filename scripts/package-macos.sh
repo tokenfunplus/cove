@@ -136,6 +136,8 @@ MACOSX_DEPLOYMENT_TARGET="$cove_minimum" \
   cp -R "$cove_root/docs/browser-app-examples/local-images" "$cove_author_kit/examples/local-images"
   cp "$cove_root/docs/browser-app-manifest.schema.json" "$cove_root/docs/cove-sdk.d.ts" "$cove_author_kit/"
   cp "$cove_root/docs/images/browser-app-saved-proofs.png" "$cove_author_kit/images/"
+  cp "$cove_root/docs/images/browser-app-saved-summary.png" "$cove_author_kit/images/"
+  cp "$cove_root/docs/images/browser-app-interactive-comparison.png" "$cove_author_kit/images/"
   sed -e 's#](browser-app-starter/#](examples/starter/#g' -e 's#browser-app-examples/local-images#examples/local-images#g' -e 's#docs/examples/local-images#examples/local-images#g' \
       "$cove_root/docs/browser-app-authoring.md" > "$cove_author_kit/authoring.md"
   cd "$cove_root/apps/macos"

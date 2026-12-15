@@ -18,6 +18,9 @@ export function BrowserAppFrame({
   onActionsClose,
   suggestedText,
   contextOpen = false,
+  allowContextReview,
+  handoff,
+  setInlineHeight,
   onContextClose,
   snapshot,
   openPanel,
@@ -33,7 +36,11 @@ export function BrowserAppFrame({
   const {
     frame, reload, setReload, approvalDialog, toolsView, startup, runtimeIssue,
     registered, invokeAction, attachReference, error, setError,
-  } = useBrowserAppSession({ app, attach, surface, suggestedText, snapshot, requestExpand, openPanel });
+    reviewRequested, setReviewRequested,
+  } = useBrowserAppSession({
+    app, attach, surface, suggestedText, snapshot, requestExpand, openPanel,
+    allowContextReview, handoff, setInlineHeight,
+  });
   const entry =
     (surface === "inline"
       ? app.manifest.views?.inline
@@ -62,13 +69,16 @@ export function BrowserAppFrame({
         </div>
       )}
       {runtimeIssue && <div role="alert" className="p-3 text-sm">{runtimeIssue} Inspect saved data before retrying.</div>}
-      {contextOpen && surface !== "inline" && onContextClose && (
+      {surface !== "inline" && (contextOpen || reviewRequested) && (
         <AppContextReview
           app={app}
           registered={registered}
           invoke={invokeAction}
           attach={attach}
-          close={onContextClose}
+          close={() => {
+            setReviewRequested(false);
+            onContextClose?.();
+          }}
         />
       )}
       {actions && surface === "panel" && actionsOpen === undefined && (
