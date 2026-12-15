@@ -22,6 +22,8 @@
   <string>13.0</string>
   <key>LSUIElement</key>
   <true/>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Connect an approved phone to Cove over the same Wi-Fi.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

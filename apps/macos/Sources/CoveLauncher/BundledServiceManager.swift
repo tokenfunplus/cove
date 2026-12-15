@@ -200,6 +200,15 @@ public final class BundledServiceManager: ServiceManaging, ServiceStatusReading,
         return try JSONDecoder().decode(LauncherModelTasks.self, from: data)
     }
 
+    public func phoneControl(_ request: PhoneControl) async throws -> PhoneStatus {
+        let data = try await postLauncherControl(
+            "/internal/control/phone",
+            body: JSONEncoder().encode(request),
+            timeout: request.timeout
+        )
+        return try JSONDecoder().decode(PhoneStatus.self, from: data)
+    }
+
     public func cancelModelDownload(_ id: String) async throws {
         _ = try await postLauncherControl("/internal/control/desktop-model-tasks/" + id + "/cancel", expectedStatus: 204)
     }

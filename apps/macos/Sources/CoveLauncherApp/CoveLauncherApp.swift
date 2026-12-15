@@ -7,6 +7,7 @@ import ServiceManagement
 struct CoveLauncherApp: App {
     @StateObject private var launcher: LauncherStateMachine
     @StateObject private var desktop: LauncherDesktopActions
+    @StateObject private var phone: PhoneAccessPanel
     @NSApplicationDelegateAdaptor(LauncherApplicationDelegate.self) private var applicationDelegate
 
     init() {
@@ -22,6 +23,7 @@ struct CoveLauncherApp: App {
             }
         }
         _launcher = StateObject(wrappedValue: stateMachine)
+        _phone = StateObject(wrappedValue: PhoneAccessPanel(service: service, launcher: stateMachine))
         let desktopActions = LauncherDesktopActions(
             launcher: stateMachine, browser: browser, resources: launcherResourceBundle, service: service
         )
@@ -88,6 +90,12 @@ struct CoveLauncherApp: App {
 
                 Button("Mini Apps…") { launcher.openChatOrRecover(destination: .apps) }
                     .disabled(isStarting)
+
+                Button(phone.connected ? "Phone Connected…" : "Pair a Phone…") { phone.show() }
+                    .disabled(!isReady)
+                if phone.connected {
+                    Button("Disconnect Phone") { phone.stop() }
+                }
 
                 Button {
                     launcher.openChatOrRecover(destination: .newChat)

@@ -53,6 +53,7 @@ type WebSearchExpectation struct {
 }
 
 type SendInput struct {
+	phone                *PhoneThread
 	MiniApp              *persistence.MiniAppScope
 	Interactive          bool
 	Card                 *interactive.Submission
@@ -205,6 +206,7 @@ type Service struct {
 	batchHub       *batchEventHub
 	nextID         atomic.Uint64
 	startMu        sync.Mutex
+	phone          *PhoneThread // guarded by startMu
 	activeMu       sync.Mutex
 	active         map[string]*activeGeneration
 	secureActive   map[string]*time.Timer
@@ -253,6 +255,9 @@ func (service *Service) StartGeneration(ctx context.Context, input SendInput) (G
 	}
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
+	if err := service.checkPhoneLease(input); err != nil {
+		return GenerationStart{}, err
+	}
 	service.secureMu.Lock()
 	defer service.secureMu.Unlock()
 	if existing, err := service.store.GetGenerationByClientRequestID(ctx, input.ClientRequestID); err == nil {
@@ -418,6 +423,9 @@ func (service *Service) SetConversationArchived(ctx context.Context, conversatio
 func (service *Service) DeleteConversation(ctx context.Context, conversationID string) error {
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
+	if service.phone != nil && service.phone.id == conversationID {
+		service.phone.revoke()
+	}
 	if err := service.stopConversationWork(ctx, conversationID); err != nil {
 		return err
 	}
@@ -468,6 +476,9 @@ func (service *Service) ClearChatData(ctx context.Context) error {
 	}
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
+	if service.phone != nil {
+		service.phone.revoke()
+	}
 	if service.speech != nil {
 		if err := service.speech.CancelConversation(ctx, ""); err != nil {
 			return err

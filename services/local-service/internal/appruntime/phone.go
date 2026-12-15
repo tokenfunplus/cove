@@ -1,0 +1,157 @@
+package appruntime
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+)
+
+// PhoneCopy is retained on the Mac. The channel uses a fresh handle per grant.
+type PhoneCopy struct {
+	ID, Name, Release    string
+	Generation, Revision uint64
+	CanAttach            bool
+}
+
+func (s *Service) PhoneCopies() []PhoneCopy {
+	if s == nil || s.Store == nil {
+		return nil
+	}
+	var copies []PhoneCopy
+	names := make(map[string]int)
+	for _, row := range s.Store.List() {
+		if !row.Enabled || row.PendingUpgrade {
+			continue
+		}
+		app, err := s.Describe(row)
+		if err != nil {
+			continue
+		}
+		name := row.Name
+		if !strings.EqualFold(row.Name, app.Manifest.Name) {
+			name = app.Manifest.Name + " · " + row.Name
+		}
+		names[name]++
+		copies = append(copies, PhoneCopy{ID: row.ID, Name: name, Release: row.ReleaseID, Generation: row.Generation, Revision: row.Revision,
+			CanAttach: HasCapability(app.Manifest, "chat.attach") && slices.Contains(row.Grants, "chat.attach")})
+	}
+	for i, c := range copies {
+		if names[c.Name] > 1 {
+			copies[i].Name += " · " + c.ID[:min(8, len(c.ID))]
+		}
+	}
+	return copies
+}
+
+func (s *Service) PhoneCopyValid(c PhoneCopy) bool {
+	if s == nil || s.Store == nil || c.ID == "" {
+		return false
+	}
+	row, err := s.Store.Instance(c.ID)
+	return err == nil && row.Enabled && !row.PendingUpgrade && row.ReleaseID == c.Release &&
+		row.Revision == c.Revision && row.Generation == c.Generation
+}
+
+type phoneBundle struct {
+	Entry string            `json:"entry"`
+	Files map[string][]byte `json:"files"`
+	SDK   []byte            `json:"sdk"`
+}
+
+// Use a snapshot of packaged interface resources. Never export the desktop
+// container, host credentials, model settings, guide or instance database.
+func (s *Service) PhoneBundle(ctx context.Context, c PhoneCopy) ([]byte, error) {
+	if !s.PhoneCopyValid(c) {
+		return nil, persistence.ErrAppGeneration
+	}
+	pkg, err := s.Package(c.Release)
+	if err != nil {
+		return nil, err
+	}
+	entry := pkg.Manifest.Entry
+	if v := pkg.Manifest.Views; v != nil && v.Page != "" {
+		entry = v.Page
+	}
+	for name := range pkg.Files {
+		if name == "manifest.json" || path.Ext(name) == ".md" || (pkg.Manifest.Assistant != nil && name == pkg.Manifest.Assistant.Guide) || (path.Ext(name) == ".html" && name != entry) {
+			delete(pkg.Files, name)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	w, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	if err := json.NewEncoder(w).Encode(phoneBundle{entry, pkg.Files, sdkSource()}); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	if !s.PhoneCopyValid(c) {
+		return nil, persistence.ErrAppGeneration
+	}
+	return buf.Bytes(), ctx.Err()
+}
+
+type phoneSQLRequest struct {
+	Method     string                          `json:"method"`
+	Statement  *persistence.AppSQLStatement    `json:"statement,omitempty"`
+	Statements []persistence.AppSQLStatement   `json:"statements,omitempty"`
+	Steps      [][]persistence.AppSQLStatement `json:"steps,omitempty"`
+}
+
+var ErrPhoneSchema = errors.New("open this app on your Mac first")
+
+// PhoneRPC deliberately has a narrower schema than desktop RPC. A remote
+// startup can verify the installed migration history but cannot change it.
+func (s *Service) PhoneRPC(ctx context.Context, c PhoneCopy, raw []byte) (any, error) {
+	var in phoneSQLRequest
+	invalid := errors.New("unsupported phone app request")
+	if err := decodeStrict(raw, &in); err != nil {
+		return nil, invalid
+	}
+	s.Store.Changes.Lock()
+	defer s.Store.Changes.Unlock()
+	if !s.PhoneCopyValid(c) {
+		return nil, persistence.ErrAppGeneration
+	}
+	db, err := s.Store.Database(c.ID, c.Generation, false)
+	if err != nil {
+		return nil, err
+	}
+	switch in.Method {
+	case "sql.migrate":
+		if in.Statement != nil || in.Statements != nil || in.Steps == nil {
+			return nil, invalid
+		}
+		n, err := db.VerifyPhoneSchema(ctx, c.Generation, in.Steps)
+		if err != nil {
+			return nil, ErrPhoneSchema
+		}
+		return n, nil
+	case "sql.query", "sql.execute":
+		if in.Statement == nil || in.Statements != nil || in.Steps != nil {
+			return nil, invalid
+		}
+		in.Statements = []persistence.AppSQLStatement{*in.Statement}
+	case "sql.transaction":
+		if in.Statement != nil || in.Statements == nil || in.Steps != nil {
+			return nil, invalid
+		}
+	default:
+		return nil, invalid
+	}
+	value, err := db.PhoneSQL(ctx, c.Generation, in.Method, in.Statements)
+	if in.Method == "sql.transaction" {
+		return map[string]bool{"ok": err == nil}, err
+	}
+	return value, err
+}

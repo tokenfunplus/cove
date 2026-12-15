@@ -1,5 +1,7 @@
 # Architecture
 
+The optional [phone access helper](adr/0095-scope-phone-access-to-one-channel.md) uses one WebRTC channel and a Launcher-approved grant. In [Local HTTPS mode](adr/0096-host-phone-pairing-on-the-mac.md), that helper serves only the embedded phone page and one ephemeral mailbox over a Wi-Fi-bound TLS listener. Desktop HTTP remains loopback-only.
+
 Cove has three primary runtime components, optional native inference workers, and a shared TypeScript contract package.
 
 ```text

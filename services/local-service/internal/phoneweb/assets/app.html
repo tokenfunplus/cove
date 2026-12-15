@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Mini App</title>
+<script>
+"use strict";
+// This document has an opaque origin and no access to the pairing page.
+// Only the host transfers a port. It is tied to this document, never a URL.
+addEventListener("message", function mount(event) {
+  if (event.source !== parent || parent === window || event.origin !== location.origin ||
+      event.data?.kind !== "install" || !event.ports[0]) return;
+  removeEventListener("message", mount);
+  const port = event.ports[0];
+  try {
+    const {files, entry, sdk} = event.data.bundle;
+    const bytes = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+    const decode = value => new TextDecoder().decode(bytes(value));
+    const blob = (data,type) => URL.createObjectURL(new Blob([data],{type}));
+    const types = {png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", webp:"image/webp",
+      gif:"image/gif", svg:"image/svg+xml", woff:"font/woff", woff2:"font/woff2", mp3:"audio/mpeg"};
+    const assets = new Map(), imports = Object.create(null);
+    const file = path => "https://package.invalid/"+path.split("/").map(encodeURIComponent).join("/");
+    function resolve(value, from=entry) {
+      try { return new URL(value,file(from)).href; } catch { return ""; }
+    }
+    function asset(value,from) {
+      return assets.get(resolve(value,from)) || value;
+    }
+    function css(text,from) {
+      return text.replace(/url\(\s*["']?([^"')]+?)["']?\s*\)/gi, (_,name) =>
+        "url("+JSON.stringify(asset(name,from))+")");
+    }
+    for (const [name,data] of Object.entries(files)) {
+      const type = types[name.split(".").pop()];
+      if (typeof type === "string") assets.set(file(name),blob(bytes(data),type));
+    }
+    for (const [name,data] of Object.entries(files)) {
+      if (name.endsWith(".css")) assets.set(file(name),blob(css(decode(data),name),"text/css"));
+      if (!/\.m?js$/.test(name)) continue;
+      // Blob module URLs lack a path base. Resolve package imports before
+      // execution and let the browser's import map handle cyclic references.
+      const code = decode(data).replace(/(\b(?:from|import)\s*(?:\(\s*)?)(["'])(\.{1,2}\/[^"']+)\2/g,
+        (_,prefix,quote,path) => prefix+JSON.stringify(resolve(path,name)));
+      const url = blob(code,"text/javascript");
+      imports[file(name)] = url;
+      assets.set(file(name),url);
+    }
+    const doc = new DOMParser().parseFromString(decode(files[entry]),"text/html");
+    for (const node of doc.querySelectorAll("base,meta[http-equiv],link:not([rel=stylesheet]),iframe,object,embed")) node.remove();
+    for (const node of doc.querySelectorAll("[src],link[href]")) {
+      const key = node.hasAttribute("src") ? "src" : "href";
+      const path = node.getAttribute(key);
+      node.setAttribute(key,path === "/cove-sdk.js" ? blob(bytes(sdk),"text/javascript") : asset(path));
+    }
+    for (const node of doc.querySelectorAll("style")) node.textContent = css(node.textContent,entry);
+    const map = doc.createElement("script");
+    map.type = "importmap";
+    map.textContent = JSON.stringify({imports}).replaceAll("<","\\u003c");
+    doc.head.prepend(map);
+    document.open();
+    Object.defineProperty(window,"covePhonePort",{value:port});
+    // Resolve images assigned from App code as well as static markup.
+    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,"src");
+    Object.defineProperty(HTMLImageElement.prototype,"src",{...src,set(value){src.set.call(this,asset(value));}});
+    document.write("<!doctype html>"+doc.documentElement.outerHTML);
+    document.close();
+  } catch {
+    port.postMessage({type:"failed"});
+  }
+});
+</script>
+</html>

@@ -23,6 +23,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+	"github.com/tokenfunplus/cove/services/local-service/internal/phonepeer"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
 	localruntime "github.com/tokenfunplus/cove/services/local-service/internal/runtime"
@@ -31,6 +32,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--phone-peer" {
+		if phonepeer.Run(os.Stdin, os.Stdout) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--extract-pdf" {
 		if err := documents.RunWorker(os.Stdin, os.Stdout); err != nil {
 			os.Exit(1)
@@ -210,6 +217,7 @@ func run() error {
 		Shutdown:      shutdown,
 	})
 	handler := localAPI.Handler()
+	defer localAPI.ClosePhoneAccess()
 	httpServer.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		admission.Lock()
 		if closing {

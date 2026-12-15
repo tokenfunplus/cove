@@ -28,6 +28,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+	"github.com/tokenfunplus/cove/services/local-service/internal/phone"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
@@ -57,6 +58,7 @@ type Config struct {
 }
 
 type Server struct {
+	phones                 *phone.Manager
 	browserAppsUnavailable bool
 	browserAppsRuntime     *appruntime.Service
 	apps                   *miniapps.Service
@@ -122,7 +124,8 @@ func NewServer(config Config) *Server {
 	if config.AppCatalog == nil {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
-	return &Server{browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	phoneChat, _ := chatService.(*chat.Service)
+	return &Server{phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {
@@ -233,6 +236,7 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("POST /api/nearai/{providerID}/v1/responses", browserSession(http.HandlerFunc(server.forwardNearAI)))
 	mux.Handle("GET /api/nearai/{providerID}/v1/signature/{completionID}", browserSession(http.HandlerFunc(server.forwardNearAI)))
 	control := localsecurity.RequireControlToken(server.controlToken, server.writeSecurityError)
+	mux.Handle("POST /internal/control/phone", control(http.HandlerFunc(server.phoneControl)))
 	mux.Handle("POST /internal/control/shutdown", control(http.HandlerFunc(server.controlShutdown)))
 	mux.Handle("POST /internal/control/launch-token", control(http.HandlerFunc(server.controlLaunchToken)))
 	mux.Handle("POST /internal/control/status", control(http.HandlerFunc(server.launcherStatus)))

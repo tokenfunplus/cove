@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cove for Mac · Phone access</title>
+<link rel="stylesheet" href="/phone/phone.css">
+<script defer src="/phone/apps.js"></script>
+<script defer src="/phone/phone.js"></script>
+</head>
+<body>
+<main>
+<header><strong>Cove</strong><button id="leave" hidden>Disconnect</button></header>
+<section id="setup">
+  <h1>Connect to your Mac</h1>
+  <p>Join the same Wi-Fi and allow local network access if asked. Compare both codes before approving on your Mac.</p>
+  <output id="code"></output>
+  <button id="connect" disabled>Connect</button>
+</section>
+<p id="status" role="status"></p>
+<nav aria-label="Phone access" hidden>
+  <button id="chatTab" aria-controls="chat">Chat</button>
+  <button id="appsTab" aria-controls="apps">Mini Apps</button>
+</nav>
+<section id="chat" aria-labelledby="chatTab" hidden>
+  <small id="model"></small>
+  <div id="thread"></div>
+  <form autocomplete="off">
+    <textarea rows="3" id="draft" spellcheck="false" placeholder="Ask your Mac" aria-label="Message" maxlength="8192"></textarea>
+    <small>Chat is saved on your Mac.</small>
+    <button id="send">Send</button>
+    <button id="stop" type="button" hidden>Stop</button>
+  </form>
+</section>
+<section id="apps" aria-labelledby="appsTab" hidden>
+  <div id="picker">
+    <h2 id="pickerTitle" tabindex="-1">Shared from your Mac</h2>
+    <p id="emptyApps" hidden>No Mini Apps are shared. Disconnect and scan a fresh code. On your Mac, select the apps you want or choose <strong>Allow All</strong> before approving.</p>
+    <ul id="appList"></ul>
+  </div>
+  <div id="appPanel" hidden>
+    <div class="appTitle">
+      <button id="back" hidden>← All Mini Apps</button>
+      <h2 id="copy" tabindex="-1"></h2>
+    </div>
+    <small id="view"></small>
+    <p id="appStatus" role="status"></p>
+    <div id="clips"></div>
+    <button id="retry" hidden>Try again</button>
+    <div id="pager" role="group" aria-label="Browse entries" hidden>
+      <button id="prev">Previous</button>
+      <span id="pageNumber"></span>
+      <button id="next">Next</button>
+    </div>
+  </div>
+</section>
+</main>
+</body>
+</html>

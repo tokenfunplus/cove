@@ -1,0 +1,52 @@
+* {box-sizing:border-box}
+body{margin:0;background:#f5f6ef;color:#213c31;font:16px/1.48 system-ui,sans-serif}
+main{max-width:38rem;margin:auto;padding:max(20px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));overflow-wrap:anywhere}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+[hidden]{display:none!important}
+header strong{font-size:24px;letter-spacing:-1px}
+h1{letter-spacing:-1px;line-height:1.2}
+#setup,article,form{background:#fffef9;border:1px solid #dbe3d7;border-radius:16px;padding:18px;margin:16px 0}
+p,small{color:#506555}
+output{display:block;font:600 36px monospace;letter-spacing:.12em;margin:18px 0;color:#246b48}
+button,textarea{font:inherit;border-radius:12px;border:1px solid #c6d5c5;padding:11px 15px;background:white;color:#23583f}
+button{font-weight:600;cursor:pointer;min-height:44px;touch-action:manipulation}
+:focus-visible{outline:3px solid #217ba0;outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+nav{margin:18px 0}
+nav button{flex:1}
+#connect,#send,[aria-pressed=true]{background:#246b48;color:white}
+#stop,#leave{color:#973b35}
+textarea{width:100%;resize:vertical;margin-bottom:8px}
+form{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px}
+article p{white-space:pre-wrap;color:inherit;margin:8px 0}
+article.question{margin-left:15%;background:#e0efdc}
+#clips article p{font:19px/1.45 Georgia,serif}
+#appList{padding:0;margin:16px 0;list-style:none;display:grid;gap:10px}
+#appList button{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 14px;width:100%;background:#fffef9;padding:14px 16px;text-align:left}
+#appList button::after{content:"›";grid-column:2;grid-row:1 / span 2;font-size:24px;font-weight:400}
+#appList small{font-weight:400;grid-column:1}
+#pickerTitle,#copy{font-size:20px;letter-spacing:-.5px;line-height:1.22;margin:10px 0}
+#appStatus:empty{margin:0}
+#pager,.appTitle{display:flex;align-items:center;gap:10px}
+#pager{justify-content:space-between;font-size:15px}
+#pager button{padding-inline:12px}
+#back{flex-shrink:0;border:0;background:transparent;padding:6px 0;font-size:14px}
+#pageNumber{font-variant-numeric:tabular-nums}
+
+/* Keep the trusted navigation visible while the App scrolls independently. */
+main.interactive{display:flex;flex-direction:column;max-width:78rem;height:100vh;height:100dvh;padding:max(4px,env(safe-area-inset-top)) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.interactive header,.interactive nav,.interactive .appTitle,.interactive #status{margin:0 14px}
+.interactive #status{font-size:13px;margin-bottom:6px}
+.interactive nav{gap:8px}
+.interactive button{padding-block:7px}
+.interactive #apps,.interactive #appPanel,.interactive #clips{display:flex;flex-direction:column;flex:1;min-height:0}
+.interactive .appTitle{min-height:44px}
+.interactive #copy{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.interactive #clips{border-top:1px solid #dbe3d7;overflow:auto;overscroll-behavior:contain}
+.interactive #clips iframe{display:block;flex:1;width:100%;height:100%;min-height:0;border:0;background:#fff}
+.interactive #appStatus:not(:empty),.interactive #retry{margin:12px 16px}
+@media (max-height:480px) and (min-width:520px){
+  main.interactive{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto minmax(0,1fr)}
+  .interactive nav{grid-row:1;grid-column:2}
+  .interactive #status,.interactive #apps{grid-column:1/-1}
+}

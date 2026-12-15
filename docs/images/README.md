@@ -2,6 +2,9 @@
 
 | File | Content and source |
 | --- | --- |
+| [`phone-pairing-standard.png`](phone-pairing-standard.png) | Cove for Mac preview, 2026-12-15, 960 × 1240. The native pairing window before requesting a QR code. |
+| [`phone-pairing-local.png`](phone-pairing-local.png) | The same SwiftUI fixture showing Local HTTPS setup with a synthetic certificate and example address. |
+| [`phone-pairing-access.png`](phone-pairing-access.png) | The same fixture with a sample comparison code and a partial Mini App selection. No live invitation or user data is shown. |
 | [`my-apps-library.png`](my-apps-library.png) | Unreleased source build, 2026-12-13, 1360 × 880. Grid view with eight synthetic packages and one pinned app. |
 | [`settings-general.png`](settings-general.png) | The same isolated Chrome fixture showing Settings search, workspace appearance and chat defaults. |
 | [`history-filters.png`](history-filters.png) | Unreleased source build, 2026-12-13, 1440 × 900. Type counts and activity filters in a temporary Chrome profile with synthetic history. |

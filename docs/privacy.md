@@ -2,6 +2,12 @@
 
 ## Where information goes
 
+Opening **Pair a Phone…** does not contact a pairing site. In **Standard**, choosing **Show QR Code** contacts the configured [pairing site](phone-access.md). The default is `https://www.hicove.io`. The host receives request metadata including IP addresses and timing, a random room identifier and encrypted signaling. A matching answer consumes the offer. Unused rooms become inaccessible after two minutes. Expired ciphertext may remain until cleanup. The QR fragment contains a one-use secret and may appear in scanner history. Keep it private.
+
+**Local HTTPS** serves the bundled page and one-time encrypted signaling on the private Wi-Fi interface. The phone helper starts its listeners only when asked to display the QR code. Nearby devices on that subnet can request the static files. The single-use QR secret and approval on the Mac are still required to access data. Cove stores one TLS identity in the Mac Keychain. The issuer signing key is discarded after issuance. Only a public certificate is exported. Phone certificate trust is separate from pairing permission and remains until removed or expired. See [certificate setup and removal](phone-access.md#local-https).
+
+Trust the site or Mac supplying the phone code. Chat text, answers, names of selected Mini Apps, their interface resources, database requests and results travel on a direct encrypted WebRTC channel. An approved phone can read, edit and delete records in each checked copy. Allow All covers only the copies shown at approval. No grant carries over to a later pairing. The phone page keeps them in memory. Revoking access cannot erase screenshots or text already delivered. Saved Chat turns remain on the Mac.
+
 | Information | Location or destination |
 | --- | --- |
 | History, settings, snapshots, completed verification records | Local SQLite database under `~/Library/Application Support/cove/` |
