@@ -1,5 +1,8 @@
 import { codeSpanEnd } from "./markdown-code";
 
+// Match indentation on this line only, including non-breaking spaces.
+export const quoteMarker = /^[^\S\n]*> ?/;
+
 export type MathExpression = {
   source: string;
   expression: string;
@@ -15,13 +18,14 @@ export function protectMarkdownMath(content: string, { skipQuotes = false } = {}
   while (text.includes(prefix)) prefix += ":";
   const expressions = new Map<string, MathExpression>();
   const parts: string[] = [];
-  const syntax = /^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n|$)|`+|!\[[^\]\n]*\]\([^\s)]*\)|\]\([^\s)]*\)|\\[\s\S]|\$\$|\$|^([ \t]*>)/gm;
+  const baseSyntax = /^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n|$)|`+|!\[[^\]\n]*\]\([^\s)]*\)|\]\([^\s)]*\)|\\[\s\S]|\$\$|\$/gm;
+  const syntax = skipQuotes ? new RegExp(`${baseSyntax.source}|(${quoteMarker.source})`, "gm") : baseSyntax;
   let copied = 0;
   let match: RegExpExecArray | null;
   while ((match = syntax.exec(text))) {
     const opener = match[0];
     // The block renderer strips quote markers before processing math inside them.
-    if (skipQuotes && match[2]) {
+    if (match[2]) {
       const newline = text.indexOf("\n", syntax.lastIndex);
       if (newline < 0) break;
       syntax.lastIndex = newline + 1;
@@ -66,7 +70,11 @@ export function protectMarkdownMath(content: string, { skipQuotes = false } = {}
     syntax.lastIndex = sourceEnd;
   }
   parts.push(text.slice(copied));
-  return { text: parts.join(""), expressions, pattern: new RegExp(`${prefix}\\d+\uE001`, "g") };
+  const pattern = new RegExp(`${prefix}\\d+\uE001`, "g");
+  function restore(value: string) {
+    return value.replace(pattern, token => expressions.get(token)?.source ?? token);
+  }
+  return { text: parts.join(""), expressions, pattern, restore };
 }
 
 function findClosingDelimiter(

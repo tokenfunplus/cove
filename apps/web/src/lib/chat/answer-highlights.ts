@@ -3,14 +3,6 @@ import { withStorageLock } from "@/lib/storage-lock";
 export const highlightPrefix = "cove.chat.highlights.";
 const deletionListeners = new Set<(keys?: Set<string>) => void>();
 
-export function hasStoredHighlights() {
-  try {
-    return Object.keys(localStorage).some(key => key.startsWith(highlightPrefix));
-  } catch {
-    return false;
-  }
-}
-
 export function onHighlightsDeleted(listener: (keys?: Set<string>) => void) {
   deletionListeners.add(listener);
   return () => { deletionListeners.delete(listener); };
@@ -44,9 +36,16 @@ export function highlightKey(item: HighlightRef) {
   return [item.id, item.kind, item.from, item.to, item.length].join(":");
 }
 
-export function readHighlights(key: string): HighlightRef[] {
+export function readHighlights(key: string): HighlightRef[] | undefined {
+  let raw: string | null;
   try {
-    const refs: unknown = JSON.parse(window.localStorage.getItem(key) ?? "[]");
+    raw = window.localStorage.getItem(key);
+  } catch {
+    // An unreadable list must not be treated as empty by a writer.
+    return undefined;
+  }
+  try {
+    const refs: unknown = JSON.parse(raw ?? "[]");
     if (!Array.isArray(refs)) return [];
     const valid = new Map<string, HighlightRef>();
     for (const ref of refs) {
@@ -65,6 +64,16 @@ export function readHighlights(key: string): HighlightRef[] {
     return Array.from(valid.values());
   } catch {
     return [];
+  }
+}
+
+export function writeHighlights(key: string, entries: HighlightRef[]) {
+  try {
+    if (entries.length) window.localStorage.setItem(key, JSON.stringify(entries));
+    else window.localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
   }
 }
 

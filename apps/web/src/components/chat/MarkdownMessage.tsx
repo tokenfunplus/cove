@@ -5,7 +5,7 @@ import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
 import { memo, type ReactNode } from "react";
 import { MathFormula } from "@/components/chat/MathFormula";
-import { protectMarkdownMath } from "@/lib/chat/markdown-math";
+import { protectMarkdownMath, quoteMarker } from "@/lib/chat/markdown-math";
 import { tableHeader, tableRow } from "@/lib/chat/markdown-table";
 import {
   useSourceNavigation,
@@ -31,7 +31,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
 });
 
 function startsBlock(line: string) {
-  return /^(?:#{1,3}\s+|\s*(?:>|[-*]\s+|\d+\.\s+)|[ \t]*(?:`{3,}|~{3,}))/.test(line);
+  return quoteMarker.test(line) || /^(?:#{1,3}\s+|\s*(?:[-*]\s+|\d+\.\s+)|[ \t]*(?:`{3,}|~{3,}))/.test(line);
 }
 
 function renderMarkdownBlocks(
@@ -88,14 +88,16 @@ function renderMarkdownBlocks(
       index += 1;
       continue;
     }
-    if (!inQuote && /^\s*>/.test(line)) {
+    if (!inQuote && quoteMarker.test(line)) {
       const quote: string[] = [];
-      while (index < lines.length && /^\s*>/.test(lines[index])) {
-        quote.push(lines[index++].replace(/^\s*> ?/, ""));
+      while (index < lines.length && quoteMarker.test(lines[index])) {
+        quote.push(lines[index++].replace(quoteMarker, ""));
       }
+      // Display math can move a mid-line quote marker to the start of a line.
+      const source = math.restore(quote.join("\n"));
       blocks.push(
         <blockquote key={`quote-${blocks.length}`} className={messagesStyles.markdownQuote}>
-          {renderMarkdownBlocks(quote.join("\n"), navigation, true)}
+          {renderMarkdownBlocks(source, navigation, true)}
         </blockquote>,
       );
       continue;
@@ -252,7 +254,7 @@ function renderInline(
         ),
       );
     } else if (match[5] !== undefined) {
-      nodes.push(<code key={key}>{match[6].replace(math.pattern, token => math.expressions.get(token)?.source ?? token)}</code>);
+      nodes.push(<code key={key}>{math.restore(match[6])}</code>);
     } else if (match[7] !== undefined || match[8] !== undefined) {
       nodes.push(<strong key={key}>{renderText(match[7] ?? match[8])}</strong>);
     } else {

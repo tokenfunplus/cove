@@ -26,9 +26,11 @@ type Row = { source: string; text: string; leading?: string };
 // Flatten only emphasis around intact text. Keep the first emphasized span
 // separate so a colon in a title is not mistaken for a description separator.
 function readRow(source: string): Row | undefined {
-  if (!/[*_]/.test(source)) return { source, text: source };
-  const [block] = fromMarkdown(source).children;
-  if (block?.type !== "paragraph") return;
+  if (!/[*_\r]/.test(source)) return { source, text: source };
+  const blocks = fromMarkdown(source).children;
+  if (blocks.length !== 1) return;
+  const [block] = blocks;
+  if (block.type !== "paragraph") return;
   let text = "";
   let leading: string | undefined;
   for (const span of block.children) {

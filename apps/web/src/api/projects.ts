@@ -1,4 +1,4 @@
-import { hydrateConversation } from "./conversations";
+import { getConversations, hydrateConversation } from "@/api";
 import { request } from "./client";
 import type {
   AttachmentInput,
@@ -51,6 +51,21 @@ export function removeProjectSource(
     },
   );
 }
+// The two lists can race with archiving. Match the exact set confirmed by
+// the user, using the service's SHA-256 of the sorted JSON array of IDs.
+export async function getConfirmedProjectMembers(project: Project): Promise<string[] | undefined> {
+  if (project.conversation_count === 0) return [];
+  const lists = await Promise.all([false, true].map(archived =>
+    getConversations({ projectId: project.id, archived }),
+  ));
+  const ids = [...new Set(lists.flat().map(chat => chat.id))].sort();
+  if (ids.length !== project.conversation_count) return;
+  const bytes = new TextEncoder().encode(JSON.stringify(ids));
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  const token = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+  return token === project.membership_token ? ids : undefined;
+}
+
 export function deleteProject(
   id: string,
   revision: number,

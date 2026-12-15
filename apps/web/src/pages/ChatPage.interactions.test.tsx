@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createHash, webcrypto } from "node:crypto";
 import { setupControlTests, chooseOption } from "@/test/control-helpers";
 
 import * as transport from "@/api";
@@ -2984,7 +2985,9 @@ test("project-page New chat opts into its project and retains that choice throug
 
 
 test("project cards expose deletion directly and cancel keeps the project", async () => {
+  vi.stubGlobal("crypto", webcrypto);
   const {p} = projectNavigationFixture();
+  p.membership_token = createHash("sha256").update(JSON.stringify([fixture.conversation.id])).digest("hex");
   const highlights = "cove.chat.highlights." + fixture.conversation.id;
   localStorage.setItem(highlights, "[]");
   const remove = vi.spyOn(projectApi, "deleteProject").mockResolvedValue(undefined);

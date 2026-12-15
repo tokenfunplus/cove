@@ -207,13 +207,24 @@ test("keeps display math and the following text in one quote", () => {
   expect(container.querySelector("blockquote")?.textContent).toContain("Next.");
 });
 
-test("quoted multiline math drops quote markers and leaves outside text alone", () => {
+test("display math can expose a quote marker after the parent has processed inline math", () => {
+  const { container } = render(<MarkdownMessage content={"\\[x\\] > $y$ and $z_i$"} />);
+  expect(container.querySelector("[data-math=display] annotation")?.textContent).toBe("x");
+  const formulas = container.querySelectorAll("blockquote math annotation");
+  expect(Array.from(formulas, node => node.textContent)).toEqual(["y", "z_i"]);
+  expect(container.textContent).not.toContain("\uE000COVE");
+});
+
+test.each(["", "  ", "\u00a0"])("quoted math works with prefix %j and leaves outside text alone", prefix => {
   const { container } = render(<MarkdownMessage content={[
-    "> Proof:", "> \\[", "> x_i + y_i", "> \\]", "> **Done**.", "Outside.",
+    ...["> Proof:", "> \\[", "> x_i + y_i", "> \\]", "> **Done**. $z$"].map(line => prefix + line),
+    "Outside.",
   ].join("\n")} />);
-  expect(container.querySelector("blockquote math annotation")?.textContent).toBe("\nx_i + y_i\n");
+  expect(container.querySelector("blockquote [data-math=display] annotation")?.textContent).toBe("\nx_i + y_i\n");
+  expect(container.querySelector("blockquote [data-math=inline] annotation")?.textContent).toBe("z");
   expect(container.querySelector("blockquote strong")?.textContent).toBe("Done");
   expect(container.querySelector("blockquote + p")?.textContent).toBe("Outside.");
+  expect(container.textContent).not.toContain("\uE000COVE");
 });
 
 test("keeps paths with a trailing backslash in an inline code table cell", () => {

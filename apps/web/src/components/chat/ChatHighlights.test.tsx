@@ -221,6 +221,57 @@ test("repeating another window's save or removal before synchronization is idemp
   expect(readHighlights(key)).toEqual([]);
 });
 
+test("the next edit retries a failed save without undoing another window's edits", async () => {
+  const old = { id: "reply", kind: "quote", from: 5, to: 14, length: 30 };
+  const added = { ...old, from: 16, to: 29 };
+  localStorage.setItem(key, JSON.stringify([old]));
+  const chat = render(<Chat />);
+  vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("Quota"); });
+  fireEvent.click(button("Save answer"));
+  expect(readHighlights(key)).toEqual([old]);
+  expect(button("Remove saved answer")).toBeTruthy();
+
+  localStorage.setItem(key, JSON.stringify([added]));
+  act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+  fireEvent.click(button("Save idea"));
+  expect(readHighlights(key)).toEqual([
+    expect.objectContaining({ kind: "idea" }), expect.objectContaining({ kind: "answer" }), added,
+  ]);
+  chat.rerender(<Chat id="other" />);
+  chat.rerender(<Chat />);
+  const panel = await openHighlights();
+  expect(panel.queryByText(/only available in this window/)).toBeNull();
+});
+
+test("a failed removal survives another failed edit and is retried after storage recovers", () => {
+  const chat = render(<Chat />);
+  fireEvent.click(button("Save answer"));
+  vi.spyOn(Storage.prototype, "removeItem").mockImplementationOnce(() => { throw new Error("Busy"); });
+  fireEvent.click(button("Remove saved answer"));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("Busy"); });
+  fireEvent.click(button("Save idea"));
+  expect(readHighlights(key)).toEqual([expect.objectContaining({ kind: "answer" })]);
+  chat.rerender(<Chat id="other" />);
+  chat.rerender(<Chat />);
+  expect(button("Save answer")).toBeTruthy();
+  expect(button("Save idea").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(button("Save idea"));
+  expect(localStorage.getItem(key)).toBeNull();
+});
+
+test("a failed read does not overwrite another window's stored highlights", () => {
+  render(<Chat />);
+  const quote = { id: "reply", kind: "quote", from: 5, to: 14, length: 30 };
+  localStorage.setItem(key, JSON.stringify([quote]));
+  vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => { throw new Error("Busy"); });
+  fireEvent.click(button("Save answer"));
+  expect(readHighlights(key)).toEqual([quote]);
+  fireEvent.click(button("Save idea"));
+  expect(readHighlights(key)).toEqual([
+    expect.objectContaining({ kind: "idea" }), expect.objectContaining({ kind: "answer" }), quote,
+  ]);
+});
+
 test("broken browser storage cannot inject excerpts or disable the current chat", async () => {
   localStorage.setItem(key, JSON.stringify([null, {}, {
     id: "reply", kind: "idea", from: -1, to: 3, length: 10, text: "Fake",

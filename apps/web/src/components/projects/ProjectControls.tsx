@@ -13,6 +13,7 @@ import {
   addProjectSource,
   removeProjectSource,
   deleteProject,
+  getConfirmedProjectMembers,
   moveProjectConversation,
   projectKeys,
   getProject,
@@ -20,12 +21,11 @@ import {
 import { usePreviewGenerationContext } from "@/api/hooks/useGenerations";
 import {
   getConversation,
-  getConversations,
   prepareWebSource,
   releaseWebSource,
   LocalServiceError,
 } from "@/api";
-import { hasStoredHighlights, removeHighlights } from "@/lib/chat/answer-highlights";
+import { removeHighlights } from "@/lib/chat/answer-highlights";
 import { conversationKeys, generationKeys, debateKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -688,21 +688,21 @@ export function ProjectRemovalDialog({
             disabled={busy || changed}
             onClick={() =>
               void run(async () => {
+                // A queued highlight save may not have a storage key yet.
+                const members = deleteConversations ? await getConfirmedProjectMembers(value) : [];
+                if (!members) {
+                  setChanged(true);
+                  setError("The project membership changed or the conversation list is incomplete. Refresh the details and confirm again.");
+                  return;
+                }
                 await beforeRemove(deleteConversations);
-                // The service checks the membership token at deletion. Include
-                // archived members, and never remove references on dissolution.
-                const members = deleteConversations && value.conversation_count && hasStoredHighlights()
-                  ? (await Promise.all([false, true].map(archived =>
-                      getConversations({ projectId: value.id, archived }).catch(() => []),
-                    ))).flat()
-                  : [];
                 await deleteProject(
                   value.id,
                   value.revision,
                   deleteConversations,
                   value.membership_token,
                 );
-                if (members.length) await removeHighlights(members.map(chat => chat.id));
+                if (members.length) await removeHighlights(members);
                 await removed(deleteConversations);
               })
             }

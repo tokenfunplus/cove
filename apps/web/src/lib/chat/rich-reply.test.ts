@@ -26,6 +26,7 @@ test("leaves ordinary lists, unsupported Markdown and ambiguous content to the u
     "One\nTwo", "- One\n- One", "- One.\n- Two.", names + "\n- Three\n- Four\n- Five",
     "- [One](https://example.com)\n- Two", "\x60\x60\x60md\n" + names + "\n\x60\x60\x60",
     "- **One**\n  - Two\n- Three", "- One\n- $x^2$", names + "\n" + "x".repeat(4097),
+    "- **Blue**\r\rDiscarded\n- Green", "- Blue\r\rDiscarded\n- Green",
   ]) {
     expect(parseRichReply(body, "Give me name ideas"), body.slice(0, 50)).toBeUndefined();
   }

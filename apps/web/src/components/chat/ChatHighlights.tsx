@@ -14,7 +14,7 @@ import { Bookmark, BookmarkCheck, ChevronRight, CornerDownLeft, Highlighter, Lig
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
-import { highlightKey, highlightPrefix, type HighlightRef, onHighlightsDeleted, readHighlights, resolveQuote } from "@/lib/chat/answer-highlights";
+import { highlightKey, highlightPrefix, type HighlightRef, onHighlightsDeleted, readHighlights, resolveQuote, writeHighlights } from "@/lib/chat/answer-highlights";
 import { withStorageLock } from "@/lib/storage-lock";
 import { highlightStyles as styles } from "@/styles/highlights";
 
@@ -39,11 +39,20 @@ type Props = {
   children: ReactNode;
 };
 
+// Retry only this window's pending edits against the latest stored list.
+// A null value records a removal, including when the last item was removed.
+type HighlightEdits = Map<string, HighlightRef | null>;
+
+function applyEdits(entries: HighlightRef[], edits: HighlightEdits) {
+  const saved = Array.from(edits.values()).filter(ref => ref !== null);
+  return [...saved.reverse(), ...entries.filter(item => !edits.has(highlightKey(item)))];
+}
+
 export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
   const key = view?.id && !view.debate_id ? highlightPrefix + view.id : "";
-  const temporary = useRef(new Map<string, HighlightRef[]>());
+  const temporary = useRef(new Map<string, { entries: HighlightRef[]; edits: HighlightEdits }>());
   const [storage, setStorage] = useState(() => ({
-    key, entries: key ? readHighlights(key) : [], sessionOnly: false,
+    key, entries: key ? readHighlights(key) ?? [] : [], sessionOnly: false,
   }));
   const roots = useMemo(() => new Map<string, RegisteredAnswer>(), [key]);
   useEffect(() => onHighlightsDeleted(keys => {
@@ -57,7 +66,9 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
     if (!key) return;
     function reload() {
       const fallback = temporary.current.get(key);
-      setStorage({ key, entries: fallback ?? readHighlights(key), sessionOnly: !!fallback });
+      const stored = readHighlights(key);
+      if (fallback && stored) fallback.entries = applyEdits(stored, fallback.edits);
+      setStorage({ key, entries: fallback?.entries ?? stored ?? [], sessionOnly: !!fallback });
     }
     function sync(event: StorageEvent) {
       if (event.key === key || event.key === null) reload();
@@ -82,20 +93,14 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
     const save = !entries.some(item => highlightKey(item) === id);
     function update() {
       const fallback = temporary.current.get(key);
-      const current = fallback ?? readHighlights(key);
-      const next = current.filter(item => highlightKey(item) !== id);
-      if (save) next.unshift(ref);
-      if (fallback) {
-        temporary.current.set(key, next);
-      } else {
-        try {
-          if (next.length) window.localStorage.setItem(key, JSON.stringify(next));
-          else window.localStorage.removeItem(key);
-        } catch {
-          temporary.current.set(key, next);
-        }
-      }
-      const sessionOnly = temporary.current.has(key);
+      const edits = fallback?.edits ?? new Map<string, HighlightRef | null>();
+      edits.delete(id);
+      edits.set(id, save ? ref : null);
+      const stored = readHighlights(key);
+      const next = applyEdits(stored ?? fallback?.entries ?? entries, edits);
+      const sessionOnly = !stored || !writeHighlights(key, next);
+      if (sessionOnly) temporary.current.set(key, { entries: next, edits });
+      else temporary.current.delete(key);
       // A pending lock can resolve after the user has switched conversations.
       setStorage(previous => previous.key === key ? { key, entries: next, sessionOnly } : previous);
     }
