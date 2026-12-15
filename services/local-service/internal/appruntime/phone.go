@@ -60,14 +60,23 @@ func (s *Service) PhoneCopyValid(c PhoneCopy) bool {
 }
 
 type phoneBundle struct {
-	Entry string            `json:"entry"`
-	Files map[string][]byte `json:"files"`
-	SDK   []byte            `json:"sdk"`
+	Entry       string            `json:"entry"`
+	Files       map[string][]byte `json:"files"`
+	SDK         []byte            `json:"sdk"`
+	Media       []string          `json:"media,omitempty"`
+	SpeechRoles []PhoneSpeechRole `json:"speechRoles,omitempty"`
+}
+
+// PhonePage holds the interface and its immutable, view-scoped media snapshot.
+// Requests can only select bytes in this map, never a path on the Mac.
+type PhonePage struct {
+	Bundle []byte
+	Media  map[string][]byte
 }
 
 // Use a snapshot of packaged interface resources. Never export the desktop
 // container, host credentials, model settings, guide or instance database.
-func (s *Service) PhoneBundle(ctx context.Context, c PhoneCopy) ([]byte, error) {
+func (s *Service) PhonePage(ctx context.Context, c PhoneCopy, deferMedia, speech bool) (*PhonePage, error) {
 	if !s.PhoneCopyValid(c) {
 		return nil, persistence.ErrAppGeneration
 	}
@@ -79,17 +88,27 @@ func (s *Service) PhoneBundle(ctx context.Context, c PhoneCopy) ([]byte, error) 
 	if v := pkg.Manifest.Views; v != nil && v.Page != "" {
 		entry = v.Page
 	}
-	for name := range pkg.Files {
+	page := &PhonePage{Media: make(map[string][]byte)}
+	bundle := phoneBundle{Entry: entry, Files: pkg.Files, SDK: sdkSource()}
+	if speech {
+		bundle.SpeechRoles = s.PhoneSpeechRoles(c)
+	}
+	for name, data := range pkg.Files {
 		if name == "manifest.json" || path.Ext(name) == ".md" || (pkg.Manifest.Assistant != nil && name == pkg.Manifest.Assistant.Guide) || (path.Ext(name) == ".html" && name != entry) {
+			delete(pkg.Files, name)
+		} else if deferMedia && path.Ext(name) == ".mp3" && len(data) > 0 {
+			page.Media[name] = data
+			bundle.Media = append(bundle.Media, name)
 			delete(pkg.Files, name)
 		}
 	}
+	slices.Sort(bundle.Media)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer
 	w, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err := json.NewEncoder(w).Encode(phoneBundle{entry, pkg.Files, sdkSource()}); err != nil {
+	if err := json.NewEncoder(w).Encode(bundle); err != nil {
 		return nil, err
 	}
 	if err := w.Close(); err != nil {
@@ -98,7 +117,8 @@ func (s *Service) PhoneBundle(ctx context.Context, c PhoneCopy) ([]byte, error) 
 	if !s.PhoneCopyValid(c) {
 		return nil, persistence.ErrAppGeneration
 	}
-	return buf.Bytes(), ctx.Err()
+	page.Bundle = buf.Bytes()
+	return page, ctx.Err()
 }
 
 type phoneSQLRequest struct {

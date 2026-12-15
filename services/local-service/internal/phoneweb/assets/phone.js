@@ -7,9 +7,13 @@ const bytes = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair
 const unhex = buffer => Array.from(new Uint8Array(buffer), n => n.toString(16).padStart(2, "0")).join("");
 let peer, channel, grant, pending, answer, closed = false, lost = false, timeout, heartbeat;
 const copies = new Map();
+const main = document.querySelector("main");
 let selected = null, page = 0, loadingPage = null;
 let lastResponse = 0;
-const say = text => { $("status").textContent = text; };
+function say(text) {
+  $("status").textContent = text;
+  $("status").classList.toggle("online", text === "Connected via Wi-Fi");
+}
 const valid = /^1\.[0-9a-f]{64}\.[0-9a-f]{64}\.[0-9a-f]{64}$/.test(invitation);
 if (valid && window.isSecureContext && window.RTCPeerConnection) $("connect").disabled = false;
 else say("Scan a fresh code with Safari or Chrome. A secure connection is required.");
@@ -25,6 +29,7 @@ function end(reason = "Access ended. Scan a new code to reconnect.") {
   closed = true;
   clearTimeout(timeout);
   clearInterval(heartbeat);
+  cancelAnimationFrame(renderFrame);
   closeApp();
   copies.clear();
   $("appList").replaceChildren();
@@ -82,7 +87,7 @@ async function setup() {
     } else if (peer.connectionState === "connected" && lost) {
       clearTimeout(timeout);
       lost = false;
-      say("Connected");
+      say("Connected via Wi-Fi");
       $("send").disabled = false;
       if (pending) send({kind:"status",id:pending.id});
       if (selected && selected.view !== "interactive" && loadingPage === null && $("retry").hidden === false) {
@@ -108,7 +113,10 @@ function collectApps(items) {
   if (!Array.isArray(items)) return;
   for (const app of items) {
     if (typeof app?.id !== "string" || !app.id || typeof app.name !== "string" || !app.name) continue;
-    copies.set(app.id, {id:app.id, name:app.name, view:app.view, attach:app.attach === true});
+    copies.set(app.id, {
+      id:app.id, name:app.name, view:app.view, attach:app.attach === true,
+      media:app.media === true, generation:app.generation === true, speech:app.speech === true,
+    });
   }
 }
 
@@ -120,12 +128,14 @@ function renderPicker() {
   for (const app of copies.values()) {
     const row = document.createElement("li");
     const button = document.createElement("button");
-    button.textContent = app.name;
-    if (app.view && app.view !== "interactive") {
-      const label = document.createElement("small");
-      label.textContent = app.view + " · Read only";
-      button.append(label);
-    }
+    const label = document.createElement("small");
+    const permissions = ["Read & write"];
+    if (app.generation) permissions.push("Local AI");
+    if (app.speech) permissions.push("Voice");
+    label.textContent = app.view === "interactive" ? permissions.join(" · ") : (app.view || "Saved entries") + " · Read only";
+    button.dataset.initial = Array.from(app.name.trim())[0]?.toUpperCase() || "·";
+    button.setAttribute("aria-label", app.name);
+    button.append(app.name, label);
     button.onclick = () => openApp(app);
     row.append(button);
     list.append(row);
@@ -133,12 +143,58 @@ function renderPicker() {
   $("appList").replaceChildren(list);
 }
 
+// Fullscreen belongs to the trusted panel. Never grant the sandbox this
+// permission or move the iframe between parents, which would reload its page.
+let immersive = false;
+const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+function setImmersive(active) {
+  immersive = active;
+  main.classList.toggle("immersive", active);
+  const button = $("fullscreen");
+  button.title = active ? "Exit full screen" : "Enter full screen";
+  button.setAttribute("aria-label", button.title);
+  button.setAttribute("aria-pressed", String(active));
+}
+function leaveFullscreen() {
+  if (!immersive && fullscreenElement() !== $("appPanel")) return;
+  setImmersive(false);
+  if (fullscreenElement() !== $("appPanel")) return;
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  try { exit?.call(document)?.catch(() => {}); } catch { /* Already exiting. */ }
+}
+function fullscreenChanged(event) {
+  if (fullscreenElement() === $("appPanel")) {
+    if (!immersive) leaveFullscreen();
+  } else if (event.target === $("appPanel") || event.target === document) {
+    // A fast system exit can precede dispatch of the entry event.
+    setImmersive(false);
+  }
+}
+document.addEventListener("fullscreenchange",fullscreenChanged);
+document.addEventListener("webkitfullscreenchange",fullscreenChanged);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && immersive) leaveFullscreen();
+});
+$("fullscreen").onclick = () => {
+  if (immersive) return leaveFullscreen();
+  if (closed || selected?.view !== "interactive") return;
+  setImmersive(true);
+  const panel = $("appPanel");
+  // Hand keyboard focus back before the player scrolls to a game control.
+  panel.querySelector("iframe")?.focus({preventScroll:true});
+  const enter = panel.requestFullscreen || panel.webkitRequestFullscreen;
+  // iPhone Safari and some embedded browsers support only the in-page view.
+  try { enter?.call(panel)?.catch(() => {}); } catch { /* Keep the in-page view. */ }
+};
+
 function closeApp() {
+  leaveFullscreen();
   if (selected?.view === "interactive") phoneApps.close();
   selected = null;
   page = 0;
   loadingPage = null;
-  document.querySelector("main").classList.remove("interactive");
+  main.classList.remove("interactive");
+  $("fullscreen").hidden = $("voice").hidden = true;
   $("appPanel").hidden = true;
   $("picker").hidden = false;
   $("clips").replaceChildren();
@@ -155,10 +211,11 @@ function openApp(app) {
   $("copy").textContent = app.name;
   const interactive = app.view === "interactive";
   $("view").hidden = interactive;
-  document.querySelector("main").classList.toggle("interactive",interactive);
+  $("fullscreen").hidden = !interactive;
+  main.classList.toggle("interactive",interactive);
   $("copy").focus();
   if (interactive) {
-    phoneApps.open(app.id, $("clips"), send, app.attach && grant.model ? previewDraft : null);
+    phoneApps.open(app.id, $("clips"), send, app.attach && grant.model ? previewDraft : null, app);
   } else {
     $("view").textContent = (app.view || "Saved entries") + " · Read only";
     requestPage(0);
@@ -187,6 +244,7 @@ function showApps(open) {
   $("chat").hidden = open;
   $("chatTab").setAttribute("aria-pressed", String(!open));
   $("appsTab").setAttribute("aria-pressed", String(open));
+  if (!open) resizeDraft();
   if (open && !selected) {
     window.scrollTo(0,0);
     if (copies.size === 1) openApp(copies.values().next().value);
@@ -203,6 +261,7 @@ function requestPage(target) {
   if (!send(request) && !closed) appError("Waiting for a connection to your Mac.");
 }
 function appError(body) {
+  leaveFullscreen();
   loadingPage = null;
   $("appStatus").textContent = body || "This app could not be opened.";
   $("retry").hidden = false;
@@ -220,16 +279,39 @@ $("back").onclick = () => {
   button?.focus();
 };
 
-function article(parent,title,text) {
+function article(parent,title,text,assistant = false) {
   const node = document.createElement("article");
   const label = document.createElement("b");
-  const body = document.createElement("p");
+  const body = document.createElement(assistant ? "div" : "p");
+  if (assistant) {
+    node.className = "answer";
+    node.dataset.pending = "";
+    body.className = "markdown";
+  }
   label.textContent = title;
   body.textContent = text;
   node.append(label,body);
   $(parent).append(node);
   return body;
 }
+
+let renderFrame = 0;
+function renderAnswer() {
+  renderFrame = 0;
+  if (!pending || !answer) return;
+  const thread = $("thread");
+  const follow = thread.scrollHeight - thread.clientHeight - thread.scrollTop < 80;
+  renderPhoneMarkdown(answer, pending.response);
+  if (follow) thread.scrollTop = thread.scrollHeight;
+}
+
+function resizeDraft() {
+  const draft = $("draft");
+  draft.rows = 1;
+  draft.rows = Math.min(5, Math.max(1, Math.ceil((draft.scrollHeight - 20) / 24)));
+}
+$("draft").addEventListener("input", resizeDraft);
+window.addEventListener("resize", () => { if (!$("chat").hidden) resizeDraft(); });
 
 function receive(m) {
   if (closed) return;
@@ -298,13 +380,23 @@ function receive(m) {
   if (m.kind === "error") say(m.body);
   if (!pending || m.id !== pending.id) return;
   if (m.kind === "delta") {
-    if (m.reset) answer.textContent = "";
-    answer.append(m.body || "");
+    pending.response = (m.reset ? "" : pending.response) + (m.body || "");
+    if (!renderFrame) renderFrame = requestAnimationFrame(renderAnswer);
   } else if (m.kind === "done" || m.kind === "error") {
+    cancelAnimationFrame(renderFrame);
+    renderAnswer();
+    delete answer.parentElement.dataset.pending;
     if (m.kind === "error") {
-      if (!$("draft").value) $("draft").value = pending.body;
+      if (!$("draft").value) {
+        $("draft").value = pending.body;
+        resizeDraft();
+      }
       answer.textContent = "Not sent";
-    } else if (m.state !== "completed") answer.textContent = m.state === "stopped" ? "Stopped" : "Generation failed";
+    } else if (m.state !== "completed") {
+      const note = document.createElement("small");
+      note.textContent = m.state === "stopped" ? "Stopped" : "Generation failed";
+      answer.after(note);
+    }
     pending = answer = null;
     $("stop").hidden = true;
     $("send").hidden = false;
@@ -319,13 +411,14 @@ document.querySelector("form").onsubmit = event => {
     return say("Use up to 8 KiB per message and fewer special characters.");
   const command = {kind:"send",body,id:unhex(crypto.getRandomValues(new Uint8Array(16)))};
   if (!send(command)) return;
-  pending = command;
+  pending = {...command, response:""};
   $("draft").value = "";
+  resizeDraft();
   article("thread","You",body).parentElement.className = "question";
-  answer = article("thread","Cove","");
+  answer = article("thread","Cove","",true);
   $("stop").hidden = false;
   $("send").hidden = true;
   say("Connected via Wi-Fi");
-  window.scrollTo(0,document.body.scrollHeight);
+  $("thread").scrollTop = $("thread").scrollHeight;
 };
 $("stop").onclick = () => {if (pending) send({kind:"stop",id:pending.id});};

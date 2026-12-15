@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
@@ -46,7 +45,8 @@ type turn struct {
 type connection struct {
 	*session
 	out          io.Writer
-	grants       map[string]appruntime.PhoneCopy
+	grants       map[string]appGrant
+	taskResults  chan taskResult
 	view         *appView
 	model        string
 	thread       *chat.PhoneThread
@@ -73,6 +73,7 @@ func (c *connection) write(msg response) {
 
 func (c *connection) close() {
 	c.cancel()
+	c.closeView()
 	if c.thread != nil {
 		if c.running != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -97,7 +98,7 @@ func (c *connection) command(data []byte) error {
 	case "ping":
 		c.write(response{Kind: "pong"})
 		return nil
-	case "app-open", "app-call", "app-next", "app-close":
+	case "app-open", "app-call", "app-next", "app-close", "app-task", "app-more", "app-cancel":
 		return c.appCommand(m)
 	case "send", "status", "stop":
 		if c.model == "" || len(m.ID) != 32 {

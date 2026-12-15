@@ -76,7 +76,7 @@ func notesFixture(t *testing.T) *session {
 	s := &session{ctx: ctx, cancel: cancel, apps: svc, copies: svc.PhoneCopies(), approve: make(chan Control, 1), done: make(chan struct{}), lease: time.Now().Add(time.Minute),
 		status: Status{State: "starting", Attempt: "test", Expires: time.Now().Add(time.Minute).Unix()}}
 	for _, copy := range s.copies {
-		s.status.Apps = append(s.status.Apps, Choice{copy.ID, copy.Name})
+		s.status.Apps = append(s.status.Apps, Choice{ID: copy.ID, Name: copy.Name})
 	}
 	if len(s.copies) != 3 {
 		t.Fatal("expected three copies")
@@ -104,7 +104,7 @@ func TestPhoneAppApprovalAndSessionIsolation(t *testing.T) {
 	control.Apps[0] = private.ID
 	var grant response
 	c := connection{session: s, out: io.Discard}
-	if !c.grantApps((<-s.approve).Apps, &grant) || len(grant.Apps) != 2 {
+	if !c.grantApps(<-s.approve, &grant) || len(grant.Apps) != 2 {
 		t.Fatal("selection lost")
 	}
 	for _, a := range grant.Apps {
@@ -153,7 +153,7 @@ func TestPhoneAppApprovalAndSessionIsolation(t *testing.T) {
 	if _, err := s.apps.Configure(first.ID, first.Revision, first.Name, false, nil, false, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if c.grantsValid() || c.grantApps([]string{first.ID}, &response{}) {
+	if c.grantsValid() || c.grantApps(Control{Apps: []string{first.ID}}, &response{}) {
 		t.Fatal("retained stale grant")
 	}
 }

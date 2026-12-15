@@ -24,12 +24,13 @@ func phoneFixture(t *testing.T, names ...string) (*Service, []PhoneCopy) {
 		"manifest.json": []byte(`{"format":"cove.browser-app/1","publisher":"personal","app":"notes",
 			"name":"Notes","version":"1.0.0","entry":"index.html","views":{"page":"page.html","panel":"panel.html"},
 			"assistant":{"guide":"guide.md"}}`),
-		"index.html": []byte("<title>Default</title>"),
-		"panel.html": []byte("<title>Panel</title>"),
-		"page.html":  []byte(`<title>Notes</title><script src="app.js"></script>`),
-		"app.js":     []byte("document.title = 'My notes'"),
-		"guide.md":   []byte("Desktop assistant guide"),
-		"readme.md":  []byte("Package documentation"),
+		"index.html":      []byte("<title>Default</title>"),
+		"panel.html":      []byte("<title>Panel</title>"),
+		"page.html":       []byte(`<title>Notes</title><script src="app.js"></script>`),
+		"app.js":          []byte("document.title = 'My notes'"),
+		"guide.md":        []byte("Desktop assistant guide"),
+		"readme.md":       []byte("Package documentation"),
+		"music/track.mp3": bytes.Repeat([]byte("audio"), 40000),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -65,11 +66,11 @@ func openPhoneFixtureOnMac(t *testing.T, service *Service, c PhoneCopy) {
 func TestPhoneBundleIncludesOnlyPageResourcesAndSDK(t *testing.T) {
 	service, copies := phoneFixture(t, "Notes")
 	c := copies[0]
-	raw, err := service.PhoneBundle(t.Context(), c)
+	page, err := service.PhonePage(t.Context(), c, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := gzip.NewReader(bytes.NewReader(raw))
+	r, err := gzip.NewReader(bytes.NewReader(page.Bundle))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestPhoneBundleIncludesOnlyPageResourcesAndSDK(t *testing.T) {
 	if bundle.Entry != "page.html" || len(bundle.SDK) == 0 || !bytes.Equal(bundle.SDK, sdkSource()) {
 		t.Fatal("expected the configured page and bundled SDK")
 	}
-	if len(bundle.Files) != 2 || !bytes.Equal(bundle.Files["page.html"], pkg.Files["page.html"]) ||
+	if len(bundle.Files) != 3 || !bytes.Equal(bundle.Files["music/track.mp3"], pkg.Files["music/track.mp3"]) || !bytes.Equal(bundle.Files["page.html"], pkg.Files["page.html"]) ||
 		!bytes.Equal(bundle.Files["app.js"], pkg.Files["app.js"]) {
 		t.Fatal("expected only page.html and app.js in the phone bundle")
 	}
@@ -184,7 +185,7 @@ func TestPhoneRevokesChangedOrDisabledCopy(t *testing.T) {
 		if service.PhoneCopyValid(stale) {
 			t.Fatal("copy is still eligible")
 		}
-		if _, err := service.PhoneBundle(t.Context(), stale); !errors.Is(err, persistence.ErrAppGeneration) {
+		if _, err := service.PhonePage(t.Context(), stale, false, false); !errors.Is(err, persistence.ErrAppGeneration) {
 			t.Fatalf("bundle did not reject stale grant, got %v", err)
 		}
 		const edit = `{"method":"sql.execute","statement":{"sql":"INSERT INTO notes VALUES('stale')"}}`
@@ -232,5 +233,27 @@ func TestPhonePendingUpgradeRequiresMacStartup(t *testing.T) {
 	ready := service.PhoneCopies()
 	if len(ready) != 1 || ready[0].Release != row.ReleaseID || service.PhoneCopyValid(old) {
 		t.Fatal("only the updated copy should be eligible after Mac startup")
+	}
+}
+
+func TestPhonePageDefersOnlyPackagedAudio(t *testing.T) {
+	s, copies := phoneFixture(t, "Notes")
+	page, err := s.PhonePage(t.Context(), copies[0], true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := gzip.NewReader(bytes.NewReader(page.Bundle))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var bundle phoneBundle
+	if err = json.NewDecoder(r).Decode(&bundle); err != nil {
+		t.Fatal(err)
+	}
+	const name = "music/track.mp3"
+	if len(bundle.Files) != 2 || len(bundle.Media) != 1 || bundle.Media[0] != name || len(page.Media) != 1 ||
+		bundle.Files[name] != nil || len(page.Media[name]) != 200000 {
+		t.Fatal("incorrect page resources")
 	}
 }

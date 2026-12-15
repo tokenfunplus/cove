@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,33 +12,56 @@ import (
 )
 
 type appChoice struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	View   string `json:"view"`
-	Attach bool   `json:"attach,omitempty"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	View       string `json:"view"`
+	Attach     bool   `json:"attach,omitempty"`
+	Media      bool   `json:"media,omitempty"`
+	Generation bool   `json:"generation,omitempty"`
+	Speech     bool   `json:"speech,omitempty"`
+}
+
+type appGrant struct {
+	copy   appruntime.PhoneCopy
+	models appruntime.PhoneModels
 }
 
 // A grant is the intersection of the invitation snapshot and the explicit
 // selection. Never look up an instance by an ID supplied by the browser.
-func (c *connection) grantApps(ids []string, msg *response) bool {
-	c.grants = make(map[string]appruntime.PhoneCopy, len(ids))
-	selected := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		selected[id] = true
+func (c *connection) grantApps(approval Control, msg *response) bool {
+	choices := c.snapshot().Apps
+	if !validSelection(choices, approval) {
+		return false
+	}
+	c.grants = make(map[string]appGrant, len(approval.Apps))
+	selected := make(map[string]appruntime.PhoneModels, len(approval.Apps))
+	for _, choice := range choices {
+		if !slices.Contains(approval.Apps, choice.ID) {
+			continue
+		}
+		caps := choice.PhoneModels
+		if !slices.Contains(approval.GenerationApps, choice.ID) {
+			caps.Generation = ""
+		}
+		if !slices.Contains(approval.SpeechApps, choice.ID) {
+			caps.Speech = false
+		}
+		selected[choice.ID] = caps
 	}
 	for _, copy := range c.copies {
-		if selected[copy.ID] {
+		if models, ok := selected[copy.ID]; ok {
 			id := uuid.NewString()
-			c.grants[id] = copy
-			msg.Apps = append(msg.Apps, appChoice{id, copy.Name, "interactive", c.model != "" && copy.CanAttach})
+			c.grants[id] = appGrant{copy, models}
+			msg.Apps = append(msg.Apps, appChoice{ID: id, Name: copy.Name, View: "interactive", Attach: c.model != "" && copy.CanAttach,
+				Media: true, Generation: models.Generation != "", Speech: models.Speech})
 		}
 	}
-	return len(c.grants) == len(ids) && c.grantsValid()
+	return len(c.grants) == len(approval.Apps) && c.grantsValid()
 }
 
 func (c *connection) grantsValid() bool {
-	for _, copy := range c.grants {
-		if !c.apps.PhoneCopyValid(copy) {
+	for _, grant := range c.grants {
+		if !c.apps.PhoneCopyValid(grant.copy) {
 			return false
 		}
 	}
@@ -67,10 +91,14 @@ type appView struct {
 	seq        int
 	in, out    []byte
 	verified   bool
+	media      map[string][]byte
+	tasks      map[int]*appTask
+	lastTask   int
 }
 
 func (c *connection) appCommand(m request) error {
-	copy, ok := c.grants[m.App]
+	grant, ok := c.grants[m.App]
+	copy := grant.copy
 	if !ok || !c.apps.PhoneCopyValid(copy) || len(m.ID) != 36 || uuid.Validate(m.ID) != nil {
 		return errInvalid
 	}
@@ -79,25 +107,28 @@ func (c *connection) appCommand(m request) error {
 	if m.Kind == "app-open" {
 		// A lost connection may have swallowed the close for the previous view.
 		// A different view identity replaces its buffer and schema state.
-		if (v != nil && v.id == m.ID) || m.Seq != 0 || m.Body != "" || m.More {
+		if (v != nil && v.id == m.ID) || m.Seq != 0 || (m.Body != "" && m.Body != "media-v1") || m.More {
 			return errInvalid
 		}
-		v = &appView{handle: m.App, id: m.ID}
+		c.closeView()
+		v = &appView{handle: m.App, id: m.ID, tasks: make(map[int]*appTask)}
 		c.view = v
-		data, err := c.apps.PhoneBundle(c.ctx, copy)
+		page, err := c.apps.PhonePage(c.ctx, copy, m.Body == "media-v1", grant.models.Speech)
 		if err != nil {
 			c.write(response{Kind: "app-failed", App: m.App, ID: m.ID, Body: "Could not open this Mini App on your Mac."})
 			return nil
 		}
-		v.out = data
+		v.out, v.media = page.Bundle, page.Media
 	} else {
 		if v == nil || v.handle != m.App || v.id != m.ID {
 			return errInvalid
 		}
 		switch m.Kind {
 		case "app-close":
-			c.view = nil
+			c.closeView()
 			return nil
+		case "app-task", "app-cancel", "app-more":
+			return c.taskCommand(m, grant)
 		case "app-next":
 			if m.Seq != v.seq || len(v.out) == 0 || m.Body != "" || m.More {
 				return errInvalid
@@ -147,14 +178,19 @@ func (c *connection) appCommand(m request) error {
 	if !c.apps.PhoneCopyValid(copy) {
 		return errInvalid
 	}
-	for i := 0; i < appWindow && len(v.out) > 0; i++ {
-		n := min(appChunk, len(v.out))
-		body := base64.StdEncoding.EncodeToString(v.out[:n])
-		v.out = v.out[n:]
-		c.write(response{Kind: "app-data", ID: v.id, App: v.handle, Seq: v.seq, Body: body, More: len(v.out) > 0})
-	}
-	if len(v.out) == 0 {
-		v.out = nil
-	}
+	v.out = c.window("app-data", v.seq, v.out)
 	return nil
+}
+
+func (c *connection) window(kind string, seq int, data []byte) []byte {
+	for i := 0; i < appWindow && len(data) > 0; i++ {
+		n := min(appChunk, len(data))
+		body := base64.StdEncoding.EncodeToString(data[:n])
+		data = data[n:]
+		c.write(response{Kind: kind, ID: c.view.id, App: c.view.handle, Seq: seq, Body: body, More: len(data) > 0})
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	return data
 }

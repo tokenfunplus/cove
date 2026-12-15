@@ -190,7 +190,7 @@ func servePeer(parent context.Context, socket net.PacketConn, inv *invitation, l
 			return
 		}
 		budget := limit
-		if header.Kind == "app-call" || header.Kind == "app-next" {
+		if header.Kind == "app-call" || header.Kind == "app-next" || header.Kind == "app-more" {
 			budget = appLimit
 		}
 		if !budget.Allow() {

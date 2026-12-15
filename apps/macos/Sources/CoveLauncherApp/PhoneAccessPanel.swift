@@ -348,7 +348,17 @@ private struct PhoneAccessView: View {
                         GroupBox("Mini Apps · Read and write") {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 8) {
-                                    ForEach(granted) { app in Text(app.name) }
+                                    ForEach(granted) { app in
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(app.name).fontWeight(.medium)
+                                            if app.allowGeneration, let model = app.generationModel {
+                                                Text("Text generation on this Mac · " + model)
+                                            }
+                                            if app.allowSpeech {
+                                                Text("Speech from this Mac · Plays on your phone")
+                                            }
+                                        }
+                                    }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }.multilineTextAlignment(.leading)
@@ -444,12 +454,24 @@ private struct PhoneAccessView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Your phone can use the selected apps and read and change their saved data on this Mac. New apps need separate approval.")
+                    Text("Selected apps can read and change their saved data on this Mac. Allow All excludes future apps, text generation and speech.")
                         .fixedSize(horizontal: false, vertical: true)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach($panel.selection.apps) { $app in
                                 Toggle(isOn: $app.selected) { Text(app.name) }
+                                if app.selected, let model = app.generationModel {
+                                    Toggle(isOn: $app.allowGeneration) {
+                                        Text("Generate text on this Mac with " + model)
+                                    }
+                                    .accessibilityLabel(Text(app.name + " · Generate text on this Mac with " + model))
+                                    .padding(.leading, 20)
+                                }
+                                if app.selected && app.canSpeak {
+                                    Toggle("Use this Mac’s voice to read aloud on your phone", isOn: $app.allowSpeech)
+                                        .accessibilityLabel(Text(app.name + " · Use this Mac’s voice to read aloud on your phone"))
+                                        .padding(.leading, 20)
+                                }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -461,7 +483,7 @@ private struct PhoneAccessView: View {
                 Spacer()
                 if !panel.selection.apps.isEmpty {
                     Toggle("Allow All", sources: $panel.selection.apps, isOn: \.selected)
-                        .accessibilityHint("Select or clear all Mini Apps listed for this pairing.")
+                        .accessibilityHint("Select or clear listed apps. Text generation and speech need separate approval.")
                 }
             }
         }

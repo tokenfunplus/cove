@@ -18,6 +18,8 @@ func TestPhoneAssets(t *testing.T) {
 		{"phone.css", "text/css"},
 		{"phone.js", "application/javascript"},
 		{"apps.js", "application/javascript"},
+		{"tasks.js", "application/javascript"},
+		{"markdown.js", "application/javascript"},
 	} {
 		t.Run(asset.name, func(t *testing.T) {
 			data, err := os.ReadFile("assets/" + asset.name)

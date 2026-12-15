@@ -10,8 +10,13 @@ addEventListener("message", function mount(event) {
   removeEventListener("message", mount);
   const port = event.ports[0];
   try {
-    const {files, entry, sdk} = event.data.bundle;
-    const bytes = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+    const {files, entry, sdk, media = []} = event.data.bundle;
+    function bytes(value) {
+      if (Uint8Array.fromBase64) return Uint8Array.fromBase64(value);
+      const binary = atob(value), data = new Uint8Array(binary.length);
+      for (let i = 0; i < data.length; i++) data[i] = binary.charCodeAt(i);
+      return data;
+    }
     const decode = value => new TextDecoder().decode(bytes(value));
     const blob = (data,type) => URL.createObjectURL(new Blob([data],{type}));
     const types = {png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", webp:"image/webp",
@@ -32,13 +37,60 @@ addEventListener("message", function mount(event) {
       const type = types[name.split(".").pop()];
       if (typeof type === "string") assets.set(file(name),blob(bytes(data),type));
     }
+    // Keep the first play() inside the tap even while the Mac sends the track.
+    // Each deferred source gets its own URL for the same 100 ms of silent PCM.
+    const tracks = new Map(), transfers = new Map();
+    if (media.length) {
+      const silence = new Blob([
+        bytes("UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAAA="),
+        new Uint8Array(800).fill(128),
+      ], {type:"audio/wav"});
+      for (const name of media) {
+        if (typeof name !== "string" || !/\.mp3$/i.test(name) || assets.has(file(name))) continue;
+        const url = URL.createObjectURL(silence);
+        tracks.set(url,name);
+        assets.set(file(name),url);
+      }
+    }
+    function track(name) {
+      const url = assets.get(file(name));
+      if (!tracks.has(url)) return url;
+      if (!transfers.has(name)) {
+        let finish;
+        const promise = new Promise(resolve => { finish = resolve; });
+        transfers.set(name,{promise,finish});
+        port.postMessage({type:"media",name});
+      }
+      return transfers.get(name).promise;
+    }
+    port.addEventListener("message", event => {
+      const data = event.data;
+      if (data?.type !== "media") return;
+      event.stopImmediatePropagation();
+      const pending = transfers.get(data.name);
+      if (!pending) return;
+      transfers.delete(data.name);
+      const url = data.bytes instanceof ArrayBuffer && data.bytes.byteLength
+        ? blob(data.bytes,types.mp3) : null;
+      if (url) assets.set(file(data.name),url);
+      pending.finish(url);
+    });
+    port.start();
     for (const [name,data] of Object.entries(files)) {
       if (name.endsWith(".css")) assets.set(file(name),blob(css(decode(data),name),"text/css"));
       if (!/\.m?js$/.test(name)) continue;
       // Blob module URLs lack a path base. Resolve package imports before
       // execution and let the browser's import map handle cyclic references.
-      const code = decode(data).replace(/(\b(?:from|import)\s*(?:\(\s*)?)(["'])(\.{1,2}\/[^"']+)\2/g,
-        (_,prefix,quote,path) => prefix+JSON.stringify(resolve(path,name)));
+      const code = decode(data)
+        .replace(/(\b(?:from|import)\s*(?:\(\s*)?)(["'])(\.{1,2}\/[^"']+)\2/g,
+          (_,prefix,quote,path) => prefix+JSON.stringify(resolve(path,name)))
+        // A module may also use new URL("image.webp", import.meta.url).
+        // Only substitute existing assets from the same package snapshot.
+        .replace(/\bnew\s+URL\s*\(\s*(["'])([^"'\\\r\n]+)\1\s*,\s*import\.meta\.url\s*\)/g,
+          (expression,quote,path) => {
+            const url = assets.get(resolve(path,name));
+            return url ? "new URL("+JSON.stringify(url)+")" : expression;
+          });
       const url = blob(code,"text/javascript");
       imports[file(name)] = url;
       assets.set(file(name),url);
@@ -57,9 +109,60 @@ addEventListener("message", function mount(event) {
     doc.head.prepend(map);
     document.open();
     Object.defineProperty(window,"covePhonePort",{value:port});
-    // Resolve images assigned from App code as well as static markup.
-    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,"src");
-    Object.defineProperty(HTMLImageElement.prototype,"src",{...src,set(value){src.set.call(this,asset(value));}});
+    // Resolve dynamic sources too, including audio embedded by older Macs.
+    const player = HTMLMediaElement.prototype;
+    const {play, pause, load} = player;
+    const attempts = new WeakMap();
+    function cancel(element) {
+      const attempt = attempts.get(element);
+      if (!attempt) return;
+      attempts.delete(element);
+      element.loop = attempt.loop;
+      attempt.reject(new DOMException("Playback cancelled.", "AbortError"));
+    }
+    for (const proto of [HTMLImageElement.prototype, player]) {
+      const src = Object.getOwnPropertyDescriptor(proto,"src");
+      Object.defineProperty(proto,"src",{...src,set(value) {
+        cancel(this);
+        src.set.call(this,asset(value));
+      }});
+    }
+    window.Audio = new Proxy(Audio, {construct(target,args,ctor) {
+      const audio = Reflect.construct(target,[],ctor);
+      if (args.length) audio.src = args[0];
+      return audio;
+    }});
+    if (tracks.size) {
+      player.pause = function() { cancel(this); pause.call(this); };
+      player.load = function() { cancel(this); load.call(this); };
+      player.play = function() {
+        const source = this.src, name = tracks.get(source);
+        if (!name) return play.call(this);
+        if (attempts.has(this)) return attempts.get(this).promise;
+        const attempt = {loop:this.loop};
+        attempts.set(this,attempt);
+        this.loop = true;
+        attempt.promise = new Promise((resolve,reject) => {
+          attempt.reject = reject;
+          Promise.all([play.call(this),track(name)]).then(([,url]) => {
+            if (attempts.get(this) !== attempt) return;
+            if (this.src !== source || this.paused) return cancel(this);
+            if (!url) throw new DOMException("Track unavailable.", "NotSupportedError");
+            attempts.delete(this);
+            this.loop = attempt.loop;
+            this.src = url;
+            resolve(play.call(this));
+          }).catch(error => {
+            if (attempts.get(this) !== attempt) return;
+            attempts.delete(this);
+            this.loop = attempt.loop;
+            pause.call(this);
+            reject(error);
+          });
+        });
+        return attempt.promise;
+      };
+    }
     document.write("<!doctype html>"+doc.documentElement.outerHTML);
     document.close();
   } catch {

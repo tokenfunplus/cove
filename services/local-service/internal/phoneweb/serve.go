@@ -22,6 +22,10 @@ var (
 	phoneJS string
 	//go:embed assets/apps.js
 	appsJS string
+	//go:embed assets/tasks.js
+	tasksJS string
+	//go:embed assets/markdown.js
+	markdownJS string
 )
 
 // Serve writes a static phone asset or returns false without touching w.
@@ -48,6 +52,10 @@ func Serve(w http.ResponseWriter, r *http.Request) bool {
 		body, contentType = phoneCSS, "text/css; charset=UTF-8"
 	case "/phone/phone.js":
 		body, contentType = phoneJS, "application/javascript; charset=UTF-8"
+	case "/phone/markdown.js":
+		body, contentType = markdownJS, "application/javascript; charset=UTF-8"
+	case "/phone/tasks.js":
+		body, contentType = tasksJS, "application/javascript; charset=UTF-8"
 	case "/phone/apps.js":
 		body, contentType = appsJS, "application/javascript; charset=UTF-8"
 	default:

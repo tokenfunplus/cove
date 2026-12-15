@@ -8,7 +8,7 @@ The Mac runs local models and stores each Mini App's data. The phone uses its ca
 2. Choose **Pair a Phone…** from the Mac menu. Select **Standard** for setup through the Cove website or **Local HTTPS** for a page served by this Mac. For Local HTTPS, [set up the certificate](#local-https) first. Choose **Show QR Code**. Keep the code private. It expires in two minutes. **Refresh QR Code** cancels the old invitation.
 3. Scan with the phone camera. Verify the site, tap **Connect** and allow local network access if prompted. Reject any browser certificate warning.
 4. Compare all six digits. Cancel if they differ or the request is unexpected. Choose a local chat model or **Off**. Check the Mini Apps this phone may use, or choose **Allow All** to check every copy listed now. Review the selection and choose **Allow Once**. At least one model or copy must be selected.
-5. For Chat, send text up to 8 KiB per turn. **Stop** cancels your current reply. **Mini Apps** opens the approved copies. A single copy opens directly. With multiple copies, use **All Mini Apps** to switch. Save before switching. For apps with permission to add text to Chat, confirm the draft and review it before sending.
+5. For Chat, send text up to 8 KiB per turn. Responses display Markdown as they arrive. Links open separately when tapped. **Stop** cancels your current reply. **Mini Apps** opens the approved copies. A single copy opens directly. With multiple copies, use **All Mini Apps** to switch. Use **Full screen** and rotate the phone to play in landscape. **Exit** returns to the same view. Browsers without native full screen keep the address bar. Save before switching apps or returning to Chat. For apps with permission to add text to Chat, confirm the draft and review it before sending.
 6. Minimize the pairing window to keep using the phone. Closing it ends access. **Stop and Continue on Mac** ends phone access, stops any running answer and opens this chat. A completed chat stays in Mac History.
 
 ## What Mini Apps can do
@@ -17,7 +17,16 @@ Each checked copy grants **read and write access to its saved data**, including 
 
 The phone runs the installed interface in an isolated frame. Changes saved there go directly to the selected Mac database. Reopen a desktop view to see the latest data. Avoid concurrent edits to the same record. If the connection drops during a save, reopen the copy and inspect the record before trying again. Saves are never retried automatically.
 
-The phone supports ordinary database reads, edits and transactions, notices and confirmations. The Mac performs installations, schema changes and recovery. Apps depending on desktop tools such as file dialogs, model calls, web access, images or speech, on advanced SQLite features, or on desktop-only layouts may have limited functionality. Use the Mac for those operations. Chat with an approved model remains independent of Mini Apps.
+The phone supports ordinary database reads, edits and transactions, notices and confirmations. The Mac performs installations, schema changes and recovery. Some desktop features remain unavailable, including file dialogs, web access, image generation and recording. Apps relying on advanced SQLite features or desktop-only layouts may have limited functionality. Packaged music transfers on demand, so a track may take a few seconds to begin.
+
+### Text generation and voice
+
+Select a copy to see its optional permissions. **Allow All** leaves these off. Enable each permission only for the copies that need it. Either permission works independently of the phone Chat picker.
+
+- **Generate text on this Mac** uses the installed local model shown in the pairing window. The model comes from the copy’s settings or the first active Chat model on the Mac. If this option is missing, grant text generation to the copy and choose a ready local model. Phone Mini Apps cannot call cloud providers.
+- **Use this Mac’s voice to read aloud on your phone** requires permission to speak and an installed managed speech model. Choose a voice compatible with the app’s language. On the phone, tap **Enable voice** in the app toolbar to allow playback for this view. Use **Mute voice** to stop. This leaves the Mac’s automatic reading preference unchanged.
+
+For Tide, enable both permissions, tap **Enable voice**, then **Start**. Text generation supplies the guidance and the speech model reads each sentence. Breathing and packaged background music also work without either permission. If model settings change, reconnect to review them again.
 
 ## Local HTTPS
 

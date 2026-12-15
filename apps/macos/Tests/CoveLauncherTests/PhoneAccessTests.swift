@@ -150,6 +150,70 @@ final class PhoneAccessTests: XCTestCase {
         XCTAssertNil(selection.approval(for: status(models: nil)))
     }
 
+    private func appChoices(model: String = "Local Model", speech: Bool = true) throws -> PhoneStatus {
+        let input = """
+        {"attempt":"first","state":"compare","url":"","code":"012345","conversation":"","expires":1234,
+         "models":null,"apps":[
+            {"id":"both","name":"Tide","generation":"\(model)","speech":\(speech)},
+            {"id":"voice","name":"Reader","speech":true,"generation":""},
+            {"id":"text","name":"Writer","generation":"Other Model","speech":false},
+            {"id":"neither","name":"Notes"}
+         ]}
+        """
+        return try JSONDecoder().decode(PhoneStatus.self, from: Data(input.utf8))
+    }
+
+    func testAllowAllNeverEnablesGenerationOrSpeech() throws {
+        let comparison = try appChoices()
+        var selection = PhoneAccessSelection(comparison: comparison)
+        XCTAssertEqual(selection.apps[0].generationModel, "Local Model")
+        XCTAssertTrue(selection.apps[0].canSpeak)
+        XCTAssertNil(selection.apps[1].generationModel)
+        XCTAssertFalse(selection.apps[2].canSpeak)
+        for index in selection.apps.indices { selection.apps[index].selected = true }
+        let body = try request(selection.approval(for: comparison))
+        XCTAssertEqual(body["apps"] as? [String], ["both", "voice", "text", "neither"])
+        XCTAssertNil(body["generationApps"])
+        XCTAssertNil(body["speechApps"])
+    }
+
+    func testEachOptionalGrantIsSeparateAndClearedOnDeselect() throws {
+        let comparison = try appChoices()
+        var selection = PhoneAccessSelection(comparison: comparison)
+        for index in 0...2 { selection.apps[index].selected = true }
+        selection.apps[0].allowGeneration = true
+        selection.apps[0].allowSpeech = true
+        selection.apps[1].allowSpeech = true
+        selection.apps[2].allowGeneration = true
+        var body = try request(selection.approval(for: comparison))
+        XCTAssertEqual(body["generationApps"] as? [String], ["both", "text"])
+        XCTAssertEqual(body["speechApps"] as? [String], ["both", "voice"])
+        selection.apps[0].selected = false
+        selection.apps[0].selected = true
+        body = try request(selection.approval(for: comparison))
+        XCTAssertEqual(body["apps"] as? [String], ["both", "voice", "text"])
+        XCTAssertEqual(body["generationApps"] as? [String], ["text"])
+        XCTAssertEqual(body["speechApps"] as? [String], ["voice"])
+    }
+
+    func testOptionalGrantsRequireSelectedCopiesAndUnchangedEligibility() throws {
+        let comparison = try appChoices()
+        var selection = PhoneAccessSelection(comparison: comparison)
+        selection.apps[1].selected = true
+        selection.apps[0].allowSpeech = true
+        XCTAssertNil(selection.approval(for: comparison))
+        selection.apps[0].selected = true
+        XCTAssertNil(try selection.approval(for: appChoices(speech: false)))
+        selection.apps[0].allowGeneration = true
+        XCTAssertNil(try selection.approval(for: appChoices(model: "Replacement")))
+        selection.apps[1].allowGeneration = true
+        XCTAssertNil(selection.approval(for: comparison))
+        selection.apps[1].allowGeneration = false
+        selection.apps[2].selected = true
+        selection.apps[2].allowSpeech = true
+        XCTAssertNil(selection.approval(for: comparison))
+    }
+
     func testApprovalIsBoundToOneAttemptAndSixDisplayedDigits() {
         var selection = PhoneAccessSelection(comparison: status())
         selection.apps[0].selected = true

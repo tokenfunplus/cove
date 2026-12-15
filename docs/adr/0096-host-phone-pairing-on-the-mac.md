@@ -16,7 +16,7 @@ The Local Service holds a prepared identity for up to 15 minutes. Start must mat
 
 ## Transport and boundaries
 
-The helper binds TCP and WebRTC UDP to the selected private Wi-Fi address and interface. The TCP port is chosen by the OS. Reject off-subnet peers before TLS, require TLS 1.3, bound connections and requests, and check the Host and signaling Origin. Serve only the five bundled phone resources, `/phone/read` and `/phone/answer`. The single local mailbox accepts one answer. Offer publication and retrieval by the Mac happen in memory. No LAN endpoint can start a pairing, publish an offer, request approved content, or invoke the desktop API.
+The helper binds TCP and WebRTC UDP to the selected private Wi-Fi address and interface. The TCP port is chosen by the OS. Reject off-subnet peers before TLS, require TLS 1.3, bound connections and requests, and check the Host and signaling Origin. Serve only the seven bundled phone resources, `/phone/read` and `/phone/answer`. The single local mailbox accepts one answer. Offer publication and retrieval by the Mac happen in memory. No LAN endpoint can start a pairing, publish an offer, request approved content, or invoke the desktop API.
 
 The phone still checks the encrypted offer and pinned peer fingerprint and the Mac still requires a six-digit comparison and explicit grants. Local HTTPS changes only client delivery and signaling. All desktop HTTP routes remain on loopback.
 

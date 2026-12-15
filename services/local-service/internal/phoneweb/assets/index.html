@@ -2,46 +2,94 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#f8fcfb">
 <title>Cove for Mac · Phone access</title>
 <link rel="stylesheet" href="/phone/phone.css">
+<script defer src="/phone/tasks.js"></script>
+<script defer src="/phone/markdown.js"></script>
 <script defer src="/phone/apps.js"></script>
 <script defer src="/phone/phone.js"></script>
 </head>
 <body>
 <main>
-<header><strong>Cove</strong><button id="leave" hidden>Disconnect</button></header>
-<section id="setup">
-  <h1>Connect to your Mac</h1>
-  <p>Join the same Wi-Fi and allow local network access if asked. Compare both codes before approving on your Mac.</p>
-  <output id="code"></output>
-  <button id="connect" disabled>Connect</button>
-</section>
+<header>
+  <svg class="mark" viewBox="0 0 256 256" aria-hidden="true">
+    <path d="M20 171C10 149 13 121 23 96C37 62 66 31 102 17C137 3 180 5 211 24C228 34 240 48 241 63C244 81 231 99 214 101C203 103 195 100 184 93C169 82 151 82 136 88C109 98 97 125 108 158C92 146 77 140 63 141C46 142 31 153 20 171Z" fill="#25799f"/>
+    <path d="M25 183C33 164 49 155 65 156C87 156 103 172 121 180C143 191 157 185 175 171C192 158 205 153 220 157C235 160 241 170 239 186C234 211 209 232 181 242C140 256 97 249 67 234C47 223 32 205 25 185Z" fill="#62b9ad"/>
+  </svg>
+  <strong>Cove</strong>
+  <button id="leave" hidden>Disconnect</button>
+</header>
 <p id="status" role="status"></p>
+<section id="setup">
+  <div class="pairCard">
+    <svg class="pairIcon" viewBox="0 0 104 76" aria-hidden="true">
+      <rect x="3" y="4" width="77" height="53" rx="7"/>
+      <path d="M4 45h76M41 57v11M26 68h30M30 24q11-9 22 0m-18 5q7-6 14 0m-8 5h2"/>
+      <rect x="68" y="22" width="32" height="50" rx="7" fill="#effbf7"/>
+      <path d="M81 28h6m-6 38h6"/>
+    </svg>
+    <h1>Connect to your Mac</h1>
+    <p>Join the same Wi-Fi and allow local network access if asked. Compare the codes on both devices before approving.</p>
+    <output id="code" aria-label="Pairing code"></output>
+    <button id="connect" disabled>Connect</button>
+  </div>
+</section>
 <nav aria-label="Phone access" hidden>
-  <button id="chatTab" aria-controls="chat">Chat</button>
-  <button id="appsTab" aria-controls="apps">Mini Apps</button>
+  <button id="chatTab" aria-controls="chat">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a9 9 0 0 1-13 8L3 21l1.4-5a9 9 0 1 1 16.6-4.5Z"/><path d="M8 10h8m-8 4h5"/></svg>
+    Chat
+  </button>
+  <button id="appsTab" aria-controls="apps">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+    Mini Apps
+  </button>
 </nav>
 <section id="chat" aria-labelledby="chatTab" hidden>
   <small id="model"></small>
-  <div id="thread"></div>
+  <div id="thread" role="log" aria-label="Conversation" tabindex="0"></div>
+  <div id="welcome">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 20Q14 3 24 20T44 20M4 30Q14 13 24 30T44 30"/></svg>
+    <h2>Start a conversation</h2>
+    <p>Send a message to the model on your Mac.</p>
+  </div>
   <form autocomplete="off">
-    <textarea rows="3" id="draft" spellcheck="false" placeholder="Ask your Mac" aria-label="Message" maxlength="8192"></textarea>
+    <div class="composer">
+      <textarea rows="1" id="draft" spellcheck="false" placeholder="Message Cove" aria-label="Message" maxlength="8192"></textarea>
+      <button id="send" aria-label="Send" title="Send">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+      </button>
+      <button id="stop" type="button" hidden aria-label="Stop" title="Stop">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+      </button>
+    </div>
     <small>Chat is saved on your Mac.</small>
-    <button id="send">Send</button>
-    <button id="stop" type="button" hidden>Stop</button>
   </form>
 </section>
 <section id="apps" aria-labelledby="appsTab" hidden>
   <div id="picker">
     <h2 id="pickerTitle" tabindex="-1">Shared from your Mac</h2>
-    <p id="emptyApps" hidden>No Mini Apps are shared. Disconnect and scan a fresh code. On your Mac, select the apps you want or choose <strong>Allow All</strong> before approving.</p>
+    <div id="emptyApps" hidden>
+      <h3>No Mini Apps shared yet</h3>
+      <p>Disconnect and scan a fresh code. On your Mac, select the apps you want or choose <strong>Allow All</strong> before approving.</p>
+    </div>
     <ul id="appList"></ul>
   </div>
   <div id="appPanel" hidden>
     <div class="appTitle">
-      <button id="back" hidden>← All Mini Apps</button>
+      <button id="back" hidden aria-label="All Mini Apps" title="All Mini Apps">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+      </button>
       <h2 id="copy" tabindex="-1"></h2>
+      <button id="voice" hidden>Enable voice</button>
+      <button id="fullscreen" hidden aria-label="Enter full screen" aria-pressed="false" title="Enter full screen">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="expand" d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>
+          <path class="collapse" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>
+        </svg>
+        <span class="expand">Full screen</span><span class="collapse">Exit</span>
+      </button>
     </div>
     <small id="view"></small>
     <p id="appStatus" role="status"></p>

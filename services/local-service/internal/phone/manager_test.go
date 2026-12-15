@@ -13,7 +13,7 @@ func TestGrantBoundToAttemptAndApproval(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	s := &session{ctx: ctx, cancel: cancel, approve: make(chan Control, 1), done: make(chan struct{}), lease: time.Now().Add(5 * time.Second),
-		status: Status{State: "scan", Attempt: "a", Models: []Choice{{"local", "Local"}}, Expires: time.Now().Unix() + 15}}
+		status: Status{State: "scan", Attempt: "a", Models: []Choice{{ID: "local", Name: "Local"}}, Expires: time.Now().Unix() + 15}}
 	m := Manager{current: s}
 	events := make(chan phonepeer.Event, 1)
 	out, input := io.Pipe()

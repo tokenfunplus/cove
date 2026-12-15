@@ -1,52 +1,185 @@
+:root {
+  color-scheme:light;
+  --paper:#f8fcfb; --ink:#102f41; --muted:#506975; --sea:#146760; --foam:#e3f5ef; --line:#d7e6e5;
+  --space:clamp(14px,4vw,24px);
+  --top:env(safe-area-inset-top,0px); --bottom:env(safe-area-inset-bottom,0px);
+  --left:env(safe-area-inset-left,0px); --right:env(safe-area-inset-right,0px);
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  color:var(--ink); background:var(--paper);
+  -webkit-text-size-adjust:100%;
+}
 * {box-sizing:border-box}
-body{margin:0;background:#f5f6ef;color:#213c31;font:16px/1.48 system-ui,sans-serif}
-main{max-width:38rem;margin:auto;padding:max(20px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));overflow-wrap:anywhere}
-header,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
-[hidden]{display:none!important}
-header strong{font-size:24px;letter-spacing:-1px}
-h1{letter-spacing:-1px;line-height:1.2}
-#setup,article,form{background:#fffef9;border:1px solid #dbe3d7;border-radius:16px;padding:18px;margin:16px 0}
-p,small{color:#506555}
-output{display:block;font:600 36px monospace;letter-spacing:.12em;margin:18px 0;color:#246b48}
-button,textarea{font:inherit;border-radius:12px;border:1px solid #c6d5c5;padding:11px 15px;background:white;color:#23583f}
-button{font-weight:600;cursor:pointer;min-height:44px;touch-action:manipulation}
-:focus-visible{outline:3px solid #217ba0;outline-offset:2px}
-button:disabled{opacity:.5;cursor:default}
-nav{margin:18px 0}
-nav button{flex:1}
-#connect,#send,[aria-pressed=true]{background:#246b48;color:white}
-#stop,#leave{color:#973b35}
-textarea{width:100%;resize:vertical;margin-bottom:8px}
-form{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px}
-article p{white-space:pre-wrap;color:inherit;margin:8px 0}
-article.question{margin-left:15%;background:#e0efdc}
-#clips article p{font:19px/1.45 Georgia,serif}
-#appList{padding:0;margin:16px 0;list-style:none;display:grid;gap:10px}
-#appList button{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 14px;width:100%;background:#fffef9;padding:14px 16px;text-align:left}
-#appList button::after{content:"›";grid-column:2;grid-row:1 / span 2;font-size:24px;font-weight:400}
-#appList small{font-weight:400;grid-column:1}
-#pickerTitle,#copy{font-size:20px;letter-spacing:-.5px;line-height:1.22;margin:10px 0}
-#appStatus:empty{margin:0}
-#pager,.appTitle{display:flex;align-items:center;gap:10px}
-#pager{justify-content:space-between;font-size:15px}
-#pager button{padding-inline:12px}
-#back{flex-shrink:0;border:0;background:transparent;padding:6px 0;font-size:14px}
-#pageNumber{font-variant-numeric:tabular-nums}
+[hidden], :empty:is(#status,#appStatus,#code) {display:none!important}
+body {margin:0;background:linear-gradient(180deg,#e8f9f6,transparent 12rem),var(--paper)}
+main {
+  max-width:48rem; margin:auto; height:100vh; height:100dvh;
+  padding:var(--top) var(--right) var(--bottom) var(--left);
+  display:flex; flex-direction:column; overflow-wrap:anywhere; position:relative;
+}
+h1,h2,h3,p {margin:0}
+h1,h2,h3 {line-height:1.22;letter-spacing:-.035em;font-weight:650;text-wrap:balance}
+h1 {font-size:clamp(25px,6vw,32px)}
+h2 {font-size:22px}
+small {font-size:13px;color:var(--muted)}
+svg:not(.mark) {display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+button,textarea {appearance:none;font:inherit;color:inherit}
+button {
+  border:1px solid var(--line); border-radius:13px; background:white; font-size:15px; font-weight:600;
+  cursor:pointer; min-height:44px; min-width:44px; display:inline-flex; align-items:center;
+  justify-content:center; gap:7px; padding:8px 15px; touch-action:manipulation;
+}
+button svg {width:19px;height:19px;flex:none}
+button:active:not(:disabled) {filter:brightness(.93)}
+button:disabled {opacity:.48;cursor:default}
+:focus-visible {outline:3px solid #2685ae;outline-offset:2px}
+h2:focus {outline:none}
+header,nav,.appTitle,#pager {display:flex;align-items:center;flex:none}
+header {gap:8px;padding:8px var(--space)}
+.mark {width:28px;height:28px}
+header strong {font-size:23px;font-weight:680;letter-spacing:-.055em}
+#leave {margin-left:auto;padding-inline:10px;background:transparent;color:#913e38;font-size:13px;border:0}
+#status {font-size:14px;margin:2px var(--space) 10px;color:var(--muted)}
+#status.online {font-size:12px;display:flex;align-items:center;gap:7px;color:var(--sea);margin-top:-10px}
+#status.online::before {content:"";width:7px;height:7px;background:#228978;border-radius:50%}
+nav {background:#e1eeeb;border:1px solid #d6e8e5;border-radius:16px;gap:4px;margin:0 var(--space) 8px;padding:3px}
+nav button {flex:1;border:none;color:var(--muted);background:transparent;white-space:nowrap;padding:7px}
+nav button[aria-pressed=true] {color:var(--sea);background:#fff;box-shadow:0 1px 4px #183f471c}
+#setup {flex:1;overflow-y:auto;display:flex;padding:var(--space)}
+.pairCard,#emptyApps,#clips article {
+  background:white;border:1px solid var(--line);border-radius:24px;padding:clamp(20px,6vw,32px);
+  box-shadow:0 8px 30px #163f4807;
+}
+.pairCard {max-width:28rem;margin:auto;text-align:center}
+.pairCard p,#emptyApps p,#welcome p {color:var(--muted);margin-top:10px;font-size:15px}
+.pairIcon {width:100px;margin:0 auto 24px;color:var(--sea);stroke-width:3!important}
+output {display:block;font:600 clamp(30px,8vw,40px) ui-monospace,monospace;letter-spacing:.12em;margin-top:20px;color:var(--sea)}
+#connect {display:flex;width:100%;margin-top:24px;min-height:50px}
+#connect,#send,#stop {background:var(--sea);color:white;border:0}
+#code:not(:empty)+#connect {display:none}
 
-/* Keep the trusted navigation visible while the App scrolls independently. */
-main.interactive{display:flex;flex-direction:column;max-width:78rem;height:100vh;height:100dvh;padding:max(4px,env(safe-area-inset-top)) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-.interactive header,.interactive nav,.interactive .appTitle,.interactive #status{margin:0 14px}
-.interactive #status{font-size:13px;margin-bottom:6px}
-.interactive nav{gap:8px}
-.interactive button{padding-block:7px}
-.interactive #apps,.interactive #appPanel,.interactive #clips{display:flex;flex-direction:column;flex:1;min-height:0}
-.interactive .appTitle{min-height:44px}
-.interactive #copy{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.interactive #clips{border-top:1px solid #dbe3d7;overflow:auto;overscroll-behavior:contain}
-.interactive #clips iframe{display:block;flex:1;width:100%;height:100%;min-height:0;border:0;background:#fff}
-.interactive #appStatus:not(:empty),.interactive #retry{margin:12px 16px}
-@media (max-height:480px) and (min-width:520px){
-  main.interactive{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto minmax(0,1fr)}
-  .interactive nav{grid-row:1;grid-column:2}
-  .interactive #status,.interactive #apps{grid-column:1/-1}
+/* Keep the conversation and Mini App independently scrollable above their controls. */
+#chat,#apps,#appPanel {min-height:0;min-width:0;display:flex;flex-direction:column;flex:1}
+#model {display:block;margin:5px var(--space) 10px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+#thread,#picker,#appPanel {overflow:auto;overscroll-behavior:contain}
+#thread {min-height:0;flex:1;padding:12px var(--space) 20px;scroll-padding:18px}
+#thread:empty,#thread:not(:empty)+#welcome {display:none}
+#welcome {margin:auto;min-height:0;overflow:auto;padding:12px var(--space);text-align:center}
+#welcome svg {width:56px;height:56px;border-radius:18px;padding:10px;background:var(--foam);color:var(--sea);margin:0 auto 16px;stroke-width:3.6}
+#thread article {margin-bottom:24px}
+#thread article:last-child {margin-bottom:0}
+#thread article>b {display:block;margin-bottom:6px;font-size:13px;color:var(--sea)}
+.question {margin-left:auto;width:fit-content;max-width:88%;padding:11px 16px;border-radius:20px 20px 5px 20px;background:var(--foam)}
+.question p,#clips article p {white-space:pre-wrap}
+#thread .question>b {display:none}
+.answer[data-pending] .markdown:empty::before {content:"Thinking…";color:var(--muted);font-size:15px}
+.markdown {line-height:1.62;min-width:0}
+.markdown>:first-child {margin-top:0}
+.markdown>:last-child {margin-bottom:0}
+.markdown :is(p,ul,ol,blockquote,pre,.md-table) {margin-block:.7em}
+.markdown :is(h1,h2,h3,h4,h5,h6) {font-size:1.1em;line-height:1.3;letter-spacing:-.022em;margin:1.2em 0 .45em}
+.markdown h1 {font-size:1.4em}
+.markdown h2 {font-size:1.25em}
+.markdown :is(ul,ol) {padding-left:1.45em}
+.markdown li+li {margin-top:.35em}
+.markdown blockquote {margin-inline:0;border-left:3px solid #66b6aa;padding:2px 14px;color:var(--muted)}
+.markdown a {color:#126780;text-underline-offset:3px}
+.markdown code {font: .88em/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;border-radius:5px;background:#e4efef;padding:.14em .28em}
+.markdown pre,.md-table {overflow:auto;max-width:100%;border-radius:13px}
+.markdown pre {padding:14px;background:#142f3c;color:#f0f8fa;white-space:pre;overflow-wrap:normal}
+.markdown pre code {background:none;padding:0}
+.markdown pre:not(:has(code)) {white-space:pre-wrap;overflow-wrap:anywhere}
+.md-table {border:1px solid var(--line)}
+.md-table table {width:100%;border-collapse:collapse;font-size:14px;background:white}
+.md-table th,.md-table td {padding:9px 12px;border-bottom:1px solid var(--line);min-width:6em;text-align:left}
+.md-table th {background:#ebf5f3}
+.md-table tr:last-child td {border-bottom:0}
+form {flex:none;padding:7px var(--space) 10px;background:var(--paper)}
+.composer {display:flex;gap:8px;align-items:flex-end;padding:6px;background:white;border:1px solid #cbdddc;border-radius:26px;box-shadow:0 3px 18px #13374c09}
+.composer:focus-within {border-color:#499991;box-shadow:0 0 0 3px #15847714}
+textarea {min-width:0;flex:1;border:0;padding:10px 4px 10px 11px;background:transparent;resize:none;min-height:44px;max-height:min(8rem,30dvh);line-height:24px;outline:none!important}
+textarea::placeholder {color:#69818c}
+form small {display:block;text-align:center;font-size:12px;margin-top:6px}
+#send,#stop {border-radius:50%;padding:0;width:44px;height:44px}
+#send svg,#stop svg {width:23px;height:23px}
+#stop {background:var(--ink)}
+
+/* The picker is built from only the copies approved on the Mac. */
+#picker {padding:20px var(--space)}
+#emptyApps {margin-top:20px}
+#appList {padding:0;margin:18px 0;list-style:none;display:grid;gap:12px}
+#appList button {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;justify-items:start;
+  gap:3px 14px;width:100%;border-radius:19px;padding:16px;text-align:left;font-size:17px;
+  box-shadow:0 2px 8px #163f4805;
+}
+#appList button::before {
+  content:attr(data-initial);background:#d9f2ec;color:#13655e;grid-row:1/span 2;
+  width:44px;aspect-ratio:1;display:grid;place-items:center;font-size:21px;border-radius:14px;
+}
+#appList li:nth-child(3n+2) button::before {background:#dfedf8;color:#26597c}
+#appList li:nth-child(3n) button::before {background:#ffeedb;color:#885532}
+#appList button::after {content:"";grid-row:1/span 2;grid-column:3;width:7px;height:7px;border:solid #75919b;border-width:2px 2px 0 0;transform:rotate(45deg);margin-right:5px}
+#appList small {font-weight:400;grid-column:2}
+#appPanel {padding:0 var(--space) var(--space)}
+#clips article {margin:14px 0;padding:18px}
+#clips article p {font:18px/1.55 Georgia,serif;margin-top:10px}
+#clips article button {margin-top:16px}
+#pager {justify-content:space-between;gap:6px}
+#pager button {padding-inline:12px}
+#pageNumber {font-size:14px;font-variant-numeric:tabular-nums}
+.appTitle {gap:6px;min-height:50px}
+#copy {min-width:0;flex:1;font-size:18px}
+#back {background:transparent;border:0;margin-left:-10px;padding:0}
+#voice,#fullscreen {font-size:13px;white-space:nowrap;padding:6px 10px;color:var(--sea)}
+#voice {background:var(--foam);border-color:#c9e5df}
+#fullscreen .collapse {display:none}
+#appStatus:not(:empty),#retry {margin:10px var(--space);flex:none}
+#appStatus {color:var(--muted);font-size:14px}
+main.interactive {max-width:78rem}
+.interactive #appPanel {padding:0;overflow:hidden}
+.interactive .appTitle {padding:0 var(--space) 4px}
+.interactive #copy {font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.interactive #clips {display:flex;flex:1;min-height:0;overflow:hidden;background:#fff;border-top:1px solid var(--line)}
+.interactive #clips iframe {display:block;width:100%;height:100%;min-height:0;min-width:0;border:0}
+
+/* Native fullscreen and the in-page alternative keep the same trusted parent and iframe. */
+.immersive header,.immersive #status,.immersive nav,.immersive #back,.immersive #copy,
+.immersive #fullscreen .expand {display:none}
+.immersive #appPanel {
+  position:fixed;inset:0;z-index:1;width:100%;height:100%;height:100dvh;background:white;
+  padding:var(--top) var(--right) var(--bottom) var(--left);
+}
+.immersive .appTitle {
+  position:absolute;z-index:1;top:max(5px,var(--top));right:max(7px,var(--right));padding:0;
+  gap:5px;min-height:0;pointer-events:none;
+}
+.immersive :is(#voice,#fullscreen) {pointer-events:auto;border-radius:22px;box-shadow:0 2px 9px #0c243524;border-color:#fff5;background:#153947f2;color:white}
+.immersive #fullscreen .collapse {display:block}
+.immersive #clips {border-top:none}
+.immersive #appStatus:not(:empty) {position:absolute;bottom:var(--bottom);background:#fff;padding:7px 14px;border-radius:12px;box-shadow:0 4px 14px #11374030;pointer-events:none}
+@media (max-width:374px) {
+  #fullscreen span.expand {display:none}
+  #voice {font-size:12px}
+}
+@media (max-height:520px) {
+  header {padding-block:2px}
+  header strong {font-size:19px}
+  .mark {width:23px;height:23px}
+  #status.online {margin-top:-5px;margin-bottom:4px}
+  #model {margin:1px 10px 4px}
+  form {padding-block:4px}
+  form small,#welcome svg {display:none}
+  .appTitle {min-height:44px}
+}
+@media (orientation:landscape) and (min-width:520px) {
+  /* Keep corner controls and scores in landscape games reachable. */
+  .immersive .appTitle {right:auto;left:50%;transform:translateX(-50%)}
+  main:not(.immersive):has(nav:not([hidden])) {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,40%);grid-template-rows:auto auto minmax(0,1fr);
+  }
+  nav {grid-area:1/2/3/3;align-self:center;margin-block:3px}
+  #status {grid-area:2/1/3/2}
+  #chat,#apps {grid-column:1/-1;grid-row:3}
+  #leave {font-size:12px;padding:5px}
+  #status.online {margin-top:-9px}
 }

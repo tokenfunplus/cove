@@ -363,8 +363,9 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	if localOnly && (target.ProviderID != localmodels.ProviderID || !localmodels.IsChatModel(target.ModelID)) {
 		return nil, errors.New("choose a managed on-device model in Chat or App settings")
 	}
-	if in.viewLifetime == nil && ((in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "" || localOnly)) ||
-		(in.ExpectedTarget != nil && *in.ExpectedTarget != target)) {
+	// A local view may omit a target, but a supplied approval still pins it.
+	if (in.viewLifetime == nil && in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "" || localOnly)) ||
+		(in.ExpectedTarget != nil && *in.ExpectedTarget != target) {
 		return nil, errors.New("model selection changed; request generation again")
 	}
 	if s.Chat == nil || s.Providers == nil || s.Tasks == nil {

@@ -10,6 +10,7 @@ const phoneApps = (() => {
     if (!view) return;
     current = null;
     clearTimeout(view.timer);
+    view.tools?.close();
     view.port?.close();
     view.frame?.remove();
     view.queue.length = 0;
@@ -34,11 +35,11 @@ const phoneApps = (() => {
     watchdog(view);
     return true;
   }
-  function open(app,container,send,previewDraft) {
+  function open(app,container,send,previewDraft,grants = {}) {
     close();
-    const view = current = {app,container,send,previewDraft,id:crypto.randomUUID(),seq:0,parts:[],size:0,queue:[]};
+    const view = current = {app,container,send,previewDraft,grants,id:crypto.randomUUID(),seq:0,parts:[],size:0,queue:[]};
     container.textContent = "Opening Mini App…";
-    view.opened = transmit(view,"app-open");
+    view.opened = transmit(view,"app-open",grants.media ? {body:"media-v1"} : {});
   }
   function reply(view,data) {
     if (view === current) view.port.postMessage({namespace:"cove-spike",...data});
@@ -64,13 +65,15 @@ const phoneApps = (() => {
   function request(view, data) {
     if (view !== current) return;
     if (data?.type === "failed") return fail(view,"Could not load this Mini App.");
+    if (data?.type === "media") return view.tools.media(data.name);
     if (data?.namespace !== "cove-spike") return;
+    if (data.type === "sdk-pagehide") return fail(view);
     if (data.type === "sdk-ready") {
       if (!view.ready) clearTimeout(view.timer);
       view.ready = true;
       reply(view,{type:"host-context",documentId:data.documentId,value:{
         surface:"page",width:view.frame.clientWidth,height:view.frame.clientHeight,
-        methods:view.previewDraft ? [...methods,"chat.addToDraft"] : methods,
+        ...view.tools.context(view.previewDraft ? [...methods,"chat.addToDraft"] : methods),
       }});
       reply(view,{type:"theme",value:"light"});
       return;
@@ -82,7 +85,10 @@ const phoneApps = (() => {
       if (!view.previewDraft(params?.text)) reject("Nothing was added to Chat.");
       return;
     }
-    if (!methods.includes(method)) return reject("Open this Mini App on your Mac for that feature.");
+    if (!methods.includes(method)) {
+      if (!view.tools.request(data)) reject("Open this Mini App on your Mac for that feature.");
+      return;
+    }
     if (method === "ui.confirm") {
       const question = [params?.title,params?.message].filter(t=>typeof t==="string").join("\n").slice(0,600);
       const confirmed = window.confirm("Mini App request\n"+(question || "Continue?"));
@@ -118,6 +124,7 @@ const phoneApps = (() => {
       frame.src = "/phone/app.html";
       const channel = new MessageChannel();
       view.port = channel.port1;
+      view.tools = phoneTasks(view,bundle,data => reply(view,data),() => fail(view));
       view.port.onmessage = e => request(view,e.data);
       frame.addEventListener("load", () => {
         if (view !== current) return;
@@ -128,6 +135,10 @@ const phoneApps = (() => {
     } catch { fail(view,"Could not load this Mini App. Try an up-to-date browser."); }
   }
   function receive(m) {
+    if (m.kind === "app-result" || m.kind === "app-task-error") {
+      if (current && m.app === current.app && m.id === current.id) current.tools?.receive(m);
+      return true;
+    }
     if (m.kind !== "app-data" && m.kind !== "app-failed") return false;
     const view = current;
     if (!view || m.app !== view.app || m.id !== view.id || (m.seq || 0) !== view.seq) return true;
@@ -137,7 +148,7 @@ const phoneApps = (() => {
       return true;
     }
     watchdog(view);
-    const bytes = Uint8Array.from(atob(m.body),c => c.charCodeAt(0));
+    const bytes = phoneBytes(m.body);
     view.size += bytes.length;
     if (view.size > (view.seq ? 512*1024 : 48*1024*1024)) {
       fail(view,"This Mini App is too large for phone access.");
@@ -145,7 +156,10 @@ const phoneApps = (() => {
     }
     view.parts.push(bytes);
     if (m.more) {
-      if (view.parts.length % windowSize === 0) setTimeout(() => transmit(view,"app-next"),15);
+      if (view.parts.length % windowSize === 0) {
+        if (!view.seq) view.container.textContent = "Opening Mini App… " + (view.size/1048576).toFixed(1) + " MB received";
+        setTimeout(() => transmit(view,"app-next"),15);
+      }
       return true;
     }
     const payload = new Blob(view.parts);

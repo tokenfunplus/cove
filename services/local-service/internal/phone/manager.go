@@ -27,18 +27,21 @@ import (
 const DefaultOrigin = "https://www.hicove.io"
 
 type Control struct {
-	Action      string   `json:"action"`
-	Mode        string   `json:"mode"`
-	Fingerprint string   `json:"fingerprint"`
-	Attempt     string   `json:"attempt"`
-	Interface   string   `json:"interface"`
-	Model       string   `json:"model"`
-	Apps        []string `json:"apps"`
-	Code        string   `json:"code"`
+	Action         string   `json:"action"`
+	Mode           string   `json:"mode"`
+	Fingerprint    string   `json:"fingerprint"`
+	Attempt        string   `json:"attempt"`
+	Interface      string   `json:"interface"`
+	Model          string   `json:"model"`
+	Apps           []string `json:"apps"`
+	GenerationApps []string `json:"generationApps"`
+	SpeechApps     []string `json:"speechApps"`
+	Code           string   `json:"code"`
 }
 type Choice struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	appruntime.PhoneModels
 }
 type Status struct {
 	Mode         string   `json:"mode,omitempty"`
@@ -142,13 +145,14 @@ func (m *Manager) Control(c Control) Status {
 				return err == nil && ip.String() == config.Local.Address
 			}
 		}
+		permissions := m.apps.PhoneModelsForCopies(s.copies)
 		for _, a := range s.copies {
-			s.status.Apps = append(s.status.Apps, Choice{a.ID, a.Name})
+			s.status.Apps = append(s.status.Apps, Choice{ID: a.ID, Name: a.Name, PhoneModels: permissions[a.ID]})
 		}
 		models, _ := m.chat.LocalModels()
 		for _, v := range models {
 			if v.State == "installed" && v.RuntimeReady && localmodels.IsChatModel(v.ID) {
-				s.status.Models = append(s.status.Models, Choice{v.ID, v.Name})
+				s.status.Models = append(s.status.Models, Choice{ID: v.ID, Name: v.Name})
 			}
 		}
 		if len(s.status.Models)+len(s.status.Apps) == 0 {
@@ -179,29 +183,40 @@ func (m *Manager) Control(c Control) Status {
 			s.lease = time.Now().Add(10 * time.Second)
 		}
 	} else if c.Action == "approve" && s.status.State == "compare" && c.Code == s.status.Code &&
-		(c.Model != "" || len(c.Apps) > 0) && contains(s.status.Models, c.Model) && validSelection(s.status.Apps, c.Apps) {
+		(c.Model != "" || len(c.Apps) > 0) && contains(s.status.Models, c.Model) && validSelection(s.status.Apps, c) {
 		s.status.State = "approving"
 		c.Apps = slices.Clone(c.Apps)
+		c.GenerationApps = slices.Clone(c.GenerationApps)
+		c.SpeechApps = slices.Clone(c.SpeechApps)
 		s.approve <- c
 	}
 	return s.status
 }
 
-func validSelection(choices []Choice, ids []string) bool {
-	if len(ids) > len(choices) {
-		return false
-	}
-	available := make(map[string]bool, len(choices))
+func validSelection(choices []Choice, approval Control) bool {
+	available := make(map[string]Choice, len(choices))
 	for _, choice := range choices {
-		available[choice.ID] = true
+		available[choice.ID] = choice
 	}
-	for _, id := range ids {
-		if id == "" || !available[id] {
+	text, voice := make(map[string]bool), make(map[string]bool)
+	for _, id := range approval.Apps {
+		app, ok := available[id]
+		if id == "" || !ok {
 			return false
 		}
+		text[id], voice[id] = app.Generation != "", app.Speech
 		delete(available, id)
 	}
-	return true
+	subset := func(ids []string, allowed map[string]bool) bool {
+		for _, id := range ids {
+			if !allowed[id] {
+				return false
+			}
+			delete(allowed, id)
+		}
+		return true
+	}
+	return subset(approval.GenerationApps, text) && subset(approval.SpeechApps, voice)
 }
 
 func contains(choices []Choice, id string) bool {
@@ -306,7 +321,7 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 					msg.Model = c.Name
 				}
 			}
-			if !link.grantApps(a.Apps, &msg) || (msg.Model == "" && len(msg.Apps) == 0) {
+			if !link.grantApps(a, &msg) || (msg.Model == "" && len(msg.Apps) == 0) {
 				return
 			}
 			s.mu.Lock()
@@ -343,6 +358,10 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 					return
 				}
 			default:
+				return
+			}
+		case result := <-link.taskResults:
+			if link.finishAppTask(result) != nil {
 				return
 			}
 		case event, ok := <-link.stream:

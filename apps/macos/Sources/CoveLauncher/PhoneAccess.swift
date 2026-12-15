@@ -12,6 +12,8 @@ public enum PhonePairingMode: String, Codable {
 public struct PhoneStatus: Decodable {
     public struct Choice: Decodable, Identifiable {
         public let id, name: String
+        public private(set) var generation: String?
+        public private(set) var speech: Bool?
     }
 
     public let attempt, state, url, code, conversation: String
@@ -78,6 +80,7 @@ public struct PhoneControl: Encodable {
     fileprivate let action: String
     fileprivate var attempt, interface, code, model: String?
     fileprivate var apps: [String]?
+    fileprivate var generationApps, speechApps: [String]?
     fileprivate var mode: PhonePairingMode?
     fileprivate var fingerprint: String?
 
@@ -91,7 +94,18 @@ public struct PhoneControl: Encodable {
 public struct PhoneAccessSelection {
     public struct App: Identifiable {
         public let id, name: String
-        public var selected = false
+        public let generationModel: String?
+        public let canSpeak: Bool
+        public var allowGeneration = false
+        public var allowSpeech = false
+        public var selected = false {
+            didSet {
+                if !selected {
+                    allowGeneration = false
+                    allowSpeech = false
+                }
+            }
+        }
     }
 
     private let attempt, code: String
@@ -103,17 +117,40 @@ public struct PhoneAccessSelection {
         attempt = comparison?.attempt ?? ""
         code = comparison?.code ?? ""
         model = comparison?.models?.first?.id ?? ""
-        apps = (comparison?.apps ?? []).map { App(id: $0.id, name: $0.name) }
+        apps = (comparison?.apps ?? []).map { choice in
+            let model = choice.generation?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return App(id: choice.id, name: choice.name, generationModel: model?.isEmpty == false ? model : nil,
+                       canSpeak: choice.speech == true)
+        }
     }
 
     public func approval(for status: PhoneStatus) -> PhoneControl? {
         guard status.state == "compare", !attempt.isEmpty, attempt == status.attempt,
               code == status.code, code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }),
               model.isEmpty || status.models?.contains(where: { $0.id == model }) == true else { return nil }
-        let selected = apps.filter(\.selected).map(\.id)
-        let available = Set((status.apps ?? []).map(\.id))
-        guard !model.isEmpty || !selected.isEmpty,
-              selected.allSatisfy({ !$0.isEmpty && available.contains($0) }) else { return nil }
-        return PhoneControl(action: "approve", attempt: attempt, code: code, model: model, apps: selected)
+        var available: [String: PhoneStatus.Choice] = [:]
+        for choice in status.apps ?? [] {
+            guard available[choice.id] == nil else { return nil }
+            available[choice.id] = choice
+        }
+        var selected: [String] = [], generation: [String] = [], speech: [String] = []
+        for app in apps where app.selected || app.allowGeneration || app.allowSpeech {
+            guard app.selected, !app.id.isEmpty, let current = available.removeValue(forKey: app.id),
+                  current.name == app.name else { return nil }
+            selected.append(app.id)
+            if app.allowGeneration {
+                guard let displayed = app.generationModel,
+                      displayed == current.generation?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+                generation.append(app.id)
+            }
+            if app.allowSpeech {
+                guard app.canSpeak, current.speech == true else { return nil }
+                speech.append(app.id)
+            }
+        }
+        guard !model.isEmpty || !selected.isEmpty else { return nil }
+        return PhoneControl(action: "approve", attempt: attempt, code: code, model: model, apps: selected,
+                            generationApps: generation.isEmpty ? nil : generation,
+                            speechApps: speech.isEmpty ? nil : speech)
     }
 }
