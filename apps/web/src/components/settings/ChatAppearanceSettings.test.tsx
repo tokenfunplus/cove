@@ -19,6 +19,7 @@ setupControlTests();
 afterEach(() => {
   cleanup();
   dispose();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   setChatAppearance(defaultChatAppearance);
   localStorage.removeItem(key);
@@ -77,6 +78,35 @@ test("a window with browser storage disabled can still customize the chat", () =
   dispose = initializeChatAppearance();
   const { result } = renderHook(useChatAppearance);
   act(() => setChatAppearance({ font: "mono", followUpSuggestions: false }));
-  expect(result.current).toEqual({ ...defaultChatAppearance, font: "mono", followUpSuggestions: false });
+  act(() => setChatAppearance({ width: "wide" }));
+  expect(result.current).toEqual({ ...defaultChatAppearance, font: "mono", width: "wide", followUpSuggestions: false });
   expect(document.documentElement.dataset.chatFont).toBe("mono");
+});
+
+test("updates only the edited setting before another window's storage event arrives", () => {
+  dispose = initializeChatAppearance();
+  const { result } = renderHook(useChatAppearance);
+  localStorage.setItem(key, JSON.stringify({ visualReplies: false }));
+  act(() => setChatAppearance({ font: "serif" }));
+  expect(result.current).toMatchObject({ visualReplies: false, font: "serif" });
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual(result.current);
+});
+
+test("a queued preview merges rapid changes with the latest settings under the lock", () => {
+  dispose = initializeChatAppearance();
+  const { result } = renderHook(useChatAppearance);
+  let release!: () => void;
+  const request = vi.fn(async (_key: string, write: () => void) => { release = write; });
+  vi.stubGlobal("navigator", { locks: { request } });
+  act(() => {
+    setChatAppearance({ font: "serif" });
+    setChatAppearance({ bubble: "mint" });
+  });
+  expect(request).toHaveBeenCalledOnce();
+  expect(result.current).toMatchObject({ font: "serif", bubble: "mint" });
+  localStorage.setItem(key, JSON.stringify({ visualReplies: false }));
+  act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+  expect(result.current).toMatchObject({ font: "serif", bubble: "mint", visualReplies: false });
+  act(() => release());
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual(result.current);
 });

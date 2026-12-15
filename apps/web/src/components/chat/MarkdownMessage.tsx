@@ -37,8 +37,9 @@ function startsBlock(line: string) {
 function renderMarkdownBlocks(
   content: string,
   navigation: SourceNavigation,
+  inQuote = false,
 ): ReactNode[] {
-  const math = protectMarkdownMath(content);
+  const math = protectMarkdownMath(content, { skipQuotes: !inQuote });
   const lines = math.text.split("\n");
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -87,16 +88,14 @@ function renderMarkdownBlocks(
       index += 1;
       continue;
     }
-    if (/^\s*>/.test(line)) {
+    if (!inQuote && /^\s*>/.test(line)) {
       const quote: string[] = [];
       while (index < lines.length && /^\s*>/.test(lines[index])) {
         quote.push(lines[index++].replace(/^\s*> ?/, ""));
       }
       blocks.push(
         <blockquote key={`quote-${blocks.length}`} className={messagesStyles.markdownQuote}>
-          {quote.join("\n").split(/\n{2,}/).map((paragraph, i) => (
-            <p key={i}>{renderInline(paragraph, navigation, math)}</p>
-          ))}
+          {renderMarkdownBlocks(quote.join("\n"), navigation, true)}
         </blockquote>,
       );
       continue;

@@ -13,7 +13,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 test("selects ideas by keyboard, saves only the selected source title and drafts on request", async () => {
   const user = userEvent.setup();
   const prompt = "What should we call our seaside reading club?";
-  const body = "Here are three ideas.\n\n1. **Between Tides** \u2014 Calm.\n2. **The Early Edition** \u2014 Sunday papers.\n3. **Still Water** \u2014 Quiet.";
+  const body = "Here are three ideas.\n\n1. **Between Tides** \u2014 Calm.\n2. _The Early Edition_ \u2014 *Sunday papers.*\n3. **Still Water** \u2014 Quiet.";
   const onDraft = vi.fn();
   const onSave = vi.fn();
   render(
@@ -34,7 +34,7 @@ test("selects ideas by keyboard, saves only the selected source title and drafts
   expect(onSave).toHaveBeenCalledExactlyOnceWith("The Early Edition");
   expect(onDraft).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Draft an invitation" }));
-  expect(onDraft).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("The Early Edition"));
+  expect(onDraft).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("\u201cThe Early Edition\u201d"));
   await user.click(screen.getByRole("button", { name: "Original text" }));
   expect(screen.getByText("Here are three ideas.", { selector: "pre", exact: false }).textContent).toBe(body);
   expect(screen.queryByRole("radio")).toBeNull();

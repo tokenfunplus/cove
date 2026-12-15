@@ -199,3 +199,25 @@ test("single-dollar source becomes math once its closing delimiter arrives", () 
   rerender(<MarkdownMessage content="$x_i$" />);
   expect(container.querySelector(".katex")).toBeTruthy();
 });
+
+test("keeps display math and the following text in one quote", () => {
+  const { container } = render(<MarkdownMessage content={"> $$x_i$$\n> Next."} />);
+  expect(container.querySelectorAll("blockquote")).toHaveLength(1);
+  expect(container.querySelector("blockquote [data-math=display]")).toBeTruthy();
+  expect(container.querySelector("blockquote")?.textContent).toContain("Next.");
+});
+
+test("quoted multiline math drops quote markers and leaves outside text alone", () => {
+  const { container } = render(<MarkdownMessage content={[
+    "> Proof:", "> \\[", "> x_i + y_i", "> \\]", "> **Done**.", "Outside.",
+  ].join("\n")} />);
+  expect(container.querySelector("blockquote math annotation")?.textContent).toBe("\nx_i + y_i\n");
+  expect(container.querySelector("blockquote strong")?.textContent).toBe("Done");
+  expect(container.querySelector("blockquote + p")?.textContent).toBe("Outside.");
+});
+
+test("keeps paths with a trailing backslash in an inline code table cell", () => {
+  const { container } = render(<MarkdownMessage content={"Path | Status\n--- | ---\n`C:\\` | ready"} />);
+  expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(container.querySelector("td code")?.textContent).toBe("C:\\");
+});

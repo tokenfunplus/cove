@@ -235,6 +235,7 @@ export function ChatComposer({
   const DestinationIcon = allLocal ? Laptop : targets.length && targets.every(target => target.server) ? Server : Cloud;
   const destinationLabel = mixed
     ? mixed + " · " + modelSummary
+    : compact ? modelSummary
     : allLocal ? "Runs on this Mac" : "Send to " + (targets.length > 1 ? modelSummary : destinations.join(" + "));
   const searchNotice = webSearch?.enabled
     ? "Search queries may go to " + (webSearch.searchProvider ?? "your search provider") + ". Opening pages contacts their websites."
@@ -318,7 +319,8 @@ export function ChatComposer({
         disabled={
           isSending || navigationBusy || (quickPanel && !connectionReady)
         }
-        renderTrigger={
+        showTrigger={!quickPanel && !groupTools}
+        renderTools={
           quickPanel
             ? (open, disabled) => (
                 <QuickPanelTools
@@ -341,7 +343,7 @@ export function ChatComposer({
                   onManage={execution?.openLocalModels}
                 />
               )
-            : groupTools ? (open, disabled) => localTools({ open, disabled }) : undefined
+            : (open, disabled) => localTools(groupTools ? { open, disabled } : undefined)
         }
       />
     ) : (
@@ -521,7 +523,6 @@ export function ChatComposer({
           <div className="flex min-w-0 items-center gap-0.5">
             {(!compact || quickPanel) && attach?.button}
             {!quickPanel && !groupTools && webpage?.button}
-            {!quickPanel && !groupTools && localTools()}
             {contextAction}
             {!quickPanel && webSearch && (
               <Tooltip
@@ -753,10 +754,10 @@ export function ChatComposer({
                   <Tooltip content={modelSummary ? <><span className="block font-medium">{modelSummary}</span>{executionNotice}</> : "Choose a model"}>
                     <Button type="button" variant="ghost" size="xs"
                       className={cn("max-w-full justify-start gap-1.5 px-1 text-left text-xs font-normal", compact ? "h-4 text-[11px]" : "h-auto py-1")}
-                      onClick={onChooseModel} disabled={toolsDisabled} aria-label={"Change answer models · " + modelSummary}>
+                      onClick={onChooseModel} disabled={toolsDisabled} aria-label={"Change answer models · " + (mixed ? destinationLabel : modelSummary)}>
                       {targets.length > 0 && !compact && <DestinationIcon className="size-3.5 shrink-0" aria-hidden="true" />}
                       <span className={compact ? "truncate" : "min-w-0 whitespace-normal [overflow-wrap:anywhere]"}>
-                        {retrieved && !mixed && "Local search → "}{targets.length ? compact ? modelSummary : destinationLabel : "Choose a model"}
+                        {retrieved && !mixed && "Local search → "}{targets.length ? destinationLabel : "Choose a model"}
                       </span>
                       <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
                     </Button>

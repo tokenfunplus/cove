@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { agendaLengths, resizeAgenda, timeLabel, type RichReplyData } from "@/lib/chat/rich-reply";
 import { richReplyStyles as styles } from "@/styles/rich-reply";
 import { FollowUpChips, type FollowUp } from "./FollowUpChips";
+import { useHighlights } from "./ChatHighlights";
 import { MarkdownMessage } from "./MarkdownMessage";
 
 type Props = {
@@ -30,18 +31,19 @@ type Props = {
 
 type Ideas = Extract<RichReplyData, { kind: "ideas" }>;
 type Agenda = Extract<RichReplyData, { kind: "agenda" }>;
-type ViewProps = Pick<Props, "children" | "onDraft">;
+type ViewProps = Pick<Props, "children" | "onDraft"> & { keepSource?: boolean };
 
 // Only the reading view changes. The source, selections for later turns,
 // export and verification evidence still belong to the original response.
 export function RichReply({ conversationId, messageId, parsed, ...props }: Props) {
   const key = conversationId + "/" + messageId;
+  const keepSource = useHighlights()?.entries.some(item => item.id === messageId && item.kind === "quote");
   return parsed.kind === "ideas"
-    ? <IdeaShelf key={key} data={parsed} {...props} />
-    : <LiveAgenda key={key} data={parsed} {...props} />;
+    ? <IdeaShelf key={key} data={parsed} keepSource={keepSource} {...props} />
+    : <LiveAgenda key={key} data={parsed} keepSource={keepSource} {...props} />;
 }
 
-function ReadingView({ data, children, source, suggestions, onDraft }: ViewProps & {
+function ReadingView({ data, children, source, keepSource, suggestions, onDraft }: ViewProps & {
   data: RichReplyData;
   source: ReactNode;
   suggestions: FollowUp[];
@@ -50,8 +52,9 @@ function ReadingView({ data, children, source, suggestions, onDraft }: ViewProps
   const ideas = data.kind === "ideas";
   return (
     <div className={styles.root} data-rich-reply={data.kind}>
-      {original && source}
-      <div hidden={original}>
+      {/* Keep a stable Markdown range for saved quotes without storing a copy of the text. */}
+      {(original || keepSource) && <div data-quote-source hidden={!original}>{source}</div>}
+      <div hidden={original} data-visual-content>
         {data.intro && <div className={styles.copy}><MarkdownMessage content={data.intro} /></div>}
         {children}
         {data.outro && <div className="mt-3"><MarkdownMessage content={data.outro} /></div>}
@@ -75,7 +78,7 @@ function ReadingView({ data, children, source, suggestions, onDraft }: ViewProps
 
 const covers = [tides, edition, lake];
 
-function IdeaShelf({ data, prompt, onSave, isSaved, onDraft, children }:
+function IdeaShelf({ data, prompt, onSave, isSaved, onDraft, children, keepSource }:
   ViewProps & Pick<Props, "prompt" | "onSave" | "isSaved"> & { data: Ideas }) {
   const [choice, setChoice] = useState("0");
   const { title, description } = data.ideas[Number(choice)];
@@ -88,7 +91,7 @@ function IdeaShelf({ data, prompt, onSave, isSaved, onDraft, children }:
     { icon: Shuffle, label: "More like this", prompt: "Give me three more ideas in the spirit of “" + title + "”." },
   ];
   return (
-    <ReadingView data={data} onDraft={onDraft} suggestions={suggestions} source={children}>
+    <ReadingView data={data} onDraft={onDraft} suggestions={suggestions} source={children} keepSource={keepSource}>
       {data.heading && <h3 className={styles.title}>{data.heading}</h3>}
       <RadioGroup
         aria-label="Visual ideas"
@@ -142,7 +145,7 @@ function lengthLabel(total?: number) {
   return total + " min";
 }
 
-function LiveAgenda({ data, onDraft, children }: ViewProps & { data: Agenda }) {
+function LiveAgenda({ data, onDraft, children, keepSource }: ViewProps & { data: Agenda }) {
   const [length, setLength] = useState<number>();
   const [done, setDone] = useState<boolean[]>([]);
   const lengths = agendaLengths(data.activities);
@@ -158,7 +161,7 @@ function LiveAgenda({ data, onDraft, children }: ViewProps & { data: Agenda }) {
     { icon: Mail, label: "Invite the group", prompt: "Draft an invitation for this schedule (" + range + ").\n" + summary },
   ];
   return (
-    <ReadingView data={data} onDraft={onDraft} suggestions={suggestions} source={children}>
+    <ReadingView data={data} onDraft={onDraft} suggestions={suggestions} source={children} keepSource={keepSource}>
       <section className={styles.agenda} aria-label="Live agenda">
         <div className={styles.header}>
           <div className={styles.light} aria-hidden="true">

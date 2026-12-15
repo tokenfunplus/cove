@@ -1,3 +1,5 @@
+import { codeSpanEnd } from "./markdown-code";
+
 export type MathExpression = {
   source: string;
   expression: string;
@@ -7,17 +9,24 @@ export type MathExpression = {
 
 // Protect math before Markdown sees TeX's underscores, asterisks, or line breaks.
 // Placeholders exist only during rendering and cannot collide with message text.
-export function protectMarkdownMath(content: string) {
+export function protectMarkdownMath(content: string, { skipQuotes = false } = {}) {
   const text = content.replace(/\r\n?/g, "\n");
   let prefix = "\uE000COVE";
   while (text.includes(prefix)) prefix += ":";
   const expressions = new Map<string, MathExpression>();
   const parts: string[] = [];
-  const syntax = /^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n|$)|`+|!\[[^\]\n]*\]\([^\s)]*\)|\]\([^\s)]*\)|\\[\s\S]|\$\$|\$/gm;
+  const syntax = /^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n|$)|`+|!\[[^\]\n]*\]\([^\s)]*\)|\]\([^\s)]*\)|\\[\s\S]|\$\$|\$|^([ \t]*>)/gm;
   let copied = 0;
   let match: RegExpExecArray | null;
   while ((match = syntax.exec(text))) {
     const opener = match[0];
+    // The block renderer strips quote markers before processing math inside them.
+    if (skipQuotes && match[2]) {
+      const newline = text.indexOf("\n", syntax.lastIndex);
+      if (newline < 0) break;
+      syntax.lastIndex = newline + 1;
+      continue;
+    }
     if (match[1]) {
       const fence = match[1];
       const close = new RegExp(`^[ \\t]*${fence[0]}{${fence.length},}[ \\t]*(?:\\n|$)`, "gm");
@@ -27,11 +36,7 @@ export function protectMarkdownMath(content: string) {
       continue;
     }
     if (opener.startsWith("`")) {
-      const runs = /`+/g;
-      runs.lastIndex = syntax.lastIndex;
-      let closing = runs.exec(text);
-      while (closing && closing[0] !== opener) closing = runs.exec(text);
-      syntax.lastIndex = closing ? runs.lastIndex : text.indexOf("\n", syntax.lastIndex);
+      syntax.lastIndex = codeSpanEnd(text, syntax.lastIndex, opener) ?? text.indexOf("\n", syntax.lastIndex);
       if (syntax.lastIndex < 0) syntax.lastIndex = text.length;
       continue;
     }

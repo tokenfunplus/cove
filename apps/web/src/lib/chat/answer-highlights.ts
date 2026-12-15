@@ -1,3 +1,36 @@
+import { withStorageLock } from "@/lib/storage-lock";
+
+export const highlightPrefix = "cove.chat.highlights.";
+const deletionListeners = new Set<(keys?: Set<string>) => void>();
+
+export function hasStoredHighlights() {
+  try {
+    return Object.keys(localStorage).some(key => key.startsWith(highlightPrefix));
+  } catch {
+    return false;
+  }
+}
+
+export function onHighlightsDeleted(listener: (keys?: Set<string>) => void) {
+  deletionListeners.add(listener);
+  return () => { deletionListeners.delete(listener); };
+}
+
+// Use the same lock as saves, including when a queued write has no key yet.
+// Only remove this feature's references after the service confirms deletion.
+export function removeHighlights(conversationIds?: string[]) {
+  const keys = conversationIds && new Set(conversationIds.map(id => highlightPrefix + id));
+  return withStorageLock(highlightPrefix, () => {
+    try {
+      const stored = keys ?? Object.keys(localStorage).filter(key => key.startsWith(highlightPrefix));
+      for (const key of stored) localStorage.removeItem(key);
+    } catch {
+      // Storage may be unavailable. Still forget window-only references.
+    }
+    for (const listener of deletionListeners) listener(keys);
+  });
+}
+
 /** Only references belong in browser storage. Offsets are UTF-16, like DOM Range. */
 export type HighlightRef = {
   id: string;
@@ -36,8 +69,8 @@ export function readHighlights(key: string): HighlightRef[] {
 }
 
 // Use rendered text to keep Markdown punctuation out of quotes and distinguish
-// repeated passages. Skip controls, reasoning, math markup and App outputs.
-function paragraphs(root: HTMLElement) {
+// repeated passages. The visual view is not part of the original Markdown.
+function paragraphs(root: HTMLElement, skipMathBlocks = false) {
   const blocks = root.querySelectorAll<HTMLElement>(
     ".message__markdown :is(p,h1,h2,h3,li,pre,td,th)",
   );
@@ -45,8 +78,9 @@ function paragraphs(root: HTMLElement) {
   const parts = [];
   for (const block of blocks) {
     if (
-      block.closest("[data-reasoning], [role=alert], [hidden]") ||
-      block.querySelector("[data-math],p,li,pre")
+      block.closest("[data-reasoning], [role=alert], [data-visual-content], [hidden]:not([data-quote-source])") ||
+      block.querySelector("p,li,pre") ||
+      (skipMathBlocks && block.querySelector("[data-math]"))
     ) continue;
     const text = block.textContent ?? "";
     if (!text) continue;
@@ -56,7 +90,15 @@ function paragraphs(root: HTMLElement) {
   return { parts, length };
 }
 
+function intersectsMath(root: HTMLElement, range: Range) {
+  for (const formula of root.querySelectorAll("[data-math]")) {
+    if (range.intersectsNode(formula)) return true;
+  }
+  return false;
+}
+
 export function quoteReference(root: HTMLElement, id: string, range: Range): HighlightRef | undefined {
+  if (intersectsMath(root, range)) return;
   const { parts, length } = paragraphs(root);
   let from: number | undefined;
   let to = 0;
@@ -103,15 +145,22 @@ function rangeWithin(block: HTMLElement, from: number, to: number) {
 }
 
 export function resolveQuote(root: HTMLElement, ref: HighlightRef) {
-  const { parts, length } = paragraphs(root);
-  if (length !== ref.length) return;
+  let layout = paragraphs(root);
+  // Earlier references omitted the whole paragraph containing a formula.
+  if (layout.length !== ref.length && root.querySelector("[data-math]")) layout = paragraphs(root, true);
+  if (layout.length !== ref.length) return;
   const ranges: Range[] = [];
-  for (const { block, text, offset } of parts) {
+  for (const { block, text, offset } of layout.parts) {
     const from = Math.max(ref.from - offset, 0);
     const to = Math.min(ref.to - offset, text.length);
     if (from >= to) continue;
     const range = rangeWithin(block, from, to);
     if (range) ranges.push(range);
   }
-  if (ranges.length) return { ranges, text: ranges.map(range => range.toString()).join("\n") };
+  if (!ranges.length) return;
+  const span = ranges[0].cloneRange();
+  const last = ranges.at(-1)!;
+  span.setEnd(last.endContainer, last.endOffset);
+  if (intersectsMath(root, span)) return;
+  return { ranges, text: ranges.map(range => range.toString()).join("\n") };
 }

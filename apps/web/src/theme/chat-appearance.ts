@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { withStorageLock } from "@/lib/storage-lock";
 
 export const chatChoices = {
   font: ["sans", "serif", "mono"],
@@ -25,6 +26,8 @@ export const defaultChatAppearance: ChatAppearance = {
 
 const key = "cove.appearance.chat";
 let current = defaultChatAppearance;
+let pending: Partial<ChatAppearance> = {};
+let saving = false;
 const listeners = new Set<() => void>();
 
 function read(): ChatAppearance {
@@ -56,19 +59,30 @@ function apply(value: ChatAppearance) {
 export function initializeChatAppearance() {
   apply(read());
   const sync = (event: StorageEvent) => {
-    if (event.key === key || event.key === null) apply(read());
+    if (event.key === key || event.key === null) apply({ ...read(), ...pending });
   };
   window.addEventListener("storage", sync);
   return () => window.removeEventListener("storage", sync);
 }
 
 export function setChatAppearance(changes: Partial<ChatAppearance>) {
-  apply({ ...current, ...changes });
-  try {
-    localStorage.setItem(key, JSON.stringify(current));
-  } catch {
-    // Keep the selected presentation in this window if storage is unavailable.
+  pending = { ...pending, ...changes };
+  if (!saving) {
+    saving = true;
+    void withStorageLock(key, () => {
+      saving = false;
+      const next = { ...read(), ...pending };
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+        pending = {};
+      } catch {
+        // Retain unsaved fields when a later edit retries the write.
+      }
+      apply(next);
+    });
   }
+  // Keep the preview responsive while another window owns the lock.
+  if (saving) apply({ ...current, ...changes });
 }
 
 function subscribe(listener: () => void) {

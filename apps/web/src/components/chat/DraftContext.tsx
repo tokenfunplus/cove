@@ -23,7 +23,8 @@ export function DraftContext({
   destinations = [],
   hasLocal,
   searchNotice,
-  renderTrigger,
+  showTrigger = true,
+  renderTools,
 }: {
   interactive?: boolean;
   conversationId: string;
@@ -34,7 +35,8 @@ export function DraftContext({
   destinations?: string[];
   hasLocal?: boolean;
   searchNotice?: string;
-  renderTrigger?: (open: () => void, disabled: boolean) => ReactNode;
+  showTrigger?: boolean;
+  renderTools?: (open: () => void, disabled: boolean) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [cardError, setCardError] = useState<string>();
@@ -94,9 +96,9 @@ export function DraftContext({
   );
   return (
     <>
-      {renderTrigger ? (
-        renderTrigger(review, triggerDisabled)
-      ) : (
+      {/* Keep local dialogs mounted when the context action moves into Tools. */}
+      {renderTools?.(review, triggerDisabled)}
+      {showTrigger && (
         <Tooltip content={copy.reviewContext} suppressRestoredFocus>
           <Button
             type="button"

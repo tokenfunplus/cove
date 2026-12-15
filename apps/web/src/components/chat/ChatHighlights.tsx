@@ -14,7 +14,8 @@ import { Bookmark, BookmarkCheck, ChevronRight, CornerDownLeft, Highlighter, Lig
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
-import { highlightKey, type HighlightRef, readHighlights, resolveQuote } from "@/lib/chat/answer-highlights";
+import { highlightKey, highlightPrefix, type HighlightRef, onHighlightsDeleted, readHighlights, resolveQuote } from "@/lib/chat/answer-highlights";
+import { withStorageLock } from "@/lib/storage-lock";
 import { highlightStyles as styles } from "@/styles/highlights";
 
 type RegisteredAnswer = { root: HTMLElement; prose: string; body: string };
@@ -39,12 +40,19 @@ type Props = {
 };
 
 export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
-  const key = view?.id && !view.debate_id ? "cove.chat.highlights." + view.id : "";
+  const key = view?.id && !view.debate_id ? highlightPrefix + view.id : "";
   const temporary = useRef(new Map<string, HighlightRef[]>());
   const [storage, setStorage] = useState(() => ({
     key, entries: key ? readHighlights(key) : [], sessionOnly: false,
   }));
   const roots = useMemo(() => new Map<string, RegisteredAnswer>(), [key]);
+  useEffect(() => onHighlightsDeleted(keys => {
+    if (keys) for (const removed of keys) temporary.current.delete(removed);
+    else temporary.current.clear();
+    setStorage(previous => !keys || keys.has(previous.key)
+      ? { key: previous.key, entries: [], sessionOnly: false }
+      : previous);
+  }), []);
   useEffect(() => {
     if (!key) return;
     function reload() {
@@ -68,18 +76,30 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
 
   function toggleRef(ref: HighlightRef) {
     if (!key || !answers.has(ref.id)) return;
-    const next = entries.filter(item => highlightKey(item) !== highlightKey(ref));
-    if (next.length === entries.length) next.unshift(ref);
-    let sessionOnly = false;
-    try {
-      if (next.length) window.localStorage.setItem(key, JSON.stringify(next));
-      else window.localStorage.removeItem(key);
-      temporary.current.delete(key);
-    } catch {
-      temporary.current.set(key, next);
-      sessionOnly = true;
+    const id = highlightKey(ref);
+    // Take the intent from the visible button, but apply it to the latest list.
+    // Another window may already have performed the same action.
+    const save = !entries.some(item => highlightKey(item) === id);
+    function update() {
+      const fallback = temporary.current.get(key);
+      const current = fallback ?? readHighlights(key);
+      const next = current.filter(item => highlightKey(item) !== id);
+      if (save) next.unshift(ref);
+      if (fallback) {
+        temporary.current.set(key, next);
+      } else {
+        try {
+          if (next.length) window.localStorage.setItem(key, JSON.stringify(next));
+          else window.localStorage.removeItem(key);
+        } catch {
+          temporary.current.set(key, next);
+        }
+      }
+      const sessionOnly = temporary.current.has(key);
+      // A pending lock can resolve after the user has switched conversations.
+      setStorage(previous => previous.key === key ? { key, entries: next, sessionOnly } : previous);
     }
-    setStorage({ key, entries: next, sessionOnly });
+    void withStorageLock(highlightPrefix, update);
   }
 
   function reference(id: string, text?: string): HighlightRef | undefined {

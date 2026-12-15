@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ConversationView } from "@cove/api-contract";
 import { quoteReference, readHighlights, resolveQuote } from "@/lib/chat/answer-highlights";
 import { AnswerActions, AnswerToolsContext } from "./AnswerActions";
+import { MarkdownMessage } from "./MarkdownMessage";
+import { SavedReply } from "./SavedReply";
 import { ChatHighlightsButton, ChatHighlightsProvider, useHighlights } from "./ChatHighlights";
 
 beforeEach(() => {
@@ -20,6 +22,60 @@ afterEach(() => {
 
 const body = "Pick **this line**.\n\nAnd this one.";
 const key = "cove.chat.highlights.chat";
+
+test("text on either side of inline math is quotable but the formula is excluded", () => {
+  const { container } = render(<MarkdownMessage content="Before $x_i$ after **math**." />);
+  const paragraph = container.querySelector("p")!;
+  const range = document.createRange();
+  range.setStart(paragraph.firstChild!, 0);
+  range.setEnd(paragraph.firstChild!, 6);
+  const before = quoteReference(container, "reply", range)!;
+  expect(before).toBeDefined();
+  expect(resolveQuote(container, before)?.text).toBe("Before");
+  range.selectNodeContents(screen.getByText("math"));
+  const after = quoteReference(container, "reply", range)!;
+  expect(resolveQuote(container, after)?.text).toBe("math");
+  range.selectNodeContents(paragraph);
+  expect(quoteReference(container, "reply", range)).toBeUndefined();
+  expect(resolveQuote(container, { ...before, to: after.to })).toBeUndefined();
+});
+
+test("a quote from the original remains available in the visual view and after reload", async () => {
+  const answer = "Options:\n\n1. **Sunrise** - A peaceful start.\n2. **Waves** - At the beach.";
+  const view: ConversationView = {
+    id: "chat", title: "", created_at: "", updated_at: "",
+    messages: [{ id: "reply", body: answer, role: "assistant", conversation_id: "chat", created_at: "" }],
+  };
+  const draft = vi.fn();
+  const content = (
+    <ChatHighlightsProvider view={view} onDraft={draft}>
+      <ChatHighlightsButton />
+      <AnswerToolsContext.Provider value={{ ask: vi.fn(), edit: vi.fn(), busy: false }}>
+        <SavedReply source={{ messageId: "reply", conversationId: "chat", body: answer }}
+          visualReplies prompt="Suggest title ideas for a novel">
+          <MarkdownMessage content={answer} />
+        </SavedReply>
+      </AnswerToolsContext.Provider>
+    </ChatHighlightsProvider>
+  );
+  const chat = render(content);
+  fireEvent.click(button("Original text"));
+  const first = screen.getAllByRole("listitem")[0];
+  const range = document.createRange();
+  range.selectNodeContents(first);
+  Object.defineProperty(range, "getBoundingClientRect", { value: () => ({ left: 10, bottom: 20 }) });
+  window.getSelection()?.addRange(range);
+  fireEvent.pointerUp(first);
+  fireEvent.click(button("Keep quote"));
+  fireEvent.click(button("Show ideas"));
+  fireEvent.click(button("Quote in reply"));
+  expect(draft).toHaveBeenCalledWith("> Sunrise - A peaceful start.\n\n");
+  chat.unmount();
+  render(content);
+  const panel = await openHighlights();
+  expect(panel.getByText("Sunrise - A peaceful start.")).toBeTruthy();
+  expect(localStorage.getItem(key)).not.toContain("Sunrise");
+});
 
 function Idea() {
   const highlights = useHighlights();
@@ -133,6 +189,36 @@ test("saved ideas stay in their chat and quoting requires an editable draft", as
   const panel = await openHighlights();
   expect(panel.getByText("And this one.")).toBeTruthy();
   expect(panel.queryByRole("button", { name: "Quote in reply" })).toBeNull();
+});
+
+test("a queued save reads inside the chat lock and cannot replace another chat's entries", () => {
+  let release!: () => void;
+  const request = vi.fn(async (_name: string, write: () => void) => { release = write; });
+  vi.stubGlobal("navigator", { locks: { request } });
+  const chat = render(<Chat />);
+  fireEvent.click(button("Save answer"));
+  expect(request).toHaveBeenCalledWith("cove.chat.highlights.", expect.any(Function));
+  expect(readHighlights(key)).toEqual([]);
+
+  const quote = { id: "reply", kind: "quote", from: 5, to: 14, length: 30 };
+  localStorage.setItem(key, JSON.stringify([quote]));
+  chat.rerender(<Chat id="other" />);
+  act(() => release());
+  expect(readHighlights(key)).toEqual([expect.objectContaining({ kind: "answer" }), quote]);
+  expect(button("Save answer").getAttribute("aria-pressed")).toBe("false");
+  chat.rerender(<Chat />);
+  expect(button("Remove saved answer")).toBeTruthy();
+});
+
+test("repeating another window's save or removal before synchronization is idempotent", () => {
+  render(<Chat />);
+  const answer = { id: "reply", kind: "answer", from: 0, to: body.length, length: body.length };
+  localStorage.setItem(key, JSON.stringify([answer]));
+  fireEvent.click(button("Save answer"));
+  expect(readHighlights(key)).toEqual([answer]);
+  localStorage.removeItem(key);
+  fireEvent.click(button("Remove saved answer"));
+  expect(readHighlights(key)).toEqual([]);
 });
 
 test("broken browser storage cannot inject excerpts or disable the current chat", async () => {

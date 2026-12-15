@@ -1,4 +1,5 @@
 import * as api from "@/api";
+import { removeHighlights } from "@/lib/chat/answer-highlights";
 import { projectKeys } from "@/api/projects";
 import {
   conversationKeys,
@@ -130,7 +131,8 @@ export function useDeleteConversation() {
   return useMutation({
     mutationFn: api.deleteConversation,
     retry: false,
-    onSuccess: (_, id) => {
+    onSuccess: async (_, id) => {
+      await removeHighlights([id]);
       cache.removeQueries({
         queryKey: conversationKeys.detail(id),
         exact: true,
@@ -150,6 +152,7 @@ export function useClearChatData() {
     mutationFn: api.clearChatData,
     retry: false,
     onSuccess: async () => {
+      await removeHighlights();
       await cache.cancelQueries({ queryKey: conversationKeys.all });
       await cache.cancelQueries({ queryKey: ["interactive-card"] });
       await cache.cancelQueries({ queryKey: generationKeys.all });

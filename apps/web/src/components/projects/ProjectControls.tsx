@@ -20,10 +20,12 @@ import {
 import { usePreviewGenerationContext } from "@/api/hooks/useGenerations";
 import {
   getConversation,
+  getConversations,
   prepareWebSource,
   releaseWebSource,
   LocalServiceError,
 } from "@/api";
+import { hasStoredHighlights, removeHighlights } from "@/lib/chat/answer-highlights";
 import { conversationKeys, generationKeys, debateKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -687,12 +689,20 @@ export function ProjectRemovalDialog({
             onClick={() =>
               void run(async () => {
                 await beforeRemove(deleteConversations);
+                // The service checks the membership token at deletion. Include
+                // archived members, and never remove references on dissolution.
+                const members = deleteConversations && value.conversation_count && hasStoredHighlights()
+                  ? (await Promise.all([false, true].map(archived =>
+                      getConversations({ projectId: value.id, archived }).catch(() => []),
+                    ))).flat()
+                  : [];
                 await deleteProject(
                   value.id,
                   value.revision,
                   deleteConversations,
                   value.membership_token,
                 );
+                if (members.length) await removeHighlights(members.map(chat => chat.id));
                 await removed(deleteConversations);
               })
             }

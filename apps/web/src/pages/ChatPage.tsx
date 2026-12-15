@@ -133,7 +133,8 @@ function ChatWorkspacePage({
   }, [active, workspace.selectedId, workspace.projectPage, workspace.showingArchived, workspace.settingsEntry,
       selectionStatus, activeModelSet.length, isNavigating, isSending, handleCreateConversation]);
   const appendToDraft = conversationView && !conversationView.archived &&
-    !conversationView.debate_id && !isNavigating && !isLoadingConversation && !isSending
+    !conversationView.debate_id && !isNavigating && !isLoadingConversation && !isSending &&
+    !workspace.isClearingChatData
     ? (text: string) => {
         if (!text.trim()) return;
         setDraft((current) => current ? current + "\n\n" + text : text);

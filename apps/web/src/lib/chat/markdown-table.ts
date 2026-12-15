@@ -1,22 +1,27 @@
+import { codeSpanEnd } from "./markdown-code";
+
 // The math pass already protects TeX. Keep escaped pipes, code spans and
 // link destinations intact when locating column boundaries.
 export function tableRow(source: string): string[] | undefined {
   if (!source.includes("|")) return;
   const line = source.trim();
   const cells: string[] = [];
-  let codeTicks = 0;
+  const syntax = /\\.|\]\([^\s()]*\)|`+|\|/g;
   let start = 0;
-  for (const match of line.matchAll(/\\.|\]\([^\s()]*\)|`+|\|/g)) {
+  let match: RegExpExecArray | null;
+  while ((match = syntax.exec(line))) {
     const token = match[0];
     if (token.startsWith("`")) {
-      if (!codeTicks) codeTicks = token.length;
-      else if (codeTicks === token.length) codeTicks = 0;
+      const end = codeSpanEnd(line, syntax.lastIndex, token);
+      if (end === undefined) return;
+      syntax.lastIndex = end;
+      continue;
     }
-    if (codeTicks || token !== "|") continue;
+    if (token !== "|") continue;
     if (match.index > 0) cells.push(line.slice(start, match.index).trim());
     start = match.index + 1;
   }
-  if (!start || codeTicks) return;
+  if (!start) return;
   if (start < line.length) cells.push(line.slice(start).trim());
   return cells.map(text => text.replaceAll("\\|", "|"));
 }
