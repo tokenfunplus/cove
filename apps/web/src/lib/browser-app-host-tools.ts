@@ -1,10 +1,10 @@
 import type { BrowserSpeechVoice } from "@/api/browser-apps";
-import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
+import { sdkMethods, type HostToolMethod } from "./browser-app-contract";
+import type { BrowserFileTool } from "./local-file-tools";
 import { waitForBrowserAudio } from "./browser-audio";
 
 // Host-only validation and playback. App windows do not receive audio objects.
-export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "speech.setAutoplay", "speech.record", "speech.stopRecording", "speech.endCall", "images.recognize", "images.generate", "images.generatePixel", "images.clearPixelModel", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
-export type HostToolMethod = typeof hostToolMethods[number];
+export type { HostToolMethod };
 export type HostToolRequest =
   | { method: "images.recognize" | "images.generate"; prompt: string }
   | { method: "images.generatePixel"; prompt: string; model?: string }
@@ -40,17 +40,8 @@ function text(value: unknown, label: string, limit: number): string {
 export function parseHostTool(method: HostToolMethod, value: unknown): HostToolRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid host tool parameters.");
   const params = value as Record<string, unknown>;
-  const allowed: Record<HostToolMethod, string[]> = {
-    "web.readPage": ["url"],
-    "images.generate": ["prompt"], "images.recognize": ["prompt"], "images.generatePixel": ["prompt", "model"], "images.clearPixelModel": [],
-    "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
-    "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
-    "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls", "autoplay"],
-    "speech.read": ["text", "rate", "controls", "role", "autoplay", "visualize", "language", "tone", "continuation"], "speech.stop": [],
-    "speech.setAutoplay": ["enabled"],
-    "speech.record": ["language", "mode"], "speech.stopRecording": [], "speech.endCall": [],
-  };
-  if (Object.keys(params).some(key => !allowed[method].includes(key))) throw new Error("Unexpected host tool parameter.");
+  const allowed: readonly string[] = sdkMethods[method].params;
+  if (Object.keys(params).some(key => !allowed.includes(key))) throw new Error("Unexpected host tool parameter.");
   switch (method) {
     case "web.readPage": {
       const raw = text(params.url, "Webpage URL", 8192);

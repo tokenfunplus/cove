@@ -360,3 +360,56 @@ test("panel handoffs require the intended SDK document", async () => {
   await f.emit({...context, documentId: f.sent[0].documentId});
   assert.equal(f.cove.ui.getContext().handoff, handoff);
 });
+
+test("host SDK functions and author declarations match the method registry", async () => {
+  const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
+  const { cove } = await fixture();
+  const methods = Object.entries(cove).flatMap(([group, members]) =>
+    members && typeof members === "object"
+      ? Object.keys(members).filter(key => typeof members[key] === "function").map(key => group + "." + key)
+      : []);
+  assert.equal(cove.sdkVersion, "1.15.0");
+  assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
+
+  // Parse the author kit separately so its global `cove` never enters the host's type environment.
+  const { createRequire } = await import("node:module");
+  const ts = createRequire(new URL("../apps/web/package.json", import.meta.url))("typescript");
+  const source = await readFile(new URL("../docs/cove-sdk.d.ts", import.meta.url), "utf8");
+  const file = ts.createSourceFile("cove-sdk.d.ts", source, ts.ScriptTarget.Latest);
+  const sdk = file.statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === "CoveSDK");
+  const declared = [];
+  for (const group of sdk.members) {
+    if (!group.type || !ts.isTypeLiteralNode(group.type)) continue;
+    for (const method of group.type.members.filter(ts.isMethodSignature)) {
+      const name = group.name.text + "." + method.name.text;
+      declared.push(name);
+      const options = method.parameters[0]?.type;
+      if (sdkMethods[name]?.route === "tool" && options && ts.isTypeLiteralNode(options)) {
+        assert.deepEqual(options.members.map(field => field.name.text).sort(), [...sdkMethods[name].params].sort(), name);
+      }
+    }
+  }
+  assert.deepEqual(declared.sort(), methods);
+});
+
+test("each SDK request uses its registered wire name and document binding", async () => {
+  const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
+  const f = await fixture();
+  const documentId = f.sent[0].documentId;
+  await f.emit({ type: "host-context", documentId, value: { methods: Object.keys(sdkMethods) } });
+  for (const [name, entry] of Object.entries(sdkMethods)) {
+    if (entry.route === "context" || entry.route === "action") continue;
+    const [group, method] = name.split(".");
+    const response = f.cove[group][method]({});
+    const message = f.sent.at(-1);
+    assert.equal(message.type, "request", name);
+    assert.equal(message.method, name);
+    const bound = ["tool", "extension", "review", "inline"].includes(entry.route) || name === "ai.generateLocal";
+    assert.equal(message.documentId, bound ? documentId : undefined, name);
+    if (entry.route === "service") {
+      assert.deepEqual(Object.keys(message.params), entry.service.fields, name);
+    }
+    await f.emit({ type: "response", id: message.id, value: {} });
+    await response;
+  }
+});

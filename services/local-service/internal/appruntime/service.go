@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
@@ -28,27 +27,16 @@ type Service struct {
 	Tasks     *persistence.AppRuntimeTasks
 	Chat      *chat.Service
 	Providers *providerconfig.Service
-	mu        sync.Mutex
+	previewMu sync.Mutex
 	previews  map[string]packagePreview
 	activity  libraryActivity
 	catalog   updateCatalog
-}
-type packagePreview struct {
-	owner   string
-	pkg     *Package
-	expires time.Time
 }
 type Installed struct {
 	PublisherKey string `json:"publisherKey,omitempty"`
 	persistence.BrowserInstance
 	Manifest       Manifest `json:"manifest"`
 	AssistantGuide string   `json:"assistantGuide,omitempty"`
-}
-type Preview struct {
-	PublisherKey string      `json:"publisherKey,omitempty"`
-	ID           string      `json:"id"`
-	Manifest     Manifest    `json:"manifest"`
-	Matches      []Installed `json:"matches"`
 }
 
 func New(store *persistence.BrowserApps, tasks *persistence.AppRuntimeTasks, model *chat.Service, providers *providerconfig.Service) *Service {
@@ -92,63 +80,6 @@ func (s *Service) List() ([]Installed, error) {
 	}
 	return rows, nil
 }
-func (s *Service) Preview(owner string, pkg *Package) (Preview, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for id, item := range s.previews {
-		if now.After(item.expires) {
-			delete(s.previews, id)
-		}
-	}
-	if len(s.previews) >= 8 {
-		return Preview{}, errors.New("too many pending imports; finish an import or wait ten minutes")
-	}
-	id := opaqueID()
-	out, err := s.describePreview(id, pkg)
-	if err == nil {
-		s.previews[id] = packagePreview{owner, pkg, now.Add(10 * time.Minute)}
-	}
-	return out, err
-}
-
-// TransferPreview hands a validated package to the Browser Session created
-// by its native launch. The original owner cannot read it after transfer.
-func (s *Service) TransferPreview(id, from, to string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	pending, ok := s.previews[id]
-	if !ok || pending.owner != from || !time.Now().Before(pending.expires) {
-		return false
-	}
-	pending.owner = to
-	s.previews[id] = pending
-	return true
-}
-
-func (s *Service) ReadPreview(owner, id string) (Preview, error) {
-	s.mu.Lock()
-	pending, ok := s.previews[id]
-	s.mu.Unlock()
-	if !ok || pending.owner != owner || !time.Now().Before(pending.expires) {
-		return Preview{}, errors.New("import preview expired; open the package again")
-	}
-	return s.describePreview(id, pending.pkg)
-}
-
-func (s *Service) describePreview(id string, pkg *Package) (Preview, error) {
-	out := Preview{PublisherKey: pkg.PublisherKey, ID: id, Manifest: pkg.Manifest, Matches: []Installed{}}
-	rows, err := s.List()
-	if err != nil {
-		return out, err
-	}
-	for _, row := range rows {
-		if row.Manifest.Publisher == pkg.Manifest.Publisher && row.Manifest.App == pkg.Manifest.App {
-			out.Matches = append(out.Matches, row)
-		}
-	}
-	return out, nil
-}
 func newer(next, old string) bool {
 	a, b := strings.Split(next, "."), strings.Split(old, ".")
 	for i := range 3 {
@@ -173,11 +104,9 @@ func validGrants(manifest Manifest, grants []string) error {
 func (s *Service) Install(ctx context.Context, owner, preview, target, name string, grants []string, cloud *bool) (Installed, error) {
 	s.Store.Changes.Lock()
 	defer s.Store.Changes.Unlock()
-	s.mu.Lock()
-	pending, ok := s.previews[preview]
-	s.mu.Unlock()
-	if !ok || pending.owner != owner || time.Now().After(pending.expires) {
-		return Installed{}, errors.New("import preview expired; choose the package again")
+	pending, err := s.pendingPreview(owner, preview)
+	if err != nil {
+		return Installed{}, err
 	}
 	pkg := pending.pkg
 	if err := validGrants(pkg.Manifest, grants); err != nil {
@@ -193,6 +122,9 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 		row, err := s.Store.Instance(target)
 		if err != nil {
 			return Installed{}, err
+		}
+		if !pending.review.matchesCopy(row) {
+			return Installed{}, ErrReviewChanged
 		}
 		old, err := s.Describe(row)
 		if err != nil {
@@ -212,9 +144,7 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 			if release.Digest != pkg.Digest() {
 				return Installed{}, errors.New("this version has different contents; increase the app version")
 			}
-			s.mu.Lock()
-			delete(s.previews, preview)
-			s.mu.Unlock()
+			s.DiscardPreview(owner, preview)
 			return old, nil
 		}
 		if !newer(pkg.Manifest.Version, old.Manifest.Version) {
@@ -238,9 +168,7 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 	if target != "" && s.Chat != nil {
 		s.Chat.RevokeBrowserAppSpeech(ctx, target)
 	}
-	s.mu.Lock()
-	delete(s.previews, preview)
-	s.mu.Unlock()
+	s.DiscardPreview(owner, preview)
 	return s.Describe(row)
 }
 func (s *Service) Configure(id string, revision uint64, name string, enabled bool, grants []string, cloud bool, providerID, modelID string, roles []persistence.BrowserModelRole) (Installed, error) {

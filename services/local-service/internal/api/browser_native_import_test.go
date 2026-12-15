@@ -35,7 +35,7 @@ func TestNativeAppImportBindsReviewToLaunchedSession(t *testing.T) {
 	const control = "fixture control token"
 	const importPath = "/internal/control/browser-app-import"
 	server := NewServer(Config{BrowserApps: runtime, ControlToken: control, LaunchToken: "launch-token"})
-	other, _ := launchBrowserSession(t, server)
+	other, otherCSRF := launchBrowserSession(t, server)
 	handler := server.Handler()
 	call := func(method, address, owner, secret string, body []byte) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://127.0.0.1:47123"+address, bytes.NewReader(body))
@@ -71,6 +71,22 @@ func TestNativeAppImportBindsReviewToLaunchedSession(t *testing.T) {
 	if response := call(http.MethodGet, reviewPath, other, "", nil); response.Code == http.StatusOK {
 		t.Fatal("unrelated browser session obtained the preview")
 	}
+	discard := func(owner, csrf string) int {
+		req := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:47123"+reviewPath, nil)
+		req.Header.Set("Origin", "http://127.0.0.1:47123")
+		req.Header.Set("X-Cove-Session-Token", owner)
+		req.Header.Set("X-Cove-CSRF-Token", csrf)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w.Code
+	}
+	owner := fragment.Get("cove-session")
+	if discard(owner, "") != http.StatusForbidden {
+		t.Fatal("discard did not require CSRF proof")
+	}
+	if discard(other, otherCSRF) != http.StatusNoContent {
+		t.Fatal("discard revealed ownership of a review")
+	}
 	var preview appruntime.Preview
 	review := call(http.MethodGet, reviewPath, fragment.Get("cove-session"), "", nil)
 	if review.Code != http.StatusOK || json.Unmarshal(review.Body.Bytes(), &preview) != nil || preview.Manifest.Name != manifest.Name {
@@ -78,5 +94,19 @@ func TestNativeAppImportBindsReviewToLaunchedSession(t *testing.T) {
 	}
 	if len(store.List()) != 0 {
 		t.Fatal("launching a package installed it before review")
+	}
+	var session struct {
+		CSRF string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(call(http.MethodGet, "/api/session", owner, "", nil).Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if discard(owner, session.CSRF) != http.StatusNoContent {
+			t.Fatal("discard was not idempotent")
+		}
+	}
+	if call(http.MethodGet, reviewPath, owner, "", nil).Code == http.StatusOK {
+		t.Fatal("discarded preview remained accessible")
 	}
 }
