@@ -457,3 +457,77 @@ test.each(["ready first", "load first", "load without pagehide"])("navigation ca
     vi.restoreAllMocks();
   }
 });
+
+test("the bridge accepts only its own container and releases duplicate and capacity guards after failure", async () => {
+  const { browserApps } = await import("@/api/browser-apps");
+  let reject!: (error: Error) => void;
+  const pending = new Promise<unknown>((_, fail) => { reject = fail; });
+  const rpc = vi.spyOn(browserApps, "rpc").mockReturnValue(pending);
+  const app: BrowserApp = {
+    id: "copy", generation: 1, revision: 1, releaseId: "release", name: "Notes", grants: [],
+    enabled: true, cloudEnabled: false,
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes", version: "1.0.0",
+      name: "Notes", entry: "index.html", capabilities: [],
+    },
+  };
+  const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const reply = vi.spyOn(source, "postMessage");
+  const send = (id: string, sender: Window = source, origin = window.location.origin, namespace = "cove-spike") =>
+    window.dispatchEvent(new MessageEvent("message", {
+      source: sender, origin, data: { namespace, type: "request", id, method: "sql.query", params: { statement: { sql: "SELECT 1" } } },
+    }));
+  try {
+    send("foreign", window);
+    send("wrong-origin", source, "null");
+    send("wrong-namespace", source, window.location.origin, "other");
+    send("x".repeat(81));
+    expect(rpc).not.toHaveBeenCalled();
+    for (let i = 0; i < 32; i++) send(String(i));
+    send("0");
+    send("overflow");
+    expect(rpc).toHaveBeenCalledTimes(32);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "overflow", error: "Too many pending app requests" }), window.location.origin,
+    );
+    reject(Object.assign(new Error("Refresh"), { envelope: { error: { code: "refresh_required" } } }));
+    await waitFor(() => expect(reply).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "0", error: "Refresh", code: "refresh_required" }), window.location.origin,
+    ));
+    rpc.mockResolvedValue({ rows: [] });
+    send("0");
+    await waitFor(() => expect(reply).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "0", value: { rows: [] } }), window.location.origin,
+    ));
+  } finally {
+    cleanup();
+    vi.restoreAllMocks();
+  }
+});
+
+test("collapsing actions and updating the copy preserve the frame and action input", () => {
+  const app: BrowserApp = {
+    id: "copy", generation: 1, revision: 1, releaseId: "release", name: "Notes", grants: [],
+    enabled: true, cloudEnabled: false,
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes", version: "1.0.0",
+      name: "Notes", entry: "index.html", capabilities: [],
+      actions: [{ name: "find", description: "Find a note", inputSchema: { type: "object", properties: { query: { type: "string" } } } }],
+    },
+  };
+  const frame = (open: boolean, revision: number) =>
+    <BrowserAppFrame app={{ ...app, revision }} surface="panel" actions actionsOpen={open} attach={vi.fn()} />;
+  const view = render(frame(true, 1));
+  try {
+    const original = view.container.querySelector("iframe");
+    fireEvent.change(view.getByLabelText("query"), { target: { value: "saved search" } });
+    view.rerender(frame(false, 1));
+    expect(view.queryByLabelText("query")).toBeNull();
+    view.rerender(frame(true, 2));
+    expect(view.getByLabelText("query")).toHaveProperty("value", "saved search");
+    expect(view.container.querySelector("iframe")).toBe(original);
+  } finally {
+    cleanup();
+  }
+});

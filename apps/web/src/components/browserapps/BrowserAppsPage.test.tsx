@@ -8,7 +8,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import * as api from "@/api";
+import { QueryClient, QueryClientProvider, focusManager, onlineManager } from "@tanstack/react-query";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { BrowserAppsPage } from "./BrowserAppsPage";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
@@ -69,7 +70,43 @@ test("A native package handoff opens the existing installation review", async ()
   expect(window.location.search).toBe("");
 });
 
+test("closing a native launch during review loading releases the slot and ignores a late response", async () => {
+  const id = "c".repeat(48);
+  window.history.replaceState(null, "", "/apps?review=" + id);
+  const discard = vi.spyOn(browserApps, "discardReview").mockResolvedValue();
+  const incoming = { id, manifest: escapedApp.manifest, matches: [] };
+  let finish!: (value: typeof incoming) => void;
+  const review = vi.spyOn(browserApps, "importReview").mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const view = renderLibrary([], true);
+  expect(review).toHaveBeenCalledTimes(2);
+  expect(discard).not.toHaveBeenCalled();
+
+  fireEvent(window, new PageTransitionEvent("pagehide"));
+  expect(discard).toHaveBeenCalledExactlyOnceWith(id);
+  expect(review.mock.calls.at(-1)?.[1].aborted).toBe(true);
+  await act(async () => finish(incoming));
+  expect(screen.queryByRole("dialog", { name: "Install app" })).toBeNull();
+  view.unmount();
+  expect(discard).toHaveBeenCalledTimes(1);
+});
+
+test("a cached native launch keeps its pending review and closing never discards a submitted install", async () => {
+  const id = "d".repeat(48);
+  window.history.replaceState(null, "", "/apps?review=" + id);
+  const discard = vi.spyOn(browserApps, "discardReview").mockResolvedValue();
+  vi.spyOn(browserApps, "importReview").mockResolvedValue({ id, manifest: escapedApp.manifest, matches: [] });
+  const install = vi.spyOn(browserApps, "install").mockReturnValue(new Promise(() => {}));
+  renderLibrary([]);
+  fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+  fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  fireEvent.click(await screen.findByRole("button", { name: "Install app" }));
+  expect(install).toHaveBeenCalledTimes(1);
+  fireEvent(window, new PageTransitionEvent("pagehide"));
+  expect(discard).not.toHaveBeenCalled();
+});
+
 test("Leaving a pending package review releases the installed app settings", async () => {
+  const discard = vi.spyOn(browserApps, "discardReview").mockResolvedValue();
   const id = "b".repeat(48);
   window.history.replaceState(null, "", "/apps?review=" + id);
   vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps: [escapedApp] });
@@ -85,6 +122,7 @@ test("Leaving a pending package review releases the installed app settings", asy
   fireEvent.click(await screen.findByRole("link", { name: escapedApp.name }));
   fireEvent.click(screen.getByRole("button", { name: "App settings" }));
   expect(review.mock.calls[0][1]?.aborted).toBe(true);
+  expect(discard).toHaveBeenCalledWith(id);
   expect(screen.getByRole("button", { name: "Save settings" })).toHaveProperty("disabled", false);
   await act(async () => finishReview(incoming));
   expect(screen.queryByRole("dialog", { name: "Install app" })).toBeNull();
@@ -178,6 +216,7 @@ test.each([
     const pending = new Promise<BrowserApp>((resolve) => {
       finish = resolve;
     });
+    const discard = vi.spyOn(browserApps, "discardReview").mockResolvedValue();
     vi.spyOn(browserApps, "install").mockReturnValue(pending);
     vi.spyOn(browserApps, "configure").mockReturnValue(pending);
     vi.spyOn(browserApps, "preview").mockResolvedValue({
@@ -220,6 +259,7 @@ test.each([
       finish(app);
       await pending;
     });
+    expect(discard).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe(
       leave ? destination : "/apps/" + app.id,
     );
@@ -232,12 +272,13 @@ test.each([
 
 const ledger = { ...escapedApp, id: "22222222-2222-4222-8222-222222222222", name: "Ledger" };
 
-function renderLibrary(apps = [escapedApp, ledger]) {
+function renderLibrary(apps = [escapedApp, ledger], reactStrictMode = false) {
   vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps });
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
       <BrowserAppsPage attach={vi.fn()} />
     </QueryClientProvider>,
+    { reactStrictMode },
   );
 }
 
@@ -442,8 +483,70 @@ test("An update failure is visible in review and on the affected card only", asy
   await screen.findByText("Ledger");
   fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [new File(["test"], "ledger.coveapp")] } });
   fireEvent.click(await screen.findByRole("button", { name: "Back up & update" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("Signature mismatch");
+  expect((await screen.findByRole("alert")).textContent).toBe("Signature mismatch");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("alert")).toBeNull();
   const badge = await screen.findByRole("button", { name: "Update failed" });
   expect(badge.closest("article")?.querySelector("h3")?.textContent).toBe(ledger.name);
+});
+
+test.each(["cancel", "escape", "unmount", "late upload"])("An abandoned import frees its review on %s", async exit => {
+  const discard = vi.spyOn(browserApps, "discardReview").mockResolvedValue();
+  const preview = { id: "review", manifest: ledger.manifest, matches: [] };
+  let finish!: (value: typeof preview) => void;
+  vi.spyOn(browserApps, "preview").mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const view = renderLibrary([]);
+  await screen.findByText("No installed apps yet");
+  fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [new File(["test"], "ledger.coveapp")] } });
+  if (exit === "late upload") view.unmount();
+  await act(async () => finish(preview));
+  if (exit === "cancel") fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  if (exit === "escape") fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  if (exit === "unmount") view.unmount();
+  await waitFor(() => expect(discard).toHaveBeenCalledWith("review"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(discard).toHaveBeenCalledTimes(1);
+});
+
+test("A failed install releases the review only after leaving", async () => {
+  const discard = vi.spyOn(browserApps, "discardReview").mockResolvedValue();
+  vi.spyOn(browserApps, "preview").mockResolvedValue({ id: "review", manifest: ledger.manifest, matches: [] });
+  let fail!: () => void;
+  vi.spyOn(browserApps, "install").mockReturnValue(new Promise((_, reject) => { fail = () => reject(new Error("Failed")); }));
+  const view = renderLibrary([]);
+  await screen.findByText("No installed apps yet");
+  fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [new File(["test"], "ledger.coveapp")] } });
+  fireEvent.click(await screen.findByRole("button", { name: "Install app" }));
+  view.unmount();
+  expect(discard).not.toHaveBeenCalled();
+  await act(async () => fail());
+  expect(discard).toHaveBeenCalledWith("review");
+});
+
+test("App settings skip disabled AI and retry a denied catalog only on request", async () => {
+  const catalog = vi.spyOn(api, "getProviderCatalog")
+    .mockRejectedValueOnce(new Error("Denied"))
+    .mockResolvedValue({ models: ["model"] });
+  const app = { ...ledger, providerId: "provider", manifest: { ...ledger.manifest, capabilities: ["ai.generate"] } };
+  renderLibrary([app]);
+  await cardAction("Manage");
+  const access = await screen.findByRole("checkbox", { name: /Use Cove's selected AI model/ });
+  expect(catalog).not.toHaveBeenCalled();
+  fireEvent.click(access);
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  try {
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    expect(catalog).toHaveBeenCalledExactlyOnceWith("provider");
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(catalog).toHaveBeenCalledTimes(2);
+  } finally {
+    focusManager.setFocused(undefined);
+    onlineManager.setOnline(true);
+  }
 });

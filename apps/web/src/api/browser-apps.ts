@@ -184,6 +184,8 @@ export const browserApps = {
   },
   importReview: (id: string, signal: AbortSignal) =>
     request<ImportPreview>(base + "/import/" + encodeURIComponent(id), { signal }),
+  discardReview: (id: string) =>
+    request<void>(base + "/import/" + encodeURIComponent(id), { method: "DELETE", keepalive: true }),
   async install(preview: string, target: string, name: string, grants: string[], cloud: boolean) {
     const app = await request<BrowserApp>(base + "/install", {
       method: "POST",
@@ -230,7 +232,7 @@ export const browserApps = {
   ) =>
     request<T>(base + "/instances/" + app.id + "/rpc", {
       method: "POST", signal,
-      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method === "web.readPage" || method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe" || method === "speech.record" || method === "speech.setAutoplay" || method === "speech.autoplay" || (method === "ai.generate" && params.role !== undefined)) && {revision: app.revision}) }),
+      body: JSON.stringify(browserAppRequest(app.generation, method, params, app.revision)),
     }),
   async setSpeechAutoplay(app: BrowserApp, enabled: boolean) {
     const result = await request<{enabled: boolean}>(base + "/instances/" + encodeURIComponent(app.id) + "/speech/autoplay", {

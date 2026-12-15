@@ -1,0 +1,97 @@
+import { browserApps, resolveModelRole, type BrowserApp } from "@/api/browser-apps";
+import { getSettings } from "@/api/settings";
+import { request } from "@/api/client";
+import { startVerifiedAppTask } from "@/lib/inference/mini-app-task";
+
+type Task = {
+  state: string;
+  browser?: boolean;
+  result?: string;
+  error?: string;
+};
+
+export type ModelApproval = (prompt: {
+  title: string;
+  description: string;
+  confirmLabel: string;
+}) => Promise<boolean>;
+
+type ModelRequest = {
+  app: BrowserApp;
+  method: "ai.generate" | "ai.generateLocal";
+  params: Record<string, unknown>;
+  isCurrent: () => boolean;
+  ask: ModelApproval;
+  reportError: (message: string) => void;
+  signal: AbortSignal;
+};
+
+export async function generateForApp({
+  app, method, params, isCurrent, ask, reportError, signal,
+}: ModelRequest) {
+  if (!app.manifest.capabilities.includes("ai.generate"))
+    throw new Error("This app must declare ai.generate in its manifest");
+  if (!app.grants.includes("ai.generate"))
+    throw new Error("Allow ai.generate in App settings");
+
+  const local = method === "ai.generateLocal";
+  const role = local ? undefined : resolveModelRole(app, params.role);
+  const selection = role?.providerId ? role : app;
+  const target = selection.providerId || selection.modelId
+    ? { provider_id: selection.providerId, model_id: selection.modelId }
+    : (await getSettings()).active_model_set[0];
+  if (!target?.provider_id || !target.model_id)
+    throw new Error("Choose a model in Chat or App settings before using AI");
+  if (local && target.provider_id !== "cove-local")
+    throw new Error("Choose a managed on-device model in Chat or App settings");
+
+  let approved = false;
+  let destination = "";
+  if (target.provider_id !== "cove-local") {
+    const profile = await request<{ endpoint: string; name: string }>(
+      "/api/models/" + encodeURIComponent(target.provider_id),
+    );
+    destination = profile.endpoint;
+    if (!app.cloudEnabled) throw new Error("Enable external AI in app settings first");
+    if (!isCurrent()) throw new Error("App changed before prompt review");
+    approved = await ask({
+      title: "Send prompt to " + profile.name + "?",
+      confirmLabel: "Send prompt",
+      description: `${app.name}${role ? " (" + role.id + ")" : ""} will send this prompt to ${target.model_id} at ${destination}.\n\n${String(params.prompt)}`,
+    });
+    if (!isCurrent()) throw new Error("App changed before prompt approval");
+    if (!approved) throw new Error("Model request declined");
+  }
+  if (!isCurrent()) throw new Error("App changed before model execution");
+  const id = crypto.randomUUID();
+  const task = await browserApps.rpc<Task>(app, method, {
+    prompt: params.prompt, id, expectedTarget: target,
+    ...(!local && { approved, destination, ...(role && { role: role.id }) }),
+  });
+  if (task.browser) {
+    void startVerifiedAppTask("browser:" + app.id, id).catch(error => {
+      if (!signal.aborted) reportError(error instanceof Error ? error.message : "Browser inference failed");
+    });
+  }
+  return observeTask(app, id, task, signal);
+}
+
+// A document owns observation only. Chat retains the admitted task and its settlement.
+async function observeTask(app: BrowserApp, id: string, task: Task, signal: AbortSignal) {
+  const start = Date.now();
+  while (task.state === "running") {
+    signal.throwIfAborted();
+    if (Date.now() - start > 175_000)
+      throw new Error("Model result is still pending in Cove; do not repeat the request blindly");
+    await new Promise(resolve => setTimeout(resolve, 700));
+    signal.throwIfAborted();
+    try {
+      task = await browserApps.task<Task>(app, id);
+    } catch {
+      // A transient read failure must never cause another admission.
+      continue;
+    }
+  }
+  if (task.state !== "completed") throw new Error(task.error ?? "Model task did not complete");
+  return task.result ?? "";
+}

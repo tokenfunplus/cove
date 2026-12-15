@@ -321,3 +321,16 @@ test("preview stops locally while authorization is pending and preserves replace
     assert.equal(tools.speechPlayback, "playing");
   } finally { tools.dispose(); }
 });
+
+test("developer preview advertises exactly its SDK subset", async () => {
+  const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
+  const f = await fixture();
+  vm.runInContext(await readFile(new URL("host.js", assets), "utf8"), f.context);
+  await flush();
+  const source = f.document.getElementById("app").contentWindow;
+  const sent = [];
+  source.postMessage = message => sent.push(message);
+  f.emit("message", { source, data: { namespace: "cove-spike", type: "sdk-ready", documentId: "test" } });
+  const context = sent.find(message => message.type === "host-context");
+  assert.deepEqual([...context.value.methods].sort(), Object.keys(sdkMethods).filter(name => sdkMethods[name].preview).sort());
+});

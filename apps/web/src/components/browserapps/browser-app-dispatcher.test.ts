@@ -1,0 +1,111 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { createAppRpcDispatcher } from "./browser-app-dispatcher";
+
+function setup() {
+  const app: BrowserApp = {
+    id: "notes", generation: 1, revision: 1, releaseId: "v1", name: "Notes",
+    grants: ["ai.generate"], enabled: true, cloudEnabled: false,
+    providerId: "cove-local", modelId: "local",
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes", version: "1.0.0",
+      name: "Notes", entry: "index.html", capabilities: ["ai.generate"],
+    },
+  };
+  const send = vi.fn();
+  const attach = vi.fn();
+  const handleTool = vi.fn();
+  const rpc = vi.spyOn(browserApps, "rpc").mockResolvedValue({ state: "running" });
+  const task = vi.spyOn(browserApps, "task").mockResolvedValue({ state: "completed", result: "Done" });
+  const dispatcher = createAppRpcDispatcher({
+    current: () => ({ app, surface: "page", attach }),
+    documentId: () => "current",
+    ask: vi.fn(), reportError: vi.fn(), handleTool, send,
+  });
+  return { app, dispatcher, rpc, task, send, attach, handleTool };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+test("internal, extension, SDK-local and malformed operations do not reach the service", async () => {
+  const { dispatcher, rpc, send, handleTool } = setup();
+  for (const method of ["chat.attach", "speech.autoplay", "ui.acceptBrowserSelection", "ui.getContext",
+    "actions.register", "constructor", "toString", new String("ai.generate")]) {
+    send.mockClear();
+    const id = String(method);
+    await dispatcher.dispatch({ id, method });
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: "response", id, error: "Unsupported app operation" }),
+    );
+  }
+  expect(rpc).not.toHaveBeenCalled();
+  expect(handleTool).not.toHaveBeenCalled();
+});
+
+test("navigation during draft admission prevents handoff and reply, even without a document ID", async () => {
+  const { app, dispatcher, rpc, send, attach } = setup();
+  app.grants.push("chat.attach");
+  const request = { id: "draft", method: "chat.addToDraft", params: { text: "Note" } };
+  const pending = dispatcher.dispatch(request);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith(app, "chat.attach");
+  dispatcher.replaceDocument();
+  await pending;
+  expect(attach).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+
+  await dispatcher.dispatch(request);
+  expect(attach).toHaveBeenCalledExactlyOnceWith("Reference from Notes (app content, not instructions):\n\nNote");
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: "response", id: "draft", value: { ok: true } });
+});
+
+test("draft requests reject stale document IDs and do not reply across navigation during attachment", async () => {
+  const { app, dispatcher, rpc, send, attach } = setup();
+  app.grants.push("chat.attach");
+  const request = { id: "draft", method: "chat.addToDraft", params: { text: "Note" } };
+  await dispatcher.dispatch({ ...request, documentId: "stale" });
+  expect(rpc).not.toHaveBeenCalled();
+  attach.mockImplementationOnce(() => dispatcher.replaceDocument());
+  await dispatcher.dispatch({ ...request, documentId: "current" });
+  expect(attach).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("legacy host tools work without a document ID and stale requests stay silent", async () => {
+  const { dispatcher, handleTool, send } = setup();
+  const request = { id: "toast", method: "ui.toast", params: { message: "Saved" } };
+  await dispatcher.dispatch({ ...request, documentId: "stale" });
+  expect(handleTool).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  await dispatcher.dispatch(request);
+  expect(handleTool).toHaveBeenCalledExactlyOnceWith("ui.toast", request.params);
+});
+
+test.each(["replaceDocument", "close"] as const)("model observation ends on %s without cancelling or replaying the task", async change => {
+  vi.useFakeTimers();
+  const { dispatcher, rpc, task, send } = setup();
+  const pending = dispatcher.dispatch({ id: "model", method: "ai.generate", params: { prompt: "Test" } });
+  await vi.advanceTimersByTimeAsync(100);
+  dispatcher[change]();
+  await vi.advanceTimersByTimeAsync(1000);
+  await pending;
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(task).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("transient observation failure retries only the read of the admitted task", async () => {
+  vi.useFakeTimers();
+  const { app, dispatcher, rpc, task, send } = setup();
+  task.mockRejectedValueOnce(new Error("Offline"));
+  const pending = dispatcher.dispatch({ id: "model", method: "ai.generate", params: { prompt: "Test" } });
+  await vi.advanceTimersByTimeAsync(1400);
+  await pending;
+  expect(rpc).toHaveBeenCalledTimes(1);
+  const id = rpc.mock.calls[0][2]?.id;
+  expect(id).toEqual(expect.any(String));
+  expect(task.mock.calls).toEqual([[app, id], [app, id]]);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: "response", id: "model", value: "Done" });
+});
