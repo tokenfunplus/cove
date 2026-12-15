@@ -165,6 +165,24 @@ addEventListener("message", function mount(event) {
     }
     document.write("<!doctype html>"+doc.documentElement.outerHTML);
     document.close();
+    // Report only whether this document needs to scroll. The host cannot
+    // inspect the isolated document when deciding how to enter fullscreen.
+    if (matchMedia("(pointer: coarse)").matches) {
+      let previous;
+      const measure = () => {
+        const root = document.scrollingElement;
+        if (!root) return;
+        const scrolls = root.scrollHeight > innerHeight + 1 || root.scrollWidth > innerWidth + 1;
+        if (previous === scrolls) return;
+        previous = scrolls;
+        port.postMessage({type:"layout",scrolls});
+      };
+      const observer = new ResizeObserver(measure);
+      observer.observe(document.documentElement);
+      if (document.body) observer.observe(document.body);
+      addEventListener("resize",measure);
+      addEventListener("load",measure);
+    }
   } catch {
     port.postMessage({type:"failed"});
   }

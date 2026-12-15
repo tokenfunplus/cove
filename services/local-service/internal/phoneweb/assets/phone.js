@@ -182,6 +182,9 @@ $("fullscreen").onclick = () => {
   const panel = $("appPanel");
   // Hand keyboard focus back before the player scrolls to a game control.
   panel.querySelector("iframe")?.focus({preventScroll:true});
+  // On touchscreens native fullscreen can reset a scrolled frame between
+  // touchend and click, activating a different control. Keep its viewport.
+  if (matchMedia("(pointer: coarse)").matches && phoneApps.needsScroll()) return;
   const enter = panel.requestFullscreen || panel.webkitRequestFullscreen;
   // iPhone Safari and some embedded browsers support only the in-page view.
   try { enter?.call(panel)?.catch(() => {}); } catch { /* Keep the in-page view. */ }

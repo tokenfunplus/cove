@@ -65,6 +65,10 @@ const phoneApps = (() => {
   function request(view, data) {
     if (view !== current) return;
     if (data?.type === "failed") return fail(view,"Could not load this Mini App.");
+    if (data?.type === "layout") {
+      view.scrolls = data.scrolls === true;
+      return;
+    }
     if (data?.type === "media") return view.tools.media(data.name);
     if (data?.namespace !== "cove-spike") return;
     if (data.type === "sdk-pagehide") return fail(view);
@@ -171,5 +175,5 @@ const phoneApps = (() => {
     }).catch(() => fail(view));
     return true;
   }
-  return {open,close,receive};
+  return {open,close,receive,needsScroll:() => current?.scrolls !== false};
 })();
