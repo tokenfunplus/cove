@@ -10,9 +10,14 @@ export const answerToolsStyles = {
   quote:
     "max-h-32 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-primary bg-muted/40 px-3 py-2 text-xs text-muted-foreground",
   footer: "space-y-3 border-t border-border p-4",
-  actions: "group/answer @container/answer empty:hidden flex flex-wrap items-center gap-1.5 py-2 has-[[data-app-suggestion]]:flex-nowrap",
+  actions: "group/answer @container/answer empty:hidden flex flex-wrap items-center gap-0.5 text-muted-foreground has-[[data-app-suggestion]]:flex-nowrap",
+  inlineActions: "mt-3 -ml-1.5",
+  comparisonActions: "mt-auto border-t border-border pt-3",
+  action: "size-8 rounded-lg pointer-coarse:size-10",
+  edit: "h-8 gap-1.5 rounded-lg px-2 font-medium pointer-coarse:h-10",
+  divider: "mx-1 h-3.5 border-l border-border",
   actionLabel:
-    "@max-[26rem]/answer:group-has-[[data-app-suggestion=single]]/answer:sr-only @max-[20rem]/answer:group-has-[[data-app-suggestion=multiple]]/answer:sr-only",
+    "@max-[18rem]/answer:sr-only @max-[26rem]/answer:group-has-[[data-app-suggestion]]/answer:sr-only",
   toolbar:
     "fixed z-40 flex max-w-[calc(100vw-24px)] flex-wrap gap-1 rounded-xl border border-border bg-popover p-1 shadow-popover",
   editor:

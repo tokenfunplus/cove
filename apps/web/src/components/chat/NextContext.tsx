@@ -1,7 +1,8 @@
 import type { GenerationBatch } from "@cove/api-contract";
-import { Check, SkipForward } from "lucide-react";
+import { CheckCheck, SkipForward } from "lucide-react";
 import { englishConversationCopy as copy } from "@/messages";
 import { Button } from "@/components/ui/button";
+import { comparisonStyles } from "@/styles/comparison";
 
 export function NextContext({
   batch,
@@ -18,30 +19,27 @@ export function NextContext({
   if (batch.context_frozen || (!selected && !batch.context_skipped))
     return null;
   return (
-    <div
-      role="status"
-      className="mb-2 flex min-w-0 flex-wrap items-center gap-2 rounded-lg bg-accent px-3 py-1.5 text-xs text-accent-foreground"
-    >
+    <div role="status" className={comparisonStyles.context}>
       {batch.context_skipped ? (
-        <SkipForward aria-hidden="true" className="size-4" />
+        <SkipForward aria-hidden="true" />
       ) : (
-        <Check aria-hidden="true" className="size-4" />
+        <CheckCheck aria-hidden="true" />
       )}
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         {batch.context_skipped ? (
-          "This question and all its replies stay in history and are excluded from the next prompt."
+          "This question and its replies are excluded from the next prompt."
         ) : (
           <>
             Next context includes your question and the reply from{" "}
             <strong>
-              {selected?.provider_name} · {selected?.model_id}
+              {selected?.model_id} · {selected?.provider_name}
             </strong>
             .
           </>
         )}
       </span>
       {skip && !batch.context_skipped && (
-        <Button type="button" variant="ghost" size="xs" onClick={skip}>
+        <Button type="button" variant="ghost" size="sm" className={comparisonStyles.skip} onClick={skip}>
           {copy.continueWithoutAnswer}
         </Button>
       )}

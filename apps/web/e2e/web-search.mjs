@@ -12,6 +12,9 @@ export async function runWebSearchAcceptance({ api, cdp, evaluate, until, click,
     await evaluate("document.querySelector('[data-search-action]')?.removeAttribute('data-search-action')");
   }
   async function accessible() {
+    // Measure the dialog at full opacity, after both entrance animations.
+    await until(`[...document.querySelector('[role=dialog]').getAnimations({subtree:true})]
+      .every(animation => animation.playState !== 'running' || !Number.isFinite(animation.effect?.getComputedTiming().endTime))`);
     await evaluate(axeSource);
     const violations = await evaluate("axe.run(document.querySelector('[role=dialog]'), {runOnly: {type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}).then(result=>result.violations.filter(item=>item.impact==='serious'||item.impact==='critical').map(item=>({id:item.id,targets:item.nodes.map(node=>node.target)})))");
     assert.deepEqual(violations, [], "Web search settings accessibility violations");

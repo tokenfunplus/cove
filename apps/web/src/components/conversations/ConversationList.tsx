@@ -21,13 +21,13 @@ import {
   MessageCircle,
   MessagesSquare,
   MoreHorizontal,
-  Plus,
   Search,
   Settings2,
-  ShieldCheck,
+  Shield,
+  SquarePen,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 const browserActivity = new Intl.DateTimeFormat("en", {
   month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -57,11 +57,13 @@ export function ConversationList({
   deleteDisabled = false,
   copy = englishConversationCopy,
   navigation,
+  themeToggle,
   historyFilters,
   historyQueryFilters,
   onHistoryFiltersChange,
 }: {
   navigation?: ReactNode;
+  themeToggle?: ReactNode;
   historyFilters?: HistoryFilters;
   historyQueryFilters?: ConversationSearchFilter;
   onHistoryFiltersChange?: (filters: HistoryFilters) => void;
@@ -103,21 +105,24 @@ export function ConversationList({
     onSearchQueryChange?.(value);
   }
   const searchRef = useRef<HTMLInputElement>(null);
+  const focusSearch = useCallback(() => {
+    if (revealSearch) {
+      revealSearch();
+      requestAnimationFrame(() => searchRef.current?.focus());
+    } else {
+      searchRef.current?.focus();
+    }
+  }, [revealSearch]);
   useEffect(() => {
     if (!active) return;
     function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (!event.isComposing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         const dialog = document.querySelector(
           '[aria-modal="true"], [role="dialog"]',
         );
         if (dialog && !dialog.contains(searchRef.current)) return;
         event.preventDefault();
-        if (revealSearch) {
-          revealSearch();
-          requestAnimationFrame(() => searchRef.current?.focus());
-        } else {
-          searchRef.current?.focus();
-        }
+        focusSearch();
       }
     }
     if (typeof window !== "undefined")
@@ -126,7 +131,7 @@ export function ConversationList({
       if (typeof window !== "undefined")
         window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [active, revealSearch]);
+  }, [active, focusSearch]);
   const normalizedQuery = query.trim().toLowerCase();
   const matchingConversations = normalizedQuery
     ? searchResults ?? conversations.filter((conversation) =>
@@ -146,7 +151,7 @@ export function ConversationList({
     >
       <div className="conversation-list__header">
         <Button
-          variant="default"
+          variant="outline"
           aria-label={copy.newConversation}
           title={copy.newConversation}
           className={workspaceStyles.conversationList_new}
@@ -154,29 +159,46 @@ export function ConversationList({
           onClick={onCreate}
           type="button"
         >
-          <Plus aria-hidden="true" size={17} strokeWidth={1.9} />
+          <SquarePen aria-hidden="true" className="size-[17px] text-primary" strokeWidth={1.9} />
           <span>{copy.newChat}</span>
         </Button>
       </div>
-      <div className={workspaceStyles.conversationList_search}>
-        <Search aria-hidden="true" size={12} strokeWidth={1.8} />
-        <Input
+      {revealSearch && (
+        <Button
+          type="button"
+          variant="ghost"
+          className={workspaceStyles.conversationList_searchToggle}
           aria-label={copy.searchPlaceholder}
-          onChange={(event) => changeQuery(event.target.value)}
-          placeholder={copy.searchPlaceholder}
-          ref={searchRef}
-          type="text"
-          maxLength={256}
-          value={query}
-        />
-        {query ? (
+          title={copy.searchPlaceholder}
+          onClick={focusSearch}
+        >
+          <Search aria-hidden="true" />
+        </Button>
+      )}
+      <div className={workspaceStyles.conversationList_search}>
+        <label className={workspaceStyles.conversationList_searchLabel}>
+          <Search aria-hidden="true" className="size-[17px] shrink-0 text-muted-foreground" strokeWidth={1.75} />
+          <Input
+            aria-label={copy.searchPlaceholder}
+            aria-keyshortcuts="Meta+K Control+K"
+            className={workspaceStyles.conversationList_searchInput}
+            onChange={(event) => changeQuery(event.target.value)}
+            placeholder={historyCopy.search}
+            ref={searchRef}
+            type="text"
+            maxLength={256}
+            value={query}
+          />
+          {!query && <kbd aria-hidden="true" className="pointer-coarse:hidden">⌘K</kbd>}
+        </label>
+        {query && (
           <Button
             type="button" variant="ghost" size="icon-xs" aria-label={historyCopy.clearSearch}
             onClick={() => { changeQuery(""); searchRef.current?.focus(); }}
           >
             <X aria-hidden="true" className="size-3.5" />
           </Button>
-        ) : <kbd className="pointer-coarse:hidden">⌘K</kbd>}
+        )}
       </div>
       {navigation}
       <HistoryToolbar
@@ -217,7 +239,7 @@ export function ConversationList({
             >
               <DisclosureTrigger className={workspaceStyles.conversationList_sectionLabel}>
                 {group.label(copy)}
-                <span className="ml-auto tabular-nums">{group.conversations.length}</span>
+                <span className={historyStyles.groupCount}>{group.conversations.length}</span>
               </DisclosureTrigger>
               <DisclosureContent>
                 {group.conversations.map((conversation) => {
@@ -247,7 +269,7 @@ export function ConversationList({
                       >
                         <span className="flex w-full min-w-0 flex-col items-start gap-0.5">
                           <span className={historyStyles.rowTitle}>
-                            <Icon className={cn(historyStyles.rowIcon, kind === "browser" && "text-primary")} aria-hidden="true" />
+                            <Icon className={historyStyles.rowIcon} aria-hidden="true" />
                             <span className={cn(workspaceStyles.conversation_title, "min-w-0 max-w-full")}>{conversation.title}</span>
                           </span>
                           {kind === "browser" && <span className={historyStyles.status}>
@@ -262,7 +284,7 @@ export function ConversationList({
                             <span>{conversation.debate_status ? historyCopy.status[conversation.debate_status] : historyCopy.debate}{conversation.debate_round ? ` · Round ${conversation.debate_round}` : ""}</span>
                           </span>}
                           {match?.excerpt ? (
-                            <span className="line-clamp-2 w-full whitespace-normal pl-[22px] text-left text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
+                            <span className="line-clamp-2 w-full whitespace-normal pl-[25px] text-left text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
                               {match.role === "user" ? copy.you : copy.assistant}: {match.excerpt}
                             </span>
                           ) : null}
@@ -294,55 +316,59 @@ export function ConversationList({
         <p className={workspaceStyles.conversationList_empty}>{copy.searchResultLimit}</p>
       ) : null}
       <div className={workspaceStyles.conversationList_footer}>
-        {onOpenPrivacyStatus ? (
+        <div className={workspaceStyles.conversationList_footerRow}>
+          {onShowArchived && (
+            <Button
+              variant="ghost"
+              aria-label={showingArchived ? copy.allChats : copy.archivedChats}
+              title={showingArchived ? copy.allChats : copy.archivedChats}
+              aria-pressed={showingArchived}
+              className={workspaceStyles.conversationList_archiveToggle}
+              onClick={() => onShowArchived(!showingArchived)}
+              type="button"
+            >
+              <Archive aria-hidden="true" />
+              <span>{showingArchived ? copy.allChats : copy.archivedChats}</span>
+            </Button>
+          )}
+          {onOpenPrivacyStatus && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={copy.privacyStatus}
+              title={copy.privacyStatus}
+              className={workspaceStyles.conversationList_privacy}
+              onClick={onOpenPrivacyStatus}
+              type="button"
+            >
+              <Shield aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+        <div className={workspaceStyles.conversationList_footerRow}>
           <Button
             variant="ghost"
-            aria-label={copy.privacyStatus}
-            title={copy.privacyStatus}
-            className={workspaceStyles.conversationList_privacy}
-            onClick={onOpenPrivacyStatus}
+            aria-label={copy.settingsNav}
+            title={copy.settingsNav}
+            className={workspaceStyles.conversationList_settings}
+            onClick={onOpenSettings}
             type="button"
           >
-            <ShieldCheck aria-hidden="true" size={15} strokeWidth={1.8} />
-            <span>{copy.privacyStatus}</span>
+            <Settings2 aria-hidden="true" />
+            <span>{copy.settings}</span>
           </Button>
-        ) : null}
-        {onShowArchived ? (
-          <Button
-            variant="ghost"
-            aria-label={showingArchived ? copy.allChats : copy.archivedChats}
-            title={showingArchived ? copy.allChats : copy.archivedChats}
-            aria-pressed={showingArchived}
-            className={workspaceStyles.conversationList_archiveToggle}
-            onClick={() => onShowArchived(!showingArchived)}
-            type="button"
+          <TextLink
+            className={workspaceStyles.conversationList_feedback}
+            title={copy.feedback}
+            aria-label={copy.feedback}
+            href="https://github.com/tokenfunplus/cove/issues/new/choose"
+            rel="noreferrer"
+            target="_blank"
           >
-            <Archive aria-hidden="true" size={16} />
-            <span>{showingArchived ? copy.allChats : copy.archivedChats}</span>
-          </Button>
-        ) : null}
-        <TextLink
-          className={workspaceStyles.conversationList_feedback}
-          title={copy.feedback}
-          aria-label={copy.feedback}
-          href="https://github.com/tokenfunplus/cove/issues/new/choose"
-          rel="noreferrer"
-          target="_blank"
-        >
-          <MessageCircleMore aria-hidden="true" size={16} strokeWidth={1.8} />
-          <span>{copy.feedback}</span>
-        </TextLink>
-        <Button
-          variant="ghost"
-          aria-label={copy.settingsNav}
-          title={copy.settingsNav}
-          className={workspaceStyles.conversationList_settings}
-          onClick={onOpenSettings}
-          type="button"
-        >
-          <Settings2 aria-hidden="true" size={16} strokeWidth={1.8} />
-          <span>{copy.settings}</span>
-        </Button>
+            <MessageCircleMore aria-hidden="true" className="size-4" />
+          </TextLink>
+          {themeToggle}
+        </div>
       </div>
     </div>
   );

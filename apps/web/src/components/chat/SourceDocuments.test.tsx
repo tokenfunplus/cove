@@ -23,7 +23,7 @@ test("a saved screenshot is read from its batch on preview and shown as a PNG", 
   const blob = new Blob([Uint8Array.from(bytes, char => char.charCodeAt(0))], { type: "application/octet-stream" });
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob: async () => blob });
   vi.stubGlobal("fetch", fetchMock);
-  render(<BatchSources batch={batch} userBody="" />);
+  render(<BatchSources batch={batch} />);
   expect(fetchMock).not.toHaveBeenCalled();
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Screenshot.png" }));

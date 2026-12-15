@@ -17,6 +17,8 @@
   --primary-foreground: #ffffff;
   --peach: #f9e9d9;
   --peach-foreground: #845239;
+  --highlight-quote: #ffeda9;
+  --highlight-quote-foreground: #904d08;
   --rose: #f9e6e7;
   --rose-foreground: #9b4257;
   --success: #28754d;
@@ -24,6 +26,7 @@
   --destructive-muted: #fbe9e8;
   --ring: #4b9670;
   --ambient: #dbeacb;
+  --composer-shadow: 0 10px 32px -7px #1c395c18, 0 3px 8px -3px #182c430b, 0 1px 2px #182c430b;
   --elevation-panel: 0 18px 60px -30px #264c3430;
   --elevation-popover: 0 16px 48px -16px #173c3933;
   --radius-sm: 10px;
@@ -51,6 +54,8 @@
   --primary-foreground: #193321;
   --peach: #463b2c;
   --peach-foreground: #edc49b;
+  --highlight-quote: #57431c;
+  --highlight-quote-foreground: #ffda83;
   --rose: #493039;
   --rose-foreground: #efb1bd;
   --success: #9bd5a3;
@@ -58,6 +63,7 @@
   --destructive-muted: #462f32;
   --ring: #a1d6a5;
   --ambient: #355434;
+  --composer-shadow: 0 10px 32px -7px #0004, 0 3px 8px -3px #0002;
   --elevation-panel: 0 18px 60px -24px #0008;
   --elevation-popover: 0 16px 48px -16px #000a;
 }
@@ -70,4 +76,54 @@
   --secondary-foreground: var(--foreground);
   --input: var(--border);
   --radius: 1rem;
+  --cover-tides-ink: #fff4d6;
+  --cover-edition-ink: #83271e;
+  --cover-lake-ink: #0f4b40;
+  --chat-width: 730px;
+  --chat-focus-width: 960px;
+  --workspace-font: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --chat-font: var(--workspace-font);
+  --chat-accent: light-dark(#21786a, #78cdb9);
+  --bubble-tint: color-mix(in srgb, var(--primary) 8%, var(--card));
+  --bubble-mint: color-mix(in srgb, var(--chat-accent) 11%, var(--card));
+  --chat-bubble: var(--bubble-tint);
+  --chat-dots: radial-gradient(circle, color-mix(in srgb, var(--foreground) 10%, transparent) 0.7px, transparent 1px);
+  --chat-mist:
+    radial-gradient(ellipse at 0% 0%, color-mix(in srgb, var(--ambient) 34%, transparent), transparent 62%),
+    radial-gradient(ellipse at 100% 65%, color-mix(in srgb, var(--chat-accent) 5%, transparent), transparent 55%);
+}
+
+:root[data-theme="dark"] {
+  --bubble-tint: color-mix(in srgb, var(--primary) 15%, var(--card));
+  --bubble-mint: color-mix(in srgb, var(--chat-accent) 17%, var(--card));
+}
+
+:root[data-chat-font="serif"] {
+  --chat-font: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --chat-title-font: var(--chat-font);
+}
+:root[data-chat-font="mono"] {
+  --chat-font: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --chat-title-font: var(--chat-font);
+}
+:root[data-chat-width="narrow"] {
+  --chat-width: 600px;
+  --chat-focus-width: 720px;
+}
+:root[data-chat-width="wide"] {
+  --chat-width: 880px;
+  --chat-focus-width: 1100px;
+}
+:root[data-chat-bubble="mint"] {
+  --chat-bubble: var(--bubble-mint);
+}
+:root[data-chat-bubble="neutral"] {
+  --chat-bubble: var(--muted);
+}
+:root[data-chat-background="mist"] {
+  --chat-pattern: var(--chat-mist);
+}
+:root[data-chat-background="dots"] {
+  --chat-pattern: var(--chat-dots);
+  --chat-pattern-size: 20px 20px;
 }

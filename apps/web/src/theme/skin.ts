@@ -4,7 +4,7 @@ export const skins = [
   {
     id: "continuum",
     name: "Continuum",
-    detail: "Neutral canvas, blue accents",
+    detail: "Coastal illustration, cool blue accents",
   },
   {
     id: "blueprint",

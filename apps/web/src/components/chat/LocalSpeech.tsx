@@ -6,6 +6,8 @@ import { LocalServiceError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { settingsStyles } from "@/styles/settings";
+import { answerToolsStyles } from "@/styles/answer-tools";
+import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { AnswerSource } from "./AnswerActions";
 
@@ -145,5 +147,19 @@ export function ReadAloudButton({source,selection}:{source:AnswerSource;selectio
   const active=!selection && speech.playback?.sourceId===source.messageId&&!['finished','failed'].includes(speech.playback.phase);
   const preparing=active&&['preparing','buffering'].includes(speech.playback!.phase);
   const label=tooLong?"Select up to 6,000 characters to read aloud":selection?"Read selected text aloud":active?"Stop reading this answer":"Read aloud on this Mac";
-  return <Tooltip content={label} suppressRestoredFocus><Button size="icon-xs" variant="ghost" aria-label={label} aria-pressed={active} disabled={tooLong} onClick={()=>active?speech.stop():speech.read(source,selection)} className={active?"text-primary":""}>{preparing?<Loader2 className="animate-spin" aria-hidden="true"/>:active?<Square aria-hidden="true"/>:<Volume2 aria-hidden="true"/>}</Button></Tooltip>;
+  return (
+    <Tooltip content={label} suppressRestoredFocus>
+      <Button
+        size={selection ? "icon-xs" : "icon-sm"}
+        variant="ghost"
+        aria-label={label}
+        aria-pressed={active}
+        disabled={tooLong}
+        onClick={() => active ? speech.stop() : speech.read(source, selection)}
+        className={cn(!selection && answerToolsStyles.action, active && "text-primary")}
+      >
+        {preparing ? <Loader2 className="animate-spin" aria-hidden="true" /> : active ? <Square aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+      </Button>
+    </Tooltip>
+  );
 }

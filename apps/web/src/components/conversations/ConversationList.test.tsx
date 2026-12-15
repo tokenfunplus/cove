@@ -1,10 +1,37 @@
+// @vitest-environment jsdom
 import { ConversationList } from "@/components/conversations/ConversationList";
 import { groupConversations } from "@/components/conversations/group-conversations";
 import type { Conversation } from "@cove/api-contract";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+test("collapsed search reveals and focuses the current query without interrupting composition", async () => {
+  const revealSearch = vi.fn();
+  render(
+    <ConversationList
+      conversations={[]}
+      selectedId={undefined}
+      onSelect={() => {}}
+      searchQuery="coast"
+      revealSearch={revealSearch}
+    />,
+  );
+
+  fireEvent.keyDown(window, { key: "k", metaKey: true, isComposing: true });
+  expect(revealSearch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Search conversations" }));
+  expect(revealSearch).toHaveBeenCalledTimes(1);
+  const input = screen.getByRole("textbox", { name: "Search conversations" });
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  expect(input.getAttribute("aria-keyshortcuts")).toBe("Meta+K Control+K");
+  expect(screen.getByDisplayValue("coast")).toBe(input);
+});
 
 test("body search displays a bounded text excerpt without rendering its HTML", () => {
   const result = {

@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Check, Globe, Layers, MessageCircle, MessagesSquare, SlidersHorizontal, X } from "lucide-react";
+import { Check, Globe, Layers, ListFilter, MessageCircle, MessagesSquare, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -32,7 +32,7 @@ export function HistoryToolbar({ filters, onChange, count, counts, pending, arch
       <Popover>
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" className={styles.trigger} aria-label={copy.filterAction} title={copy.filterAction} data-filter-active={active ? "true" : undefined}>
-            <SlidersHorizontal aria-hidden="true" />
+            <ListFilter aria-hidden="true" strokeWidth={1.75} />
             {active > 0 && <span className={styles.indicator} aria-hidden="true">{active}</span>}
           </Button>
         </PopoverTrigger>

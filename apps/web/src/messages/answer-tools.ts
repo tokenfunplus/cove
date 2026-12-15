@@ -13,6 +13,7 @@ export const answerToolsCopy = {
   appUnavailable: (name: string) => `${name} is no longer available for this action.`,
   checkAppFailed: "Could not check installed apps. Try again.",
   selectedTextActions: "Selected text actions",
+  copyAnswer: "Copy answer",
   askAnswer: "Ask about this",
   askExcerpt: "Ask about excerpt",
   editAnswer: "Edit in workbench",

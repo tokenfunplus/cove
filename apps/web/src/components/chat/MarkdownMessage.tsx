@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { memo, type ReactNode } from "react";
 import { MathFormula } from "@/components/chat/MathFormula";
 import { protectMarkdownMath } from "@/lib/chat/markdown-math";
+import { tableHeader, tableRow } from "@/lib/chat/markdown-table";
 import {
   useSourceNavigation,
   type SourceNavigation,
@@ -28,6 +29,10 @@ export const MarkdownMessage = memo(function MarkdownMessage({
     </div>
   );
 });
+
+function startsBlock(line: string) {
+  return /^(?:#{1,3}\s+|\s*(?:>|[-*]\s+|\d+\.\s+)|[ \t]*(?:`{3,}|~{3,}))/.test(line);
+}
 
 function renderMarkdownBlocks(
   content: string,
@@ -82,6 +87,56 @@ function renderMarkdownBlocks(
       index += 1;
       continue;
     }
+    if (/^\s*>/.test(line)) {
+      const quote: string[] = [];
+      while (index < lines.length && /^\s*>/.test(lines[index])) {
+        quote.push(lines[index++].replace(/^\s*> ?/, ""));
+      }
+      blocks.push(
+        <blockquote key={`quote-${blocks.length}`} className={messagesStyles.markdownQuote}>
+          {quote.join("\n").split(/\n{2,}/).map((paragraph, i) => (
+            <p key={i}>{renderInline(paragraph, navigation, math)}</p>
+          ))}
+        </blockquote>,
+      );
+      continue;
+    }
+    const table = tableHeader(lines[index], lines[index + 1]);
+    if (table) {
+      index += 2;
+      const rows: string[][] = [];
+      while (index < lines.length && !startsBlock(lines[index])) {
+        const row = tableRow(lines[index]);
+        // Leave partial streamed rows and mismatched input visible as text.
+        if (!row || row.length !== table.headers.length) break;
+        rows.push(row);
+        index += 1;
+      }
+      blocks.push(
+        <div key={`table-${blocks.length}`} className={messagesStyles.markdownTable}
+          role="region" aria-label="Table" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>{table.headers.map((text, column) => (
+                <th key={column} scope="col" className={table.align[column]}>
+                  {renderInline(text, navigation, math)}
+                </th>
+              ))}</tr>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => (
+                <tr key={i}>{row.map((text, column) => (
+                  <td key={column} className={table.align[column]}>
+                    {renderInline(text, navigation, math)}
+                  </td>
+                ))}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
     if (/^\s*[-*]\s+/.test(line)) {
       const items: ReactNode[] = [];
       while (index < lines.length && /^\s*[-*]\s+/.test(lines[index] ?? "")) {
@@ -121,10 +176,8 @@ function renderMarkdownBlocks(
     while (
       index < lines.length &&
       lines[index]?.trim() !== "" &&
-      !/^(#{1,3})\s+/.test(lines[index] ?? "") &&
-      !/^\s*[-*]\s+/.test(lines[index] ?? "") &&
-      !/^\s*\d+\.\s+/.test(lines[index] ?? "") &&
-      !/^[ \t]*(`{3,}|~{3,})/.test(lines[index] ?? "")
+      !startsBlock(lines[index]) &&
+      !tableHeader(lines[index], lines[index + 1])
     ) {
       paragraph.push(lines[index] ?? "");
       index += 1;

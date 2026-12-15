@@ -1,20 +1,28 @@
 import { SuggestedAppAction } from "./SuggestedAppAction";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
+import { englishConversationCopy as copy } from "@/messages";
 import {
   createContext,
   lazy,
   Suspense,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import type { ProviderSnapshot } from "@cove/api-contract";
+import { cardBlock, type ProviderSnapshot } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
+import { splitReasoning } from "@/lib/chat/reasoning";
+import { copyText } from "@/lib/clipboard";
+import { cn } from "@/lib/utils";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
-import { MessageSquarePlus, SquarePen } from "lucide-react";
+import { Check, Copy, Highlighter, MessageSquarePlus, SquarePen } from "lucide-react";
+import { ChatHighlightsButton, SaveAnswerButton, useHighlightSource } from "./ChatHighlights";
+import { highlightKey, quoteReference, type HighlightRef } from "@/lib/chat/answer-highlights";
 import { ReadAloudButton, useLocalSpeech } from "./LocalSpeech";
 
 import { useSourceNavigation } from "./SourceDocuments";
@@ -39,10 +47,14 @@ export const AnswerToolsContext = createContext<
 export function AnswerActions({
   source,
   suggestion,
+  actions,
+  copyMode = "text",
   children,
 }: {
   source: AnswerSource;
   suggestion?: AppSuggestionInput;
+  actions?: ReactNode;
+  copyMode?: "text" | "interactive" | "app";
   children: ReactNode;
 }) {
   const sources=useSourceNavigation();
@@ -51,11 +63,20 @@ export function AnswerActions({
   const speech = useLocalSpeech();
   const askLabel = source.body.length > 8000 ? toolCopy.askExcerpt : toolCopy.askAnswer;
   const root = useRef<HTMLDivElement>(null);
+  const prose = useMemo(() => {
+    if (copyMode === "app") return "";
+    const body = source.body;
+    return splitReasoning(copyMode === "interactive" ? cardBlock(body)?.prose ?? body : body).answer;
+  }, [source.body, copyMode]);
+  const highlights = useHighlightSource(root, source, prose);
   const [selection, setSelection] = useState<{
     text: string;
+    quote?: HighlightRef;
     x: number;
     y: number;
   }>();
+  const quote = selection?.quote;
+  const saved = quote && highlights?.entries.some(item => highlightKey(item) === highlightKey(quote));
   useEffect(() => {
     if (!tools) return;
     const clear = () => setSelection(undefined);
@@ -91,11 +112,13 @@ export function AnswerActions({
       setSelection(undefined);
       return;
     }
-    const rectangle = current.getRangeAt(0).getBoundingClientRect();
+    const range = current.getRangeAt(0);
+    const rectangle = range.getBoundingClientRect();
     setSelection({
       text,
-      x: Math.max(12, Math.min(rectangle.left, window.innerWidth - 300)),
-      y: Math.max(12, Math.min(rectangle.bottom + 6, window.innerHeight - 100)),
+      quote: highlights && prose && root.current ? quoteReference(root.current, source.messageId, range) : undefined,
+      x: Math.max(12, Math.min(rectangle.left, window.innerWidth - 510)),
+      y: Math.max(12, Math.min(rectangle.bottom + 6, window.innerHeight - 130)),
     });
   }
   return (
@@ -109,32 +132,42 @@ export function AnswerActions({
         {children}
         {!!appReferences.length && <Suspense fallback={<p role="status">Loading App references…</p>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
       </div>
-      {(tools || speech || suggestion) && (
-        <div className={styles.actions}>
-          <ReadAloudButton source={source}/>
-          {tools && <>
-          <Button
-            size="xs"
-            variant="ghost"
-            title={askLabel}
-            disabled={tools.busy}
-            onClick={() => tools.ask(source, source.body.slice(0, 8000))}
-          >
-            <MessageSquarePlus aria-hidden="true" />
-            <span className={styles.actionLabel}>{askLabel}</span>
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            title={toolCopy.editAnswer}
-            disabled={tools.busy || source.body.length > 120000}
-            onClick={() => tools.edit(source)}
-          >
-            <SquarePen aria-hidden="true" />
-            <span className={styles.actionLabel}>{toolCopy.editAnswer}</span>
-          </Button>
-          </>}
+      {!actions && highlights && <ChatHighlightsButton answerId={source.messageId} />}
+      {(tools || speech || suggestion || actions) && (
+        <div className={cn(styles.actions, actions ? styles.comparisonActions : styles.inlineActions)}>
+          {tools && prose.trim() && <CopyAnswerButton text={prose} />}
+          <ReadAloudButton source={source} />
+          {tools && prose.trim() && <SaveAnswerButton id={source.messageId} />}
+          {tools && (
+            <>
+              <Tooltip content={askLabel} suppressRestoredFocus>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className={styles.action}
+                  disabled={tools.busy}
+                  onClick={() => tools.ask(source, source.body.slice(0, 8000))}
+                >
+                  <MessageSquarePlus aria-hidden="true" />
+                  <span className="sr-only">{askLabel}</span>
+                </Button>
+              </Tooltip>
+              {!actions && <span className={styles.divider} aria-hidden="true" />}
+              <Button
+                size={actions ? "icon-sm" : "xs"}
+                variant="ghost"
+                className={actions ? styles.action : styles.edit}
+                title={toolCopy.editAnswer}
+                disabled={tools.busy || source.body.length > 120000}
+                onClick={() => tools.edit(source)}
+              >
+                <SquarePen className="size-4" aria-hidden="true" />
+                <span className={actions ? "sr-only" : styles.actionLabel}>{toolCopy.editAnswer}</span>
+              </Button>
+            </>
+          )}
           {suggestion && !tools?.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} />}
+          {actions}
         </div>
       )}
       {tools && selection && (
@@ -145,6 +178,18 @@ export function AnswerActions({
           style={{ left: selection.x, top: selection.y }}
           onPointerDown={(event) => event.preventDefault()}
         >
+          {highlights && quote && (
+            <Button type="button" size="sm" variant="ghost" className="text-highlight-quote-foreground"
+              aria-pressed={!!saved}
+              onClick={() => {
+                highlights.toggleRef(quote);
+                window.getSelection()?.removeAllRanges();
+                setSelection(undefined);
+              }}>
+              <Highlighter aria-hidden="true" />
+              {saved ? "Remove quote" : "Keep quote"}
+            </Button>
+          )}
           {[
             [toolCopy.explain, toolCopy.explainQuestion],
             [toolCopy.example, toolCopy.exampleQuestion],
@@ -166,6 +211,33 @@ export function AnswerActions({
           <ReadAloudButton source={source} selection={selection.text}/>
         </div>
       )}
+    </>
+  );
+}
+
+function CopyAnswerButton({ text }: { text: string }) {
+  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (status === "idle") return;
+    const timer = window.setTimeout(() => setStatus("idle"), 2000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+  return (
+    <>
+      <Tooltip content={status === "copied" ? copy.copied : toolCopy.copyAnswer}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className={styles.action}
+          aria-label={toolCopy.copyAnswer}
+          onClick={async () => setStatus((await copyText(text)) ? "copied" : "failed")}
+        >
+          {status === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </Button>
+      </Tooltip>
+      {status === "failed" && <span role="alert" className="text-xs text-destructive">{copy.copyFailed}</span>}
+      {status === "copied" && <span role="status" className="sr-only">{copy.copied}</span>}
     </>
   );
 }

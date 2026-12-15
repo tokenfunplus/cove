@@ -4,6 +4,7 @@ import {
   ChatDiscoveryBridge,
   type chatApps,
 } from "./AppDiscovery";
+import { useNarrowLayout } from "@/hooks/use-media-query";
 import { DraftActions } from "./DraftActions";
 import { NextContext } from "./NextContext";
 import { deliverySummary } from "@/lib/chat/delivery";
@@ -13,6 +14,9 @@ import { ComposerLocalTools } from "./ComposerLocalTools";
 import { ProjectInputSummary } from "@/components/projects/ProjectInputSummary";
 import {
   ArrowUp,
+  Cloud,
+  Laptop,
+  Server,
   ChevronDown,
   Globe,
   LoaderCircle,
@@ -49,7 +53,7 @@ import { chatStyles } from "@/styles/chat";
 import { cn } from "@/lib/utils";
 import {
   AttachmentDraft,
-  type WebpageAction,
+  type AttachmentAction,
 } from "@/components/chat/AttachmentDraft";
 import { DraftContext } from "@/components/chat/DraftContext";
 import { QuickPanelTools } from "@/components/chat/QuickPanelTools";
@@ -77,6 +81,7 @@ type Props = {
   compact?: boolean;
   quickPanel?: boolean;
   quickPanelModelControl?: ReactNode;
+  modelPickerRef?: (node: HTMLDivElement | null) => void;
   connectionReady?: boolean;
   attachmentDraft?: AttachmentDraftState;
   fileInputRef?: RefObject<HTMLInputElement | null>;
@@ -107,6 +112,7 @@ export function ChatComposer({
   compact = false,
   quickPanel = false,
   quickPanelModelControl,
+  modelPickerRef,
   connectionReady = true,
   attachmentDraft,
   fileInputRef,
@@ -130,6 +136,7 @@ export function ChatComposer({
   onSkipComparison,
 }: Props) {
   const appWorkspace = useAppWorkspace();
+  const narrow = useNarrowLayout("(width < 490px)");
   const scope = useAppDraftScope();
   const bindLocalAppDraft = useAppDraftTarget({
     id: view.id,
@@ -225,9 +232,10 @@ export function ChatComposer({
   );
   const { recipients: targets, destinations, summary: modelSummary, mixed, allLocal } =
     deliverySummary(activeModelSet, profiles);
+  const DestinationIcon = allLocal ? Laptop : targets.length && targets.every(target => target.server) ? Server : Cloud;
   const destinationLabel = mixed
     ? mixed + " · " + modelSummary
-    : (allLocal ? "" : "Send to ") + modelSummary;
+    : allLocal ? "Runs on this Mac" : "Send to " + (targets.length > 1 ? modelSummary : destinations.join(" + "));
   const searchNotice = webSearch?.enabled
     ? "Search queries may go to " + (webSearch.searchProvider ?? "your search provider") + ". Opening pages contacts their websites."
     : undefined;
@@ -275,11 +283,32 @@ export function ChatComposer({
     appDiscoveryIntent(draft, availableApps).discover;
   const canSubmit = canSend || canDiscover;
   const actionLabel = isSending ? copy.stopGeneration : copy.sendMessage;
-  function renderInput(sourceActions?: ReactNode, webpage?: WebpageAction) {
+  function renderInput(attach?: AttachmentAction, webpage?: AttachmentAction) {
+    const groupTools = !quickPanel && (compact || narrow);
+    const localTools = (context?: { open: () => void; disabled: boolean }) => attachmentDraft && (
+      <ComposerLocalTools
+        key={view.id}
+        attachments={attachmentDraft}
+        projectId={view.project_id}
+        disabled={toolsDisabled}
+        onApps={() => openApps()}
+        onManage={execution?.openLocalModels}
+        onUseText={text => {
+          useText(draft.trim() ? draft + "\n\n" + text : text);
+          return true;
+        }}
+        onDiscover={execution?.discover}
+        onWrite={instruction => useText(instruction + "\n\n" + draft)}
+        compact={compact}
+        attach={compact ? attach : undefined}
+        webpage={groupTools ? webpage : undefined}
+        context={context}
+      />
+    );
     const contextAction = attachmentDraft ? (
       <DraftContext
         interactive={interactive}
-        compact={compact}
+        compact
         destinations={targets.map(target => target.detail)}
         hasLocal={targets.some(target => target.local)}
         searchNotice={searchNotice}
@@ -312,7 +341,7 @@ export function ChatComposer({
                   onManage={execution?.openLocalModels}
                 />
               )
-            : undefined
+            : groupTools ? (open, disabled) => localTools({ open, disabled }) : undefined
         }
       />
     ) : (
@@ -330,31 +359,6 @@ export function ChatComposer({
         }{" "}
         TURNS
       </span>
-    );
-    const localTools = !quickPanel && attachmentDraft && (
-      <ComposerLocalTools
-        key={view.id}
-        attachments={attachmentDraft}
-        projectId={view.project_id}
-        disabled={toolsDisabled}
-        onApps={() => openApps()}
-        onManage={execution?.openLocalModels}
-        onUseText={text => {
-          useText(draft.trim() ? draft + "\n\n" + text : text);
-          return true;
-        }}
-        onDiscover={execution?.discover}
-        onWrite={instruction => useText(instruction + "\n\n" + draft)}
-        compact={compact}
-        actions={
-          compact ? (
-            <>
-              {sourceActions}
-              {contextAction}
-            </>
-          ) : undefined
-        }
-      />
     );
     return (
       <>
@@ -482,7 +486,7 @@ export function ChatComposer({
               ? "Ask anything…"
               : compact
                 ? copy.focusComposerPlaceholder
-                : copy.composerPlaceholder
+                : view.messages.length ? copy.followUpPlaceholder : copy.composerPlaceholder
           }
           rows={compact ? 1 : undefined}
           aria-controls={mentionVisible ? composerId + "-apps" : undefined}
@@ -511,21 +515,14 @@ export function ChatComposer({
         <div
           className={cn(
             chatStyles.generationComposer_bar,
-            compact && "mt-0 shrink-0 gap-1",
+            compact ? "mt-0 shrink-0 gap-1" : "@max-[422px]:flex-wrap @max-[422px]:gap-y-1",
           )}
         >
           <div className="flex min-w-0 items-center gap-0.5">
-            {compact && !quickPanel && attachmentDraft ? (
-              localTools
-            ) : (
-              <>
-                {sourceActions}
-                {localTools}
-                {contextAction}
-              </>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+            {(!compact || quickPanel) && attach?.button}
+            {!quickPanel && !groupTools && webpage?.button}
+            {!quickPanel && !groupTools && localTools()}
+            {contextAction}
             {!quickPanel && webSearch && (
               <Tooltip
                 content={
@@ -569,12 +566,16 @@ export function ChatComposer({
                 </Button>
               </Tooltip>
             )}
-
+          </div>
+          <div className={cn("flex min-w-0 items-center justify-end gap-1.5", !compact && "@max-[422px]:ml-auto")}>
+            {modelPickerRef && !compact && (
+              <div className="model-selector min-w-0" ref={modelPickerRef} />
+            )}
             {privateMode && (
               <span
                 className={cn(
                   chatStyles.generationComposer_mode,
-                  compact && "hidden",
+                  compact ? "hidden" : "@max-[600px]:sr-only",
                 )}
                 hidden={compact}
               >
@@ -741,7 +742,7 @@ export function ChatComposer({
         execution && (
           <div
             className={cn(
-              "mt-2 grid gap-2 text-xs",
+              "mt-2 grid gap-1.5 px-1 text-xs text-muted-foreground",
               compact && "mt-1 gap-1 text-[10px] leading-4",
             )}
             aria-label="Execution locations"
@@ -751,10 +752,11 @@ export function ChatComposer({
                 {onChooseModel ? (
                   <Tooltip content={modelSummary ? <><span className="block font-medium">{modelSummary}</span>{executionNotice}</> : "Choose a model"}>
                     <Button type="button" variant="ghost" size="xs"
-                      className={cn("max-w-full justify-start gap-1 px-1 text-left text-xs", compact ? "h-4 text-[11px]" : "h-auto py-0.5")}
+                      className={cn("max-w-full justify-start gap-1.5 px-1 text-left text-xs font-normal", compact ? "h-4 text-[11px]" : "h-auto py-1")}
                       onClick={onChooseModel} disabled={toolsDisabled} aria-label={"Change answer models · " + modelSummary}>
-                      <span className={compact ? "truncate" : "line-clamp-2 min-w-0 whitespace-normal [overflow-wrap:anywhere]"}>
-                        {retrieved && !mixed && "Local search → "}{targets.length ? destinationLabel : "Choose a model"}
+                      {targets.length > 0 && !compact && <DestinationIcon className="size-3.5 shrink-0" aria-hidden="true" />}
+                      <span className={compact ? "truncate" : "min-w-0 whitespace-normal [overflow-wrap:anywhere]"}>
+                        {retrieved && !mixed && "Local search → "}{targets.length ? compact ? modelSummary : destinationLabel : "Choose a model"}
                       </span>
                       <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
                     </Button>
@@ -762,12 +764,15 @@ export function ChatComposer({
                 ) : <span className="block truncate">{modelSummary || "Choose a model"}</span>}
               </div>
               <label className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+                <span className="max-sm:sr-only">Only on this Mac</span>
+                <span className="sm:hidden" aria-hidden="true">Local only</span>
                 <Checkbox
+                  aria-label="Only on this Mac"
+                  className={chatStyles.localOnly}
                   checked={execution.localOnly}
                   disabled={isSending || navigationBusy || webSearch?.busy}
                   onCheckedChange={(checked) => execution.setLocalOnly(checked === true)}
                 />
-                Only on this Mac
               </label>
             </div>
             {localWarning}

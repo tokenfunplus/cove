@@ -24,6 +24,55 @@ test("assistant messages render basic Markdown without raw HTML or remote images
   expect(markup).toContain("remote image");
 });
 
+test("quotes keep paragraph breaks, inline Markdown, and escaped HTML", () => {
+  const { container } = render(<MarkdownMessage content={[
+    "From the report:",
+    "> **Note** $x_i$",
+    ">",
+    "> [Link](javascript:alert) <script>example</script>",
+    "Outside.",
+  ].join("\n")} />);
+  expect(container.querySelectorAll("blockquote p")).toHaveLength(2);
+  expect(container.querySelector("blockquote strong")?.textContent).toBe("Note");
+  expect(container.querySelector("blockquote .katex")).toBeTruthy();
+  expect(container.querySelector("blockquote p:last-child")?.textContent).toBe("Link <script>example</script>");
+  expect(container.querySelector("blockquote + p")?.textContent).toBe("Outside.");
+  expect(container.querySelector("a, script")).toBeNull();
+});
+
+test("tables support alignment, literal pipes, links and math without fetching images", () => {
+  const { container, getByRole } = render(<MarkdownMessage content={[
+    "Results",
+    "| Name | Status | Score |",
+    "| :--- | :---: | ---: |",
+    "| **A\\|B** | `ok|done` | $|x|$ |",
+    "[Source](https://example.com/a|b) | ![Alt](https://example.com/image) | 0",
+    "",
+    "## Notes",
+  ].join("\n")} />);
+  expect(getByRole("region", { name: "Table" }).tabIndex).toBe(0);
+  expect(getByRole("columnheader", { name: "Score" }).className).toBe("text-end");
+  expect(container.querySelectorAll("tbody tr")).toHaveLength(2);
+  expect(container.querySelector("td strong")?.textContent).toBe("A|B");
+  expect(container.querySelector("td.text-center code")?.textContent).toBe("ok|done");
+  expect(container.querySelector("td.text-end .katex")).toBeTruthy();
+  expect(container.querySelector("td a")?.getAttribute("href")).toBe("https://example.com/a|b");
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector("h2")?.textContent).toBe("Notes");
+});
+
+test("streamed tables keep incomplete rows visible and leave fenced Markdown literal", () => {
+  const prefix = "A | B\n--- | ---\n";
+  const { container, rerender } = render(<MarkdownMessage content={prefix + "| One"} />);
+  expect(container.querySelector("p")?.textContent).toBe("| One");
+  rerender(<MarkdownMessage content={prefix + "| One | Two |\n~~~md | example\n" + prefix + "> quote\n~~~"} />);
+  expect(container.querySelectorAll("td")).toHaveLength(2);
+  expect(container.querySelector("code")?.textContent).toBe(prefix + "> quote");
+  expect(container.querySelector("blockquote")).toBeNull();
+  rerender(<MarkdownMessage content="A | B\n--- | not a divider" />);
+  expect(container.querySelector("table")).toBeNull();
+});
+
 test.each([
   [String.raw`$E = mc^2$`, "inline"],
   [String.raw`\(\rho_i + u_j^2\)`, "inline"],

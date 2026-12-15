@@ -282,6 +282,21 @@ async function openWorkspace() {
   return { composer, user: userEvent.setup() };
 }
 
+test("Explore opens an editable visual prompt and selects its topic without sending", async () => {
+  fixture.settings.active_model_set = fixture.settings.active_model_set.slice(0, 1);
+  const { composer, user } = await openWorkspace();
+  await user.click(await screen.findByRole("button", { name: "Explore" }));
+  await user.click(await screen.findByRole("button", { name: /Brainstorm names/ }));
+  const field = composer as HTMLTextAreaElement;
+  await waitFor(() => {
+    expect(document.activeElement).toBe(field);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe("our seaside reading club");
+  });
+  await user.keyboard("my bakery");
+  expect(field.value).toContain("Suggest three names for my bakery.");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
 async function sendPrompt() {
   const workspace = await openWorkspace();
   await workspace.user.type(workspace.composer, "A test prompt");
@@ -675,11 +690,10 @@ test("Escape closes a Focus context dialog before exiting Focus", async () => {
   expect(screen.getByRole("button", { name: "Read webpage" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Review context" }));
   await screen.findByText("Synthetic Focus context");
+  expect(screen.queryByRole("dialog", { name: "Chat tools", hidden: true })).toBeNull();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Review context" })).toBeNull());
-  expect(screen.getByRole("main").getAttribute("data-focus-mode")).toBe("true");
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat tools" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Tools" })));
   expect(screen.getByRole("main").getAttribute("data-focus-mode")).toBe("true");
   await user.keyboard("{Escape}");
   expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(false);
@@ -3524,6 +3538,25 @@ test("catalog failure leaves a writable draft and retries only on request", asyn
   await waitFor(()=>expect(screen.getByRole<HTMLButtonElement>("button",{name:"Send message"}).disabled).toBe(false));
   expect((composer as HTMLTextAreaElement).value).toBe("A draft while offline");
   expect(transport.getProviderCatalog).toHaveBeenCalledTimes(2);
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
+test("keyboard selection in the composer changes the model without sending the draft", async () => {
+  vi.mocked(transport.getProviderCatalog).mockResolvedValue({ models: ["model-one", "model-two"] });
+  vi.mocked(transport.updateSettings).mockImplementation(async settings => settings);
+  const { user, composer } = await openWorkspace();
+  await user.type(composer, "Keep this draft");
+  const picker = screen.getByRole("combobox", { name: "Model" });
+  expect(picker.closest("form")).toBe(composer.closest("form"));
+  await user.click(picker);
+  await user.clear(picker);
+  await user.type(picker, "model-two");
+  await screen.findByRole("option", { name: /model-two/ });
+  await user.keyboard("{ArrowDown}{Enter}{Enter}");
+  await waitFor(() => expect(vi.mocked(transport.updateSettings).mock.calls.at(-1)?.[0].active_model_set).toEqual([
+    { provider_id: fixture.profile.id, model_id: "model-two" },
+  ]));
+  expect((composer as HTMLTextAreaElement).value).toBe("Keep this draft");
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 

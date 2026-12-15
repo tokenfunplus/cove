@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { chatStyles } from "@/styles/chat";
 import { Button } from "@/components/ui/button";
 import type { ModelAnswerPhase } from "./ModelAnswerCard";
 
@@ -105,10 +106,15 @@ export function GenerationActivity({
             : "Waiting for first text";
   return (
     <div
-      className="my-2 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
+      className={chatStyles.activity}
       data-generation-activity
       data-generation-phase={phase}
     >
+      {!body && (phase === "pending" || phase === "streaming") && (
+        <span aria-hidden="true" className={chatStyles.wave} data-waiting-wave>
+          <span /><span /><span /><span /><span />
+        </span>
+      )}
       <span role="status">{label}</span>
       <span className="tabular-nums" aria-label="Elapsed time">
         {elapsed}s
