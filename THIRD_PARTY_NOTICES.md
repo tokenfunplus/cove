@@ -10,6 +10,8 @@ Formula rendering bundles [KaTeX](https://katex.org/) 0.19.1, its stylesheet, an
 
 Model brand SVGs are selected assets from [LobeHub Icons](https://github.com/lobehub/lobe-icons), pinned to `@lobehub/icons-static-svg@1.103.0` (MIT, Copyright 2023 LobeHub). Their license is retained in `apps/web/public/assets/model-icons/LICENSE.txt` and included by the notice collector. Logos identify model brands and do not imply endorsement.
 
+Phone pairing uses [Pion WebRTC](https://github.com/pion/webrtc) and related Pion transport modules (MIT). The bundled third-party license file includes notices for the linked Go modules.
+
 Local PDF text extraction uses `github.com/ledongthuc/pdf` (BSD-3-Clause), derived from `rsc/pdf`. Its pinned revision is recorded in `go.mod` and its license is included by the macOS package's Go notice collector.
 
 Webpage text extraction uses `codeberg.org/readeck/go-readability/v2` (MIT), with HTML and character-encoding support from `golang.org/x/net` and `golang.org/x/text` (BSD-3-Clause). Resolved versions and transitive dependencies are recorded in the Go module files and included by the Go notice collector.

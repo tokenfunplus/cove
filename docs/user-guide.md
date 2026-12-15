@@ -4,15 +4,15 @@ For continuous multi-model discussions, see [Debate mode](debate.md).
 
 Cove is a local-first AI chat application for Apple Silicon Macs running macOS 13 or later. Its menu-bar Launcher starts a Local Service and opens the Chat Surface in your browser or the Quick Panel. The interface is English. Messages, titles, and prompts support Unicode content.
 
-See the [Beta 24 release notes](releases/0.1.0-beta.24.md) for what changed in this version.
+See the [Beta 25 release notes](releases/0.1.0-beta.25.md) for what changed in this version.
 
 ## Install and upgrade
 
-**Beta 24** upgrades the local database to schema 34. To keep the option of returning to beta 23, quit Cove and back up your data directory before opening Beta 24. Use `~/Library/Application Support/cove/` unless you set `COVE_DATA_DIR`, in which case back up that directory instead.
+Quit Cove before replacing the app. **Beta 25** keeps Beta 24’s database format (schema 34). If you are upgrading from Beta 23 or earlier, back up `~/Library/Application Support/cove/` before opening Beta 25. If you set `COVE_DATA_DIR`, back up that directory instead.
 
-To roll back, quit Cove and move the current data directory to a separate location to preserve your Beta 24 conversations and settings. Restore the pre-upgrade backup at the original path before reopening beta 23.
+To return to Beta 23 or earlier, quit Cove and move the current data directory aside to preserve newer conversations and settings. Restore the pre-upgrade backup at the original path before opening the older version.
 
-Download [0.1.0-beta.24](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.24), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
+Download [0.1.0-beta.25](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.25), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
 
 Existing Cove history and settings remain in the local data directory. Provider Keys remain in macOS Keychain. Under Check for Updates, Check Stable Releases follows the stable channel; Check Beta Releases explicitly checks for newer betas, release candidates, or final versions. Builds before beta.4 can download beta updates from GitHub Releases.
 
@@ -390,7 +390,7 @@ Deleting a conversation or clearing history removes its saved attachment records
 
 Start with the [FAQ and troubleshooting guide](faq.md) for installation, Keychain access, unavailable models, and Local Service recovery.
 
-Read the [beta release notes](releases/0.1.0-beta.24.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
+Read the [beta release notes](releases/0.1.0-beta.25.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
 
 ## Let a model search the web
 

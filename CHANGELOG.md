@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.1.0-beta.25 - 2026-12-15
+
+### Added
+
+- Pair a phone from the Mac menu bar on the same Wi-Fi network. Scan a QR code, compare six digits and approve a new local chat or selected Mini App copies. Choose Standard or Local HTTPS for setup.
+- Read streaming Markdown replies, use Mini Apps in full screen and save changes to the selected copy on the Mac. Approve local text generation and speech separately for each copy.
+- Explore illustrated choices and editable schedules in Chat, highlight answers and quotes in the current browser, and adjust reading preferences.
+- Continue from a Mini App card in the panel with a saved selection or temporary draft. SDK 1.15 adds context review, adaptive card height and draft transfer.
+
+### Fixed
+
+- Reject outdated Mini App update approvals and release pending previews when their review closes.
+- Prevent a delivered Mini App selection from being replayed during a refresh. Keep panel drafts tied to their intended destination.
+- Preserve drafts and Markdown when switching Chat views, and prevent stale tabs from restoring highlights for deleted conversations.
+
 ## 0.1.0-beta.24 - 2026-12-13
 
 ### Added
