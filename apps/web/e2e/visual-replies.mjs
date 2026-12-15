@@ -57,9 +57,10 @@ export async function runVisualReplies({
     await pause(450);
   }
   async function newChat(title) {
-    await api("/api/conversations", "POST", { title });
+    const chat = await api("/api/conversations", "POST", { title });
     await reloadPage();
     await until("!!document.querySelector('.conversation-welcome')");
+    return chat.id;
   }
 
   await size(320);
@@ -107,7 +108,7 @@ export async function runVisualReplies({
   assert.equal(requests.length, 2);
   await fill("#generation-input", "");
 
-  await newChat("A note for new readers");
+  const letterId = await newChat("A note for new readers");
   await send("Write a short welcome letter for the club. Make it feel like a note from a friend.",
     '[aria-label="Suggested follow-ups"]');
   await snapshot("letter");
@@ -144,5 +145,13 @@ export async function runVisualReplies({
   assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Suggested follow-ups\"]')"), false);
   assert(await evaluate("document.documentElement.dataset.chatFont === 'serif' && document.documentElement.dataset.chatBackground === 'dots' && document.documentElement.dataset.chatBubble === 'mint'"));
   await snapshot("custom");
+  // Reproduce a deletion in another tab before this page receives a storage event.
+  const key = "cove.chat.highlights." + letterId;
+  assert(await evaluate(`!!localStorage.getItem(${JSON.stringify(key)})`));
+  await api("/api/conversations/" + encodeURIComponent(letterId), "DELETE");
+  await evaluate(`localStorage.removeItem(${JSON.stringify(key)})`);
+  await click('button[aria-label="Save answer"]');
+  await until("!document.querySelector('button[aria-label=\"Chat highlights\"]')");
+  assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(key)})`), null);
   assert.equal(requests.length, 3);
 }

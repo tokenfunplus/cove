@@ -2,13 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ConversationView } from "@cove/api-contract";
-import { quoteReference, readHighlights, resolveQuote } from "@/lib/chat/answer-highlights";
+import { quoteReference, readHighlights, removeHighlights, resolveQuote } from "@/lib/chat/answer-highlights";
 import { AnswerActions, AnswerToolsContext } from "./AnswerActions";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { SavedReply } from "./SavedReply";
 import { ChatHighlightsButton, ChatHighlightsProvider, useHighlights } from "./ChatHighlights";
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 });
 
@@ -66,7 +67,7 @@ test("a quote from the original remains available in the visual view and after r
   Object.defineProperty(range, "getBoundingClientRect", { value: () => ({ left: 10, bottom: 20 }) });
   window.getSelection()?.addRange(range);
   fireEvent.pointerUp(first);
-  fireEvent.click(button("Keep quote"));
+  await act(async () => { fireEvent.click(button("Keep quote")); });
   fireEvent.click(button("Show ideas"));
   fireEvent.click(button("Quote in reply"));
   expect(draft).toHaveBeenCalledWith("> Sunrise - A peaceful start.\n\n");
@@ -124,7 +125,7 @@ test("Keep quote paints selected text and restores only its offsets after remoun
   Object.defineProperty(range, "getBoundingClientRect", { value: () => ({ left: 200, bottom: 30 }) });
   window.getSelection()?.addRange(range);
   fireEvent.pointerUp(strong);
-  fireEvent.click(button("Keep quote"));
+  await act(async () => { fireEvent.click(button("Keep quote")); });
   expect(readHighlights(key)).toEqual([
     { id: "reply", kind: "quote", from: 5, to: 24, length: 30 },
   ]);
@@ -151,7 +152,7 @@ test("saved answers exclude private reasoning and interactive payloads", async (
   const draft = vi.fn();
   render(<Chat onDraft={draft}
     answer={'<think>Notes</think>**Answer**\n```cove-ui\n{"cove_ui":1,"children":[]}\n```'} />);
-  fireEvent.click(button("Save answer"));
+  await act(async () => { fireEvent.click(button("Save answer")); });
   expect(button("Remove saved answer").getAttribute("aria-pressed")).toBe("true");
   const panel = await openHighlights();
   expect(panel.getByText("**Answer**")).toBeTruthy();
@@ -180,7 +181,7 @@ test("answer highlights quote in reading order and can be managed from the answe
 test("saved ideas stay in their chat and quoting requires an editable draft", async () => {
   const answer = body + "\r\n";
   const chat = render(<Chat answer={answer} />);
-  fireEvent.click(button("Save idea"));
+  await act(async () => { fireEvent.click(button("Save idea")); });
   expect(button("Save idea").getAttribute("aria-pressed")).toBe("true");
   expect(localStorage.getItem(key)).not.toContain("And");
   chat.rerender(<Chat id="other" />);
@@ -191,9 +192,84 @@ test("saved ideas stay in their chat and quoting requires an editable draft", as
   expect(panel.queryByRole("button", { name: "Quote in reply" })).toBeNull();
 });
 
-test("a queued save reads inside the chat lock and cannot replace another chat's entries", () => {
-  let release!: () => void;
-  const request = vi.fn(async (_name: string, write: () => void) => { release = write; });
+test.each(["Save answer", "Save idea"])("a stale tab cannot recreate a deleted chat's highlights with %s", async name => {
+  const chat = render(<Chat />);
+  vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 404 }));
+  await act(async () => { fireEvent.click(button(name)); });
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save answer" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Chat highlights" })).toBeNull();
+  chat.rerender(<Chat id="other" />);
+  expect(button("Save answer")).toBeTruthy();
+});
+
+test("a queued save checks the conversation after acquiring the cleanup lock", async () => {
+  let release!: () => Promise<void>;
+  const request = vi.fn(async (_name: string, write: () => Promise<void>) => { release = write; });
+  vi.stubGlobal("navigator", { locks: { request } });
+  localStorage.setItem(key, JSON.stringify([{ id: "reply", kind: "quote", from: 5, to: 14, length: 30 }]));
+  render(<Chat />);
+  fireEvent.click(button("Save answer"));
+  expect(fetch).not.toHaveBeenCalled();
+  // Another tab finishes deleting the chat before this tab receives a storage event.
+  localStorage.removeItem(key);
+  vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 404 }));
+  await act(async () => { await release(); });
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(fetch).toHaveBeenCalledWith("/api/conversations/chat", expect.objectContaining({
+    method: "HEAD", cache: "no-store",
+  }));
+});
+
+test.each([{ ids: ["chat"] }, { ids: ["chat", "other"] }, { ids: undefined }])("cleanup during a lockless first save invalidates a stale check (%j)", async ({ ids }) => {
+  let finish!: (response: Response) => void;
+  vi.mocked(fetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue(new Response(null, { status: 404 }));
+  render(<Chat />);
+  fireEvent.click(button("Save answer"));
+  await act(async () => { await removeHighlights(ids); });
+  await act(async () => { finish(new Response(null, { status: 200 })); });
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Chat highlights" })).toBeNull();
+});
+
+test("deleting an unrelated conversation during a first save rechecks the live chat", async () => {
+  let finish!: (response: Response) => void;
+  vi.mocked(fetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  render(<Chat />);
+  fireEvent.click(button("Save answer"));
+  await act(async () => { await removeHighlights(["other"]); });
+  await act(async () => { finish(new Response(null, { status: 200 })); });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(readHighlights(key)).toEqual([expect.objectContaining({ kind: "answer" })]);
+});
+
+test("an unavailable service keeps a first save in the window and retries on the next edit", async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(new Error("Offline"));
+  render(<Chat />);
+  await act(async () => { fireEvent.click(button("Save answer")); });
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(button("Remove saved answer")).toBeTruthy();
+  await act(async () => { fireEvent.click(button("Save idea")); });
+  expect(readHighlights(key)).toEqual([
+    expect.objectContaining({ kind: "idea" }), expect.objectContaining({ kind: "answer" }),
+  ]);
+});
+
+test("a failed save cannot be replayed after a deletion in another tab", async () => {
+  render(<Chat />);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+  await act(async () => { fireEvent.click(button("Save idea")); });
+  expect(button("Save idea").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => { fireEvent.click(button("Save answer")); });
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Chat highlights" })).toBeNull();
+});
+
+test("a queued save reads inside the chat lock and cannot replace another chat's entries", async () => {
+  let release!: () => Promise<void>;
+  const request = vi.fn(async (_name: string, write: () => Promise<void>) => { release = write; });
   vi.stubGlobal("navigator", { locks: { request } });
   const chat = render(<Chat />);
   fireEvent.click(button("Save answer"));
@@ -203,7 +279,7 @@ test("a queued save reads inside the chat lock and cannot replace another chat's
   const quote = { id: "reply", kind: "quote", from: 5, to: 14, length: 30 };
   localStorage.setItem(key, JSON.stringify([quote]));
   chat.rerender(<Chat id="other" />);
-  act(() => release());
+  await act(async () => { await release(); });
   expect(readHighlights(key)).toEqual([expect.objectContaining({ kind: "answer" }), quote]);
   expect(button("Save answer").getAttribute("aria-pressed")).toBe("false");
   chat.rerender(<Chat />);
@@ -243,9 +319,9 @@ test("the next edit retries a failed save without undoing another window's edits
   expect(panel.queryByText(/only available in this window/)).toBeNull();
 });
 
-test("a failed removal survives another failed edit and is retried after storage recovers", () => {
+test("a failed removal survives another failed edit and is retried after storage recovers", async () => {
   const chat = render(<Chat />);
-  fireEvent.click(button("Save answer"));
+  await act(async () => { fireEvent.click(button("Save answer")); });
   vi.spyOn(Storage.prototype, "removeItem").mockImplementationOnce(() => { throw new Error("Busy"); });
   fireEvent.click(button("Remove saved answer"));
   vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("Busy"); });
@@ -279,7 +355,7 @@ test("broken browser storage cannot inject excerpts or disable the current chat"
   expect(readHighlights(key)).toEqual([]);
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("No storage"); });
   const chat = render(<Chat />);
-  fireEvent.click(button("Save answer"));
+  await act(async () => { fireEvent.click(button("Save answer")); });
   chat.rerender(<Chat id="other" />);
   expect(button("Save answer")).toBeTruthy();
   chat.rerender(<Chat />);

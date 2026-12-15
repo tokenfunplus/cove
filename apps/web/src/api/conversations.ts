@@ -1,4 +1,4 @@
-import { request } from "@/api/client";
+import { fetchLocalService, request } from "@/api/client";
 import {
   type Conversation,
   type ConversationUpdateInput,
@@ -36,6 +36,21 @@ export function hydrateConversation(view: ConversationWireView): ConversationVie
 }
 export async function getConversation(id: string): Promise<ConversationView> {
   return hydrateConversation(await request<ConversationWireView>(`/api/conversations/${encodeURIComponent(id)}`));
+}
+
+// Ask the Local Service directly. A cached view can outlive a deletion in another tab.
+export async function conversationExists(id: string): Promise<boolean | undefined> {
+  try {
+    const response = await fetchLocalService(`/api/conversations/${encodeURIComponent(id)}`, {
+      method: "HEAD",
+      cache: "no-store",
+      signal: AbortSignal.timeout(3000),
+    });
+    if (response.status === 404) return false;
+    if (response.ok) return true;
+  } catch {
+    // A temporary failure cannot establish whether a conversation was deleted.
+  }
 }
 
 export function deleteConversation(id: string): Promise<void> {

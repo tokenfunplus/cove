@@ -3,6 +3,18 @@ import { withStorageLock } from "@/lib/storage-lock";
 export const highlightPrefix = "cove.chat.highlights.";
 const deletionListeners = new Set<(keys?: Set<string>) => void>();
 
+// A tab without Web Locks can finish an existence check started before
+// another tab cleaned up. Invalidate those checks without retaining chat IDs.
+const cleanupKey = "cove.chat.highlight-cleanup";
+
+export function highlightCleanupVersion() {
+  try {
+    return localStorage.getItem(cleanupKey);
+  } catch {
+    return undefined;
+  }
+}
+
 export function onHighlightsDeleted(listener: (keys?: Set<string>) => void) {
   deletionListeners.add(listener);
   return () => { deletionListeners.delete(listener); };
@@ -16,6 +28,7 @@ export function removeHighlights(conversationIds?: string[]) {
     try {
       const stored = keys ?? Object.keys(localStorage).filter(key => key.startsWith(highlightPrefix));
       for (const key of stored) localStorage.removeItem(key);
+      localStorage.setItem(cleanupKey, crypto.randomUUID());
     } catch {
       // Storage may be unavailable. Still forget window-only references.
     }

@@ -10,11 +10,15 @@ import {
   useState,
 } from "react";
 import type { ConversationView } from "@cove/api-contract";
+import { conversationExists } from "@/api";
 import { Bookmark, BookmarkCheck, ChevronRight, CornerDownLeft, Highlighter, Lightbulb, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
-import { highlightKey, highlightPrefix, type HighlightRef, onHighlightsDeleted, readHighlights, resolveQuote, writeHighlights } from "@/lib/chat/answer-highlights";
+import {
+  highlightCleanupVersion, highlightKey, highlightPrefix, type HighlightRef,
+  onHighlightsDeleted, readHighlights, resolveQuote, writeHighlights,
+} from "@/lib/chat/answer-highlights";
 import { withStorageLock } from "@/lib/storage-lock";
 import { highlightStyles as styles } from "@/styles/highlights";
 
@@ -48,18 +52,31 @@ function applyEdits(entries: HighlightRef[], edits: HighlightEdits) {
   return [...saved.reverse(), ...entries.filter(item => !edits.has(highlightKey(item)))];
 }
 
+// Without Web Locks a cleanup can overlap the check. Retry once because the
+// deletion may have been for a different chat. Never persist an uncertain save.
+async function checkFirstSave(conversationId: string) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const version = highlightCleanupVersion();
+    const exists = await conversationExists(conversationId);
+    if (exists !== true) return exists;
+    if (version === undefined) return;
+    if (version === highlightCleanupVersion()) return true;
+  }
+}
+
 export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
-  const key = view?.id && !view.debate_id ? highlightPrefix + view.id : "";
+  const conversationId = view?.debate_id ? undefined : view?.id;
+  const key = conversationId ? highlightPrefix + conversationId : "";
   const temporary = useRef(new Map<string, { entries: HighlightRef[]; edits: HighlightEdits }>());
   const [storage, setStorage] = useState(() => ({
-    key, entries: key ? readHighlights(key) ?? [] : [], sessionOnly: false,
+    key, entries: key ? readHighlights(key) ?? [] : [], sessionOnly: false, deleted: false,
   }));
   const roots = useMemo(() => new Map<string, RegisteredAnswer>(), [key]);
   useEffect(() => onHighlightsDeleted(keys => {
     if (keys) for (const removed of keys) temporary.current.delete(removed);
     else temporary.current.clear();
     setStorage(previous => !keys || keys.has(previous.key)
-      ? { key: previous.key, entries: [], sessionOnly: false }
+      ? { key: previous.key, entries: [], sessionOnly: false, deleted: true }
       : previous);
   }), []);
   useEffect(() => {
@@ -68,7 +85,8 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
       const fallback = temporary.current.get(key);
       const stored = readHighlights(key);
       if (fallback && stored) fallback.entries = applyEdits(stored, fallback.edits);
-      setStorage({ key, entries: fallback?.entries ?? stored ?? [], sessionOnly: !!fallback });
+      setStorage(previous => previous.key === key && previous.deleted ? previous :
+        { key, entries: fallback?.entries ?? stored ?? [], sessionOnly: !!fallback, deleted: false });
     }
     function sync(event: StorageEvent) {
       if (event.key === key || event.key === null) reload();
@@ -86,24 +104,39 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
     storage.entries.filter(ref => answers.has(ref.id)) : [], [key, storage, answers]);
 
   function toggleRef(ref: HighlightRef) {
-    if (!key || !answers.has(ref.id)) return;
+    if (!conversationId || !answers.has(ref.id)) return;
     const id = highlightKey(ref);
     // Take the intent from the visible button, but apply it to the latest list.
     // Another window may already have performed the same action.
     const save = !entries.some(item => highlightKey(item) === id);
-    function update() {
+    const update = async () => {
+      // An absent key can mean either a first save or a chat deleted elsewhere.
+      // Check inside the cleanup lock, including when retrying window-only edits.
+      let stored = readHighlights(key);
+      let verified = true;
+      if (stored?.length === 0 && (save || temporary.current.has(key))) {
+        const exists = await checkFirstSave(conversationId);
+        if (exists === false) {
+          temporary.current.delete(key);
+          setStorage(previous => previous.key === key
+            ? { key, entries: [], sessionOnly: false, deleted: true }
+            : previous);
+          return;
+        }
+        verified = exists === true;
+        stored = readHighlights(key);
+      }
       const fallback = temporary.current.get(key);
       const edits = fallback?.edits ?? new Map<string, HighlightRef | null>();
       edits.delete(id);
       edits.set(id, save ? ref : null);
-      const stored = readHighlights(key);
       const next = applyEdits(stored ?? fallback?.entries ?? entries, edits);
-      const sessionOnly = !stored || !writeHighlights(key, next);
+      const sessionOnly = !stored || !verified || !writeHighlights(key, next);
       if (sessionOnly) temporary.current.set(key, { entries: next, edits });
       else temporary.current.delete(key);
       // A pending lock can resolve after the user has switched conversations.
-      setStorage(previous => previous.key === key ? { key, entries: next, sessionOnly } : previous);
-    }
+      setStorage(previous => previous.key === key ? { key, entries: next, sessionOnly, deleted: false } : previous);
+    };
     void withStorageLock(highlightPrefix, update);
   }
 
@@ -116,7 +149,7 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
       return { id, kind: "idea", from, to: from + text.length, length: body.length };
   }
 
-  const value: Highlights | undefined = key && answers.size ? {
+  const value: Highlights | undefined = key && answers.size && !(storage.key === key && storage.deleted) ? {
     entries, roots, sessionOnly: storage.sessionOnly, onDraft, toggleRef,
     isSaved(id, text) {
       const ref = reference(id, text);

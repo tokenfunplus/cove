@@ -60,6 +60,7 @@ vi.mock("@/api", async (importOriginal) => {
     createConversation: vi.fn(),
     updateConversation: vi.fn(),
     getConversation: vi.fn(),
+    conversationExists: vi.fn(),
     getProviderProfiles: vi.fn(),
     getProviderCatalog: vi.fn(),
     testProviderConnection: vi.fn(),
@@ -3948,6 +3949,7 @@ test("shows mixed delivery before long model IDs in Focus", async () => {
 });
 
 test("blocks quotes and follow-ups while chat history is being cleared", async () => {
+  vi.mocked(transport.conversationExists).mockResolvedValue(true);
   fixture.completedBatch.selected_generation_id = fixture.completedBatch.targets[0].generation.id;
   fixture.completedView.messages[0].body = "Explain the lunar cycle";
   fixture.completedView.messages[1].body = "The moon takes about a month to go through its phases.";
