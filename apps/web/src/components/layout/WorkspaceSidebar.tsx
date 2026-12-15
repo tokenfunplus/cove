@@ -3,12 +3,11 @@ import { Button } from "@/components/ui/button";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { FolderClosed, LayoutGrid } from "lucide-react";
 import { workspaceStyles } from "@/styles/workspace";
-import { baseStyles } from "@/styles/base";
 import { cn } from "@/lib/utils";
 import { CoveMark } from "@/components/ui/CoveMark";
-import { historyStyles } from "@/styles/history";
 import { ConversationList } from "@/components/conversations/ConversationList";
 import { SidebarToggle } from "@/components/layout/SidebarToggle";
+import { WorkspaceThemeToggle } from "@/components/layout/WorkspaceThemeToggle";
 import { Dialog, DialogOverlay, DialogContent } from "@/components/ui/dialog";
 
 import { type ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
@@ -52,7 +51,7 @@ export function WorkspaceSidebar({ workspace }: Props) {
           </div>
           <div>
             <strong>Cove</strong>
-            <p className={baseStyles.eyebrow}>{copy.privateLocalFirst}</p>
+            <p className="sr-only">{copy.privateLocalFirst}</p>
           </div>
         </div>
         <SidebarToggle
@@ -66,8 +65,52 @@ export function WorkspaceSidebar({ workspace }: Props) {
         />
       </div>
       <ConversationList
-        navigation={<><Button variant="ghost" type="button" aria-label="Projects" aria-current={projectsActive ? "page" : undefined} className={workspaceStyles.projectNavigation} onClick={() => { exitFocusMode();workspace.handleOpenProject();setMobileSidebarOpen(false); }}><FolderClosed className={cn(historyStyles.rowIcon, projectsActive && "text-primary")} aria-hidden="true"/><span className="truncate text-[13px]">Projects</span></Button>
-          <Button asChild variant="ghost" className={workspaceStyles.projectNavigation}><TextLink href="/apps" aria-label="Mini Apps" onClick={(event) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); navigateWorkspace("/apps"); }}><LayoutGrid className={historyStyles.rowIcon} aria-hidden="true"/><span className="truncate text-[13px]">Mini Apps</span></TextLink></Button></>}
+        navigation={
+          <>
+            <Button
+              variant="ghost"
+              type="button"
+              aria-label="Projects"
+              title="Projects"
+              aria-current={projectsActive ? "page" : undefined}
+              className={workspaceStyles.projectNavigation}
+              onClick={() => {
+                exitFocusMode();
+                workspace.handleOpenProject();
+                setMobileSidebarOpen(false);
+              }}
+            >
+              <FolderClosed aria-hidden="true" />
+              <span>Projects</span>
+            </Button>
+            <Button asChild variant="ghost" className={workspaceStyles.projectNavigation}>
+              <TextLink
+                href="/apps"
+                aria-label="Mini Apps"
+                title="Mini Apps"
+                onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  navigateWorkspace("/apps");
+                }}
+              >
+                <LayoutGrid aria-hidden="true" />
+                <span>Mini Apps</span>
+              </TextLink>
+            </Button>
+          </>
+        }
+        themeToggle={
+          !narrowLayout && !sidebarCollapsed && !focusMode && (
+            <WorkspaceThemeToggle
+              className={workspaceStyles.conversationList_theme}
+              theme={workspace.settings.theme}
+              appearance={workspace.appearance}
+              onToggleTheme={() => void workspace.handleToggleTheme()}
+              copy={copy}
+            />
+          )
+        }
         onMoveToProject={conversation => {workspace.setProjectMoveTarget(conversation);setMobileSidebarOpen(false);}}
         revealSearch={
           focusMode
@@ -134,7 +177,6 @@ export function WorkspaceSidebar({ workspace }: Props) {
     >
       <DialogOverlay className={workspaceStyles.mobileSidebarDialog_backdrop} />
       <DialogContent
-        as="aside"
         className={cn(
           workspaceStyles.conversationSidebar,
           workspaceStyles.mobileSidebarDialog_panel,

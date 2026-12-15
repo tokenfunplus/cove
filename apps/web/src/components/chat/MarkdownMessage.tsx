@@ -5,7 +5,8 @@ import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
 import { memo, type ReactNode } from "react";
 import { MathFormula } from "@/components/chat/MathFormula";
-import { protectMarkdownMath } from "@/lib/chat/markdown-math";
+import { protectMarkdownMath, quoteMarker } from "@/lib/chat/markdown-math";
+import { tableHeader, tableRow } from "@/lib/chat/markdown-table";
 import {
   useSourceNavigation,
   type SourceNavigation,
@@ -29,11 +30,16 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   );
 });
 
+function startsBlock(line: string) {
+  return quoteMarker.test(line) || /^(?:#{1,3}\s+|\s*(?:[-*]\s+|\d+\.\s+)|[ \t]*(?:`{3,}|~{3,}))/.test(line);
+}
+
 function renderMarkdownBlocks(
   content: string,
   navigation: SourceNavigation,
+  inQuote = false,
 ): ReactNode[] {
-  const math = protectMarkdownMath(content);
+  const math = protectMarkdownMath(content, { skipQuotes: !inQuote });
   const lines = math.text.split("\n");
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -82,6 +88,56 @@ function renderMarkdownBlocks(
       index += 1;
       continue;
     }
+    if (!inQuote && quoteMarker.test(line)) {
+      const quote: string[] = [];
+      while (index < lines.length && quoteMarker.test(lines[index])) {
+        quote.push(lines[index++].replace(quoteMarker, ""));
+      }
+      // Display math can move a mid-line quote marker to the start of a line.
+      const source = math.restore(quote.join("\n"));
+      blocks.push(
+        <blockquote key={`quote-${blocks.length}`} className={messagesStyles.markdownQuote}>
+          {renderMarkdownBlocks(source, navigation, true)}
+        </blockquote>,
+      );
+      continue;
+    }
+    const table = tableHeader(lines[index], lines[index + 1]);
+    if (table) {
+      index += 2;
+      const rows: string[][] = [];
+      while (index < lines.length && !startsBlock(lines[index])) {
+        const row = tableRow(lines[index]);
+        // Leave partial streamed rows and mismatched input visible as text.
+        if (!row || row.length !== table.headers.length) break;
+        rows.push(row);
+        index += 1;
+      }
+      blocks.push(
+        <div key={`table-${blocks.length}`} className={messagesStyles.markdownTable}
+          role="region" aria-label="Table" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>{table.headers.map((text, column) => (
+                <th key={column} scope="col" className={table.align[column]}>
+                  {renderInline(text, navigation, math)}
+                </th>
+              ))}</tr>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => (
+                <tr key={i}>{row.map((text, column) => (
+                  <td key={column} className={table.align[column]}>
+                    {renderInline(text, navigation, math)}
+                  </td>
+                ))}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
     if (/^\s*[-*]\s+/.test(line)) {
       const items: ReactNode[] = [];
       while (index < lines.length && /^\s*[-*]\s+/.test(lines[index] ?? "")) {
@@ -121,10 +177,8 @@ function renderMarkdownBlocks(
     while (
       index < lines.length &&
       lines[index]?.trim() !== "" &&
-      !/^(#{1,3})\s+/.test(lines[index] ?? "") &&
-      !/^\s*[-*]\s+/.test(lines[index] ?? "") &&
-      !/^\s*\d+\.\s+/.test(lines[index] ?? "") &&
-      !/^[ \t]*(`{3,}|~{3,})/.test(lines[index] ?? "")
+      !startsBlock(lines[index]) &&
+      !tableHeader(lines[index], lines[index + 1])
     ) {
       paragraph.push(lines[index] ?? "");
       index += 1;
@@ -200,7 +254,7 @@ function renderInline(
         ),
       );
     } else if (match[5] !== undefined) {
-      nodes.push(<code key={key}>{match[6].replace(math.pattern, token => math.expressions.get(token)?.source ?? token)}</code>);
+      nodes.push(<code key={key}>{math.restore(match[6])}</code>);
     } else if (match[7] !== undefined || match[8] !== undefined) {
       nodes.push(<strong key={key}>{renderText(match[7] ?? match[8])}</strong>);
     } else {

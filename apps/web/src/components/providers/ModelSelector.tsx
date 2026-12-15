@@ -32,12 +32,16 @@ import {
   PopoverButton,
   PopoverPanel,
 } from "@headlessui/react";
-import { ChevronDown, GitCompareArrows, Plus, Search, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ChevronDown, Columns2, GitCompareArrows, HardDrive, Plus, Search, X } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { ModelBrandIcon } from "./ModelBrandIcon";
 
 const emptyCatalog: ModelCatalogState = { status: "idle", models: [] };
 
 export function ModelSelector({
+  workspace = false,
+  composerHost,
   onOpenLocalModels,
   profiles,
   activeProviderId,
@@ -55,7 +59,9 @@ export function ModelSelector({
   disabled = false,
   copy = englishConversationCopy,
 }: {
-  onOpenLocalModels?:()=>void;
+  workspace?: boolean;
+  composerHost?: HTMLDivElement | null;
+  onOpenLocalModels?: () => void;
   profiles: ProviderProfile[];
   activeProviderId: string;
   activeModelId: string;
@@ -72,6 +78,7 @@ export function ModelSelector({
   disabled?: boolean;
   copy?: ApplicationCopy;
 }) {
+  const comparisonButton = useRef<HTMLButtonElement>(null);
   const [editingTargetIndex, setEditingTargetIndex] = useState(0);
   const [addModelQuery, setAddModelQuery] = useState("");
   const configuredProfiles = profiles.filter((profile) => profile.configured);
@@ -87,7 +94,7 @@ export function ModelSelector({
   const targetCatalogs: ModelCatalogs =
     catalogs ?? (activeProviderId ? { [activeProviderId]: catalog } : {});
   const unified = onApplyModelSet && catalogs;
-  // The recovery action focuses the header picker. Offer the first unavailable
+  // The recovery action focuses the primary picker. Offer the first unavailable
   // target there, while each failed chip can be repaired in any order.
   const needsRepair = targets.map((target) => {
     const status = providerSelectionStatus(
@@ -175,74 +182,106 @@ export function ModelSelector({
   }
 
   const canChoose = configuredProfiles.some(profile => targetCatalogs[profile.id]?.models.length);
+  // Keep one picker and one selection state when moving between the main
+  // composer and a page without one (setup, archived history or loading).
+  const primary = composerHost && targets.length > 1 && repairIndex < 0 ? (
+    <Button type="button" size="sm" variant="ghost" className={modelsStyles.composerTargets}
+      disabled={disabled} onClick={() => comparisonButton.current?.click()}
+      title={targets.map(target => target.modelId).join(", ")}>
+      {targets.map(({ modelId, providerId }, index) => (
+        <ModelBrandIcon key={providerId + ":" + index} modelId={modelId}
+          owner={targetCatalogs[providerId]?.metadata?.[modelId]?.owner}
+          className="size-4 max-sm:[&:nth-child(n+3)]:hidden max-[360px]:[&:nth-child(2)]:hidden" />
+      ))}
+      {targets.length} models
+      <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
+    </Button>
+  ) : (
+    <div
+      onKeyDown={event => {
+        // Choosing a model with Enter must never send a pending draft.
+        if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+      }}
+      className={workspace && unified
+        ? modelsStyles.composerPicker
+        : cn(modelsStyles.modelSelector_fields, unified && "block w-[min(400px,42vw)] flex-1 min-w-0")}
+    >
+      {!unified && <FrontSelect
+        ariaLabel={copy.provider}
+        className={modelsStyles.modelSelector_providerSelect}
+        label={copy.provider}
+        options={configuredProfiles.map((profile) => ({
+          value: profile.id,
+          label: connectionNames.get(profile.id) ?? profile.name,
+          group: profile.kind === "local" ? "On this Mac" : "Connected Providers",
+        }))}
+        placeholder={copy.selectProvider}
+        value={selectedTarget?.providerId ?? ""}
+        onValueChange={onProviderChange}
+        disabled={
+          disabled || targets.length > 1 || configuredProfiles.length === 0
+        }
+      />}
+      <ModelPicker
+        key={selectedTargetIndex}
+        compact={workspace && Boolean(unified)}
+        ariaLabel={copy.model}
+        label={unified ? "Model & provider" : copy.model}
+        connections={connectionsFor(selectedTargetIndex)}
+        copy={copy}
+        providerId={selectedTarget?.providerId ?? ""}
+        models={selectedCatalog.models}
+        metadata={selectedCatalog.metadata}
+        showPrivacyMode={selectedProfile?.kind === "nearai"}
+        placeholder={modelPlaceholder}
+        value={selectedTarget?.modelId ?? ""}
+        unavailableModels={selectedCatalog.models.filter(
+          (model) =>
+            selectedTarget &&
+            isDuplicateModelTarget(
+              targets,
+              { providerId: selectedTarget.providerId, modelId: model },
+              selectedTargetIndex,
+            ),
+        )}
+        onValueChange={(modelId) =>
+          handleTargetChange(selectedTargetIndex, modelId)
+        }
+        disabled={
+          disabled ||
+          (unified ? !canChoose : !selectedTarget ||
+          selectedCatalog.status !== "ready" ||
+          !selectedCatalog.models.length)
+        }
+      />
+    </div>
+  );
   return (
     <div
       className={cn(modelsStyles.modelSelector, "model-selector--nearai")}
       data-catalog-status={selectedCatalog.status}
       data-selection-valid={activeModelInvalid ? "false" : "true"}
     >
-      <div className={modelsStyles.modelSelector_topline}>
-        <div className={cn(modelsStyles.modelSelector_fields, unified && "block w-[min(400px,42vw)] flex-1 min-w-0")}>
-          {!unified && <FrontSelect
-            ariaLabel={copy.provider}
-            className={modelsStyles.modelSelector_providerSelect}
-            label={copy.provider}
-            options={configuredProfiles.map((profile) => ({
-              value: profile.id,
-              label: connectionNames.get(profile.id) ?? profile.name,
-              group: profile.kind === "local" ? "On this Mac" : "Connected Providers",
-            }))}
-            placeholder={copy.selectProvider}
-            value={selectedTarget?.providerId ?? ""}
-            onValueChange={onProviderChange}
-            disabled={
-              disabled || targets.length > 1 || configuredProfiles.length === 0
-            }
-          />}
-          <ModelPicker
-            key={selectedTargetIndex}
-            ariaLabel={copy.model}
-            label={unified ? "Model & provider" : copy.model}
-            connections={connectionsFor(selectedTargetIndex)}
-            copy={copy}
-            providerId={selectedTarget?.providerId ?? ""}
-            models={selectedCatalog.models}
-            metadata={selectedCatalog.metadata}
-            showPrivacyMode={selectedProfile?.kind === "nearai"}
-            placeholder={modelPlaceholder}
-            value={selectedTarget?.modelId ?? ""}
-            unavailableModels={selectedCatalog.models.filter(
-              (model) =>
-                selectedTarget &&
-                isDuplicateModelTarget(
-                  targets,
-                  { providerId: selectedTarget.providerId, modelId: model },
-                  selectedTargetIndex,
-                ),
-            )}
-            onValueChange={(modelId) =>
-              handleTargetChange(selectedTargetIndex, modelId)
-            }
-            disabled={
-              disabled ||
-              (unified ? !canChoose : !selectedTarget ||
-              selectedCatalog.status !== "ready" ||
-              !selectedCatalog.models.length)
-            }
-          />
-        </div>
-        {onOpenLocalModels && <Button variant="ghost" size="sm" className="h-10 max-md:hidden" disabled={disabled} onClick={onOpenLocalModels}>On this Mac</Button>}
+      <div className={cn(modelsStyles.modelSelector_topline, workspace && "flex items-center")}>
+        {composerHost ? createPortal(primary, composerHost) : primary}
+        {!workspace && onOpenLocalModels && <Button variant="ghost" size="sm" className="h-10 max-md:hidden" disabled={disabled} onClick={onOpenLocalModels}>On this Mac</Button>}
         <Popover className="static shrink-0">
           <PopoverButton
+            ref={comparisonButton}
             as={Button}
-            variant="outline"
+            variant={workspace ? "ghost" : "outline"}
             aria-label={`${copy.modelComparison}, ${targets.length} / 4`}
-            className={modelsStyles.modelSelector_comparisonToggle}
+            className={cn(modelsStyles.modelSelector_comparisonToggle,
+              workspace && modelsStyles.workspaceCompare,
+              workspace && targets.length > 1 && "bg-accent text-primary",
+            )}
+            title={copy.modelComparison}
             disabled={disabled}
             type="button"
           >
-            <GitCompareArrows aria-hidden="true" size={17} strokeWidth={1.8} />
-            <span>{copy.modelComparison}</span>
+            {workspace ? <Columns2 aria-hidden="true" strokeWidth={1.8} /> :
+              <GitCompareArrows aria-hidden="true" size={17} strokeWidth={1.8} />}
+            <span>{workspace ? copy.compare : copy.modelComparison}</span>
             <strong aria-label={`${targets.length} / 4`}>
               {targets.length}/4
             </strong>
@@ -251,7 +290,9 @@ export function ModelSelector({
           <PopoverPanel
             as="section"
             aria-label={copy.activeModelSet}
-            className={modelsStyles.modelSelector_comparison}
+            className={cn(modelsStyles.modelSelector_comparison,
+              workspace && "static mt-0 [--anchor-gap:10px] [--anchor-padding:12px]")}
+            anchor={workspace ? "bottom end" : undefined}
             unmount={false}
           >
             <div className={modelsStyles.modelSelector_comparisonHeading}>
@@ -263,6 +304,11 @@ export function ModelSelector({
                 {targets.length}/4
               </span>
             </div>
+            {workspace && onOpenLocalModels && (
+              <Button variant="ghost" type="button" size="sm" className="mb-3" disabled={disabled} onClick={onOpenLocalModels}>
+                <HardDrive aria-hidden="true" />On this Mac
+              </Button>
+            )}
             {onApplyModelSet && (
               <ModelPresets
                 targets={targets}
@@ -276,9 +322,8 @@ export function ModelSelector({
               {targets.map((target, targetIndex) => {
                 const profileName = connectionNames.get(target.providerId) ?? target.providerId;
                 const chipCatalog = targetCatalogs[target.providerId] ?? emptyCatalog;
-                const recovery = needsRepair[targetIndex]
-                  ? connectionsFor(targetIndex)
-                  : undefined;
+                const unavailable = needsRepair[targetIndex];
+                const connections = workspace || unavailable ? connectionsFor(targetIndex) : undefined;
                 return (
                   <span
                     className={cn(
@@ -290,13 +335,13 @@ export function ModelSelector({
                   >
                     <span className={modelsStyles.modelSelector_chipProvider}>
                       {profileName}
-                      {recovery && " · Unavailable"}
+                      {unavailable && " · Unavailable"}
                     </span>
                     <ModelPicker
                       ariaLabel={`${copy.model}: ${profileName} ${target.modelId}`}
                       copy={copy}
                       providerId={target.providerId}
-                      connections={recovery}
+                      connections={connections}
                       models={chipCatalog.models}
                       metadata={chipCatalog.metadata}
                       showPrivacyMode={
@@ -320,7 +365,7 @@ export function ModelSelector({
                       )}
                       disabled={
                         disabled ||
-                        (recovery
+                        (connections
                           ? !canChoose
                           : chipCatalog.status !== "ready" || !chipCatalog.models.length)
                       }
@@ -474,7 +519,7 @@ export function ModelSelector({
         </Popover>
         {trailingAction}
       </div>
-      <div className={modelsStyles.modelSelector_status} aria-live="polite">
+      <div className={cn(modelsStyles.modelSelector_status, workspace && "sr-only")} aria-live="polite">
         {selectedCatalog.status === "error" ? copy.modelsUnavailable : null}
         {selectedCatalog.status === "ready" &&
         selectedCatalog.models.length === 0

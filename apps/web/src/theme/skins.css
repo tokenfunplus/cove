@@ -1,23 +1,25 @@
 /* Skin tokens also drive the live thumbnails in Settings. */
 
 [data-skin="continuum"] {
-  --background: #ecede9;
-  --card: #fafaf7;
+  --background: #f4f6f9;
+  --card: #ffffff;
   --popover: #ffffff;
-  --sidebar: #f2f2ee;
-  --muted: #ebede9;
-  --foreground: #222623;
-  --muted-foreground: #565f60;
-  --border: #d4d8d5;
-  --border-strong: #b5bebd;
-  --primary: #145fa8;
-  --primary-hover: #0f4f90;
+  --sidebar: #f5f7f9;
+  --muted: #f1f4f8;
+  --foreground: #192337;
+  --muted-foreground: #59687c;
+  --border: #e4e8ee;
+  --border-strong: #cbd4df;
+  --primary: #16699f;
+  --primary-hover: #125582;
   --primary-foreground: #ffffff;
-  --accent: #e3effa;
+  --accent: #e7f1f8;
   --ambient: #cfdfeb;
-  --radius: 0.55rem;
+  --radius: 0.65rem;
+  --welcome-font: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --welcome-weight: 400;
   --heading-font: "Geist Variable", sans-serif;
-  --panel-width: 248px;
+  --panel-width: 254px;
   --header-pad: 18px 26px 14px;
   --shell-pad: 0px;
   --shell-radius: 0px;
@@ -26,15 +28,15 @@
 [data-theme="dark"][data-skin="continuum"],
 [data-theme="dark"] [data-skin="continuum"] {
   --background: #0b0d11;
-  --card: #11151a;
-  --popover: #181d24;
-  --sidebar: #0d1014;
-  --muted: #202731;
-  --foreground: #e9eef4;
-  --muted-foreground: #a3aeba;
-  --border: #2d3642;
-  --border-strong: #465465;
-  --primary: #80c4ff;
+  --card: #171b21;
+  --popover: #20262d;
+  --sidebar: #12161b;
+  --muted: #242a33;
+  --foreground: #ecf1f6;
+  --muted-foreground: #abb6c5;
+  --border: #303944;
+  --border-strong: #44505c;
+  --primary: #81c9fb;
   --primary-hover: #a4d5ff;
   --primary-foreground: #071728;
   --accent: #193047;

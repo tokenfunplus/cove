@@ -14,6 +14,26 @@ export const modelsStyles = {
     "flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] leading-relaxed text-muted-foreground",
   modelCatalogCapabilities:
     "flex flex-wrap gap-1 pt-0.5 [&_span]:rounded [&_span]:bg-muted [&_span]:px-1.5 [&_span]:py-0.5 [&_span]:text-[10px] [&_span]:font-medium [&_span]:text-muted-foreground",
+  workspaceCompare: cn(String.raw`
+    h-8 gap-1.5 rounded-lg border-transparent bg-transparent px-2.5 text-[13px] font-medium
+    text-foreground/85 [&_strong]:hidden [&>svg:last-child]:hidden max-sm:w-8 max-sm:p-0
+    min-[640px]:[&>span]:inline
+  `),
+  composerTargets: "max-w-full shrink gap-1.5 rounded-lg px-1.5 text-[13px] font-medium text-foreground",
+  composerPicker: "model-selector__fields min-w-0 max-w-full",
+  inlinePicker: cn(String.raw`
+    flex min-w-0 flex-row-reverse items-center gap-1 text-foreground
+    [&_.front-select]:w-[clamp(132px,16vw,188px)] [&_.front-select]:min-w-0
+    [&_label]:sr-only [&_.front-select\_\_input]:h-8 [&_.front-select\_\_input]:border-transparent
+    [&_.front-select\_\_input]:bg-transparent [&_.front-select\_\_input]:pl-1.5
+    [&_.front-select\_\_input]:shadow-none [&_.front-select\_\_input]:focus:border-primary/40
+    [&_.front-select\_\_input-shell]:rounded-lg [&_.front-select\_\_input-shell]:hover:bg-muted
+    [&_.front-select\_\_search-icon]:hidden [&_.front-select\_\_selected-value]:left-1.5
+    [&_.front-select\_\_selected-value]:right-6 [&_.front-select\_\_selected-value]:text-[13px]
+    [&_.front-select\_\_selected-value]:font-medium [&_.front-select\_\_toggle]:right-0
+    [&_.model-option]:gap-1.5 [&_.model-option\_\_badge]:max-w-[45%] [&_.model-option\_\_badge]:truncate
+  `),
+  inlinePickerActions: "flex shrink-0 items-center gap-0.5 text-muted-foreground",
   modelSelector: cn(String.raw`
     model-selector relative min-w-0
   `),

@@ -10,6 +10,17 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
+test("the waiting wave leaves the status readable and stops for verification or text", () => {
+  const { container, rerender } = render(<GenerationActivity phase="pending" body="" />);
+  expect(screen.getByRole("status").textContent).toBe("Waiting for first text");
+  expect(container.querySelector("[data-waiting-wave]")?.getAttribute("aria-hidden")).toBe("true");
+  rerender(<GenerationActivity phase="verifying_response" body="" />);
+  expect(screen.getByRole("status").textContent).toBe("Verifying response");
+  expect(container.querySelector("[data-waiting-wave]")).toBeNull();
+  rerender(<GenerationActivity phase="streaming" body="Hello" />);
+  expect(container.querySelector("[data-waiting-wave]")).toBeNull();
+});
+
 test("a quiet stream shows elapsed time and a stop action, then resumes after new text", () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
   const stop = vi.fn();

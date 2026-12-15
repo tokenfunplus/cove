@@ -1,3 +1,4 @@
+import { runVisualReplies, visualReplyFixture } from "./visual-replies.mjs";
 import { runBrowserAppsAcceptance } from "./browser-apps.mjs";
 import { runLibrarySettings } from "./library-settings.mjs";
 import { miniAppFixtures, fixtureInstaller } from "./mini-app-fixtures.mjs";
@@ -75,6 +76,7 @@ const mathAnswer = [
   "$$" + Array.from({length: 16}, (_, i) => `\\frac{a_{${i}}+b_{${i}}}{1+c_{${i}}^2}`).join(" + ") + "$$",
   "Code `$x_i$`, escaped \\$5, ordinary $5 and $10.",
 ].join("\n\n");
+const visualReplies = process.env.COVE_BROWSER_SCENARIO === "visual-replies";
 const provider = http.createServer(async (request, response) => {
   if (request.headers["x-api-key"]) sawApiKeyHeader = true;
   if (
@@ -91,6 +93,7 @@ const provider = http.createServer(async (request, response) => {
     response.end(
       JSON.stringify({
         data: [
+          ...(visualReplies ? [{ id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" }] : []),
           { id: "model-one" },
           { id: "model-two" },
           { id: "model-three" },
@@ -284,7 +287,7 @@ const provider = http.createServer(async (request, response) => {
   response.write(
     "data: " +
       JSON.stringify({
-        choices: [{ delta: { content: "Browser answer from " + input.model } }],
+        choices: [{ delta: { content: visualReplies ? visualReplyFixture(prompt) : "Browser answer from " + input.model } }],
       }) +
       "\n\n",
   );
@@ -400,7 +403,7 @@ try {
   const installPackageFixture = fixtureInstaller(origin, headers);
   const profile = await api("/api/models", "POST", {
     kind: "openai_compatible",
-    name: "Browser fixture",
+    name: visualReplies ? "Harbor" : "Browser fixture",
     endpoint: "http://127.0.0.1:" + provider.address().port,
     auth_method: "bearer",
     secret: randomBytes(12).toString("hex"),
@@ -408,13 +411,17 @@ try {
   const settings = await api("/api/settings");
   await api("/api/settings", "PATCH", {
     ...settings,
-    active_model_set: ["model-one", "model-two"].map((model_id) => ({
+    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : ["model-one", "model-two"]).map((model_id) => ({
       provider_id: profile.id,
       model_id,
     })),
   });
+  if (visualReplies) {
+    for (const title of ["A field guide to wildflowers", "The art of close reading", "Ferry routes to the island"])
+      await api("/api/conversations", "POST", { title });
+  }
   const conversation = await api("/api/conversations", "POST", {
-    title: "A little room for bright ideas",
+    title: visualReplies ? "A seaside reading club" : "A little room for bright ideas",
   });
   catalogGate = Promise.withResolvers();
   chrome = spawn(
@@ -729,7 +736,13 @@ try {
     );
     await cdp("Input.insertText", { text: value });
   }
-  if (process.env.COVE_BROWSER_SCENARIO === "library-settings") {
+  if (visualReplies) {
+    const axeSource = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
+    await runVisualReplies({ api, cdp, evaluate, until, click, fill, snapshot, assertLayout, reloadPage, requests, pause, axeSource });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Visual replies, highlights and chat appearance acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "library-settings") {
     const axeSource = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
     await runLibrarySettings({api, cdp, evaluate, until, click, fill, snapshot, loadPage, origin, headers, axeSource});
     assert.equal(exceptions.length, 0);
@@ -831,17 +844,25 @@ try {
     });
     await pause(250);
     await assertLayout("Empty " + width);
-    const controlRects = await evaluate(
-      `['.model-selector__fields .front-select__input', '.model-selector__comparison-toggle'].map(s => document.querySelector(s).getBoundingClientRect().toJSON())`,
+    const [header, compare, model, send, welcome, composer, starters] = await evaluate(
+      `['.workspace__header', '.model-selector__comparison-toggle', '.generation-composer .model-selector',
+        '.generation-composer__send', '.conversation-welcome', '.generation-composer', '.conversation-suggestions']
+        .map(s => document.querySelector(s).getBoundingClientRect().toJSON())`,
     );
-    for (const rect of controlRects.slice(1)) {
-      assert(
-        Math.abs(rect.top - controlRects[0].top) <= 1 &&
-          Math.abs(rect.height - controlRects[0].height) <= 1,
-        "Model controls are misaligned at width " + width,
-      );
-    }
+    assert(header.height <= 62 && compare.top >= header.top && compare.bottom <= header.bottom,
+      "Comparison must remain in the single header row at width " + width);
+    assert(model.width > 0 && model.right <= send.left &&
+      Math.abs((model.top + model.bottom) - (send.top + send.bottom)) < 3,
+      "Recipients must sit beside Send at width " + width);
+    assert(welcome.bottom <= composer.top + 1 && composer.bottom <= starters.top + 1 && starters.bottom <= height,
+      "Welcome, composer and starters must remain in view at width " + width);
     await snapshot("empty-light-" + width);
+    if (width === 390) {
+      await click('button[aria-label="More chat actions"]');
+      await until(`document.querySelector('[role="menu"]')?.textContent.includes("New debate") && document.querySelector('[role="menu"]').textContent.includes("Answer tools")`);
+      await click('button[aria-label="More chat actions"]');
+      await until(`!document.querySelector('[role="menu"]')`);
+    }
   }
   await cdp("Emulation.setDeviceMetricsOverride", {
     width: 1440,
@@ -1177,7 +1198,14 @@ try {
     const composerHeight = await evaluate(`document.querySelector('.generation-composer').getBoundingClientRect().height`);
     if (composerHeight > 90) await snapshot("focus-composer-overflow-" + width);
     assert(composerHeight <= 90, `Focus input must stay compact at ${width}px (height: ${composerHeight}px)`);
-    if (width === 390) await snapshot("focus-comparison-light-390");
+    if (width === 390) {
+      await snapshot("focus-comparison-light-390");
+      await click('.model-comparison-grid__switcher [role="radio"]:last-child');
+      await until(`document.querySelectorAll('.model-comparison-grid__page')[1].dataset.viewed === 'true'`);
+      assert.equal(await evaluate(`document.querySelectorAll('.model-answer-card .pick[aria-pressed="true"]').length`), 0,
+        "Reading another response must not choose it for context");
+      await click('.model-comparison-grid__switcher [role="radio"]:first-child');
+    }
   }
   await click('.generation-composer button[aria-label="Tools"]');
   await until(`!!document.querySelector('[aria-label="Chat tools"]')`);
@@ -1187,10 +1215,7 @@ try {
   assert.equal(await evaluate(`document.querySelector('#generation-input').value`), "Keep this Focus draft", "Reviewing context from Tools must preserve the draft");
   await evaluate(`[...document.querySelectorAll('[data-slot="dialog-content"] button')].find(button=>button.textContent.trim()==='Close').click()`);
   await until(`!document.querySelector('[data-slot="dialog-content"]')`);
-  if (await evaluate(`!!document.querySelector('[aria-label="Chat tools"]')`)) {
-    await click('.generation-composer button[aria-label="Tools"]');
-    await until(`!document.querySelector('[aria-label="Chat tools"]')`);
-  }
+  await until(`!document.querySelector('[aria-label="Chat tools"]')`);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await fill("#generation-input", "Focus line one\nFocus line two\nFocus line three");
   await until(`document.querySelector('#generation-input').getBoundingClientRect().height>=72`);
@@ -2098,7 +2123,7 @@ try {
     `document.documentElement.style.setProperty('--primary','#315ec7');document.documentElement.style.setProperty('--radius','12px')`,
   );
   await until(
-    `getComputedStyle(document.querySelector('.conversation-list__new')).backgroundColor === 'rgb(49, 94, 199)'`,
+    `getComputedStyle(document.querySelector('.conversation-list__new svg')).color === 'rgb(49, 94, 199)'`,
   );
   await evaluate(
     `document.documentElement.style.removeProperty('--primary');document.documentElement.style.removeProperty('--radius')`,

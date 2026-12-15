@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { markVisibleAction } from "./visible-action.mjs";
+
+export function visualReplyFixture(prompt) {
+  if (/names/i.test(prompt)) return [
+    "Three names for a quiet Sunday by the sea.",
+    "",
+    "1. **Between Tides** — A quiet hour between weeks, with room for a new story.",
+    "2. **The Early Edition** — A nod to Sunday papers and the first pot of coffee.",
+    "3. **Still Water** — A calm place to return to, one page at a time.",
+  ].join("\n");
+  if (/meeting/i.test(prompt)) return [
+    "## Sunday at the boathouse",
+    "",
+    "- **9:00–9:10** Coffee and introductions",
+    "- **9:10–9:50** Read together in silence",
+    "- **9:50–10:00** Share a favorite line",
+  ].join("\n");
+  return [
+    "## A seat by the water",
+    "We meet at the boathouse on Sundays at nine. Whoever arrives first opens the windows and puts the kettle on.",
+    "For an hour, the only sounds are the turn of a page and the water under the floorboards.",
+    "Share a line if you like. Or just walk home with a better sentence in your head.",
+    "See you by the water,  \nThe Sunday Reading Club",
+  ].join("\n\n");
+}
+
+export async function runVisualReplies({
+  api, cdp, evaluate, until, click, fill, snapshot, assertLayout, reloadPage, requests, pause, axeSource,
+}) {
+  const input = "document.querySelector('#generation-input')";
+  async function size(width = 1440) {
+    await cdp("Emulation.setDeviceMetricsOverride", {
+      width, height: width < 768 ? 844 : 980, deviceScaleFactor: 1, mobile: width < 768,
+    });
+    await pause(350);
+    await assertLayout("Chat at " + width);
+  }
+  async function button(label, scope = "body") {
+    assert(await markVisibleAction(cdp, scope + " button", label, "data-test-click"), "Missing action: " + label);
+    await click("[data-test-click]");
+    await evaluate("document.querySelector('[data-test-click]')?.removeAttribute('data-test-click')");
+  }
+  async function audit(selector) {
+    if (!await evaluate("!!window.axe")) await evaluate(axeSource);
+    const issues = await evaluate(`axe.run(document.querySelector(${JSON.stringify(selector)}), {
+      runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa'] },
+    }).then(r => r.violations.filter(v => ['critical','serious'].includes(v.impact))
+      .map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })))`);
+    assert.deepEqual(issues, [], "Accessibility findings in " + selector);
+  }
+  async function send(prompt, expected) {
+    await fill("#generation-input", prompt);
+    await click('button[aria-label="Send message"]');
+    await until("!!document.querySelector(" + JSON.stringify(expected) +
+      ") && !document.querySelector('button[aria-label=\"Stop generation\"]')");
+    await pause(450);
+  }
+  async function newChat(title) {
+    const chat = await api("/api/conversations", "POST", { title });
+    await reloadPage();
+    await until("!!document.querySelector('.conversation-welcome')");
+    return chat.id;
+  }
+
+  await size(320);
+  await snapshot("small-welcome");
+  await size();
+  await button("Explore");
+  await snapshot("explore");
+  await audit('[aria-label="Explore visual replies"]');
+  await click('[aria-label="Explore visual replies"] button');
+  await until(input + ".value.slice(" + input + ".selectionStart," + input + ".selectionEnd) === 'our seaside reading club'");
+  assert.equal(requests.length, 0);
+  await send("Suggest three names for our seaside reading club.", "[data-rich-reply=ideas]");
+  await snapshot("ideas");
+  await audit("[data-rich-reply=ideas]");
+  await click('[role="radio"][aria-label="The Early Edition"]');
+  await button("Save idea");
+  await click('button[aria-label="Chat highlights"]');
+  await until("document.querySelector('[role=dialog]').textContent.includes('The Early Edition')");
+  await click('button[aria-label="Close highlights"]');
+  await button("More like this");
+  await until(input + ".value.includes('The Early Edition')");
+  assert.equal(requests.length, 1);
+  await fill("#generation-input", "");
+  await button("Original text");
+  await until("!!document.querySelector('[data-rich-reply=ideas] ol')");
+  await button("Show ideas");
+  await size(390);
+  await snapshot("mobile-ideas");
+  await size();
+  await newChat("Our first Sunday together");
+  await send("Plan our first meeting at the boathouse from 9 to 10.", "[data-rich-reply=agenda]");
+  await click('[aria-label="Live agenda"] [role="checkbox"]');
+  await button("1½ hrs");
+  await until("document.querySelector('[aria-label=\"Live agenda\"]').textContent.includes('10:30')");
+  await snapshot("agenda");
+  await audit("[data-rich-reply=agenda]");
+  await click('button[aria-label="Toggle day / night edition"]');
+  await snapshot("agenda-night");
+  await size(320);
+  await snapshot("small-agenda");
+  await size();
+  await click('button[aria-label="Toggle day / night edition"]');
+  await button("Make a checklist");
+  await until(input + ".value.includes('10:30')");
+  assert.equal(requests.length, 2);
+  await fill("#generation-input", "");
+
+  const letterId = await newChat("A note for new readers");
+  await send("Write a short welcome letter for the club. Make it feel like a note from a friend.",
+    '[aria-label="Suggested follow-ups"]');
+  await snapshot("letter");
+  await evaluate("(()=>{const p=document.querySelectorAll('[data-answer-source] p')[1]; const r=document.createRange(); r.selectNodeContents(p); const s=window.getSelection();s.removeAllRanges();s.addRange(r);p.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));})()");
+  await button("Keep quote");
+  await reloadPage();
+  await until("CSS.highlights.get('cove-chat-quote')?.size === 1");
+  await snapshot("quote");
+  await fill("#generation-input", "Existing draft");
+  await button("Make it shorter");
+  await until(input + ".value.startsWith('Existing draft\\n\\nMake this shorter')");
+  await click('button[aria-label="Chat highlights"]');
+  await button("Quote in reply", "[role=dialog]");
+  await until(input + ".value.includes('> For an hour')");
+  assert.equal(requests.length, 3);
+  await fill("#generation-input", "");
+  await size(390);
+  await click('button[aria-label="Chat highlights"]');
+  await snapshot("mobile-highlights");
+  await audit('[role=dialog][aria-label="Chat highlights"]');
+  await click('button[aria-label="Close highlights"]');
+  await size();
+  await click('button[aria-label="Settings"]');
+  await click('button[aria-label="Chat appearance"]');
+  await click('[aria-label="Answer font"] [value="serif"]');
+  await click('[aria-label="My messages"] [value="mint"]');
+  await click('[aria-label="Background"] [value="dots"]');
+  await evaluate("document.querySelector('#followUpSuggestions').scrollIntoView({block:'center'})");
+  await snapshot("appearance");
+  await click("#followUpSuggestions");
+  await click("#visualReplies");
+  await reloadPage();
+  await until("!!document.querySelector('[data-answer-source]')");
+  assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Suggested follow-ups\"]')"), false);
+  assert(await evaluate("document.documentElement.dataset.chatFont === 'serif' && document.documentElement.dataset.chatBackground === 'dots' && document.documentElement.dataset.chatBubble === 'mint'"));
+  await snapshot("custom");
+  // Reproduce a deletion in another tab before this page receives a storage event.
+  const key = "cove.chat.highlights." + letterId;
+  assert(await evaluate(`!!localStorage.getItem(${JSON.stringify(key)})`));
+  await api("/api/conversations/" + encodeURIComponent(letterId), "DELETE");
+  await evaluate(`localStorage.removeItem(${JSON.stringify(key)})`);
+  await click('button[aria-label="Save answer"]');
+  await until("!document.querySelector('button[aria-label=\"Chat highlights\"]')");
+  assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(key)})`), null);
+  assert.equal(requests.length, 3);
+}

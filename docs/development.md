@@ -138,9 +138,17 @@ Unit and component tests live beside the module they exercise as `*.test.ts` or 
 
 Tests are development checks and are excluded from the application import graph. Preserve behavioral, accessibility, protocol, and failure-recovery coverage when reorganizing them. Remove tests that exercise retired code rather than retaining obsolete production helpers solely for those tests. TypeScript checks unused locals and parameters as part of every normal check/build.
 
+### Chat workspace
+
+The main composer hosts the searchable model control from the workspace selector. The same selector handles model recovery, saved combinations and comparison setup. The destination line below the input reflects the current recipients. The answer header opens the saved response details. The day and night Continuum illustrations are bundled with the web assets.
+
+Below 620 CSS pixels of available comparison space, a model switcher shows one reply at a time. Switching replies preserves the mounted content and leaves the next-turn context unchanged. The main browser scenario checks these layouts, and the history scenario covers the sidebar on desktop and mobile.
+
+Run `COVE_BROWSER_SCENARIO=visual-replies make test-web-browser` to check Explore, illustrated choices, agenda adjustments, draft preservation, quote restoration, and reading preferences with a synthetic Provider. The scenario checks the number of submitted requests. The three original illustrated cover backgrounds in `src/assets/idea-*.webp` are bundled with the two lighthouse scenes. Chat also renders Markdown block quotes and simple tables locally. See [ADR-0094](adr/0094-keep-visual-replies-and-highlights-local.md) for ownership and storage boundaries.
+
 ### Focus mode
 
-Focus is available beside Model comparison. It hides the sidebar, compacts the header and composer, and widens comparison responses. Exit Focus or Escape restores the normal layout and prior sidebar state. Escape dismisses an open dialog first and does not exit while the user is composing with an input method.
+Focus is available beside Compare. It hides the sidebar, compacts the header and composer, and widens comparison responses. Exit Focus or Escape restores the normal layout and prior sidebar state. Escape dismisses an open dialog first and does not exit while the user is composing with an input method.
 
 Focus is in-memory presentation state. It preserves drafts, attachments, model selection, active streams, and answer-selection requirements, without writing settings or changing Generation commands. The composer grows for multiline drafts and attachments. Model headers stay visible while reading long comparisons. Provider identity and verification remain available in the responses and the header's privacy action. The desktop conversation-search shortcut leaves Focus and reveals the sidebar search.
 

@@ -22,6 +22,7 @@ type Props = Omit<
   ComponentProps<typeof FrontSelect>,
   "options" | "searchable" | "notice"
 > & {
+  compact?: boolean;
   providerId: string;
   models: string[];
   metadata?: Record<string, ProviderModelMetadata>;
@@ -37,6 +38,7 @@ type Props = Omit<
   };
 };
 export function ModelPicker({
+  compact = false,
   providerId,
   models,
   metadata,
@@ -86,7 +88,7 @@ export function ModelPicker({
     options.push({id: props.value, favorite, group: "Current selection", hidden: true, source: currentSource});
   }
   return (
-    <Container className="relative min-w-0" data-model-picker>
+    <Container className={compact ? modelsStyles.inlinePicker : "relative min-w-0"} data-model-picker>
       {connections && props.value && (
         <Description hidden>Selected connection is {currentSource.name}.</Description>
       )}
@@ -117,7 +119,7 @@ export function ModelPicker({
             keywords: source.name + " " + modelSearchText(id,details),
             displayLabel: details?.name ?? id,
             selectedLabel: <span className="flex w-full min-w-0 flex-1 items-center gap-2">
-              {connections && props.label && <span className="max-w-[42%] shrink-0 truncate text-xs text-muted-foreground">{source.name}</span>}
+              {connections && props.label && !compact && <span className="max-w-[42%] shrink-0 truncate text-xs text-muted-foreground">{source.name}</span>}
               <ModelOptionLabel compact {...label} />
             </span>,
             label: <span className="flex items-start gap-2">
@@ -132,7 +134,7 @@ export function ModelPicker({
         })}
       />
       {props.label && (
-        <div className="absolute right-0 -top-1 flex items-center gap-1">
+        <div className={compact ? modelsStyles.inlinePickerActions : "absolute right-0 -top-1 flex items-center gap-1"}>
           <Button
             variant="ghost"
             type="button"
@@ -162,6 +164,7 @@ export function ModelPicker({
                 variant="ghost"
                 type="button"
                 className={`size-6 p-0 ${modified ? "text-primary" : ""}`}
+                title="Filter models"
                 aria-label="Filter models"
                 disabled={props.disabled}
               >

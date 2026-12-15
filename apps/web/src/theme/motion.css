@@ -27,6 +27,17 @@
     opacity: 0.45;
   }
 }
+@keyframes cove-wave {
+  0%, 60%, 100% {
+    opacity: 0.52;
+    transform: scaleY(0.5);
+  }
+  28% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
 @keyframes cove-drawer {
   from {
     opacity: 0;

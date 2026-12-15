@@ -1,6 +1,7 @@
 import { setAppSuggestionsPreference, useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SkinPicker } from "@/components/settings/SkinPicker";
+import { ChatAppearanceSettings } from "./ChatAppearanceSettings";
 import { type ChromePairing } from "@/api/chrome-extension";
 import { useChromeExtension } from "@/api/hooks/useChromeExtension";
 import { settingsStyles } from "@/styles/settings";
@@ -151,6 +152,7 @@ export function WorkspaceSettingsPanel({
           <div className="pt-4" data-setting="skin" tabIndex={-1} role="group" aria-label="Workspace skin">
             <SkinPicker />
           </div>
+          <ChatAppearanceSettings />
           <div className="flex items-center justify-between gap-3 py-3.5" data-setting="language" tabIndex={-1} role="group" aria-label="Interface language">
             <span className="text-[13px] font-semibold">{copy.language}</span>
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-label={copy.language} title={copy.settingsLanguageDetail}>

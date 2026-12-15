@@ -17,6 +17,34 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+test("a saved answer opens details from its original model and provider byline", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const { completedView, completedBatch, profile } = createWorkspaceFixture();
+  const snapshot = completedBatch.targets[0]!.generation.snapshot;
+  snapshot.model_id = "anthropic/claude-sonnet-4";
+  render(
+    <ConversationPanel
+      view={completedView}
+      generationBatches={[completedBatch]}
+      profiles={[{ ...profile, name: "Renamed provider" }]}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: "Response details" });
+  expect(trigger.closest('[data-message-meta="assistant"]')).toBeTruthy();
+  expect(trigger.textContent).toContain(snapshot.model_id);
+  expect(trigger.textContent).toContain(snapshot.provider_name);
+  expect(trigger.querySelector("img")?.getAttribute("src")).toBe("/assets/model-icons/claude-color.svg");
+  await userEvent.click(trigger);
+  expect(screen.getByText(snapshot.privacy_notice)).toBeTruthy();
+  expect(screen.getByText(snapshot.destination)).toBeTruthy();
+});
+
 test("one details entry opens performance, Provider metadata, and verification together", async () => {
   const fixture = createWorkspaceFixture();
   const snapshot = fixture.completedBatch.targets[0]!.generation.snapshot;
