@@ -361,6 +361,8 @@ func TestPresetMatchingNormalizesOriginsAndPreservesAPIPaths(t *testing.T) {
 		{"https://API.TRUSTEDROUTER.COM/v1/", "trustedrouter"},
 		{"https://api.trustedrouter.com/", "trustedrouter"},
 		{"https://api.trustedrouter.com/proxy/v1", ""},
+		{"https://api.atlara.ai:443/v1", "atlara"},
+		{"https://API.ATLARA.AI/v1/", "atlara"},
 		{"http://127.0.0.1:11434/v1/", "ollama"},
 		{"http://127.0.0.1:1234", "lmstudio"},
 		{"https://api.openai.com:8443/v1", ""},

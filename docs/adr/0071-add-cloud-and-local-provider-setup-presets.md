@@ -12,6 +12,7 @@ Provider setup adds OpenRouter, OpenAI, MiniMax, Ollama, and LM Studio alongside
 | OpenAI | `https://api.openai.com/v1` | Bearer |
 | MiniMax | `https://api.minimax.cn/v1` | Bearer |
 | TrustedRouter | `https://api.trustedrouter.com/v1` | Bearer |
+| Atlara | `https://api.atlara.ai/v1` | Bearer |
 | Ollama | `http://127.0.0.1:11434/v1` | None |
 | LM Studio | `http://127.0.0.1:1234/v1` | None, or Bearer for a protected server |
 
@@ -29,4 +30,6 @@ TrustedRouter extension: Added as an ordinary `openai_compatible` cloud preset (
 
 Cove interprets the `trustedrouter` catalog extension only for endpoints matching the TrustedRouter preset. For routing pools with variable prices, the model picker and suggested Debate rates use the published upper price per million tokens for each direction. A missing upper price leaves that rate unknown. For fixed models, a missing or null input or output ceiling preserves the advertised price for that direction. This extends [ADR 0034](0034-show-provider-model-catalog-details-and-local-brand-icons.md). [TrustedRouter catalog implementation](https://github.com/Lore-Hex/quill-router/blob/47d37abf8a05957f5019b66caa81f4a03c278fb8/src/trusted_router/catalog.py#L902-L909)
 
-Sources: [OpenRouter authentication](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key), [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create), [MiniMax OpenAI compatibility](https://platform.minimax.cn/docs/api-reference/text-openai-api), [TrustedRouter](https://trustedrouter.com), [Ollama compatibility](https://docs.ollama.com/api/openai-compatibility), [LM Studio authentication](https://lmstudio.ai/docs/developer/core/authentication).
+Atlara extension: Added as an ordinary `openai_compatible` cloud preset (`https://api.atlara.ai/v1`, Bearer authentication) with live `/v1/models` discovery. Its `/v1/models` requires the key, so a rejected key fails catalog discovery without a separate key check. Setup tests prefer `DeepSeek-V4.1-Flash` (falling back to `GLM-5.3`) when no model is chosen, instead of the first catalog entry.
+
+Sources: [OpenRouter authentication](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key), [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create), [MiniMax OpenAI compatibility](https://platform.minimax.cn/docs/api-reference/text-openai-api), [TrustedRouter](https://trustedrouter.com), [Atlara API](https://cloud.atlara.ai/docs), [Ollama compatibility](https://docs.ollama.com/api/openai-compatibility), [LM Studio authentication](https://lmstudio.ai/docs/developer/core/authentication).

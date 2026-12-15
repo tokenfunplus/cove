@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Add the Atlara Provider preset (`https://api.atlara.ai/v1`), an OpenAI-compatible API serving open models plus Claude, GPT and Gemini.
+
 ## 0.1.0-beta.24 - 2026-12-13
 
 ### Added
