@@ -13,6 +13,7 @@ import {
   addProjectSource,
   removeProjectSource,
   deleteProject,
+  getConfirmedProjectMembers,
   moveProjectConversation,
   projectKeys,
   getProject,
@@ -24,6 +25,7 @@ import {
   releaseWebSource,
   LocalServiceError,
 } from "@/api";
+import { removeHighlights } from "@/lib/chat/answer-highlights";
 import { conversationKeys, generationKeys, debateKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -686,6 +688,13 @@ export function ProjectRemovalDialog({
             disabled={busy || changed}
             onClick={() =>
               void run(async () => {
+                // A queued highlight save may not have a storage key yet.
+                const members = deleteConversations ? await getConfirmedProjectMembers(value) : [];
+                if (!members) {
+                  setChanged(true);
+                  setError("The project membership changed or the conversation list is incomplete. Refresh the details and confirm again.");
+                  return;
+                }
                 await beforeRemove(deleteConversations);
                 await deleteProject(
                   value.id,
@@ -693,6 +702,7 @@ export function ProjectRemovalDialog({
                   deleteConversations,
                   value.membership_token,
                 );
+                if (members.length) await removeHighlights(members);
                 await removed(deleteConversations);
               })
             }

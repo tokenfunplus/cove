@@ -1,4 +1,6 @@
 import { TextLink } from "@/components/ui/text-link";
+import { FileText, Globe, Image, Layers, LayoutGrid } from "lucide-react";
+import { messagesStyles } from "@/styles/messages";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
 import { ProjectContextUsage } from "@/components/chat/ProjectContextUsage";
 import { projectSystemPrompt, projectUserInput } from "@/lib/chat/project-context";
@@ -239,31 +241,43 @@ function ImagePreview({ name, data, path }: { name: string; data?: string; path?
   return <img src={src} alt={name} className="mx-auto min-h-0 max-w-full rounded border border-border object-contain" />;
 }
 
-export function BatchSources({
-  batch,
-  userBody,
-}: {
-  batch: GenerationBatch;
-  userBody: string;
-}) {
+function attachmentLabel(document: AttachmentSnapshot) {
+  if (document.image) return `PNG · ${document.image.width} × ${document.image.height} px`;
+  if (document.app_context) return document.app_context.name;
+  const type = document.web ? "Webpage" : document.media_type === "application/pdf" ? "PDF" : "Text";
+  return `${type} · ${document.characters.toLocaleString()} ${copy.characters}`;
+}
+
+export function BatchSources({ batch }: { batch: GenerationBatch }) {
   const [selected, setSelected] = useState<AttachmentSnapshot>();
+  if (!batch.attachments?.length) return null;
   return (
     <div
-      className="my-2 flex flex-wrap items-center gap-2"
+      className={messagesStyles.message_files}
       aria-label={copy.sources}
     >
-      {(batch.attachments ?? []).map((document) => (
-        <Button
-          key={document.id}
-          type="button"
-          variant="outline"
-          className="h-auto max-w-full whitespace-normal break-words py-1 text-xs"
-          onClick={() => setSelected(document)}
-        >
-          {document.name}
-        </Button>
-      ))}
-      <ContextSnapshotButton batch={batch} userBody={userBody} />
+      {batch.attachments.map((document) => {
+        const Icon = document.image ? Image : document.app_context ? LayoutGrid : document.web ? Globe : FileText;
+        return (
+          <Button
+            key={document.id}
+            type="button"
+            variant="outline"
+            className={messagesStyles.message_file}
+            onClick={() => setSelected(document)}
+            aria-label={document.name}
+            title={document.name}
+          >
+            <span className={messagesStyles.message_fileIcon}>
+              <Icon aria-hidden="true" className="size-5" />
+            </span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <span className="line-clamp-2">{document.name}</span>
+              <small className="mt-0.5 block font-normal">{attachmentLabel(document)}</small>
+            </span>
+          </Button>
+        );
+      })}
       {selected && (
         <DocumentPreview
           document={selected}
@@ -275,7 +289,7 @@ export function BatchSources({
   );
 }
 
-function ContextSnapshotButton({
+export function ContextSnapshotButton({
   batch,
   userBody,
 }: {
@@ -288,10 +302,13 @@ function ContextSnapshotButton({
       <Button
         type="button"
         variant="ghost"
-        className="h-auto py-1 text-xs"
+        size="icon-sm"
+        className={messagesStyles.message_promptAction}
+        title={copy.viewContext}
         onClick={() => setOpen(true)}
       >
-        {copy.viewContext}
+        <Layers aria-hidden="true" className="size-3.5" />
+        <span className="sr-only">{copy.viewContext}</span>
       </Button>
       {open && (
         <ContextSnapshotDialog

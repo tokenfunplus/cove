@@ -1,16 +1,23 @@
 import type { Skin } from "@/theme/skin";
-import { ContinuumRibbon } from "./ContinuumRibbon";
+import day from "@/assets/lighthouse-day.webp";
+import night from "@/assets/lighthouse-night.webp";
 
-/** Small vector studies of a wave, a layered circuit, and a folded ribbon. */
 export function SkinIllustration({ skin }: { skin: Exclude<Skin, "grove"> }) {
+  if (skin === "continuum") {
+    return (
+      <div className="mx-auto w-full max-w-[584px]" aria-hidden="true">
+        <img className="w-full dark:hidden" src={day} width={1460} height={400} alt="" />
+        <img className="hidden w-full dark:block" src={night} width={1460} height={400} alt="" />
+      </div>
+    );
+  }
   return (
     <svg
       viewBox="0 0 220 190"
       fill="none"
       aria-hidden="true"
-      className="pointer-events-none w-full text-primary"
+      className="pointer-events-none mx-auto h-28 w-auto text-primary"
     >
-      {skin === "continuum" && <ContinuumRibbon />}
       {skin === "blueprint" && (
         <g stroke="currentColor" strokeLinejoin="round">
           <path

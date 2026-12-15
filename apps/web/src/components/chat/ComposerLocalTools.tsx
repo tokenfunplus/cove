@@ -1,12 +1,15 @@
 import { writingActions } from "./DraftActions";
-import { useId, useState, type ReactNode } from "react";
-import { AudioLines, Languages, PenLine, MessageSquareText, Volume2, ImagePlus, FileSearch, FolderSearch, HardDrive, LayoutGrid, ScanText, Scissors, Wrench, type LucideIcon } from "lucide-react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { englishConversationCopy as copy } from "@/messages";
+import { Link, ListFilter, Paperclip, AudioLines, Languages, PenLine, MessageSquareText, Volume2, ImagePlus, FileSearch, FolderSearch, HardDrive, LayoutGrid, ScanText, Scissors, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { LocalDocumentsDialog } from "@/components/settings/LocalDocumentsDialog";
 import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
 import { localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
 import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
+
+type ToolAction = { open: () => void; disabled: boolean };
 
 type Props = {
   attachments: AttachmentDraft;
@@ -18,7 +21,9 @@ type Props = {
   onDiscover?: (purpose:"image_generation"|"speak") => void;
   onUseText?: (text: string) => boolean;
   compact?: boolean;
-  actions?: ReactNode;
+  context?: ToolAction;
+  attach?: ToolAction;
+  webpage?: ToolAction;
 };
 
 const fileToolIcons = {
@@ -29,13 +34,14 @@ const fileToolIcons = {
 
 const groupLabel = "px-2.5 pb-1 pt-1.5 text-xs font-medium text-muted-foreground";
 
-function ToolRow({ icon: Icon, children, onClick }: { icon: LucideIcon; children: ReactNode; onClick: () => void }) {
+function ToolRow({ icon: Icon, children, onClick, disabled }: { icon: LucideIcon; children: ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
     <Button
       type="button"
       variant="ghost"
       size="none"
       className="min-h-8 w-full justify-start gap-2.5 whitespace-normal rounded-md px-2.5 py-1.5 text-left text-[0.8125rem] font-medium leading-4 focus-visible:border-transparent focus-visible:bg-muted focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+      disabled={disabled}
       onClick={onClick}
     >
       <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
@@ -45,12 +51,17 @@ function ToolRow({ icon: Icon, children, onClick }: { icon: LucideIcon; children
 }
 
 export function ComposerLocalTools({
-  attachments, projectId, disabled, onManage, onApps, onUseText, onWrite, onDiscover, compact = false, actions,
+  attachments, projectId, disabled, onManage, onApps, onUseText, onWrite, onDiscover, compact = false, context, attach, webpage,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState<{ project?: string }>();
   const [fileTool, setFileTool] = useState<LocalFileTool>();
   const localToolsLabel = useId();
+  const afterClose = useRef<(() => void) | undefined>(undefined);
+  function showDialog(action: ToolAction) {
+    afterClose.current = action.open;
+    setOpen(false);
+  }
 
   function launch(action: () => void) {
     setOpen(false);
@@ -61,22 +72,30 @@ export function ComposerLocalTools({
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"} disabled={disabled} aria-label="Tools">
-            <Wrench className="size-4" aria-hidden="true" />
-            {!compact && "Tools"}
+          <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"} disabled={disabled} aria-label="Tools"
+            title="Tools" className={compact ? undefined : "gap-1.5 rounded-lg px-2 font-medium text-foreground/80 @max-[510px]:size-8 @max-[510px]:p-0"}>
+            <SlidersHorizontal className="size-4" aria-hidden="true" />
+            {!compact && <span className="@max-[510px]:sr-only">Tools</span>}
           </Button>
         </PopoverTrigger>
         <PopoverContent
+          onCloseAutoFocus={() => {
+            const next = afterClose.current;
+            afterClose.current = undefined;
+            if (next) queueMicrotask(next);
+          }}
           side="top"
           align="start"
           sideOffset={6}
           className="w-64 max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain p-1.5"
           aria-label="Chat tools"
         >
-          {actions && (
+          {context && (
             <div className="mb-1 border-b border-border pb-1">
               <p className={groupLabel}>Attachments and context</p>
-              <div className="flex flex-wrap items-center gap-0.5 px-1">{actions}</div>
+              {attach && <ToolRow icon={Paperclip} disabled={attach.disabled} onClick={() => launch(attach.open)}>{copy.attachFiles}</ToolRow>}
+              {webpage && <ToolRow icon={Link} disabled={webpage.disabled} onClick={() => showDialog(webpage)}>{copy.readWebpage}</ToolRow>}
+              <ToolRow icon={ListFilter} disabled={context.disabled} onClick={() => showDialog(context)}>{copy.reviewContext}</ToolRow>
             </div>
           )}
           {onWrite && <div role="group" aria-label="Write and edit" className="mb-1 border-b border-border pb-1">

@@ -17,6 +17,7 @@ const destinations: SettingDestination[] = [
   { section: "general", label: "Workspace skin", terms: "appearance colors continuum blueprint studio grove", anchor: "skin" },
   { section: "general", label: "Language", terms: "english interface", anchor: "language" },
   { section: "general", label: "App suggestions", terms: "mini apps chat", anchor: "suggestions" },
+  { section: "general", label: "Chat appearance", terms: "reading width narrow standard wide answer font sans serif mono my messages bubbles tinted mint neutral visual replies follow up follow-up suggestions background plain mist dots", anchor: "chat-appearance" },
   { section: "general", label: "System Prompt", terms: "instructions chat defaults", anchor: "prompt" },
   { section: "general", label: "Model parameters", terms: "temperature top p tokens max defaults", anchor: "parameters" },
   { section: "general", label: "Chrome extension", terms: "browser pair pairing code revoke access", anchor: "chrome" },

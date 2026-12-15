@@ -461,7 +461,8 @@ export async function runInteractiveAcceptance({
   await until(
     "document.querySelector('[role=checkbox][aria-label=\"Include current card\"]')?.getAttribute('aria-checked')==='true'",
   );
-  await button("Review context");
+  await click('.generation-composer button[aria-label="Tools"]');
+  await button("Review context", '[aria-label="Chat tools"] button');
   await until(
     "document.querySelector('[role=dialog]')?.textContent.includes('\"remaining\":45') && document.querySelector('[role=dialog]').textContent.includes('A freshly edited invitation.')",
   );

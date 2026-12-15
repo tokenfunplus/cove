@@ -8,8 +8,7 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
-  --font-sans:
-    "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: var(--workspace-font);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -32,6 +31,8 @@
   --color-sidebar: var(--sidebar);
   --color-peach: var(--peach);
   --color-peach-foreground: var(--peach-foreground);
+  --color-highlight-quote: var(--highlight-quote);
+  --color-highlight-quote-foreground: var(--highlight-quote-foreground);
   --color-rose: var(--rose);
   --color-rose-foreground: var(--rose-foreground);
   --color-success: var(--success);
@@ -102,5 +103,9 @@
   }
   ::selection {
     background: color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+  ::highlight(cove-chat-quote) {
+    background-color: var(--highlight-quote);
+    color: var(--foreground);
   }
 }

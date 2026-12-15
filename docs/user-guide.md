@@ -30,7 +30,7 @@ On a new workspace, choose how to run your model.
 
 If the connection is saved but the model selection fails, choose **Retry model selection**. Your saved connection and key remain in place.
 
-After setup, type in the empty chat or choose **Summarize a document**, **Polish my writing**, or **Compare answers**. The document shortcut opens the file picker even in Focus mode. Review the draft before you send it. Suggestions disappear when you start typing or add an attachment.
+After setup, type in the empty chat or choose **Summarize a document**, **Polish my writing**, or **Compare answers**. The document shortcut opens the file picker even in Focus mode. On narrow screens, open **Tools** for **Read webpage** and **Review context**. The three-dot menu in the header contains **New debate** and **Answer tools**. In Focus, **Tools** also contains **Attach files**. Review the draft before you send it. Suggestions disappear when you start typing or add an attachment.
 
 ## Use a Mini App
 
@@ -197,17 +197,41 @@ Changing use clears that material's vector index and pending retrieval selection
 
 Use **Model & provider** to search configured catalogs together. Check the connection name when the same model appears more than once. The destination below the input opens the picker. **Review context** lists the recipients, selected history and included material. With web search enabled, check the separate search disclosure. If another window changes the search provider or request limit, Cove stops the submission and refreshes the settings. Review the updated destination before sending again. Enabling **Only on this Mac** blocks incompatible targets until you select a managed model. When a single compatible local choice is available you can switch directly from the warning.
 
-Choose one model for an ordinary conversation, or up to four targets for a comparison. Each answer retains its Provider Snapshot and available verification evidence. Select the answer you want to include in the next turn's context, or continue without an answer from that turn.
+Choose a model beside Send, or open **Compare** in the header to select up to four models. When several models are active, the model count beside Send reopens the comparison controls. Each answer retains its Provider Snapshot and available verification evidence. Select the answer you want to include in the next turn's context, or continue without an answer from that turn.
+
+When answers are too narrow to fit side by side, use the model names above them to switch between replies. Reading a reply leaves the selection unchanged. Choose **Use for next turn** to include it.
 
 After a comparison, the note above the composer identifies the reply included in context. The line below the input shows who receives your next message. Selecting a reply leaves those recipients unchanged. While Cove saves the choice or a skip, you can keep editing your next message. **Skip this turn** omits the question and its replies from subsequent context while keeping them in history.
 
-If Cove cannot confirm the saved choice, choose **Refresh context**. Your draft stays editable and sending resumes once Cove can show the current selection. If a model becomes unavailable, **Choose model** targets the first unavailable model. To replace a different one, open **Model comparison** and select its replacement directly.
+If Cove cannot confirm the saved choice, choose **Refresh context**. Your draft stays editable and sending resumes once Cove can show the current selection. If a model becomes unavailable, **Choose model** targets the first unavailable model. To replace a different one, open **Compare** and select its replacement directly.
 
 A submitted turn captures its context. Retrying a target uses that same saved context and attached source input. Later changes to an earlier answer selection do not rewrite a turn already submitted.
 
 Provider-supplied reasoning appears in a **Reasoning** section above the answer. It starts expanded while text is streaming and automatically collapses when streaming ends, including while a private response is being verified. Saved answers start collapsed. Click **Reasoning** to expand or collapse it manually. Structured reasoning is saved locally and included in exports, separately from the answer; later turns send only the selected answer body. Responses beginning with explicit `<think>`, `<reasoning>`, or `<analysis>` blocks also support folding, while retaining their original body and context. Previously saved prose without reasoning boundaries cannot be separated automatically.
 
 Model selectors include locally bundled brand icons, model names and identifiers, and available Provider catalog details: input/output USD prices per million tokens, context/output limits, and capability labels. Search by model ID, name, publisher, or capability. Missing details remain unavailable. The Provider supplies these labels. Cove accepts text and supports PNG input on compatible connections. Catalog prices are indicative and do not change your manually configured Generation cost estimates.
+
+### Explore ideas and schedules
+
+With one model selected in a new browser chat, choose **Explore** below the composer. Choose an example to brainstorm names, plan an agenda or write a welcome letter. Replace the selected topic and review the prompt before sending.
+
+Cove can show a short list of names as illustrated covers. Select one to read its description, save the idea or draft a follow-up about that choice.
+
+![Three illustrated reading club names with Between Tides selected](images/chat-visual-ideas.png)
+
+On a timed agenda, check off activities as you go. If meeting lengths are available, choose one to recalculate the schedule locally. **Original text** shows what the model wrote. The selection, timing and checkboxes reset when you leave the view.
+
+![A meeting extended to 90 minutes with the first activity checked in dark mode](images/chat-agenda-dark.png)
+
+These views depend on the question and the format of the completed answer. Complex lists and ambiguous schedules stay in text. Available follow-ups appear under the latest eligible reply. Clicking one appends an editable suggestion to the current draft. Only sending the draft contacts the model.
+
+### Save answers and quotes
+
+Choose **Save answer** under a reply or select a passage in the answer text and choose **Keep quote**. Open **Chat highlights** in the header to review saved answers, quotes and ideas in this conversation. **Quote in reply** adds the passage after any existing draft. Use **Remove highlight** to forget it. To select text in a visual reply, open **Original text** first.
+
+![Chat highlights and the original passage on a narrow screen](images/chat-highlights-mobile.png)
+
+Highlights use message references and text positions in this browser at the current Local Service address. They rely on the original conversation. The references are separate from timeline bookmarks and are omitted from backups and exports. Clearing site data removes them.
 
 ### Try interactive replies
 
@@ -233,9 +257,11 @@ Prefer `\(...\)` when dollar signs are ambiguous with currency. Common notation 
 
 ### Faster model selection and reading
 
-Use the star beside **Model & provider** to favorite the current model. Favorites and recently selected models appear first. The filter button narrows the catalog by capability, minimum context, and maximum input/output USD price per million tokens. Missing Provider details do not pass the corresponding filter. The filter menus use the workspace theme. Escape closes an open option list before closing the filter panel. Clear filters to return to the full list. In Model comparison, name and save a combination to restore its entire model set with one click. Favorites, recent selections, and named combinations stay in this browser profile; storage restrictions can limit them to the current session.
+Use the star beside the single-model picker to favorite the current model. Favorites and recently selected models appear first. The filter button narrows the catalog by capability, minimum context, and maximum input/output USD price per million tokens. Missing Provider details do not pass the corresponding filter. The filter menus use the workspace theme. Escape closes an open option list before closing the filter panel. Clear filters to return to the full list. In Model comparison, name and save a combination to restore its entire model set with one click. Favorites, recent selections, and named combinations stay in this browser profile; storage restrictions can limit them to the current session.
 
-Assistant headers show model identity and a short verification status. Open **Response details** for performance, Provider/Privacy information, and full verification reports. Verification problems remain visible before opening it.
+Assistant headers show model identity and a short verification status. Click the model and Provider name to open **Response details** for performance, Provider/Privacy information, and full verification reports. Narrow screens also show the timestamp there. Verification problems remain visible before opening it.
+
+Use **Copy answer** below a reply to copy its Markdown. Cove omits separate reasoning, interactive card definitions and App payloads.
 
 Scrolling upward pauses following new responses. **Jump to latest** shows the number of answers updated while you were reading. Reasoning folds and stream layout changes preserve the current reading block where it remains available. Returning to the latest response or sending a new prompt resumes following.
 
@@ -265,13 +291,13 @@ During generation, Cove shows elapsed time and the current stage. A prolonged qu
 
 ### Response performance
 
-Open **Response details** below an answer to inspect total time, time to first text, input/output tokens, and output speed. Counts come from the Provider. Missing counts and older measurements are shown as unavailable. Private inference timings are measured in the browser and total time includes verification. Output speed uses the interval between first and last text chunks, so very short or buffered responses may have no useful speed measurement.
+Open **Response details** from the answer header to inspect total time, time to first text, input/output tokens, and output speed. Counts come from the Provider. Missing counts and older measurements are shown as unavailable. Private inference timings are measured in the browser and total time includes verification. Output speed uses the interval between first and last text chunks, so very short or buffered responses may have no useful speed measurement.
 
 Optionally enter your Provider/model's input and output rates in USD per million tokens. Estimated cost uses those current rates and reported counts, excluding Provider-specific cache discounts and other charges. Rates stay in this browser; no pricing lookup or additional inference request is made.
 
 ### Focus and timeline bookmarks
 
-Click the four-corner button beside Model comparison to enter Focus. It hides the sidebar, compacts the header and composer, and gives replies more room. Exit Focus or press Escape to restore the previous layout. Escape closes an open preview or dialog first. Drafts, attachments, model selections, and active responses are preserved. Command-K or Control-K leaves Focus and opens conversation search.
+Click the four-corner button beside **Compare** to enter Focus. It hides the sidebar, compacts the header and composer, and gives replies more room. Exit Focus or press Escape to restore the previous layout. Escape closes an open preview or dialog first. Drafts, attachments, model selections, and active responses are preserved. Command-K or Control-K leaves Focus and opens conversation search.
 
 In Focus, open the **Tools** icon for **Attach files**, **Read webpage**, **Review context**, and local document search. The execution line and **Only on this Mac** control remain visible; focus or hover over the execution line for the processing notice.
 
@@ -342,7 +368,9 @@ Use **Search settings** to find an option by name or task. For example, search f
 
 Changes to theme, skin and app suggestions apply immediately. Choose **Save settings** to apply edits to the System Prompt or model parameters. Switching sections keeps those edits while Settings stays open.
 
-Settings offers Continuum, Blueprint, Studio, and Grove workspace skins, with Light, Dark, and System appearance. Skin choice is saved in the browser for the Local Service address.
+Settings offers Continuum, Blueprint, Studio, and Grove workspace skins, with Light, Dark, and System appearance. Skin choice is saved in the browser for the Local Service address. Toggle light and dark appearance at the bottom of the sidebar or in the header when the sidebar is hidden. Continuum shows a daylight or moonlit lighthouse in an empty chat.
+
+Open **Settings → General → Chat appearance** to preview the answer font, reading width, message bubble color and background. **Visual replies** and **Follow-up suggestions** are enabled by default and can be turned off independently. These choices are saved in this browser.
 
 Search, pin, archive, rename, or export conversations from the workspace. History, settings, and attachments are stored under `~/Library/Application Support/cove/` in SQLite; Provider Keys use Keychain. Cove does not encrypt its local database or exports. Quit Cove before backing up its data directory, and protect backups like the original data. A database backup does not include Keychain credentials.
 

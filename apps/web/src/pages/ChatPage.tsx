@@ -1,11 +1,10 @@
-import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
 import { AnswerToolsPanel } from "@/components/chat/AnswerToolsPanel";
 import { answerToolsStyles } from "@/styles/answer-tools";
-import { Button } from "@/components/ui/button";
-import { PanelRightOpen } from "lucide-react";
+import { ChatHighlightsProvider, ChatHighlightsButton } from "@/components/chat/ChatHighlights";
+import { ChatHeaderActions } from "@/components/layout/ChatHeaderActions";
 import { workspaceStyles } from "@/styles/workspace";
 import { cn } from "@/lib/utils";
 import { ConversationPanel } from "@/components/chat/ConversationPanel";
@@ -43,7 +42,6 @@ import { isConversationId } from "@/lib/launcher-intent";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
 import { useEffect, useRef, useLayoutEffect } from "react";
-import { MessagesSquare } from "lucide-react";
 
 function ChatWorkspacePage({
   registerAppDraftBridge,
@@ -51,6 +49,7 @@ function ChatWorkspacePage({
   registerAppDraftBridge?: (bridge: AppDraftBridge | undefined) => void;
 } = {}) {
   const appWorkspace = useAppWorkspace()!;
+  const [modelPickerHost, setModelPickerHost] = useState<HTMLDivElement | null>(null);
   const [debateSetupOpen, setDebateSetupOpen] = useState(false);
   const workspace = useChatWorkspace();
   useLayoutEffect(() => {
@@ -133,6 +132,21 @@ function ChatWorkspacePage({
     }
   }, [active, workspace.selectedId, workspace.projectPage, workspace.showingArchived, workspace.settingsEntry,
       selectionStatus, activeModelSet.length, isNavigating, isSending, handleCreateConversation]);
+  const appendToDraft = conversationView && !conversationView.archived &&
+    !conversationView.debate_id && !isNavigating && !isLoadingConversation && !isSending &&
+    !workspace.isClearingChatData
+    ? (text: string) => {
+        if (!text.trim()) return;
+        setDraft((current) => current ? current + "\n\n" + text : text);
+        const input = document.getElementById("generation-input");
+        requestAnimationFrame(() => {
+          if (!(input instanceof HTMLTextAreaElement) || !input.isConnected) return;
+          input.focus({ preventScroll: true });
+          input.setSelectionRange(input.value.length, input.value.length);
+          input.scrollTop = input.scrollHeight;
+        });
+      }
+    : undefined;
   const noConnections = !providerProfiles.some(profile => profile.configured);
   const firstSetup = connection === "ready" && workspace.initialSelectionReady &&
     !activeModelSet.length && !workspace.showingArchived && !workspace.conversationError &&
@@ -240,8 +254,24 @@ function ChatWorkspacePage({
               {workspace.projectPage ? (
                 <ProjectsPage workspace={workspace} />
               ) : (
-                <>
+                <ChatHighlightsProvider view={conversationView} onDraft={appendToDraft}>
                   <WorkspaceHeader
+                    actions={!conversationView?.debate_id && !firstSetup && (
+                      <>
+                        <ChatHighlightsButton />
+                        <ChatHeaderActions
+                          disableDebate={isSending || isNavigating || connection !== "ready"}
+                          newDebate={() => setDebateSetupOpen(true)}
+                          toolsOpen={!appWorkspace.panel && workspace.answerTools.open}
+                          toolsBusy={workspace.answerTools.busy}
+                          toggleTools={() => {
+                            appWorkspace.close();
+                            workspace.answerTools.setOpen((value) => appWorkspace.panel ? true : !value);
+                          }}
+                        />
+                      </>
+                    )}
+                    modelPickerHost={modelPickerHost}
                     hideModelControls={firstSetup && noConnections}
                     onOpenLocalModels={() => setSettingsEntry("local-models")}
                     debateMode={Boolean(conversationView?.debate_id)}
@@ -259,7 +289,8 @@ function ChatWorkspacePage({
                     }
                     theme={settings.theme}
                     appearance={appearance}
-                    onToggleTheme={() => void handleToggleTheme()}
+                    onToggleTheme={narrowLayout || sidebarCollapsed || focusMode
+                      ? () => void handleToggleTheme() : undefined}
                     privacyLabel={
                       privacySummary.status === "confidential"
                         ? copy.chatConfidential
@@ -302,7 +333,7 @@ function ChatWorkspacePage({
                     }
                     onOpenPrivacyStatus={() => setPrivacyStatusOpen(true)}
                     connection={connection}
-                    disabled={isSending}
+                    disabled={isSending || isNavigating || connection !== "ready"}
                     onOpenSidebar={
                       narrowLayout
                         ? () => setMobileSidebarOpen(true)
@@ -319,34 +350,6 @@ function ChatWorkspacePage({
                       />
                     ) : null}
                   </div>
-                  {!conversationView?.debate_id && !firstSetup && (
-                    <div className="flex shrink-0 justify-end gap-2 border-b border-border/40 px-4 py-1">
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        disabled={
-                          isSending || isNavigating || connection !== "ready"
-                        }
-                        onClick={() => setDebateSetupOpen(true)}
-                      >
-                        <MessagesSquare aria-hidden="true" />
-                        New debate
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        aria-expanded={!appWorkspace.panel && workspace.answerTools.open}
-                        onClick={() => {
-                          appWorkspace.close();
-                          workspace.answerTools.setOpen((value) => appWorkspace.panel ? true : !value);
-                        }}
-                      >
-                        <PanelRightOpen aria-hidden="true" />
-                        {toolCopy.title}
-                        {workspace.answerTools.busy ? " · Working…" : ""}
-                      </Button>
-                    </div>
-                  )}
                   {conversationView?.debate_id ? (
                     <DebateWorkspace
                       key={conversationView.debate_id}
@@ -382,6 +385,7 @@ function ChatWorkspacePage({
                         >
                           <AppDraftScope value={bindMainAppDraft}>
                             <ConversationPanel
+                              modelPickerRef={setModelPickerHost}
                               contextChangePending={workspace.contextChangePending}
                               retryContextRefresh={workspace.retryContextRefresh}
                               interactive={{
@@ -445,10 +449,12 @@ function ChatWorkspacePage({
                                 exitFocusMode();
                                 requestAnimationFrame(() => {
                                   const picker = document.querySelector<HTMLInputElement>(
-                                    '.workspace__header .model-selector [aria-label="Model"]',
+                                    '.workspace__main .model-selector [aria-label="Model"]',
                                   );
                                   if (picker && !picker.disabled) picker.focus();
-                                  else setSettingsEntry("provider");
+                                  else if (activeModelSet.length > 1) {
+                                    document.querySelector<HTMLButtonElement>(".workspace__header .model-selector__comparison-toggle")?.click();
+                                  } else setSettingsEntry("provider");
                                 });
                               }}
                               onEditPrompt={(
@@ -480,6 +486,7 @@ function ChatWorkspacePage({
                               }
                               liveTurn={liveTurn}
                               draft={draft}
+                              onAppendDraft={appendToDraft}
                               onDraftChange={(value) => {
                                 if (!isNavigating) setDraft(value);
                               }}
@@ -543,7 +550,7 @@ function ChatWorkspacePage({
                       )}
                     </div>
                   )}
-                </>
+                </ChatHighlightsProvider>
               )}
               {privateConnectionProgress ? (
                 <PrivateConnectionProgress

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createHash, webcrypto } from "node:crypto";
 import { setupControlTests, chooseOption } from "@/test/control-helpers";
 
 import * as transport from "@/api";
@@ -59,6 +60,7 @@ vi.mock("@/api", async (importOriginal) => {
     createConversation: vi.fn(),
     updateConversation: vi.fn(),
     getConversation: vi.fn(),
+    conversationExists: vi.fn(),
     getProviderProfiles: vi.fn(),
     getProviderCatalog: vi.fn(),
     testProviderConnection: vi.fn(),
@@ -281,6 +283,21 @@ async function openWorkspace() {
   await waitFor(() => expect(transport.getProviderCatalog).toHaveBeenCalled());
   return { composer, user: userEvent.setup() };
 }
+
+test("Explore opens an editable visual prompt and selects its topic without sending", async () => {
+  fixture.settings.active_model_set = fixture.settings.active_model_set.slice(0, 1);
+  const { composer, user } = await openWorkspace();
+  await user.click(await screen.findByRole("button", { name: "Explore" }));
+  await user.click(await screen.findByRole("button", { name: /Brainstorm names/ }));
+  const field = composer as HTMLTextAreaElement;
+  await waitFor(() => {
+    expect(document.activeElement).toBe(field);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe("our seaside reading club");
+  });
+  await user.keyboard("my bakery");
+  expect(field.value).toContain("Suggest three names for my bakery.");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
 
 async function sendPrompt() {
   const workspace = await openWorkspace();
@@ -675,11 +692,10 @@ test("Escape closes a Focus context dialog before exiting Focus", async () => {
   expect(screen.getByRole("button", { name: "Read webpage" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Review context" }));
   await screen.findByText("Synthetic Focus context");
+  expect(screen.queryByRole("dialog", { name: "Chat tools", hidden: true })).toBeNull();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Review context" })).toBeNull());
-  expect(screen.getByRole("main").getAttribute("data-focus-mode")).toBe("true");
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat tools" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Tools" })));
   expect(screen.getByRole("main").getAttribute("data-focus-mode")).toBe("true");
   await user.keyboard("{Escape}");
   expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(false);
@@ -1375,6 +1391,10 @@ test("a failed local session shows unavailable state without loading a conversat
 });
 
 test("clearing history also removes cached conversation content", async () => {
+  const saved = ["cove.chat.highlights.one", "cove.chat.highlights.two"];
+  saved.forEach(key => localStorage.setItem(key, "[]"));
+  const other = "cove.chat.highlights-other";
+  localStorage.setItem(other, "keep");
   vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
   vi.mocked(transport.clearChatData).mockImplementation(async () => {
     vi.mocked(transport.getConversations).mockResolvedValue([]);
@@ -1396,6 +1416,9 @@ test("clearing history also removes cached conversation content", async () => {
     within(confirmation).getByRole("button", { name: "Clear chat data" }),
   );
   await waitFor(() => expect(transport.clearChatData).toHaveBeenCalledTimes(1));
+  await waitFor(() => saved.forEach(key => expect(localStorage.getItem(key)).toBeNull()));
+  expect(localStorage.getItem(other)).toBe("keep");
+  localStorage.removeItem(other);
   await waitFor(() =>
     expect(
       queryClient.getQueryData(
@@ -2963,7 +2986,11 @@ test("project-page New chat opts into its project and retains that choice throug
 
 
 test("project cards expose deletion directly and cancel keeps the project", async () => {
+  vi.stubGlobal("crypto", webcrypto);
   const {p} = projectNavigationFixture();
+  p.membership_token = createHash("sha256").update(JSON.stringify([fixture.conversation.id])).digest("hex");
+  const highlights = "cove.chat.highlights." + fixture.conversation.id;
+  localStorage.setItem(highlights, "[]");
   const remove = vi.spyOn(projectApi, "deleteProject").mockResolvedValue(undefined);
   const {user} = await openWorkspace();
   await user.click(screen.getByRole("button", {name: "Projects"}));
@@ -2973,6 +3000,7 @@ test("project cards expose deletion directly and cancel keeps the project", asyn
   expect(screen.queryByRole("textbox", {name: "Project name"})).toBeNull();
   expect(remove).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", {name: "Cancel removal"}));
+  expect(localStorage.getItem(highlights)).toBe("[]");
   expect(screen.getByRole("button", {name: `Open project ${p.name}`})).toBeTruthy();
   expect(remove).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", {name: `Project actions: ${p.name}`}));
@@ -2981,6 +3009,7 @@ test("project cards expose deletion directly and cancel keeps the project", asyn
   await user.click(screen.getByRole("button", {name: "Confirm deletion"}));
   await waitFor(() => expect(remove).toHaveBeenCalledWith(p.id, p.revision, true, p.membership_token));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(localStorage.getItem(highlights)).toBeNull();
   await waitFor(() => expect(screen.queryByRole("button", {name: `Open project ${p.name}`})).toBeNull());
 });
 
@@ -3004,6 +3033,28 @@ test("ordinary history and search exclude project chats while project home retai
   expect(await within(chats).findByTitle(fixture.conversation.title)).toBeTruthy();
 });
 
+
+test.each([true, false])("only a successful deletion removes that chat's highlights (success %s)", async success => {
+  const current = "cove.chat.highlights." + fixture.conversation.id;
+  const other = "cove.chat.highlights." + fixture.secondConversation.id;
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.connection).toBe("ready"));
+  const remove = vi.spyOn(transport, "deleteConversation");
+  if (success) remove.mockResolvedValue(undefined);
+  else remove.mockRejectedValue(new Error("Deletion failed"));
+  localStorage.setItem(current, "[]");
+  localStorage.setItem(other, "[]");
+  try {
+    act(() => result.current.handleDeleteConversation(fixture.conversation.id));
+    await act(async () => { await result.current.confirmRequestedAction(); });
+    expect(remove).toHaveBeenCalled();
+    expect(localStorage.getItem(current)).toBe(success ? null : "[]");
+    expect(localStorage.getItem(other)).toBe("[]");
+  } finally {
+    localStorage.removeItem(current);
+    localStorage.removeItem(other);
+  }
+});
 
 test.each(["delete", "archive"] as const)("%s of the selected project chat keeps its project home open", async action => {
   const {p} = projectNavigationFixture();
@@ -3527,6 +3578,25 @@ test("catalog failure leaves a writable draft and retries only on request", asyn
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
+test("keyboard selection in the composer changes the model without sending the draft", async () => {
+  vi.mocked(transport.getProviderCatalog).mockResolvedValue({ models: ["model-one", "model-two"] });
+  vi.mocked(transport.updateSettings).mockImplementation(async settings => settings);
+  const { user, composer } = await openWorkspace();
+  await user.type(composer, "Keep this draft");
+  const picker = screen.getByRole("combobox", { name: "Model" });
+  expect(picker.closest("form")).toBe(composer.closest("form"));
+  await user.click(picker);
+  await user.clear(picker);
+  await user.type(picker, "model-two");
+  await screen.findByRole("option", { name: /model-two/ });
+  await user.keyboard("{ArrowDown}{Enter}{Enter}");
+  await waitFor(() => expect(vi.mocked(transport.updateSettings).mock.calls.at(-1)?.[0].active_model_set).toEqual([
+    { provider_id: fixture.profile.id, model_id: "model-two" },
+  ]));
+  expect((composer as HTMLTextAreaElement).value).toBe("Keep this draft");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
 test("combined model search distinguishes the same model ID on different providers", async () => {
   const second = {...fixture.profile, id:"other", name:"Another connection"};
   vi.mocked(transport.getProviderProfiles).mockResolvedValue([fixture.profile,second]);
@@ -3823,4 +3893,108 @@ test.each(["busy", "edited"])("standalone review stops if Chat becomes %s during
   expect(result.current.selectedId).toBe(fixture.conversation.id);
   expect(result.current.attachmentDraft.attachments).toHaveLength(0);
   if (change === "edited") expect(result.current.draft).toBe("Keep this draft");
+});
+
+test("keeps OCR edits when the viewport crosses the narrow breakpoint", async () => {
+  const callbacks = new Set<() => void>();
+  const media = {
+    matches: false,
+    addEventListener: (_type: string, callback: () => void) => callbacks.add(callback),
+    removeEventListener: (_type: string, callback: () => void) => callbacks.delete(callback),
+  };
+  vi.mocked(window.matchMedia).mockImplementation((query) => (
+    query.includes("490px") ? media : { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+  ) as unknown as MediaQueryList);
+  vi.spyOn(localApi, "getLocalModels").mockResolvedValue([{
+    id: "pp-ocrv6-small", name: "OCR", role: "ocr", state: "installed", runtime_ready: true,
+    bytes: 123, downloaded_bytes: 123, revision: "fixture", sha256: "a".repeat(64),
+    runtime_version: "fixture", filename: "fixture.onnx", source_url: "https://example.test/model",
+  }]);
+  vi.spyOn(localApi, "processLocalFile").mockResolvedValue({ text: "Fixture result" });
+  const { user } = await openWorkspace();
+  await user.click(screen.getByRole("button", { name: "Tools" }));
+  await user.click(await screen.findByRole("button", { name: "Extract text" }));
+  const dialog = await screen.findByRole("dialog", { name: "Extract text" });
+  const input = await within(dialog).findByLabelText("Choose a file");
+  await user.upload(input, new File(["test"], "example.png", { type: "image/png" }));
+  await user.click(within(dialog).getByRole("button", { name: "Extract text" }));
+  const field = { name: "Recognized text" };
+  const result = await within(dialog).findByRole<HTMLTextAreaElement>("textbox", field);
+  await user.type(result, " edited");
+  expect(result.value).toBe("Fixture result edited");
+  expect(callbacks.size).toBeGreaterThan(0);
+  for (const narrow of [true, false]) {
+    act(() => {
+      media.matches = narrow;
+      callbacks.forEach(update => update());
+    });
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", field).value).toBe("Fixture result edited");
+  }
+  expect(localApi.processLocalFile).toHaveBeenCalledOnce();
+});
+
+test("shows mixed delivery before long model IDs in Focus", async () => {
+  const local = { ...fixture.profile, id: "cove-local", kind: "local" as const, name: "On this Mac", model_id: "" };
+  const model = "qwen-small-chat-with-a-long-model-name-1234567890";
+  fixture.settings.active_model_set.unshift({ provider_id: local.id, model_id: model });
+  vi.mocked(transport.getProviderProfiles).mockResolvedValue([local, fixture.profile]);
+  vi.mocked(transport.getProviderCatalog).mockImplementation(async id => ({
+    models: id === local.id ? [model] : fixture.models,
+  }));
+  const { user } = await openWorkspace();
+  const line = () => screen.getByRole("button", { name: /Change answer models/ }).textContent;
+  await waitFor(() => expect(line()).toMatch(/^External \+ On this Mac/));
+  await user.click(screen.getByRole("button", { name: "Enter Focus mode" }));
+  expect(line()).toMatch(/^External \+ On this Mac/);
+});
+
+test("blocks quotes and follow-ups while chat history is being cleared", async () => {
+  vi.mocked(transport.conversationExists).mockResolvedValue(true);
+  fixture.completedBatch.selected_generation_id = fixture.completedBatch.targets[0].generation.id;
+  fixture.completedView.messages[0].body = "Explain the lunar cycle";
+  fixture.completedView.messages[1].body = "The moon takes about a month to go through its phases.";
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  let finish!: () => void;
+  vi.mocked(transport.clearChatData).mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+  const { user } = await openWorkspace();
+  const key = "cove.chat.highlights." + fixture.conversation.id;
+  try {
+    await screen.findByRole("button", { name: "Give an example" });
+    await user.click(await screen.findByRole("button", { name: "Save answer" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(screen.getByRole("tab", { name: /Chat data/i }));
+    await user.click(screen.getByRole("button", { name: "Clear chat data" }));
+    const confirmation = await screen.findByRole("dialog", { name: "Clear chat data" });
+    await user.click(within(confirmation).getByRole("button", { name: "Clear chat data" }));
+    await waitFor(() => expect(transport.clearChatData).toHaveBeenCalled());
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "Chat highlights" }));
+    const panel = await screen.findByRole("dialog", { name: "Chat highlights" });
+    expect(within(panel).getByText(fixture.completedView.messages[1].body)).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Quote in reply" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Give an example" })).toBeNull();
+  } finally {
+    await act(async () => { finish(); });
+    localStorage.removeItem(key);
+  }
+});
+
+test("preserves a save from another tab before its storage event arrives", async () => {
+  configureWorkspace(2);
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  const { user } = await openWorkspace();
+  const saves = await screen.findAllByRole("button", { name: "Save answer" });
+  const key = "cove.chat.highlights." + fixture.conversation.id;
+  const { id, body } = fixture.completedView.messages[1];
+  try {
+    // Another tab has written the first bookmark. This tab still renders the old snapshot.
+    localStorage.setItem(key, JSON.stringify([
+      { id, kind: "answer", from: 0, to: body.length, length: body.length },
+    ]));
+    await user.click(saves[1]);
+    const saved: { id: string }[] = JSON.parse(localStorage.getItem(key) ?? "[]");
+    expect(saved.map(item => item.id).sort()).toEqual([id, fixture.completedView.messages[2].id]);
+  } finally {
+    localStorage.removeItem(key);
+  }
 });

@@ -1,57 +1,61 @@
 import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { VerificationStatus } from "./ResponseDetails";
-import { type VerificationRefresh } from "@/components/verification/VerificationDetailsButton";
+import { ModelBrandIcon, modelBrand } from "@/components/providers/ModelBrandIcon";
+import { ResponseDetails, VerificationStatus } from "./ResponseDetails";
 import { formatTime } from "@/lib/format-date";
-import { type SecureInferenceMode } from "@/lib/inference/secure-inference";
 import { type ApplicationCopy } from "@/messages";
-import { type GenerationVerification } from "@cove/api-contract";
 import { ChevronDown, Info } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useState, type ComponentProps } from "react";
 
 export function MessageMeta({
-  role,
-  providerName,
-  modelId,
+  snapshot,
+  modelId = snapshot?.model_id,
+  providerName = snapshot?.provider_name,
+  stacked = false,
   createdAt,
-  verification,
-  copy,
-  mode,
-}: {
-  role: string;
-  providerName?: string;
+  showDetails = true,
+  ...details
+}: Omit<ComponentProps<typeof ResponseDetails>, "trigger"> & {
   modelId?: string;
-  createdAt?: string;
-  verification?: GenerationVerification;
-  copy: ApplicationCopy;
-  mode?: SecureInferenceMode;
-  onVerifyAgain?: VerificationRefresh;
+  providerName?: string;
+  stacked?: boolean;
+  showDetails?: boolean;
 }) {
-  const isAssistant = role === "assistant";
+  const identity = (
+    <>
+      {modelId && (
+        <span
+          className="grid size-7 shrink-0 place-items-center rounded-[10px] bg-accent text-primary data-[brand=anthropic]:bg-peach/65 data-[brand=openai]:bg-success/10"
+          data-brand={modelBrand(modelId)}
+        >
+          <ModelBrandIcon modelId={modelId} className="size-5" />
+        </span>
+      )}
+      <span className={cn(messagesStyles.message_identity, stacked && "flex-col items-start gap-y-0")}>
+        <span className={messagesStyles.message_roleName} title={modelId}>
+          {modelId || details.copy.assistant}
+        </span>
+        <span className={messagesStyles.message_provider}>
+          {providerName && <span className="line-clamp-2" title={providerName}>{providerName}</span>}
+          {showDetails && <ChevronDown aria-hidden="true" className="size-3.5" />}
+        </span>
+      </span>
+    </>
+  );
   return (
     <div
-      className={cn(
-        messagesStyles.message_role,
-        `message__role message__role--${role} byline`,
-      )}
-      data-message-meta={role}
+      className={cn(messagesStyles.message_role, stacked ? "min-w-0" : "-ml-1.5 mb-3")}
+      data-message-meta="assistant"
     >
-      <span className={messagesStyles.message_roleName}>
-        {isAssistant ? (
-          <>
-            via <b>{providerName ?? copy.assistant}</b>
-          </>
-        ) : (
-          copy.you
-        )}
-      </span>
-      {modelId ? <code>{modelId}</code> : null}
-      {isAssistant && (verification || mode) ? (
-        <VerificationStatus verification={verification} mode={mode}/>
-      ) : null}
+      {showDetails ? (
+        <ResponseDetails {...details} createdAt={createdAt} snapshot={snapshot} trigger={identity} />
+      ) : (
+        <span className={messagesStyles.message_pendingIdentity}>{identity}</span>
+      )}
+      <VerificationStatus verification={details.verification} mode={details.mode} />
       {createdAt ? (
-        <time className={messagesStyles.message_timestamp} dateTime={createdAt}>
+        <time className={cn(messagesStyles.message_timestamp, "@max-[24rem]/byline:sr-only")} dateTime={createdAt}>
           {formatTime(createdAt)}
         </time>
       ) : null}

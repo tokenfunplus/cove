@@ -5,6 +5,9 @@
 | [`phone-pairing-standard.png`](phone-pairing-standard.png) | Cove for Mac preview, 2026-12-15, 960 × 1240. The native pairing window before requesting a QR code. |
 | [`phone-pairing-local.png`](phone-pairing-local.png) | The same SwiftUI fixture showing Local HTTPS setup with a synthetic certificate and example address. |
 | [`phone-pairing-access.png`](phone-pairing-access.png) | The same fixture with a sample comparison code and a partial Mini App selection. No live invitation or user data is shown. |
+| [`chat-visual-ideas.png`](chat-visual-ideas.png) | Local macOS preview, 2026-12-15, 1440 × 980. The `visual-replies` browser scenario uses a scripted loopback Provider and a temporary profile to show three reading club names. |
+| [`chat-agenda-dark.png`](chat-agenda-dark.png) | The same fixture in dark mode, 1440 × 980. The reader checked the first activity and extended the meeting to 90 minutes. |
+| [`chat-highlights-mobile.png`](chat-highlights-mobile.png) | The same fixture at 390 × 844. A saved quote appears in the highlights panel and in its original passage after reload. |
 | [`my-apps-library.png`](my-apps-library.png) | Unreleased source build, 2026-12-13, 1360 × 880. Grid view with eight synthetic packages and one pinned app. |
 | [`settings-general.png`](settings-general.png) | The same isolated Chrome fixture showing Settings search, workspace appearance and chat defaults. |
 | [`history-filters.png`](history-filters.png) | Unreleased source build, 2026-12-13, 1440 × 900. Type counts and activity filters in a temporary Chrome profile with synthetic history. |
