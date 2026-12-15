@@ -1,10 +1,13 @@
 package appruntime
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +142,10 @@ func phoneModelFixture(t *testing.T) (phoneModelAccess, *phoneTestModels, PhoneC
 	roles := []persistence.BrowserModelRole{
 		{ID: "guide", ProviderID: "external", ModelID: "private-target", SpeechModelID: voice.ID, VoiceID: voice.Voices[0].ID},
 		{ID: "writer", ProviderID: "external", ModelID: "not-speech"},
+		{ID: "inherited"},
+		{ID: "local", ProviderID: localmodels.ProviderID, ModelID: model.ID},
+		{ID: "different", ProviderID: localmodels.ProviderID, ModelID: localmodels.Gemma3ID},
+		{ID: "other-provider", ProviderID: "external", ModelID: model.ID},
 	}
 	if _, err := s.Configure(app.ID, app.Revision, app.Name, true, grants, true, localmodels.ProviderID, model.ID, roles); err != nil {
 		t.Fatal(err)
@@ -158,6 +165,73 @@ func phoneModelFixture(t *testing.T) (phoneModelAccess, *phoneTestModels, PhoneC
 
 const phoneGenerate = `{"method":"ai.generate","prompt":"fixture"}`
 const phoneRead = `{"method":"speech.read","text":"fixture","language":"en","role":"guide","tone":"calm","rate":0.8}`
+
+func TestPhoneModelRoleGeneration(t *testing.T) {
+	a, _, c, caps := phoneModelFixture(t)
+	ctx := t.Context()
+	generate := func(role string, models PhoneModels) ([]byte, error) {
+		return a.run(ctx, c, models, "view", []byte(`{"method":"ai.generate","prompt":"fixture","role":"`+role+`"}`))
+	}
+	for _, role := range []string{"inherited", "local"} {
+		if got, err := generate(role, caps); err != nil || string(got) != `"generated"` {
+			t.Fatalf("compatible role %q failed: %v", role, err)
+		}
+	}
+	for _, role := range []string{"unknown", "different", "other-provider", "guide", "writer"} {
+		if got, err := generate(role, caps); !errors.Is(err, errPhoneModel) || got != nil {
+			t.Fatalf("accepted unapproved role %q", role)
+		}
+	}
+	denied := caps
+	denied.Generation = ""
+	if got, err := generate("local", denied); err == nil || got != nil {
+		t.Fatal("speech-only grant permitted text generation")
+	}
+	if _, err := a.Configure(c.ID, c.Revision, "Updated", true, []string{"ai.generate"}, true, localmodels.ProviderID, localmodels.ChatID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := generate("local", caps); err == nil || got != nil {
+		t.Fatal("stale copy permitted role generation")
+	}
+	tasks, err := a.Tasks.ListRuntimeTasks(ctx, "browser:"+c.ID)
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("expected only the two approved local tasks, got %d: %v", len(tasks), err)
+	}
+}
+
+func TestPhoneBundleScopesGenerationRoles(t *testing.T) {
+	a, _, c, caps := phoneModelFixture(t)
+	roles := func(models PhoneModels) []string {
+		t.Helper()
+		page, err := a.PhonePage(t.Context(), c, false, models)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := gzip.NewReader(bytes.NewReader(page.Bundle))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		var bundle phoneBundle
+		if err := json.NewDecoder(r).Decode(&bundle); err != nil {
+			t.Fatal(err)
+		}
+		return bundle.GenerationRoles
+	}
+	caps.Speech = false
+	if got := roles(caps); !slices.Equal(got, []string{"inherited", "local"}) {
+		t.Fatalf("unexpected generation roles: %v", got)
+	}
+	wrongCopy := caps
+	wrongCopy.copy.ID = "another-copy"
+	if len(roles(wrongCopy)) != 0 {
+		t.Fatal("role IDs leaked across copies")
+	}
+	caps.Generation = ""
+	if roles(caps) != nil {
+		t.Fatal("role IDs exposed without text approval")
+	}
+}
 
 func TestPhoneModelGenerationAndSpeech(t *testing.T) {
 	a, host, c, caps := phoneModelFixture(t)
@@ -277,7 +351,14 @@ func TestPhoneModelGenerationBoundToView(t *testing.T) {
 func TestPhoneModelStrictInput(t *testing.T) {
 	for _, raw := range []string{
 		`{"method":"ai.generate","prompt":"x","model":"other"}`,
-		`{"method":"ai.generate","prompt":"x","role":"other"}`,
+		`{"method":"ai.generate","prompt":"x","role":"local","provider":"other"}`,
+		`{"method":"ai.generate","prompt":"x","role":"local","destination":"other"}`,
+		`{"method":"ai.generate","prompt":"x","role":"local","role":"other"}`,
+		`{"method":"ai.generate","prompt":"x","Role":"local"}`,
+		`{"method":"ai.generate","prompt":"x","role":null}`,
+		`{"method":"ai.generate","prompt":"x","role":""}`,
+		`{"method":"ai.generate","prompt":"x","role":"bad role"}`,
+		`{"method":"ai.generateLocal","prompt":"x","role":"local"}`,
 		`{"method":"ai.generate","prompt":"x","prompt":"y"}`,
 		`{"method":"ai.generateLocal","Prompt":"x"}`,
 		`{"method":"speech.read","text":"x","rate":null}`,

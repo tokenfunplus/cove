@@ -75,14 +75,25 @@ func TestPhoneThreadKeepsDesktopContextPrivate(t *testing.T) {
 	if _, err := s.StartGenerationBatch(ctx, SendInput{ConversationID: thread.ID(), ClientRequestID: "desktop", Body: "private"}); !errors.Is(err, ErrGenerationInProgress) {
 		t.Fatal("desktop send entered phone thread", err)
 	}
+	if _, err := s.StartGenerationBatch(ctx, SendInput{ConversationID: thread.ID(), ClientRequestID: started.Batch.ClientRequestID, Body: "Hello"}); !errors.Is(err, ErrGenerationInProgress) {
+		t.Error("desktop replay entered phone thread", err)
+	}
 	view, err := s.ReadConversation(ctx, thread.ID())
 	if err != nil || view.Kind != "chat" || len(view.Messages) != 2 {
 		t.Fatal("unexpected saved chat", err)
 	}
-	if err := s.DeleteConversation(t.Context(), thread.ID()); err != nil || ctx.Err() == nil {
+	thread.Close()
+	if _, err := thread.Send(ctx, "only-once", "Hello"); !errors.Is(err, ErrLocalOnly) {
+		t.Error("closed lease replayed its saved turn", err)
+	}
+	next, err := s.OpenPhoneThread(ctx, localmodels.ChatID, cancel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if err := s.DeleteConversation(t.Context(), next.ID()); err != nil || ctx.Err() == nil {
 		t.Fatal("deletion did not revoke", err)
 	}
-	thread.Close()
 	if _, err := thread.Send(t.Context(), "expired", "Hello"); err == nil {
 		t.Fatal("expired lease admitted")
 	}

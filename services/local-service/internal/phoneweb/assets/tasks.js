@@ -6,6 +6,18 @@ function phoneBytes(value) {
   return bytes;
 }
 
+// SQL frames and both kinds of transfer acknowledgements share the Mac's
+// 80 frames/second allowance. Reserve one slot at a time across those lanes.
+function phoneFramePacer() {
+  let next = 0;
+  return async () => {
+    const now = performance.now();
+    const due = Math.max(now,next);
+    next = due + 16;
+    if (due > now) return new Promise(resolve => setTimeout(resolve,Math.ceil(due-now)));
+  };
+}
+
 // The pairing page owns audio, task identities and consent. The frame can
 // request a declared track or call the granted SDK methods on its own copy.
 function phoneTasks(view,bundle,reply,interrupt) {
@@ -14,7 +26,12 @@ function phoneTasks(view,bundle,reply,interrupt) {
   const {generation,speech} = view.grants;
   const voice = speech && !!window.AudioContext;
   const roles = voice ? bundle.speechRoles ?? [] : [];
-  let closed = false, serial = 0, nextAck = 0, audio, source, reading;
+  // The SDK checks both kinds of roles against modelRoles. Enforce the
+  // operation-specific grants again before sending anything to the Mac.
+  const speechRoles = new Set(roles.map(role => role.id));
+  const generationRoles = new Set(generation ? bundle.generationRoles : []);
+  const modelRoles = [...new Set([...generationRoles,...speechRoles])];
+  let closed = false, serial = 0, audio, source, reading;
   function send(kind,seq,body) {
     if (!closed && !view.send({kind,id:view.id,app:view.app,seq,body})) interrupt();
   }
@@ -43,20 +60,20 @@ function phoneTasks(view,bundle,reply,interrupt) {
     const {kind} = job;
     clearTimeout(job.timer);
     try {
-      if (m.kind === "app-task-error") throw Error();
+      if (m.kind === "app-task-error") {
+        // The Mac already retired this job. Do not send a second cancellation.
+        job.received = true;
+        return cancel(kind);
+      }
       const part = phoneBytes(m.body);
       job.size += part.length;
       if (job.size > (kind === "media" ? 32 : 8)*1048576) throw Error();
       job.parts.push(part);
       if (m.more) {
         job.timer = setTimeout(() => cancel(kind),30000);
-        // Share an acknowledgement budget across simultaneous speech and music.
         if (job.parts.length % 8 === 0) {
-          const now = performance.now();
-          nextAck = Math.max(nextAck,now) + 18;
-          setTimeout(() => {
-            if (jobs.get(kind) === job) send("app-more",job.seq);
-          },nextAck-now);
+          await view.pace();
+          if (jobs.get(kind) === job && !job.received) send("app-more",job.seq);
         }
         return;
       }
@@ -83,7 +100,8 @@ function phoneTasks(view,bundle,reply,interrupt) {
     return {methods:[...methods,
       ...generation ? ["ai.generate","ai.generateLocal","ai.cancel"] : [],
       ...voice ? ["speech.read","speech.stop","speech.setAutoplay"] : []],
-      ...(voice && {speechNarrationAvailable:true,speechRoles:roles,modelRoles:roles.map(r => r.id),
+      modelRoles,
+      ...(voice && {speechNarrationAvailable:true,speechRoles:roles,
         speechAutoplay:true,speechPlayback:reading ? source ? "playing" : "preparing" : "idle"})};
   }
   function playback(state) {
@@ -157,8 +175,10 @@ function phoneTasks(view,bundle,reply,interrupt) {
       cancel("text");
       done(true);
     } else if (generation && (method === "ai.generate" || method === "ai.generateLocal")) {
-      if (typeof params?.prompt !== "string" || params.role !== undefined) return false;
-      start("text",{method,prompt:params.prompt}).then(value => done(value),
+      if (typeof params?.prompt !== "string") return false;
+      const {prompt,role} = params;
+      if (role !== undefined && (method !== "ai.generate" || !generationRoles.has(role))) return false;
+      start("text",{method,prompt,role}).then(value => done(value),
         () => done(null,"Text generation stopped. Check the local model on your Mac."));
     } else if (voice && method === "speech.stop") {
       stop();
@@ -169,7 +189,8 @@ function phoneTasks(view,bundle,reply,interrupt) {
     } else if (voice && method === "speech.read") {
       if (typeof params?.text !== "string" || reading) return false;
       const {text,language,role,rate,tone} = params;
-      if ([language,role,tone].some(x => x !== undefined && typeof x !== "string") ||
+      if ((role !== undefined && !speechRoles.has(role)) ||
+          [language,role,tone].some(x => x !== undefined && typeof x !== "string") ||
           rate !== undefined && typeof rate !== "number") return false;
       reading = {call:{method,text,language,role,rate,tone}};
       playback("preparing");

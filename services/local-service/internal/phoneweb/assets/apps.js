@@ -37,7 +37,8 @@ const phoneApps = (() => {
   }
   function open(app,container,send,previewDraft,grants = {}) {
     close();
-    const view = current = {app,container,send,previewDraft,grants,id:crypto.randomUUID(),seq:0,parts:[],size:0,queue:[]};
+    const view = current = {app,container,send,previewDraft,grants,id:crypto.randomUUID(),
+      seq:0,parts:[],size:0,queue:[],pace:phoneFramePacer()};
     container.textContent = "Opening Mini App…";
     view.opened = transmit(view,"app-open",grants.media ? {body:"media-v1"} : {});
   }
@@ -53,13 +54,19 @@ const phoneApps = (() => {
   // Keep transactions in order. A lost acknowledgement must never replay a save.
   async function pump(view) {
     const job = view.queue[0];
-    if (performance.now()-job.queued > 7000) return complete(view,null,"Request expired before transmission.");
-    view.seq++;
     for (let offset=0; offset<job.bytes.length; offset+=chunk) {
+      await view.pace();
+      if (view !== current || view.queue[0] !== job) return;
+      if (Date.now() >= job.deadline) {
+        // Once a partial request is on the Mac, discard this view and its
+        // incomplete buffer. Never finish a stale write after a tab resumes.
+        if (offset) return fail(view,"Request expired. Reopen the app to check your saved changes.");
+        return complete(view,null,"Request expired before transmission.");
+      }
+      if (!offset) view.seq++;
       const data = job.bytes.subarray(offset,offset+chunk);
       const more = offset+data.length < job.bytes.length;
       if (!transmit(view,"app-call",{body:btoa(String.fromCharCode(...data)),more})) return;
-      if (more) await new Promise(resolve => setTimeout(resolve,20));
     }
   }
   function request(view, data) {
@@ -113,7 +120,7 @@ const phoneApps = (() => {
       bytes = new TextEncoder().encode(JSON.stringify(call));
     } catch { return reject("Invalid app request."); }
     if (bytes.length > 512*1024) return reject("This operation is too large. Open the app on your Mac.");
-    view.queue.push({id,bytes,queued:performance.now()});
+    view.queue.push({id,bytes,deadline:Date.now()+7000});
     if (view.queue.length === 1) void pump(view);
   }
   async function mount(view,blob) {
@@ -162,7 +169,7 @@ const phoneApps = (() => {
     if (m.more) {
       if (view.parts.length % windowSize === 0) {
         if (!view.seq) view.container.textContent = "Opening Mini App… " + (view.size/1048576).toFixed(1) + " MB received";
-        setTimeout(() => transmit(view,"app-next"),15);
+        view.pace().then(() => transmit(view,"app-next"));
       }
       return true;
     }

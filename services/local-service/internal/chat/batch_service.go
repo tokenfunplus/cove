@@ -47,6 +47,12 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		}
 	}
 	service.startMu.Lock()
+	// An idempotent replay can return immediately, before model resolution
+	// and the second lease check at admission.
+	if err := service.checkPhoneLease(input); err != nil {
+		service.startMu.Unlock()
+		return GenerationBatchStart{}, err
+	}
 	existing, err := service.checkCardBatchStart(ctx, input, cardFingerprint)
 	service.startMu.Unlock()
 	if err != nil || existing.ID != "" {

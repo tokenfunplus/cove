@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -47,14 +48,20 @@ type connection struct {
 	out          io.Writer
 	grants       map[string]appGrant
 	taskResults  chan taskResult
+	workers      sync.WaitGroup
 	view         *appView
 	model        string
 	thread       *chat.PhoneThread
 	turns        map[string]turn
 	running      string
+	refused      string
 	stream       <-chan chat.GenerationEvent
 	check        <-chan time.Time
 	active, seen time.Time
+}
+
+func (c *connection) timedOut(now time.Time) bool {
+	return !c.active.IsZero() && (now.Sub(c.active) >= 15*time.Minute || now.Sub(c.seen) >= 35*time.Second)
 }
 
 func (c *connection) write(msg response) {
@@ -74,6 +81,9 @@ func (c *connection) write(msg response) {
 func (c *connection) close() {
 	c.cancel()
 	c.closeView()
+	// Keep the stores alive until cancelled speech and model requests finish
+	// cleaning up, including requests from a previously replaced view.
+	defer c.workers.Wait()
 	if c.thread != nil {
 		if c.running != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -135,13 +145,15 @@ func (c *connection) command(data []byte) error {
 			started, err = c.thread.Send(c.ctx, m.ID, body)
 		}
 		if err != nil {
-			c.write(response{Kind: "error", ID: m.ID, Body: "Could not start. Check that your Mac is idle and the model is installed."})
+			c.refused = m.ID
+			c.sendRefusal(m.ID)
 			return nil
 		}
 		if !c.thread.Owns(started.Batch) {
 			return errInvalid
 		}
 		c.running = m.ID
+		c.refused = ""
 		c.turns[m.ID] = turn{started.Batch.ID, digest}
 		c.mu.Lock()
 		c.status.Conversation = c.thread.ID()
@@ -154,6 +166,12 @@ func (c *connection) command(data []byte) error {
 		return nil
 	}
 	if _, ok := c.turns[m.ID]; !ok {
+		// Stop and reconnect can race the refusal of the one pending send.
+		// No batch exists to stop and the original message must not be sent again.
+		if m.ID == c.refused {
+			c.sendRefusal(m.ID)
+			return nil
+		}
 		return errInvalid
 	}
 	if m.Kind == "stop" && c.running == m.ID {
@@ -163,6 +181,10 @@ func (c *connection) command(data []byte) error {
 		}
 	}
 	return c.statusOf(m.ID)
+}
+
+func (c *connection) sendRefusal(id string) {
+	c.write(response{Kind: "error", ID: id, Body: "Could not start. Check that your Mac is idle and the model is installed."})
 }
 
 func (c *connection) delta(event chat.GenerationEvent) {

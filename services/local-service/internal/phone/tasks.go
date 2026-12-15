@@ -105,7 +105,7 @@ func (c *connection) taskCommand(m request, grant appGrant) error {
 	results := c.taskResults
 	ctx, cancel := context.WithTimeout(c.ctx, 150*time.Second)
 	task.cancel = cancel
-	go func() {
+	c.workers.Go(func() {
 		defer cancel()
 		data, err := c.apps.PhoneModelRPC(ctx, grant.copy, grant.models, "phone-"+uuid.NewString(), []byte(m.Body))
 		// A timed-out job must still complete its pending phone request.
@@ -113,7 +113,7 @@ func (c *connection) taskCommand(m request, grant appGrant) error {
 		case results <- taskResult{task, data, err}:
 		case <-c.ctx.Done():
 		}
-	}()
+	})
 	return nil
 }
 

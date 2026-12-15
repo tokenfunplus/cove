@@ -89,6 +89,12 @@ func (s *session) snapshot() Status {
 	return s.status
 }
 
+// Called with s.mu held. The watchdog stops idle sessions, but a pending
+// approval or command must also check its deadline before doing any work.
+func (s *session) liveLocked(now time.Time) bool {
+	return s.ctx.Err() == nil && now.Before(s.lease) && now.Unix() < s.status.Expires
+}
+
 func (m *Manager) Close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -178,10 +184,16 @@ func (m *Manager) Control(c Control) Status {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c.Action == "status" {
-		if time.Now().Before(s.lease) {
-			s.lease = time.Now().Add(10 * time.Second)
+	now := time.Now()
+	if !s.liveLocked(now) {
+		s.cancel()
+		if s.status.State == "addressChanged" || s.status.State == "network" || s.status.State == "ended" {
+			return s.status
 		}
+		return Status{State: "ended", Attempt: s.status.Attempt, Conversation: s.status.Conversation}
+	}
+	if c.Action == "status" {
+		s.lease = now.Add(10 * time.Second)
 	} else if c.Action == "approve" && s.status.State == "compare" && c.Code == s.status.Code &&
 		(c.Model != "" || len(c.Apps) > 0) && contains(s.status.Models, c.Model) && validSelection(s.status.Apps, c) {
 		s.status.State = "approving"
@@ -307,11 +319,11 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 			if !link.grantsValid() {
 				return
 			}
-			if !link.active.IsZero() && (time.Since(link.active) > 15*time.Minute || time.Since(link.seen) > 35*time.Second) {
+			if link.timedOut(time.Now()) {
 				return
 			}
 		case a := <-s.approve:
-			if s.ctx.Err() != nil || time.Now().Unix() >= s.snapshot().Expires {
+			if !s.live() {
 				return
 			}
 			msg := response{Kind: "allowed"}
@@ -325,6 +337,10 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 				return
 			}
 			s.mu.Lock()
+			if !s.liveLocked(time.Now()) {
+				s.mu.Unlock()
+				return
+			}
 			s.status.State = "connected"
 			s.status.URL = ""
 			s.status.Code = ""
@@ -334,6 +350,9 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 			link.seen = link.active
 			link.writeApproval(msg)
 		case event := <-events:
+			if !s.live() || link.timedOut(time.Now()) {
+				return
+			}
 			current := s.snapshot()
 			switch {
 			case event.URL != "" && current.State == "starting":
@@ -378,6 +397,12 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 	}
 }
 
+func (s *session) live() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.liveLocked(time.Now())
+}
+
 func (s *session) watchLease() {
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
@@ -385,11 +410,8 @@ func (s *session) watchLease() {
 		select {
 		case <-s.ctx.Done():
 			return
-		case now := <-tick.C:
-			s.mu.Lock()
-			expired := !now.Before(s.lease) || now.Unix() >= s.status.Expires
-			s.mu.Unlock()
-			if expired {
+		case <-tick.C:
+			if !s.live() {
 				s.cancel()
 				return
 			}

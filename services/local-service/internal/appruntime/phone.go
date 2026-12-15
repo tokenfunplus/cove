@@ -60,11 +60,12 @@ func (s *Service) PhoneCopyValid(c PhoneCopy) bool {
 }
 
 type phoneBundle struct {
-	Entry       string            `json:"entry"`
-	Files       map[string][]byte `json:"files"`
-	SDK         []byte            `json:"sdk"`
-	Media       []string          `json:"media,omitempty"`
-	SpeechRoles []PhoneSpeechRole `json:"speechRoles,omitempty"`
+	Entry           string            `json:"entry"`
+	Files           map[string][]byte `json:"files"`
+	SDK             []byte            `json:"sdk"`
+	Media           []string          `json:"media,omitempty"`
+	SpeechRoles     []PhoneSpeechRole `json:"speechRoles,omitempty"`
+	GenerationRoles []string          `json:"generationRoles,omitempty"`
 }
 
 // PhonePage holds the interface and its immutable, view-scoped media snapshot.
@@ -76,7 +77,7 @@ type PhonePage struct {
 
 // Use a snapshot of packaged interface resources. Never export the desktop
 // container, host credentials, model settings, guide or instance database.
-func (s *Service) PhonePage(ctx context.Context, c PhoneCopy, deferMedia, speech bool) (*PhonePage, error) {
+func (s *Service) PhonePage(ctx context.Context, c PhoneCopy, deferMedia bool, models PhoneModels) (*PhonePage, error) {
 	if !s.PhoneCopyValid(c) {
 		return nil, persistence.ErrAppGeneration
 	}
@@ -90,8 +91,11 @@ func (s *Service) PhonePage(ctx context.Context, c PhoneCopy, deferMedia, speech
 	}
 	page := &PhonePage{Media: make(map[string][]byte)}
 	bundle := phoneBundle{Entry: entry, Files: pkg.Files, SDK: sdkSource()}
-	if speech {
+	if models.copy == c && models.Speech {
 		bundle.SpeechRoles = s.PhoneSpeechRoles(c)
+	}
+	if models.copy == c && models.Generation != "" {
+		bundle.GenerationRoles = s.phoneGenerationRoles(ctx, c, models.target)
 	}
 	for name, data := range pkg.Files {
 		if name == "manifest.json" || path.Ext(name) == ".md" || (pkg.Manifest.Assistant != nil && name == pkg.Manifest.Assistant.Guide) || (path.Ext(name) == ".html" && name != entry) {

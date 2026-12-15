@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
@@ -18,6 +19,50 @@ import (
 )
 
 type phoneFixture struct{ calls atomic.Int32 }
+
+func TestPhoneCloseWaitsForWorkerCleanup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		c := &connection{session: &session{ctx: ctx, cancel: cancel}}
+		release, closed := make(chan struct{}), make(chan struct{})
+		c.workers.Go(func() {
+			<-ctx.Done()
+			<-release
+		})
+		go func() {
+			c.close()
+			close(closed)
+		}()
+		synctest.Wait()
+		if ctx.Err() == nil {
+			t.Error("closing the phone view did not cancel its workers")
+		}
+		select {
+		case <-closed:
+			t.Error("shutdown returned before model cleanup")
+		default:
+		}
+		close(release)
+		<-closed
+	})
+}
+
+func TestPhoneTimeoutBoundaries(t *testing.T) {
+	now := time.Now()
+	c := &connection{}
+	if c.timedOut(now) {
+		t.Fatal("idle timeout applied before approval")
+	}
+	c.active, c.seen = now.Add(-14*time.Minute), now.Add(-34*time.Second)
+	if c.timedOut(now) || !c.timedOut(now.Add(time.Second)) {
+		t.Fatal("heartbeat deadline was not enforced")
+	}
+	c.seen = now.Add(time.Minute)
+	if !c.timedOut(c.seen) {
+		t.Fatal("heartbeats extended the user activity deadline")
+	}
+}
 
 func (*phoneFixture) Resolve(context.Context, string) (provider.Profile, credentials.Secret, error) {
 	return provider.Profile{ID: localmodels.ProviderID, Kind: provider.KindLocal, Name: "Fixture", Model: localmodels.ChatID}, credentials.Secret{}, nil
@@ -107,5 +152,47 @@ func TestPhoneSendReplayAndRevocation(t *testing.T) {
 	b, err := svc.GetGenerationBatch(t.Context(), id)
 	if err != nil || b.State != persistence.GenerationBatchStopped {
 		t.Fatal("revocation left generation running", b.State, err)
+	}
+}
+
+func TestRejectedChatSendCanBeReconciledWithoutDisconnect(t *testing.T) {
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	f := &phoneFixture{}
+	svc := chat.NewService(store, f, f)
+	ctx, cancel := context.WithCancel(t.Context())
+	var out bytes.Buffer
+	c := connection{session: &session{ctx: ctx, cancel: cancel, chat: svc}, model: localmodels.ChatID, out: &out, turns: map[string]turn{}}
+	defer c.close()
+	// A busy Mac rejects the send while Stop or a reconnect status check is in flight.
+	other, err := svc.OpenPhoneThread(ctx, localmodels.ChatID, cancel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	const id = "00000000000000000000000000000001"
+	for _, kind := range []string{"send", "stop", "status"} {
+		out.Reset()
+		msg := request{Kind: kind, ID: id}
+		if kind == "send" {
+			msg.Body = "Hello"
+		}
+		data, _ := json.Marshal(msg)
+		if err = c.command(data); err != nil {
+			t.Fatalf("%s after refusal ended the session: %v", kind, err)
+		}
+		var reply response
+		if json.Unmarshal(out.Bytes(), &reply) != nil || reply.Kind != "error" || reply.ID != id {
+			t.Fatal("missing recoverable send error")
+		}
+	}
+	if f.calls.Load() != 0 || len(c.turns) != 0 || ctx.Err() != nil {
+		t.Fatal("refused request was admitted or disconnected")
+	}
+	if err := c.command([]byte(`{"kind":"stop","id":"00000000000000000000000000000002"}`)); err == nil {
+		t.Fatal("unrelated request accepted")
 	}
 }

@@ -113,7 +113,7 @@ func (c *connection) appCommand(m request) error {
 		c.closeView()
 		v = &appView{handle: m.App, id: m.ID, tasks: make(map[int]*appTask)}
 		c.view = v
-		page, err := c.apps.PhonePage(c.ctx, copy, m.Body == "media-v1", grant.models.Speech)
+		page, err := c.apps.PhonePage(c.ctx, copy, m.Body == "media-v1", grant.models)
 		if err != nil {
 			c.write(response{Kind: "app-failed", App: m.App, ID: m.ID, Body: "Could not open this Mini App on your Mac."})
 			return nil

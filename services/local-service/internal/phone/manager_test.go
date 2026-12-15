@@ -58,3 +58,24 @@ func TestPhoneInputBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiredLeaseCannotBeApprovedBetweenWatchdogTicks(t *testing.T) {
+	for _, deadline := range []string{"launcher", "invitation"} {
+		t.Run(deadline, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			s := &session{ctx: ctx, cancel: cancel, approve: make(chan Control, 1), lease: time.Now().Add(time.Minute),
+				status: Status{State: "compare", Attempt: "attempt", Code: "123456", Models: []Choice{{ID: "model"}}, Expires: time.Now().Add(time.Minute).Unix()}}
+			if deadline == "launcher" {
+				s.lease = time.Now().Add(-time.Millisecond)
+			} else {
+				s.status.Expires = time.Now().Unix()
+			}
+			m := Manager{current: s}
+			status := m.Control(Control{Action: "approve", Attempt: "attempt", Code: "123456", Model: "model"})
+			if status.State == "approving" || len(s.approve) != 0 || ctx.Err() == nil {
+				t.Fatal("an expired invitation was still eligible for approval")
+			}
+		})
+	}
+}

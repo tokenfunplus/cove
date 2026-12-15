@@ -56,7 +56,7 @@ func (t *PhoneThread) Close() {
 	}
 }
 
-// Called under startMu at the commit boundary, after resolving the model.
+// Called under startMu before a replay and again at admission.
 func (s *Service) checkPhoneLease(input SendInput) error {
 	if input.phone != nil {
 		if s.phone != input.phone || input.ConversationID != input.phone.id {

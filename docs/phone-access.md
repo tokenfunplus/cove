@@ -23,7 +23,7 @@ The phone supports ordinary database reads, edits and transactions, notices and 
 
 Select a copy to see its optional permissions. **Allow All** leaves these off. Enable each permission only for the copies that need it. Either permission works independently of the phone Chat picker.
 
-- **Generate text on this Mac** uses the installed local model shown in the pairing window. The model comes from the copy’s settings or the first active Chat model on the Mac. If this option is missing, grant text generation to the copy and choose a ready local model. Phone Mini Apps cannot call cloud providers.
+- **Generate text on this Mac** uses the installed local model shown in the pairing window. The model comes from the copy’s settings or the first active Chat model on the Mac. If this option is missing, grant text generation to the copy and choose a ready local model. Mini App roles that inherit or select the same model can use it. Roles assigned to another model are unavailable on the phone. Phone Mini Apps cannot call cloud providers.
 - **Use this Mac’s voice to read aloud on your phone** requires permission to speak and an installed managed speech model. Choose a voice compatible with the app’s language. On the phone, tap **Enable voice** in the app toolbar to allow playback for this view. Use **Mute voice** to stop. This leaves the Mac’s automatic reading preference unchanged.
 
 For Tide, enable both permissions, tap **Enable voice**, then **Start**. Text generation supplies the guidance and the speech model reads each sentence. Breathing and packaged background music also work without either permission. If model settings change, reconnect to review them again.

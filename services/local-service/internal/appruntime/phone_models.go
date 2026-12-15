@@ -80,6 +80,30 @@ func (s *Service) PhoneSpeechRoles(c PhoneCopy) []PhoneSpeechRole {
 	return roles
 }
 
+// Roles are aliases for the one approved local target. Leave provider
+// identities, other models and unapproved roles on the Mac.
+func (s *Service) phoneGenerationRoles(ctx context.Context, c PhoneCopy, target persistence.ActiveModelTarget) []string {
+	if target.ProviderID != localmodels.ProviderID || !localmodels.IsChatModel(target.ModelID) {
+		return nil
+	}
+	app, err := s.Check(c.ID, c.Generation, "ai.generate")
+	if err != nil || app.Revision != c.Revision || app.ReleaseID != c.Release || app.PendingUpgrade {
+		return nil
+	}
+	current, err := s.modelTarget(ctx, app, "")
+	if err != nil || current != target {
+		return nil
+	}
+	var ids []string
+	for _, role := range app.ModelRoles {
+		if (role.ProviderID == "" && role.ModelID == "") ||
+			(role.ProviderID == target.ProviderID && role.ModelID == target.ModelID) {
+			ids = append(ids, role.ID)
+		}
+	}
+	return ids
+}
+
 type phoneModelInventory struct {
 	*Service
 	local  func() ([]localmodels.Status, error)
@@ -197,6 +221,9 @@ func parsePhoneModelCall(raw []byte) (phoneModelCall, error) {
 		if strings.TrimSpace(call.Prompt) == "" || len(call.Prompt) > 32<<10 || strings.ContainsRune(call.Prompt, 0) {
 			return phoneModelCall{}, errPhoneModel
 		}
+		if call.Method == "ai.generate" && identifier.MatchString(call.Role) {
+			fields = append(fields, "role")
+		}
 	case "speech.read":
 		fields = []string{"method", "text", "language", "role", "tone", "rate"}
 		if strings.TrimSpace(call.Text) == "" || strings.ContainsRune(call.Text, 0) || utf8.RuneCountInString(call.Text) > 2400 ||
@@ -286,7 +313,7 @@ func (a phoneModelAccess) run(ctx context.Context, c PhoneCopy, caps PhoneModels
 			Volume float64 `json:"volume"`
 		}{audio, job.PlaybackRate, job.Volume})
 	} else {
-		result, err = a.generatePhoneText(ctx, c, owner, caps.target, call.Prompt)
+		result, err = a.generatePhoneText(ctx, c, owner, caps.target, call)
 	}
 	if err != nil || len(result) > 8<<20 {
 		return nil, errPhoneModel
@@ -320,10 +347,12 @@ func (a phoneModelAccess) startSpeech(ctx context.Context, c PhoneCopy, owner st
 	return a.host.StartBrowserAppSpeech(ctx, c.ID, owner, req)
 }
 
-func (a phoneModelAccess) generatePhoneText(ctx context.Context, c PhoneCopy, owner string, target persistence.ActiveModelTarget, prompt string) ([]byte, error) {
+func (a phoneModelAccess) generatePhoneText(ctx context.Context, c PhoneCopy, owner string, target persistence.ActiveModelTarget, call phoneModelCall) ([]byte, error) {
 	id := opaqueID()
+	// The local view resolves the role against this copy again at admission.
+	// ExpectedTarget also binds explicit role overrides to the invitation.
 	value, err := a.RPCInLocalView(ctx, ctx, owner, c.ID, Request{
-		Method: "ai.generateLocal", ID: id, Prompt: prompt, ExpectedTarget: &target,
+		Method: "ai.generateLocal", ID: id, Prompt: call.Prompt, Role: call.Role, ExpectedTarget: &target,
 		Generation: c.Generation, Revision: c.Revision,
 	})
 	task, ok := value.(persistence.AppTask)

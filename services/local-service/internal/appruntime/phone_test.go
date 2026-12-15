@@ -66,7 +66,7 @@ func openPhoneFixtureOnMac(t *testing.T, service *Service, c PhoneCopy) {
 func TestPhoneBundleIncludesOnlyPageResourcesAndSDK(t *testing.T) {
 	service, copies := phoneFixture(t, "Notes")
 	c := copies[0]
-	page, err := service.PhonePage(t.Context(), c, false, false)
+	page, err := service.PhonePage(t.Context(), c, false, PhoneModels{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestPhoneRevokesChangedOrDisabledCopy(t *testing.T) {
 		if service.PhoneCopyValid(stale) {
 			t.Fatal("copy is still eligible")
 		}
-		if _, err := service.PhonePage(t.Context(), stale, false, false); !errors.Is(err, persistence.ErrAppGeneration) {
+		if _, err := service.PhonePage(t.Context(), stale, false, PhoneModels{}); !errors.Is(err, persistence.ErrAppGeneration) {
 			t.Fatalf("bundle did not reject stale grant, got %v", err)
 		}
 		const edit = `{"method":"sql.execute","statement":{"sql":"INSERT INTO notes VALUES('stale')"}}`
@@ -238,7 +238,7 @@ func TestPhonePendingUpgradeRequiresMacStartup(t *testing.T) {
 
 func TestPhonePageDefersOnlyPackagedAudio(t *testing.T) {
 	s, copies := phoneFixture(t, "Notes")
-	page, err := s.PhonePage(t.Context(), copies[0], true, false)
+	page, err := s.PhonePage(t.Context(), copies[0], true, PhoneModels{})
 	if err != nil {
 		t.Fatal(err)
 	}
