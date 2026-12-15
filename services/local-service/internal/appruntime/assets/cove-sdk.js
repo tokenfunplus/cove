@@ -14,7 +14,13 @@
   const finishReady = () => {
     if (contextReceived && themeReceived) { clearInterval(greeting); resolveReady(); }
   };
-  const send = data => parent.postMessage({ namespace: "cove-spike", ...data }, "*");
+  // A phone view owns a private port that disappears on document navigation.
+  const port = typeof MessagePort !== "undefined" && window.covePhonePort instanceof MessagePort ? window.covePhonePort : null;
+  const send = data => {
+    const message = { namespace: "cove-spike", ...data };
+    if (port) port.postMessage(message);
+    else parent.postMessage(message, "*");
+  };
   const announce = () => send({type: "sdk-ready", documentId});
   addEventListener("pagehide", () => {
     send({type: "sdk-pagehide", documentId});
@@ -50,9 +56,9 @@
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
   }
-  addEventListener("message", async event => {
+  const receive = async event => {
     const data = event.data;
-    if (event.source !== parent || !data || data.namespace !== "cove-spike") return;
+    if ((!port && event.source !== parent) || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
       if (!data.value || typeof data.value !== "object") return;
       const needsDocument = data.documentId !== undefined ||
@@ -79,7 +85,9 @@
     const request = pending.get(data.id); if (!request) return;
     pending.delete(data.id); clearTimeout(request.timer);
     if (data.error) {const error=new Error(data.error);error.code=data.code;request.reject(error);} else request.resolve(data.value);
-  });
+  };
+  if (port) port.onmessage = receive;
+  else addEventListener("message", receive);
   const cove = {
     version: "__COVE_HOST_VERSION__",
     sdkVersion: "1.15.0",

@@ -147,6 +147,9 @@ func (s *Service) PreviewProjectContext(ctx context.Context, id string) (*persis
 func (s *Service) MoveProjectConversation(ctx context.Context, id, project string, rev int64) error {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
+	if s.phone != nil && s.phone.id == id {
+		return ErrGenerationInProgress
+	}
 	if e := s.requireGenerationIdle(ctx); e != nil {
 		return e
 	}

@@ -47,6 +47,12 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		}
 	}
 	service.startMu.Lock()
+	// An idempotent replay can return immediately, before model resolution
+	// and the second lease check at admission.
+	if err := service.checkPhoneLease(input); err != nil {
+		service.startMu.Unlock()
+		return GenerationBatchStart{}, err
+	}
 	existing, err := service.checkCardBatchStart(ctx, input, cardFingerprint)
 	service.startMu.Unlock()
 	if err != nil || existing.ID != "" {
@@ -103,6 +109,9 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	}
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
+	if err := service.checkPhoneLease(input); err != nil {
+		return GenerationBatchStart{}, err
+	}
 	service.secureMu.Lock()
 	defer service.secureMu.Unlock()
 	if input.Card != nil {
@@ -180,6 +189,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		MiniApp:     input.MiniApp, Interactive: input.Interactive, Card: input.Card, CardFingerprint: cardFingerprint,
 		LocalOnly:               input.LocalOnly,
 		ContinueAfterUnanswered: input.ContinueAfterUnanswered,
+		Phone:                   input.phone != nil,
 		ExpectedProject:         input.ExpectedProject,
 		WebSearch:               searchPolicy,
 		EditOfBatchID:           input.EditOfBatchID, ConversationID: input.ConversationID, ClientRequestID: input.ClientRequestID, Body: input.Body, InputContent: inputContent, Attachments: attachments, SystemPrompt: systemPrompt, GenerationParameters: parameters, Targets: batchTargets,
@@ -424,6 +434,9 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	service.secureMu.Lock()
 	defer service.secureMu.Unlock()
 	current, existing, err := service.checkRetry(ctx, targetID, clientRequestID)
+	if service.phone != nil && priorBatch.ConversationID == service.phone.id {
+		return GenerationStart{}, ErrGenerationInProgress
+	}
 	if err != nil || existing.ID != "" {
 		return GenerationStart{Generation: existing}, err
 	}
@@ -578,6 +591,13 @@ func (service *Service) FirstActiveModel(ctx context.Context) (persistence.Activ
 }
 
 func (service *Service) activeModelSet(ctx context.Context, fallback SendInput) ([]persistence.ActiveModelTarget, string, persistence.GenerationParameters, error) {
+	if fallback.phone != nil {
+		model := fallback.phone.model
+		if !fallback.LocalOnly || !localmodels.IsChatModel(model) {
+			return nil, "", persistence.GenerationParameters{}, ErrLocalOnly
+		}
+		return []persistence.ActiveModelTarget{{ProviderID: localmodels.ProviderID, ModelID: model}}, "", persistence.GenerationParameters{}, nil
+	}
 	if service.settings != nil {
 		settings, err := service.settings.GetSettings(ctx)
 		if err != nil {

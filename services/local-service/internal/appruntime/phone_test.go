@@ -1,0 +1,259 @@
+package appruntime
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+)
+
+const phoneTestMigration = `{"method":"sql.migrate","steps":[[{"sql":"CREATE TABLE notes(body TEXT)"}]]}`
+
+func phoneFixture(t *testing.T, names ...string) (*Service, []PhoneCopy) {
+	t.Helper()
+	store, err := persistence.OpenBrowserApps(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	service := New(store, nil, nil, nil)
+	pkg, err := FromFiles(map[string][]byte{
+		"manifest.json": []byte(`{"format":"cove.browser-app/1","publisher":"personal","app":"notes",
+			"name":"Notes","version":"1.0.0","entry":"index.html","views":{"page":"page.html","panel":"panel.html"},
+			"assistant":{"guide":"guide.md"}}`),
+		"index.html":      []byte("<title>Default</title>"),
+		"panel.html":      []byte("<title>Panel</title>"),
+		"page.html":       []byte(`<title>Notes</title><script src="app.js"></script>`),
+		"app.js":          []byte("document.title = 'My notes'"),
+		"guide.md":        []byte("Desktop assistant guide"),
+		"readme.md":       []byte("Package documentation"),
+		"music/track.mp3": bytes.Repeat([]byte("audio"), 40000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		preview, err := service.Preview("owner", pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Install(t.Context(), "owner", preview.ID, "", name, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copies := service.PhoneCopies()
+	if len(copies) != len(names) {
+		t.Fatalf("got %d eligible copies, want %d", len(copies), len(names))
+	}
+	return service, copies
+}
+
+func openPhoneFixtureOnMac(t *testing.T, service *Service, c PhoneCopy) {
+	t.Helper()
+	var req Request
+	if err := json.Unmarshal([]byte(phoneTestMigration), &req); err != nil {
+		t.Fatal(err)
+	}
+	req.Generation = c.Generation
+	if _, err := service.RPC(t.Context(), "owner", c.ID, req); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPhoneBundleIncludesOnlyPageResourcesAndSDK(t *testing.T) {
+	service, copies := phoneFixture(t, "Notes")
+	c := copies[0]
+	page, err := service.PhonePage(t.Context(), c, false, PhoneModels{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := gzip.NewReader(bytes.NewReader(page.Bundle))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var bundle phoneBundle
+	if err := json.NewDecoder(r).Decode(&bundle); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := service.Package(c.Release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bundle.Entry != "page.html" || len(bundle.SDK) == 0 || !bytes.Equal(bundle.SDK, sdkSource()) {
+		t.Fatal("expected the configured page and bundled SDK")
+	}
+	if len(bundle.Files) != 3 || !bytes.Equal(bundle.Files["music/track.mp3"], pkg.Files["music/track.mp3"]) || !bytes.Equal(bundle.Files["page.html"], pkg.Files["page.html"]) ||
+		!bytes.Equal(bundle.Files["app.js"], pkg.Files["app.js"]) {
+		t.Fatal("expected only page.html and app.js in the phone bundle")
+	}
+}
+
+func TestPhoneSchemaRequiresMacInitializationAndExactHistory(t *testing.T) {
+	service, copies := phoneFixture(t, "Notes")
+	c := copies[0]
+	ctx := t.Context()
+	if _, err := service.PhoneRPC(ctx, c, []byte(phoneTestMigration)); !errors.Is(err, ErrPhoneSchema) {
+		t.Fatalf("uninitialized copy accepted migration, got %v", err)
+	}
+	openPhoneFixtureOnMac(t, service, c)
+	for _, raw := range []string{
+		`{"method":"sql.migrate","steps":[[{"sql":"CREATE TABLE other(body TEXT)"}]]}`,
+		`{"method":"sql.migrate","steps":[[{"sql":"CREATE TABLE notes(body TEXT)"}],[{"sql":"CREATE TABLE other(body TEXT)"}]]}`,
+	} {
+		if _, err := service.PhoneRPC(ctx, c, []byte(raw)); !errors.Is(err, ErrPhoneSchema) {
+			t.Fatalf("different migration history accepted, got %v", err)
+		}
+	}
+	if version, err := service.PhoneRPC(ctx, c, []byte(phoneTestMigration)); err != nil || version != 1 {
+		t.Fatalf("the original schema should still match, got %v, %v", version, err)
+	}
+}
+
+func TestPhoneEditsPersistOnMacAndStayInSelectedCopy(t *testing.T) {
+	service, copies := phoneFixture(t, "Notes", "Notes")
+	first, second := copies[0], copies[1]
+	if first.ID == second.ID || first.Name == second.Name {
+		t.Fatal("identically named copies need distinguishable choices")
+	}
+	for _, c := range copies {
+		openPhoneFixtureOnMac(t, service, c)
+	}
+	ctx := t.Context()
+	insert := `{"method":"sql.execute","statement":{"sql":"INSERT INTO notes VALUES(?)","params":["draft"]}}`
+	if _, err := service.PhoneRPC(ctx, first, []byte(insert)); err != nil {
+		t.Fatal(err)
+	}
+	transaction := `{"method":"sql.transaction","statements":[{"sql":"UPDATE notes SET body=?","params":["saved"]}]}`
+	if _, err := service.PhoneRPC(ctx, first, []byte(transaction)); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range copies {
+		const query = `{"method":"sql.query","statement":{"sql":"SELECT body FROM notes"}}`
+		phone, err := service.PhoneRPC(ctx, c, []byte(query))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mac, err := service.RPC(ctx, "owner", c.ID, Request{
+			Generation: c.Generation, Method: "sql.query", Statement: persistence.AppSQLStatement{SQL: "SELECT body FROM notes"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, result := range []any{phone, mac} {
+			rows := result.(persistence.AppSQLResult).Rows
+			if c.ID == first.ID && (len(rows) != 1 || rows[0]["body"] != "saved") {
+				t.Fatal("saved phone edit missing")
+			}
+			if c.ID == second.ID && len(rows) != 0 {
+				t.Fatal("phone edit crossed the copy boundary")
+			}
+		}
+	}
+}
+
+func TestPhoneRejectsMalformedAndDesktopRequests(t *testing.T) {
+	service, copies := phoneFixture(t, "Notes")
+	c := copies[0]
+	openPhoneFixtureOnMac(t, service, c)
+	for _, raw := range []string{
+		`{"method":`,
+		`{"method":"ai.generate"}`,
+		`{"method":"chat.attach"}`,
+		`{"method":"sql.query","statement":{"sql":"SELECT 1"},"instance":"other"}`,
+		`{"method":"sql.query","statement":{"sql":"SELECT 1","extra":true}}`,
+		`{"method":"sql.query","statement":{"sql":"SELECT 1"}} {}`,
+		`{"method":"sql.execute","statement":{"sql":"DELETE FROM notes"},"steps":[]}`,
+		`{"method":"sql.transaction","statement":{"sql":"DELETE FROM notes"},"statements":[]}`,
+		`{"method":"sql.migrate"}`,
+	} {
+		if _, err := service.PhoneRPC(t.Context(), c, []byte(raw)); err == nil {
+			t.Fatalf("accepted invalid phone request %s", raw)
+		}
+	}
+}
+
+func TestPhoneRevokesChangedOrDisabledCopy(t *testing.T) {
+	service, copies := phoneFixture(t, "Notes")
+	c := copies[0]
+	openPhoneFixtureOnMac(t, service, c)
+	rejected := func(stale PhoneCopy) {
+		t.Helper()
+		if service.PhoneCopyValid(stale) {
+			t.Fatal("copy is still eligible")
+		}
+		if _, err := service.PhonePage(t.Context(), stale, false, PhoneModels{}); !errors.Is(err, persistence.ErrAppGeneration) {
+			t.Fatalf("bundle did not reject stale grant, got %v", err)
+		}
+		const edit = `{"method":"sql.execute","statement":{"sql":"INSERT INTO notes VALUES('stale')"}}`
+		if _, err := service.PhoneRPC(t.Context(), stale, []byte(edit)); !errors.Is(err, persistence.ErrAppGeneration) {
+			t.Fatalf("edit did not reject stale grant, got %v", err)
+		}
+	}
+	updated, err := service.Configure(c.ID, c.Revision, "Work", true, nil, false, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejected(c)
+	c.Revision = updated.Revision
+	if !service.PhoneCopyValid(c) {
+		t.Fatal("updated enabled copy should be available for a new pairing")
+	}
+	disabled, err := service.Configure(c.ID, c.Revision, "Work", false, nil, false, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Revision = disabled.Revision
+	rejected(c)
+	if len(service.PhoneCopies()) != 0 {
+		t.Fatal("disabled copy offered for approval")
+	}
+}
+
+func TestPhonePendingUpgradeRequiresMacStartup(t *testing.T) {
+	service, copies := phoneFixture(t, "Notes")
+	old := copies[0]
+	openPhoneFixtureOnMac(t, service, old)
+	preview, err := service.Preview("owner", fixturePackage(t, "2.0.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := service.Install(t.Context(), "owner", preview.ID, old.ID, "Notes", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := PhoneCopy{ID: row.ID, Name: row.Name, Release: row.ReleaseID, Generation: row.Generation, Revision: row.Revision}
+	if service.PhoneCopyValid(updated) || len(service.PhoneCopies()) != 0 {
+		t.Fatal("pending upgrade was available to a phone")
+	}
+	openPhoneFixtureOnMac(t, service, updated)
+	ready := service.PhoneCopies()
+	if len(ready) != 1 || ready[0].Release != row.ReleaseID || service.PhoneCopyValid(old) {
+		t.Fatal("only the updated copy should be eligible after Mac startup")
+	}
+}
+
+func TestPhonePageDefersOnlyPackagedAudio(t *testing.T) {
+	s, copies := phoneFixture(t, "Notes")
+	page, err := s.PhonePage(t.Context(), copies[0], true, PhoneModels{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := gzip.NewReader(bytes.NewReader(page.Bundle))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var bundle phoneBundle
+	if err = json.NewDecoder(r).Decode(&bundle); err != nil {
+		t.Fatal(err)
+	}
+	const name = "music/track.mp3"
+	if len(bundle.Files) != 2 || len(bundle.Media) != 1 || bundle.Media[0] != name || len(page.Media) != 1 ||
+		bundle.Files[name] != nil || len(page.Media[name]) != 200000 {
+		t.Fatal("incorrect page resources")
+	}
+}
