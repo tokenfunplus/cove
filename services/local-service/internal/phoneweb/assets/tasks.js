@@ -37,7 +37,7 @@ function phoneTasks(view,bundle,reply,interrupt) {
   const generationRoles = new Set(generation ? bundle.generationRoles : []);
   const modelRoles = [...new Set([...generationRoles,...speechRoles])];
   let closed = false, serial = 0, audio, source, reading;
-  let paused = false, draining = false;
+  let paused = !!view.paused, draining = false;
   const cancelled = new Set();
   function send(kind,seq,body) {
     if (paused) {
@@ -102,6 +102,8 @@ function phoneTasks(view,bundle,reply,interrupt) {
   }
   async function media(name) {
     if (!tracks.has(name) || waiting.has(name)) return;
+    // Release the iframe's pending play attempt instead of autoplaying on reconnect.
+    if (paused) return view.port.postMessage({type:"media",name,bytes:null});
     waiting.add(name);
     return drainMedia();
   }
