@@ -5,11 +5,11 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.23 ships SDK 1.14. Mini Apps can receive reviewed browser text
+Cove 0.1.0-beta.25 ships SDK 1.15. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
 with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
-[SDK 1.15 preview features](#continue-from-a-card-in-the-panel).
+[SDK 1.15 card and panel features](#continue-from-a-card-in-the-panel).
 
 ## Host and author kit compatibility
 
@@ -23,6 +23,7 @@ for the page, panel and Chat card workflow. This guide also covers optional
 | beta.20 | Local microphone recording and call turns, remembered automatic reading and pixel-model approvals, and model-specific pixel requests (SDK 1.12). |
 | beta.21 | On-device-only text generation, multilingual managed narration, playback-level visualization, and packaged MP3 audio (SDK 1.13). |
 | beta.23 | Installed App suggestions and text handoff in Chat, plus reviewed browser selection delivery and acknowledgment (SDK 1.14). |
+| beta.25 | Context review, adaptive card height and draft transfer from a card to its panel (SDK 1.15). |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 
@@ -859,7 +860,7 @@ the current comparison.
 
 ### Continue from a card in the panel
 
-SDK 1.15 preview adds review, sizing and draft transfer alongside the
+SDK 1.15 adds review, sizing and draft transfer alongside the
 existing `openPanel()` method. Cove renders the summary automatically.
 Apps implement their own trial controls and panel preview. After
 `await cove.ready`, check `cove.supports?.(method)` on the current surface.
