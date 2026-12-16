@@ -50,7 +50,7 @@ export function ConfirmationDialog({
         <DialogContent
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            (destructive ? cancel : confirm).current?.focus();
+            (destructive || confirmDisabled ? cancel : confirm).current?.focus();
           }}
           className={cn(
             settingsStyles.conversationDialog_panel,

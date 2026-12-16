@@ -29,13 +29,18 @@ const checkMessage = `{"schema":"cove.check/1"}`
 const reviewTable = "CREATE TABLE IF NOT EXISTS date_review(slot INTEGER PRIMARY KEY, revision TEXT NOT NULL, day TEXT NOT NULL, steps INTEGER, kg REAL, received TEXT NOT NULL)"
 const schema = "CREATE TABLE IF NOT EXISTS daily_health(day TEXT PRIMARY KEY, steps INTEGER, kg REAL, received TEXT NOT NULL)"
 
+type pairingAttempts struct {
+	count int
+	reset time.Time
+}
+
 type receiver struct {
 	inbox     *inbox
 	db        *persistence.AppDatabase
 	code      string
 	mu        sync.Mutex
 	device    string
-	failures  int
+	failures  map[string]pairingAttempts
 	singleUse bool
 }
 
@@ -213,12 +218,34 @@ func (r *receiver) save(ctx context.Context, payload string, now time.Time) erro
 func (r *receiver) allow(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.code == "" || subtle.ConstantTimeCompare([]byte(meta.User()), []byte(r.code)) != 1 {
-		r.failures++
+	// A failed pairing must not lock unrelated phones out of the receiver.
+	addr, ok := meta.RemoteAddr().(*net.TCPAddr)
+	if !ok || r.code == "" {
+		return nil, errors.New("pairing rejected")
+	}
+	now, source := time.Now(), addr.IP.String()
+	attempt := r.failures[source]
+	if !now.Before(attempt.reset) {
+		attempt = pairingAttempts{reset: now.Add(time.Minute)}
+	}
+	if attempt.count >= 10 {
+		return nil, errors.New("pairing rejected")
+	}
+	if subtle.ConstantTimeCompare([]byte(meta.User()), []byte(r.code)) != 1 {
+		if r.failures == nil {
+			r.failures = make(map[string]pairingAttempts)
+		}
+		for ip, old := range r.failures {
+			if !now.Before(old.reset) {
+				delete(r.failures, ip)
+			}
+		}
+		attempt.count++
+		r.failures[source] = attempt
 		return nil, errors.New("pairing rejected")
 	}
 	fp := ssh.FingerprintSHA256(key)
-	if (r.device != "" && (r.singleUse || r.device != fp)) || (r.device == "" && r.failures >= 10) {
+	if r.device != "" && (r.singleUse || r.device != fp) {
 		return nil, errors.New("pairing rejected")
 	}
 	return &ssh.Permissions{Extensions: map[string]string{"phone": fp}}, nil

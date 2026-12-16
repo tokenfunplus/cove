@@ -40,11 +40,11 @@ func (a phoneModelInventory) inputs(c PhoneCopy, caps *PhoneModels) {
 			continue
 		}
 		switch {
-		case vision && m.Role == "chat" && m.Projector != nil && caps.Vision == "":
+		case vision && m.Role == "chat" && m.Projector != nil && caps.Vision == "" && (caps.visionID == "" || caps.visionID == m.ID):
 			caps.Vision, caps.visionID = m.Name, m.ID
 		case ocr && m.ID == localmodels.OCRModelID:
 			caps.OCR = m.Name
-		case voice && m.Role == "transcription" && caps.Transcription == "":
+		case voice && m.Role == "transcription" && caps.Transcription == "" && (caps.transcriptionID == "" || caps.transcriptionID == m.ID):
 			caps.Transcription, caps.transcriptionID = m.Name, m.ID
 		}
 	}
@@ -79,7 +79,7 @@ func (s *Service) PhoneInputRPC(ctx context.Context, c PhoneCopy, grant PhoneMod
 		}
 		s.Store.Changes.Lock()
 		defer s.Store.Changes.Unlock()
-		fresh := PhoneModels{copy: c}
+		fresh := PhoneModels{copy: c, visionID: grant.visionID, transcriptionID: grant.transcriptionID}
 		(phoneModelAccess{s, s.Chat}).inventory(ctx).inputs(c, &fresh)
 		if !fresh.AllowsInput(method) {
 			return false

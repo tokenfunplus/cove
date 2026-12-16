@@ -34,6 +34,7 @@ type AppDatabase struct {
 	db         *sql.DB
 	directory  string
 	generation uint64
+	observerDB *sql.DB
 	observer   *sql.Conn
 	epoch      string
 }
@@ -58,7 +59,7 @@ func OpenAppDatabase(directory string) (*AppDatabase, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(2) // One serialized worker and an optional data_version observer.
+	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	app := &AppDatabase{db: db, directory: directory, generation: 1}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -69,6 +70,13 @@ func OpenAppDatabase(directory string) (*AppDatabase, error) {
 		return nil, err
 	}
 	conn.Close()
+	// A dedicated pool leaves the worker's TEMP tables and local state intact.
+	app.observerDB, err = sql.Open("cove-app-sqlite", filepath.Join(directory, "data.sqlite"))
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	app.observerDB.SetMaxOpenConns(1)
 	return app, nil
 }
 
@@ -79,7 +87,7 @@ func (app *AppDatabase) Close() error {
 		app.observer.Close()
 		app.observer = nil
 	}
-	return app.db.Close()
+	return errors.Join(app.observerDB.Close(), app.db.Close())
 }
 
 // DataVersion is only comparable within one running copy. SQLite reports
@@ -94,7 +102,7 @@ func (app *AppDatabase) DataVersion(ctx context.Context, generation uint64) (str
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if app.observer == nil {
-		conn, err := app.connection(ctx)
+		conn, err := appConnection(ctx, app.observerDB)
 		if err != nil {
 			return "", err
 		}
@@ -118,7 +126,11 @@ func (app *AppDatabase) Generation() uint64 {
 
 // Every acquired connection is initialized, including replacements made by sql.DB.
 func (app *AppDatabase) connection(ctx context.Context) (*sql.Conn, error) {
-	conn, err := app.db.Conn(ctx)
+	return appConnection(ctx, app.db)
+}
+
+func appConnection(ctx context.Context, db *sql.DB) (*sql.Conn, error) {
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}

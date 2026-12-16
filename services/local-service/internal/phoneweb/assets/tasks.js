@@ -37,7 +37,17 @@ function phoneTasks(view,bundle,reply,interrupt) {
   const generationRoles = new Set(generation ? bundle.generationRoles : []);
   const modelRoles = [...new Set([...generationRoles,...speechRoles])];
   let closed = false, serial = 0, audio, source, reading;
+  let paused = false, draining = false;
+  const cancelled = new Set();
   function send(kind,seq,body) {
+    if (paused) {
+      if (kind === "app-cancel") cancelled.add(seq);
+      if (kind === "app-more") {
+        const job = [...jobs.values()].find(j => j.seq === seq);
+        if (job) job.more = true;
+      }
+      return;
+    }
     if (!closed && !view.send({kind,id:view.id,app:view.app,seq,body})) interrupt();
   }
   function cancel(kind) {
@@ -50,7 +60,7 @@ function phoneTasks(view,bundle,reply,interrupt) {
   }
   function start(kind,call) {
     const body = JSON.stringify(call);
-    if (closed || jobs.has(kind) || new TextEncoder().encode(body).length > 12288 ||
+    if (closed || paused || jobs.has(kind) || new TextEncoder().encode(body).length > 12288 ||
         new TextEncoder().encode(JSON.stringify(body)).length > 15500) return Promise.reject();
     return new Promise((resolve,reject) => {
       const job = {seq:++serial,resolve,reject,parts:[],size:0,kind};
@@ -93,13 +103,19 @@ function phoneTasks(view,bundle,reply,interrupt) {
   async function media(name) {
     if (!tracks.has(name) || waiting.has(name)) return;
     waiting.add(name);
-    if (waiting.size > 1) return;
+    return drainMedia();
+  }
+  async function drainMedia() {
+    if (draining || paused || closed) return;
+    draining = true;
     for (const track of waiting) {
+      if (paused) break;
       const bytes = await start("media",{method:"media.load",name:track}).catch(() => null);
       if (closed) return;
       view.port.postMessage({type:"media",name:track,bytes},bytes ? [bytes] : []);
       waiting.delete(track);
     }
+    draining = false;
   }
   // The trusted page owns the microphone. No recording or stream is
   // handed to the app, even when it has a transcription grant.
@@ -108,7 +124,7 @@ function phoneTasks(view,bundle,reply,interrupt) {
   const recorderButton = document.getElementById("recordInput");
   const file = document.getElementById("audioInput");
   const controls = document.getElementById("audioTools");
-  let input, interrupted;
+  let input;
   function releaseMic(item) {
     clearTimeout(item.timer);
     if (item.recorder?.state === "recording") item.recorder.stop();
@@ -132,19 +148,18 @@ function phoneTasks(view,bundle,reply,interrupt) {
     finishInput(input,null);
   }
   function connection(connected) {
-    if (!connected) {
-      // If a partial upload is on the Mac, retire it when this same channel
-      // recovers. Never resume sending data from a cancelled selection.
-      const job = jobs.get("input");
-      if (job) {
-        interrupted = job.seq;
-        job.received = true;
+    paused = !connected;
+    if (paused) return cancelInput();
+    // Retire cancelled work before starting another task on the same lane.
+    for (const seq of cancelled) send("app-cancel",seq);
+    cancelled.clear();
+    for (const job of jobs.values()) {
+      if (job.more) {
+        job.more = false;
+        send("app-more",job.seq);
       }
-      cancelInput();
-    } else if (interrupted) {
-      send("app-cancel",interrupted);
-      interrupted = null;
     }
+    void drainMedia();
   }
   async function upload(item,data) {
     if (input !== item || closed) return;

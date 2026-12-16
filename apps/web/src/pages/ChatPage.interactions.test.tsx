@@ -3465,6 +3465,22 @@ test("overlapping standalone App handoffs cannot create two destinations", async
   await act(async()=>{finish({...fixture.conversation,id:"app-draft-destination"});await first});
 });
 
+test("a failed Use in Chat request waits for an explicit retry of the same app", async () => {
+  const path = "/?app=00000000-0000-4000-8000-000000000001";
+  const create = vi.mocked(transport.createConversation).mockRejectedValue(new Error("Cannot create"));
+  window.history.replaceState(null, "", path);
+  firstLaunch();
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  expect(create).toHaveBeenCalledTimes(1);
+  act(() => {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(window.location.search).toBe(""));
+});
+
 function firstLaunch() {
   vi.mocked(transport.getConversations).mockResolvedValue([]);
   vi.mocked(transport.getProviderProfiles).mockResolvedValue([]);

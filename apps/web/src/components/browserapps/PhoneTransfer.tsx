@@ -61,7 +61,15 @@ export function usePhoneTransfer(app: BrowserApp) {
     const id = crypto.randomUUID();
     const current = () => !signal.aborted && latest.current.id === owner.id &&
       latest.current.revision === owner.revision && latest.current.generation === owner.generation;
-    const pairing = await browserApps.rpc<Pairing>(owner, "health.start", {id, approved: true});
+    let pairing: Pairing;
+    try {
+      pairing = await browserApps.rpc<Pairing>(owner, "health.start", {id, approved: true});
+    } catch (error) {
+      // The receiver may be live even if the start reply was lost. Discard only
+      // this request, independently of the aborted view and without sharing.
+      await browserApps.rpc(owner, "health.finish", {id, receipt: 0, approved: false}).catch(() => {});
+      throw error;
+    }
     let receipt = 0;
     if (current()) {
       receipt = await new Promise<number>(resolve => {

@@ -71,6 +71,10 @@ $("rejoin").onclick=async()=>{
       const result=await fetch("/phone/rejoin",{method:"POST",credentials:"omit",redirect:"error",
         signal:attempt.signal,headers:{"Content-Type":"application/octet-stream","Cove-Tab":key}});
       if (attempt!==reconnectAbort || key!==tabKey) return;
+      if (result.status === 503) {
+        reconnectTimer=setTimeout(lookup,2500);
+        return;
+      }
       if (!result.ok) return forgetTab();
       const fragment=await result.text();
       if (attempt!==reconnectAbort || key!==tabKey) return;
@@ -216,6 +220,7 @@ function resumeConnection() {
   showTime(0);
   main.classList.remove("interrupted");
   phoneApps.connection?.(true);
+  if (!$("apps").hidden && !selected && copies.size === 1) openApp(copies.values().next().value);
   say("Connected via Wi-Fi");
   $("send").disabled = false;
   if (pending) send({kind:"status",id:pending.id});

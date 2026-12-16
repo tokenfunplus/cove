@@ -50,7 +50,21 @@ func TestPhoneInputsNeedCurrentCopyGrantsAndReadyModels(t *testing.T) {
 	if !caps.AllowsInput("images.recognize") || !caps.AllowsInput("speech.transcribe") || caps.AllowsInput("images.extractText") {
 		t.Fatal("incorrect input grants")
 	}
+	other := host.models[len(host.models)-1]
+	other.ID = "another-transcriber"
+	host.models = append([]localmodels.Status{other}, host.models...)
+	recheck := PhoneModels{copy: c, transcriptionID: caps.transcriptionID}
+	a.inventory(t.Context()).inputs(c, &recheck)
+	if !recheck.AllowsInput("speech.transcribe") || recheck.transcriptionID != caps.transcriptionID {
+		t.Fatal("new model displaced pinned transcription")
+	}
 	host.models[len(host.models)-1].RuntimeReady = false
+	recheck = PhoneModels{copy: c, transcriptionID: caps.transcriptionID}
+	a.inventory(t.Context()).inputs(c, &recheck)
+	if recheck.AllowsInput("speech.transcribe") {
+		t.Fatal("unavailable pinned model replaced")
+	}
+	host.models = host.models[1:]
 	if inputs(c).AllowsInput("speech.transcribe") {
 		t.Fatal("unavailable model offered")
 	}

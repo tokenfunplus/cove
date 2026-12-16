@@ -179,7 +179,17 @@ function ChatWorkspacePage({
       if (conversationView?.debate_id || (!conversationView && firstSetup)) {
         if (routedNewChat.current !== id) {
           routedNewChat.current = id;
-          void handleCreateConversation();
+          void handleCreateConversation().then(created => {
+            if (created !== false || routedNewChat.current !== id) return;
+            // Consume this failed intent before allowing another explicit
+            // request. Rerenders must not retry it or replace a newer route.
+            const current = new URL(window.location.href);
+            if (current.href === address.href) {
+              current.searchParams.delete("app");
+              navigateWorkspace(current.pathname + current.search + current.hash, true);
+            }
+            routedNewChat.current = "";
+          });
         }
         return;
       }

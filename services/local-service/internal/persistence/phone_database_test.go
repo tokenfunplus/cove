@@ -247,7 +247,13 @@ func TestAppDataVersionTracksPhoneAndDesktopCommits(t *testing.T) {
 		}
 		return v
 	}
+	if _, err := app.SQL(ctx, 1, AppSQLStatement{SQL: "CREATE TEMP TABLE scratch(x TEXT)"}, false); err != nil {
+		t.Fatal(err)
+	}
 	first := token()
+	if _, err := app.SQL(ctx, 1, AppSQLStatement{SQL: "SELECT x FROM scratch"}, true); err != nil {
+		t.Fatal("observer displaced SQL worker", err)
+	}
 	if _, err := app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{{SQL: "SELECT body FROM notes"}}); err != nil {
 		t.Fatal(err)
 	}

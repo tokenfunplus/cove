@@ -144,8 +144,11 @@ func TestPhoneInputRequiresVerifiedViewAndBoundedActiveUpload(t *testing.T) {
 	}
 	task.input = nil
 	task.deadline = time.Now().Add(-time.Second)
-	if c.taskCommand(chunk, g) != errInvalid {
-		t.Fatal("expired upload")
+	if c.taskCommand(chunk, g) != nil || len(c.view.tasks) != 0 || len(task.input) != 0 {
+		t.Fatal("expired upload should retire without closing the session")
+	}
+	if c.taskCommand(chunk, g) != nil {
+		t.Fatal("queued chunk interrupted recovery")
 	}
 	if err := c.taskCommand(request{Kind: "app-cancel", Seq: chunk.Seq}, g); err != nil {
 		t.Fatal(err)

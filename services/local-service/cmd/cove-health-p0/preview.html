@@ -24,7 +24,7 @@ button{font:inherit;font-weight:600;cursor:pointer;border-radius:10px;background
 <p role="status" id="issue"></p>
 </section>
 <section><h2 id="state" role="status">Waiting for the first summary…</h2>
-<div class="values"><div>Today's steps<b id="steps">—</b></div><div>Weight today<b id="mass">—</b></div></div>
+<div class="values"><div>Steps<b id="steps">—</b></div><div>Weight<b id="mass">—</b></div></div>
 <p id="source">Run the shortcut on an unlocked iPhone on the same Wi-Fi. Check steps against Health if both your phone and watch record activity.</p></section>
 <footer>Temporary Cove developer preview. No cloud model or login. Repeat imports replace the same day. Blank fields preserve earlier values. The test database is removed on normal shutdown. Close this tab after testing.</footer>
 <script>
@@ -91,7 +91,7 @@ async function refresh(){
    }
    const [row]=await cove.sql.query('SELECT day,steps,kg,received FROM daily_health ORDER BY day DESC LIMIT 1');
   if(row){
-   el('state').textContent='Summary received · '+row.day;
+   el('state').textContent='Measurements for '+row.day;
    el('steps').textContent=row.steps==null?'—':row.steps.toLocaleString();
    el('mass').textContent=row.kg==null?'—':row.kg+' kg';
    el('source').textContent='Last saved at '+new Date(row.received).toLocaleTimeString()+' on this Mac.';

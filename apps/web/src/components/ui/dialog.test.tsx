@@ -83,3 +83,9 @@ test("inactive Chat releases its portaled dialog without closing its saved UI st
   view.rerender(tree(true));
   await screen.findByRole("dialog", { name: "Retained Chat dialog" });
 });
+
+test("a pending transfer focuses Cancel while confirmation is disabled", async () => {
+  render(<ConfirmationDialog open title="Transfer" description="Waiting" confirmLabel="Share"
+    cancelLabel="Cancel transfer" confirmDisabled onCancel={vi.fn()} onConfirm={vi.fn()} />);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel transfer" })));
+});

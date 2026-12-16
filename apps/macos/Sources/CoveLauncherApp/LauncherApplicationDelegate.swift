@@ -123,7 +123,11 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if showPairing { phonePanel?.show() } else { launcher?.openChatOrRecover() }
+        if showPairing {
+            if launcher?.ensureReady() == true { phonePanel?.show() }
+        } else {
+            launcher?.openChatOrRecover()
+        }
         return false
     }
 }

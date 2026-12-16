@@ -204,3 +204,42 @@ func TestDateReview(t *testing.T) {
 	}
 	check(0, 1)
 }
+
+type probeMetadata struct {
+	ssh.ConnMetadata
+	user, address string
+}
+
+func (m probeMetadata) User() string         { return m.user }
+func (m probeMetadata) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.ParseIP(m.address)} }
+
+func TestPairingCooldownIsScopedToTheSource(t *testing.T) {
+	r := newTestReceiver(t)
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := probeMetadata{user: "wrong", address: "192.0.2.1"}
+	for range 10 {
+		if _, err := r.allow(meta, key); err == nil {
+			t.Fatal("wrong code")
+		}
+	}
+	meta.user = r.code
+	if _, err := r.allow(meta, key); err == nil {
+		t.Fatal("no cooldown")
+	}
+	r.failures[meta.address] = pairingAttempts{count: 10, reset: time.Now().Add(-time.Second)}
+	if _, err := r.allow(meta, key); err != nil {
+		t.Fatal("expired cooldown")
+	}
+	r.failures[meta.address] = pairingAttempts{count: 10, reset: time.Now().Add(time.Minute)}
+	meta.address = "192.0.2.2"
+	if _, err := r.allow(meta, key); err != nil {
+		t.Fatal("unrelated phone blocked")
+	}
+}

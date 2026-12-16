@@ -214,8 +214,8 @@ func TestRejoinRequiresLiveOfferAndOriginalTab(t *testing.T) {
 		return w.Code
 	}
 	const origin = "https://phone.test"
-	if request("tab", origin) != 403 {
-		t.Fatal("inactive")
+	if request("other", origin) != 403 || request("tab", origin) != http.StatusServiceUnavailable {
+		t.Fatal("inactive invitation must remain retryable only for the previous tab")
 	}
 	r.offer = []byte{0}
 	if request("other", origin) != 403 || request("tab", "https://other.test") != 403 || request("tab", origin) != 200 || request("tab", origin) != 403 {

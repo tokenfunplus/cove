@@ -66,7 +66,7 @@ const phoneApps = (() => {
     const job = view.queue[0];
     for (let offset=0; offset<job.bytes.length; offset+=chunk) {
       await view.pace();
-      if (view !== current || view.queue[0] !== job || view.paused) return;
+      if (view !== current || view.queue[0] !== job || view.paused || (!offset && job.sent)) return;
       if (Date.now() >= job.deadline) {
         // Once a partial request is on the Mac, discard this view and its
         // incomplete buffer. Never finish a stale write after a tab resumes.
@@ -89,10 +89,12 @@ const phoneApps = (() => {
     if (!dialog?.showModal || dialog.open) return reply(view,{type:"response",id,error:"Transfer unavailable."});
     let ended = false, started = false, timer, expires, receipt = 0;
     const call = (method, receipt = 0) => new Promise((resolve,reject) => {
-      if (view !== current || view.paused || view.queue.length >= 32) return reject(Error("Reconnect to your Mac and try again."));
+      // Only a discard may wait unsent across a pause. Never retry a sent call.
+      const discard = method === "health.finish" && receipt === 0;
+      if (view !== current || (!discard && (view.paused || view.queue.length >= 32))) return reject(Error("Reconnect to your Mac and try again."));
       const bytes = new TextEncoder().encode(JSON.stringify({method,receipt}));
-      view.queue.push({bytes, deadline:Date.now()+7000, finish:(value,error) => error ? reject(Error(error)) : resolve(value)});
-      if (view.queue.length === 1) void pump(view);
+      view.queue.push({bytes, discard, deadline:discard ? Infinity : Date.now()+7000, finish:(value,error) => error ? reject(Error(error)) : resolve(value)});
+      if (!view.paused && view.queue.length === 1) void pump(view);
     });
     const stage = step => Array.from(node("Stages").children).forEach((el,i)=>{
       if(i===step) el.setAttribute("aria-current","step");
@@ -170,12 +172,11 @@ const phoneApps = (() => {
       if (ended) return;
       closeDialog();
       let value = null;
-      if (started && view.paused) {
-        view.cancelTransfer = true;
-        error = "Transfer interrupted. Reconnect to start again.";
-      } else if (started) {
+      if (started) {
+        view.finishing = true;
         try { value = await call("health.finish",share ? receipt : 0); }
-        catch (e) { if (share) error = e.message; }
+        catch (e) { error ||= e.message; }
+        finally { view.finishing = false; }
       }
       reply(view,{type:"response",id,value:share ? value : null,error});
     }
@@ -310,7 +311,7 @@ const phoneApps = (() => {
     const reject = error => reply(view,{type:"response",id,error});
     if (view.paused) return reject("Connection interrupted. Wait for Wi-Fi and try again.");
     if (method === "health.receive" && view.grants.health) {
-      if (view.health) return reject("Finish the current transfer first.");
+      if (view.health || view.finishing) return reject("Finish the current transfer first.");
       return healthDialog(view,id);
     }
     if (method === "chat.addToDraft" && view.previewDraft) {
@@ -439,14 +440,11 @@ const phoneApps = (() => {
         view.waiting = false;
       }
       for (const item of view.queue.splice(pending ? 1 : 0)) {
+        if (item.discard) { view.queue.push(item); continue; }
         if (item.finish) { item.finish(null,"Connection interrupted."); continue; }
         reply(view,{type:"response",id:item.id,error:"Connection interrupted before completion. Check saved changes before retrying."});
       }
       return;
-    }
-    if (view.cancelTransfer) {
-      // Discard pending measurements by closing the scoped view.
-      return fail(view,"Transfer cancelled. Reopen the app to continue.");
     }
     view.health?.checkReceipt();
     if (view.abort) {
@@ -454,6 +452,7 @@ const phoneApps = (() => {
           !view.send({kind:"app-abort",app:view.app,id:view.id,seq:view.seq})) return fail(view);
       view.abort = false;
     }
+    if (view.queue[0]?.discard && !view.queue[0].sent) void pump(view);
     if (view.nextWindow) {
       view.nextWindow = false;
       transmit(view,"app-next");

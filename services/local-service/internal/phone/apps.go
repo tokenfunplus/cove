@@ -106,14 +106,15 @@ const (
 // Views are serialized. The client acknowledges one window of bytes at a
 // time and never retries a write. Sequence zero carries the package.
 type appView struct {
-	transfer   *appruntime.PhoneTransfer
-	handle, id string
-	seq        int
-	in, out    []byte
-	verified   bool
-	media      map[string][]byte
-	tasks      map[int]*appTask
-	lastTask   int
+	transfer     *appruntime.PhoneTransfer
+	handle, id   string
+	seq          int
+	in, out      []byte
+	verified     bool
+	media        map[string][]byte
+	tasks        map[int]*appTask
+	lastTask     int
+	expiredInput int
 }
 
 func (c *connection) appCommand(m request) error {

@@ -50,11 +50,34 @@ func (c *connection) taskCommand(m request, grant appGrant) error {
 	switch m.Kind {
 	case "app-input":
 		task := v.tasks[m.Seq]
-		if task == nil || !task.uploading || time.Now().After(task.deadline) || len(m.Body) > base64.StdEncoding.EncodedLen(appChunk) {
+		if len(m.Body) > base64.StdEncoding.EncodedLen(appChunk) {
 			return errInvalid
 		}
 		part, err := base64.StdEncoding.Strict().DecodeString(m.Body)
-		if err != nil || len(part) == 0 || len(part) > appChunk || (m.More && len(part) != appChunk) || len(task.input)+len(part) > appruntime.MaxPhoneInput {
+		if err != nil || len(part) == 0 || len(part) > appChunk || (m.More && len(part) != appChunk) {
+			return errInvalid
+		}
+		// Ordered chunks can precede the cancellation queued during recovery.
+		if v.expiredInput == m.Seq {
+			if !m.More {
+				v.expiredInput = 0
+			}
+			return nil
+		}
+		if task == nil || !task.uploading {
+			return errInvalid
+		}
+		if !time.Now().Before(task.deadline) {
+			task.cancel()
+			task.input = nil
+			delete(v.tasks, m.Seq)
+			if m.More {
+				v.expiredInput = m.Seq
+			}
+			c.write(response{Kind: "app-task-error", App: v.handle, ID: v.id, Seq: m.Seq})
+			return nil
+		}
+		if len(task.input)+len(part) > appruntime.MaxPhoneInput {
 			return errInvalid
 		}
 		task.input = append(task.input, part...)
@@ -69,6 +92,9 @@ func (c *connection) taskCommand(m request, grant appGrant) error {
 		// A final window may have crossed a stop in flight.
 		if m.Body != "" || m.Seq > v.lastTask {
 			return errInvalid
+		}
+		if v.expiredInput == m.Seq {
+			v.expiredInput = 0
 		}
 		if task := v.tasks[m.Seq]; task != nil {
 			task.cancel()

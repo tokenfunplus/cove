@@ -163,9 +163,14 @@ func (room *localRoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		room.mu.Lock()
 		defer room.mu.Unlock()
-		if room.previousTab == "" || time.Now().Unix() >= room.previousUntil || room.offer == nil || room.fragment == "" ||
+		if room.previousTab == "" || time.Now().Unix() >= room.previousUntil ||
 			subtle.ConstantTimeCompare([]byte(room.previousTab), []byte(r.Header.Get("Cove-Tab"))) != 1 {
 			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if room.offer == nil || room.fragment == "" {
+			w.Header().Set("Retry-After", "3")
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		room.previousTab = ""
