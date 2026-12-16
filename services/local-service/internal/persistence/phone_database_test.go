@@ -236,3 +236,44 @@ func TestPhoneSQLBudgetsAndLifetime(t *testing.T) {
 		t.Fatal("reopened closed database")
 	}
 }
+
+func TestAppDataVersionTracksPhoneAndDesktopCommits(t *testing.T) {
+	app, _ := phoneSQLFixture(t)
+	ctx := t.Context()
+	token := func() string {
+		v, err := app.DataVersion(ctx, 1)
+		if err != nil || v == "" {
+			t.Fatal("missing data version", err)
+		}
+		return v
+	}
+	first := token()
+	if _, err := app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{{SQL: "SELECT body FROM notes"}}); err != nil {
+		t.Fatal(err)
+	}
+	if token() != first {
+		t.Fatal("read changed token")
+	}
+	replace := []AppSQLStatement{{SQL: "DELETE FROM notes WHERE id=1"}, {SQL: "INSERT INTO notes(id,body) VALUES(1,'changed')"}}
+	if _, err := app.PhoneSQL(ctx, 1, "sql.transaction", replace); err != nil {
+		t.Fatal(err)
+	}
+	second := token()
+	if first == second {
+		t.Fatal("replacement with same count and rowid went unnoticed")
+	}
+	if err := app.Transaction(ctx, 1, []AppSQLStatement{{SQL: "UPDATE notes SET body='desktop'"}}); err != nil {
+		t.Fatal(err)
+	}
+	third := token()
+	if second == third {
+		t.Fatal("desktop commit went unnoticed")
+	}
+	if err := app.Transaction(ctx, 1, []AppSQLStatement{{SQL: "DELETE FROM notes"}, {SQL: "DELETE FROM missing_table"}}); err == nil || third != token() {
+		t.Fatal("rollback advanced token")
+	}
+	app.Invalidate()
+	if _, err := app.DataVersion(ctx, 1); !errors.Is(err, ErrAppGeneration) {
+		t.Fatal("stale copy returned version")
+	}
+}

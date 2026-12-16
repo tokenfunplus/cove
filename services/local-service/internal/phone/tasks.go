@@ -2,19 +2,25 @@ package phone
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 )
 
 // Independent jobs keep audio transfers and slow local inference off the SQL
 // queue. Only the session actor writes to the channel or mutates a view.
 type appTask struct {
-	kind   string
-	seq    int
-	cancel context.CancelFunc
-	out    []byte
+	method, prompt string
+	input          []byte
+	uploading      bool
+	deadline       time.Time
+	kind           string
+	seq            int
+	cancel         context.CancelFunc
+	out            []byte
 }
 
 type taskResult struct {
@@ -27,6 +33,9 @@ func (c *connection) closeView() {
 	if c.view == nil {
 		return
 	}
+	if c.view.transfer != nil {
+		_, _ = c.view.transfer.Finish(0)
+	}
 	for _, task := range c.view.tasks {
 		task.cancel()
 	}
@@ -35,10 +44,27 @@ func (c *connection) closeView() {
 
 func (c *connection) taskCommand(m request, grant appGrant) error {
 	v := c.view
-	if m.Seq < 1 || m.More {
+	if m.Seq < 1 || (m.More && m.Kind != "app-input") {
 		return errInvalid
 	}
 	switch m.Kind {
+	case "app-input":
+		task := v.tasks[m.Seq]
+		if task == nil || !task.uploading || time.Now().After(task.deadline) || len(m.Body) > base64.StdEncoding.EncodedLen(appChunk) {
+			return errInvalid
+		}
+		part, err := base64.StdEncoding.Strict().DecodeString(m.Body)
+		if err != nil || len(part) == 0 || len(part) > appChunk || (m.More && len(part) != appChunk) || len(task.input)+len(part) > appruntime.MaxPhoneInput {
+			return errInvalid
+		}
+		task.input = append(task.input, part...)
+		if !m.More {
+			task.uploading = false
+			data := task.input
+			task.input = nil
+			c.runTask(task, grant, data)
+		}
+		return nil
 	case "app-cancel":
 		// A final window may have crossed a stop in flight.
 		if m.Body != "" || m.Seq > v.lastTask {
@@ -64,12 +90,24 @@ func (c *connection) taskCommand(m request, grant appGrant) error {
 	var op struct {
 		Method string `json:"method"`
 		Name   string `json:"name"`
+		Prompt string `json:"prompt"`
 	}
 	if json.Unmarshal([]byte(m.Body), &op) != nil {
 		return errInvalid
 	}
 	task := &appTask{seq: m.Seq, cancel: func() {}}
 	switch op.Method {
+	case "images.recognize", "images.extractText", "speech.transcribe":
+		if !grant.models.AllowsInput(op.Method) || !v.verified {
+			return errInvalid
+		}
+		if len(op.Prompt) > 4000 || (op.Method != "images.recognize" && op.Prompt != "") {
+			return errInvalid
+		}
+		task.kind = "input"
+		task.method, task.prompt = op.Method, op.Prompt
+		task.uploading = true
+		task.deadline = time.Now().Add(45 * time.Second)
 	case "media.load":
 		task.kind = "media"
 		task.out = v.media[op.Name]
@@ -99,6 +137,13 @@ func (c *connection) taskCommand(m request, grant appGrant) error {
 		c.sendAppResult(task)
 		return nil
 	}
+	if !task.uploading {
+		c.runTask(task, grant, []byte(m.Body))
+	}
+	return nil
+}
+
+func (c *connection) runTask(task *appTask, grant appGrant, payload []byte) {
 	if c.taskResults == nil {
 		c.taskResults = make(chan taskResult)
 	}
@@ -107,14 +152,19 @@ func (c *connection) taskCommand(m request, grant appGrant) error {
 	task.cancel = cancel
 	c.workers.Go(func() {
 		defer cancel()
-		data, err := c.apps.PhoneModelRPC(ctx, grant.copy, grant.models, "phone-"+uuid.NewString(), []byte(m.Body))
+		var data []byte
+		var err error
+		if task.kind == "input" {
+			data, err = c.apps.PhoneInputRPC(ctx, grant.copy, grant.models, task.method, task.prompt, payload)
+		} else {
+			data, err = c.apps.PhoneModelRPC(ctx, grant.copy, grant.models, "phone-"+uuid.NewString(), payload)
+		}
 		// A timed-out job must still complete its pending phone request.
 		select {
 		case results <- taskResult{task, data, err}:
 		case <-c.ctx.Done():
 		}
 	})
-	return nil
 }
 
 func (c *connection) finishAppTask(result taskResult) error {

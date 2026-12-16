@@ -39,6 +39,9 @@ func TestPhoneAssets(t *testing.T) {
 				"X-DNS-Prefetch-Control":     "",
 				"Location":                   "",
 			}
+			if asset.name == "index.html" {
+				headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
+			}
 			if asset.name == "app.html" {
 				headers["Content-Security-Policy"] = appPolicy
 				headers["X-DNS-Prefetch-Control"] = "off"

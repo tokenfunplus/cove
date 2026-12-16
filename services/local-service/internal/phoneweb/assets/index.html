@@ -19,9 +19,24 @@
     <path d="M25 183C33 164 49 155 65 156C87 156 103 172 121 180C143 191 157 185 175 171C192 158 205 153 220 157C235 160 241 170 239 186C234 211 209 232 181 242C140 256 97 249 67 234C47 223 32 205 25 185Z" fill="#62b9ad"/>
   </svg>
   <strong>Cove</strong>
+  <span id="timeLeft" hidden></span>
   <button id="leave" hidden>Disconnect</button>
 </header>
 <p id="status" role="status"></p>
+<aside id="expiry" hidden>
+  <span role="status" id="expiryMessage"></span>
+  <button type="button" id="stay">Stay connected</button>
+</aside>
+<div id="recover" hidden>
+  <button type="button" id="retryConnection">Check now</button>
+</div>
+<div class="pairCard" id="returnTab" hidden>
+  <h2>Reconnect this tab</h2>
+  <p>Tap below, then show a new QR code on the same Mac within 45 seconds. Keep this tab open and compare the codes again.</p>
+  <button type="button" id="rejoin">Reconnect to Mac</button>
+  <button type="button" id="stopWaiting" hidden>Stop waiting</button>
+  <button type="button" id="forgetTab">Forget this tab</button>
+</div>
 <section id="setup">
   <div class="pairCard">
     <svg class="pairIcon" viewBox="0 0 104 76" aria-hidden="true">
@@ -93,6 +108,71 @@
     </div>
     <small id="view"></small>
     <p id="appStatus" role="status"></p>
+    <dialog id="inputReview" aria-labelledby="inputTitle">
+      <h2 id="inputTitle"></h2>
+      <p id="inputStatus" role="status"></p>
+      <div id="audioTools" hidden>
+        <button id="recordInput" type="button">Start recording</button>
+        <label id="chooseInput">Choose audio<input id="audioInput" type="file" accept="audio/*"></label>
+      </div>
+      <button id="cancelInput" type="button" autofocus>Cancel</button>
+    </dialog>
+    <dialog id="healthTransfer" aria-labelledby="healthTitle">
+      <h2 id="healthTitle">Apple Health</h2>
+      <p id="healthOwner"></p>
+      <ol id="healthStages" aria-label="Sync progress">
+        <li>Choose</li><li>Run shortcut</li><li>Review</li>
+      </ol>
+      <div id="healthStart">
+        <p>Start here, then return to this tab after Shortcuts finishes.</p>
+        <button id="healthPaired" type="button">Sync steps</button>
+        <details id="healthMore">
+          <summary>Other measurements and photos</summary>
+          <p>AirDrop the matching Morsel Sync shortcut from Show Shortcuts on your Mac first.</p>
+          <button type="button" data-sync="Weight">Weight</button>
+          <button type="button" data-sync="Active">Active energy</button>
+          <button type="button" data-sync="Minutes">Exercise minutes</button>
+          <button type="button" data-sync="Distance">Distance</button>
+          <button type="button" data-sync="Photo">Meal photo</button>
+        </details>
+      </div>
+      <div id="healthSetup">
+        <p>First time or upgrading? Add <strong>Morsel Sync Steps</strong> once. The old Morsel Steps still asks for a code.</p>
+        <button id="healthGet" type="button" hidden>Get Morsel Sync Steps</button>
+        <a id="healthDownload" hidden download="Morsel Sync Steps.shortcut">Download Morsel Sync Steps</a>
+        <p id="healthHelp"></p>
+      </div>
+      <details id="healthLegacy">
+        <summary>Use an older shortcut</summary>
+        <button id="healthBegin" type="button">Show a manual code</button>
+      </details>
+      <div id="healthWaiting" hidden>
+        <div id="healthManual">
+          <p>Enter this code in the older shortcut</p>
+          <strong id="healthCode"></strong>
+          <a id="healthRun" href="shortcuts://run-shortcut?name=Morsel%20Steps">Run Morsel Steps</a>
+        </div>
+        <button id="healthLaunch" type="button" hidden></button>
+        <p id="healthTip"></p>
+        <button id="healthMissing" type="button">Shortcut not found?</button>
+        <details id="healthTrust"><summary>Verify this Mac on first use</summary>
+          <p>Compare the SSH fingerprint before trusting this Mac.</p>
+          <code id="healthFingerprint"></code>
+        </details>
+      </div>
+      <p id="healthProgress" role="status"></p>
+      <button id="healthShare" type="button" hidden>Share for review</button>
+      <button id="healthCancel" type="button" autofocus>Cancel</button>
+    </dialog>
+    <dialog id="approval" aria-labelledby="approvalTitle" aria-describedby="approvalHint approvalText">
+      <h2 id="approvalTitle"></h2>
+      <p id="approvalHint"></p>
+      <p id="approvalText" dir="auto" tabindex="0"></p>
+      <div>
+        <button id="decline" type="button" autofocus>Cancel</button>
+        <button id="accept" type="button"></button>
+      </div>
+    </dialog>
     <div id="clips"></div>
     <button id="retry" hidden>Try again</button>
     <div id="pager" role="group" aria-label="Browse entries" hidden>

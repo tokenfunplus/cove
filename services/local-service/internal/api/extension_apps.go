@@ -223,7 +223,7 @@ func (s *Server) extensionAppRPC(w http.ResponseWriter, r *http.Request, grant l
 	defer stop()
 	key := r.Header.Get(extensionAppHeader)
 	switch in.Method {
-	case "sql.query", "sql.execute", "sql.transaction", "sql.migrate":
+	case "sql.dataVersion", "sql.query", "sql.execute", "sql.transaction", "sql.migrate":
 		value, err := rt.RPCInLocalView(ctx, view.Context, grant.ConversationID, view.CopyID, in)
 		browserReply(w, value, err)
 	case "ai.generate", "ai.generateLocal":

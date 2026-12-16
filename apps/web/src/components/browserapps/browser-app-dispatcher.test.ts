@@ -32,7 +32,7 @@ afterEach(() => {
 
 test("internal, extension, SDK-local and malformed operations do not reach the service", async () => {
   const { dispatcher, rpc, send, handleTool } = setup();
-  for (const method of ["chat.attach", "speech.autoplay", "ui.acceptBrowserSelection", "ui.getContext",
+  for (const method of ["health.start", "health.status", "health.finish", "chat.attach", "speech.autoplay", "ui.acceptBrowserSelection", "ui.getContext",
     "actions.register", "constructor", "toString", new String("ai.generate")]) {
     send.mockClear();
     const id = String(method);

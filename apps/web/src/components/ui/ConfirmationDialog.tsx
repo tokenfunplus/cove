@@ -17,6 +17,7 @@ export function ConfirmationDialog({
   description,
   confirmLabel,
   cancelLabel,
+  confirmDisabled = false,
   destructive = false,
   busy = false,
   onCancel,
@@ -28,6 +29,7 @@ export function ConfirmationDialog({
   description: string;
   confirmLabel: string;
   cancelLabel?: string;
+  confirmDisabled?: boolean;
   destructive?: boolean;
   busy?: boolean;
   onCancel: () => void;
@@ -76,7 +78,7 @@ export function ConfirmationDialog({
             <Button
               variant="outline"
               ref={confirm}
-              disabled={busy}
+              disabled={busy || confirmDisabled}
               aria-busy={busy}
               className={cn(
                 settingsStyles.confirmationDialog_confirm,

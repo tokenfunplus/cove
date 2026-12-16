@@ -167,21 +167,23 @@ function ChatWorkspacePage({
     change: tools.state.setDraft,
     addContext: tools.attachments.addAppContext,
   });
-  const routedDebate = useRef("");
+  const routedNewChat = useRef("");
   useEffect(() => {
     if (connection !== "ready" || isNavigating || !workspace.appDraftReady) return;
     function openFromAddress() {
       const address = new URL(window.location.href);
       const id = address.searchParams.get("app");
       if (!isConversationId(id)) return;
-      if (conversationView?.debate_id) {
-        if (routedDebate.current !== id) {
-          routedDebate.current = id;
+      // Bind explicit Use in Chat requests to a real destination before model
+      // setup. Never retarget a pending attachment when the user navigates.
+      if (conversationView?.debate_id || (!conversationView && firstSetup)) {
+        if (routedNewChat.current !== id) {
+          routedNewChat.current = id;
           void handleCreateConversation();
         }
         return;
       }
-      routedDebate.current = "";
+      routedNewChat.current = "";
       workspace.setProjectPage(undefined);
       appWorkspace.open(bindMainAppDraft(), id);
       address.searchParams.delete("app");
@@ -193,6 +195,7 @@ function ChatWorkspacePage({
   }, [
     connection,
     workspace.appDraftReady,
+    firstSetup,
     isNavigating,
     conversationView?.id,
     conversationView?.debate_id,

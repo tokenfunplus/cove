@@ -257,3 +257,63 @@ func TestPhonePageDefersOnlyPackagedAudio(t *testing.T) {
 		t.Fatal("incorrect page resources")
 	}
 }
+
+// The desktop installation can opt into a packaged initial schema.
+// Remote startup must still verify the exact history, including after updates.
+func TestPreparedPhoneCopy(t *testing.T) {
+	s, _ := phoneFixture(t)
+	install := func(version, target, schema string) (Installed, error) {
+		pkg, err := FromFiles(map[string][]byte{
+			"manifest.json":     []byte(`{"format":"cove.browser-app/1","publisher":"personal","app":"notes","name":"Notes","version":"` + version + `","entry":"index.html"}`),
+			"index.html":        []byte("<title>Notes</title>"),
+			"cove-startup.json": []byte(schema),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview, err := s.Preview("owner", pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Install(t.Context(), "owner", preview.ID, target, "Notes", nil, nil)
+	}
+	const schema = `{"format":"cove.startup/1","steps":[[{"sql":"CREATE TABLE notes(body TEXT)"}]]}`
+	if _, err := install("1.0.0", "", `{"format":"cove.startup/1","steps":[[{"sql":"invalid query"}]]}`); err == nil || len(s.PhoneCopies()) != 0 {
+		t.Fatal("failed initialization exposed copy")
+	}
+	row, err := install("1.1.0", "", schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy := s.PhoneCopies()[0]
+	if _, err = s.PhoneRPC(t.Context(), copy, []byte(phoneTestMigration)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.PhoneRPC(t.Context(), copy, []byte(`{"method":"sql.migrate","steps":[[{"sql":"CREATE TABLE unexpected(body TEXT)"}]]}`)); !errors.Is(err, ErrPhoneSchema) {
+		t.Fatal("unexpected history", err)
+	}
+	if _, err = s.PhoneRPC(t.Context(), copy, []byte(`{"method":"sql.execute","statement":{"sql":"INSERT INTO notes(body) VALUES ('saved')"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	row, err = install("1.2.0", row.ID, schema)
+	if err != nil || row.PendingUpgrade || len(s.PhoneCopies()) != 1 {
+		t.Fatal("unchanged migration unavailable", err)
+	}
+	copy = s.PhoneCopies()[0]
+	data, err := s.PhoneRPC(t.Context(), copy, []byte(`{"method":"sql.query","statement":{"sql":"SELECT body FROM notes"}}`))
+	raw, _ := json.Marshal(data)
+	if err != nil || !bytes.Contains(raw, []byte("saved")) {
+		t.Fatal("upgrade lost existing data", err)
+	}
+	row, err = install("1.3.0", row.ID, `{"format":"cove.startup/1","steps":[[{"sql":"CREATE TABLE notes(body TEXT)"}],[{"sql":"CREATE TABLE later(body TEXT)"}]]}`)
+	if err != nil || !row.PendingUpgrade || len(s.PhoneCopies()) != 0 {
+		t.Fatal("update bypassed desktop migration", err)
+	}
+	db, err := s.Store.Database(row.ID, row.Generation, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.VerifyPhoneSchema(t.Context(), row.Generation, [][]persistence.AppSQLStatement{{{SQL: "CREATE TABLE notes(body TEXT)"}}}); err != nil {
+		t.Fatal("migration applied on update", err)
+	}
+}

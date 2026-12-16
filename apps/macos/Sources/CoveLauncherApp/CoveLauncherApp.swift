@@ -23,11 +23,13 @@ struct CoveLauncherApp: App {
             }
         }
         _launcher = StateObject(wrappedValue: stateMachine)
-        _phone = StateObject(wrappedValue: PhoneAccessPanel(service: service, launcher: stateMachine))
+        let phonePanel = PhoneAccessPanel(service: service, launcher: stateMachine)
+        _phone = StateObject(wrappedValue: phonePanel)
         let desktopActions = LauncherDesktopActions(
             launcher: stateMachine, browser: browser, resources: launcherResourceBundle, service: service
         )
         _desktop = StateObject(wrappedValue: desktopActions)
+        applicationDelegate.phonePanel = phonePanel
         applicationDelegate.service = service
         applicationDelegate.launcher = stateMachine
         applicationDelegate.desktop = desktopActions
@@ -93,6 +95,9 @@ struct CoveLauncherApp: App {
 
                 Button(phone.connected ? "Phone Connected…" : "Pair a Phone…") { phone.show() }
                     .disabled(!isReady)
+                if Bundle.main.bundleIdentifier == "io.github.tokenfunplus.cove.morsel.local" {
+                    Button("Daily Reminder…") { Task { await DiaryReminder.configure() } }
+                }
                 if phone.connected {
                     Button("Disconnect Phone") { phone.stop() }
                 }

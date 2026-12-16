@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -33,6 +34,8 @@ type AppDatabase struct {
 	db         *sql.DB
 	directory  string
 	generation uint64
+	observer   *sql.Conn
+	epoch      string
 }
 
 type AppSQLStatement struct {
@@ -55,7 +58,7 @@ func OpenAppDatabase(directory string) (*AppDatabase, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
+	db.SetMaxOpenConns(2) // One serialized worker and an optional data_version observer.
 	db.SetMaxIdleConns(1)
 	app := &AppDatabase{db: db, directory: directory, generation: 1}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -69,7 +72,44 @@ func OpenAppDatabase(directory string) (*AppDatabase, error) {
 	return app, nil
 }
 
-func (app *AppDatabase) Close() error { app.mu.Lock(); defer app.mu.Unlock(); return app.db.Close() }
+func (app *AppDatabase) Close() error {
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if app.observer != nil {
+		app.observer.Close()
+		app.observer = nil
+	}
+	return app.db.Close()
+}
+
+// DataVersion is only comparable within one running copy. SQLite reports
+// commits by other connections, so keep one observer out of the worker pool.
+// Rotating the prefix on reconnection prevents equal counters hiding writes.
+func (app *AppDatabase) DataVersion(ctx context.Context, generation uint64) (string, error) {
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if generation != app.generation {
+		return "", ErrAppGeneration
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if app.observer == nil {
+		conn, err := app.connection(ctx)
+		if err != nil {
+			return "", err
+		}
+		app.observer = conn
+		app.epoch = rand.Text()
+	}
+	var version int64
+	if err := app.observer.QueryRowContext(ctx, "PRAGMA data_version").Scan(&version); err != nil {
+		app.observer.Close()
+		app.observer = nil
+		return "", err
+	}
+	return fmt.Sprintf("%s-%d-%d", app.epoch, generation, version), nil
+}
+
 func (app *AppDatabase) Generation() uint64 {
 	app.mu.Lock()
 	defer app.mu.Unlock()
@@ -406,6 +446,17 @@ func migrationDigest(step []AppSQLStatement) (string, error) {
 }
 
 func (app *AppDatabase) Migrate(ctx context.Context, generation uint64, steps [][]AppSQLStatement) (int, error) {
+	return app.migrate(ctx, generation, steps, false)
+}
+
+// PrepareInstalledSchema is for local installation only. Existing copies may
+// acknowledge identical history. Changed schemas still require desktop startup.
+func (app *AppDatabase) PrepareInstalledSchema(ctx context.Context, generation uint64, steps [][]AppSQLStatement) error {
+	_, err := app.migrate(ctx, generation, steps, true)
+	return err
+}
+
+func (app *AppDatabase) migrate(ctx context.Context, generation uint64, steps [][]AppSQLStatement, install bool) (int, error) {
 	if len(steps) > 64 {
 		return 0, errors.New("too many migration steps")
 	}
@@ -424,6 +475,19 @@ func (app *AppDatabase) Migrate(ctx context.Context, generation uint64, steps []
 	err := app.transaction(ctx, generation, func(ctx context.Context, conn *sql.Conn) error {
 		if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
+		}
+		if install {
+			if version == 0 {
+				var objects int
+				if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&objects); err != nil {
+					return err
+				}
+				if objects != 0 {
+					return ErrBrowserAppStartup
+				}
+			} else if version != len(steps) {
+				return ErrBrowserAppStartup
+			}
 		}
 		if version < 0 {
 			return errors.New("invalid negative database schema version")

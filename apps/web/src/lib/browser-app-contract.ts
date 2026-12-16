@@ -7,7 +7,7 @@ type ServiceRule = {
 type Feature = "deviceSpeech" | "managedSpeech" | "speech" | "recording" | "expand" | "panel"
   | "reviewContext" | "inlineHeight" | "panelDraft";
 type Method = { preview?: boolean; requires?: Feature } & (
-  | { route: "context" | "action" | "draft" | "extension" | "navigation" | "review" | "inline" }
+  | { route: "context" | "action" | "draft" | "extension" | "transfer" | "navigation" | "review" | "inline" }
   | { route: "service" | "model"; service: ServiceRule }
   | { route: "tool"; params: readonly string[] } & (
       | { service: ServiceRule; grant: string | null }
@@ -19,8 +19,10 @@ const admission = { fields: [] } as const;
 const review = { fields: [], revision: "always" } as const;
 
 export const sdkMethods = {
+  "health.receive": { route: "transfer" },
   "ui.getContext": { route: "context", preview: true },
   "ui.onContextChange": { route: "context", preview: true },
+  "sql.dataVersion": { route: "service", service: admission, preview: true },
   "sql.query": { route: "service", service: { fields: ["statement"] }, preview: true },
   "sql.execute": { route: "service", service: { fields: ["statement"] }, preview: true },
   "sql.transaction": { route: "service", service: { fields: ["statements"] }, preview: true },
@@ -46,7 +48,7 @@ export const sdkMethods = {
   "speech.record": { route: "tool", params: ["language", "mode"], requires: "recording", service: review, grant: "speech.record" },
   "speech.stopRecording": { route: "tool", params: [], requires: "recording" },
   "speech.endCall": { route: "tool", params: [], requires: "recording" },
-  "images.recognize": { route: "tool", params: ["prompt"], service: review, grant: "images.recognize" },
+  "images.recognize": { route: "tool", params: ["prompt", "image"], service: review, grant: "images.recognize" },
   "images.generate": { route: "tool", params: ["prompt"], service: review, grant: "images.generate" },
   "images.generatePixel": { route: "tool", params: ["prompt", "model"], service: review, grant: "images.generate" },
   "images.clearPixelModel": { route: "tool", params: [] },
@@ -79,6 +81,9 @@ export function serviceRule(method: string): ServiceRule | undefined {
   // These checks are issued directly by the trusted host.
   if (method === "chat.attach") return admission;
   if (method === "speech.autoplay") return review;
+  if (method === "health.start") return { fields: ["id", "approved"], revision: "always" };
+  if (method === "health.finish") return { fields: ["id", "approved", "receipt"], revision: "always" };
+  if (method === "health.status") return { fields: ["id"], revision: "always" };
   if (!isSdkMethod(method)) return;
   const entry = sdkMethods[method];
   return "service" in entry ? entry.service : undefined;

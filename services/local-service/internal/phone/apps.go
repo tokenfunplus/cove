@@ -12,6 +12,14 @@ import (
 )
 
 type appChoice struct {
+	StepsShortcut bool `json:"stepsShortcut,omitempty"`
+	Health        bool `json:"health,omitempty"`
+	Protocol      int  `json:"protocol,omitempty"`
+	ImageInput    bool `json:"imageInput,omitempty"`
+	Vision        bool `json:"vision,omitempty"`
+	OCR           bool `json:"ocr,omitempty"`
+	Transcription bool `json:"transcription,omitempty"`
+
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	View       string `json:"view"`
@@ -22,6 +30,7 @@ type appChoice struct {
 }
 
 type appGrant struct {
+	health bool
 	copy   appruntime.PhoneCopy
 	models appruntime.PhoneModels
 }
@@ -46,14 +55,24 @@ func (c *connection) grantApps(approval Control, msg *response) bool {
 		if !slices.Contains(approval.SpeechApps, choice.ID) {
 			caps.Speech = false
 		}
+		if !slices.Contains(approval.VisionApps, choice.ID) {
+			caps.Vision = ""
+		}
+		if !slices.Contains(approval.OCRApps, choice.ID) {
+			caps.OCR = ""
+		}
+		if !slices.Contains(approval.TranscriptionApps, choice.ID) {
+			caps.Transcription = ""
+		}
 		selected[choice.ID] = caps
 	}
 	for _, copy := range c.copies {
 		if models, ok := selected[copy.ID]; ok {
 			id := uuid.NewString()
-			c.grants[id] = appGrant{copy, models}
-			msg.Apps = append(msg.Apps, appChoice{ID: id, Name: copy.Name, View: "interactive", Attach: c.model != "" && copy.CanAttach,
-				Media: true, Generation: models.Generation != "", Speech: models.Speech})
+			health := copy.CanReceive && slices.Contains(approval.HealthApps, copy.ID)
+			c.grants[id] = appGrant{health, copy, models}
+			msg.Apps = append(msg.Apps, appChoice{Protocol: 2, Health: health, StepsShortcut: health && stepsDigest != "", ID: id, Name: copy.Name, View: "interactive", Attach: c.model != "" && copy.CanAttach,
+				Vision: models.Vision != "", ImageInput: models.Vision != "", OCR: models.OCR != "", Transcription: models.Transcription != "", Media: true, Generation: models.Generation != "", Speech: models.Speech})
 		}
 	}
 	return len(c.grants) == len(approval.Apps) && c.grantsValid()
@@ -87,6 +106,7 @@ const (
 // Views are serialized. The client acknowledges one window of bytes at a
 // time and never retries a write. Sequence zero carries the package.
 type appView struct {
+	transfer   *appruntime.PhoneTransfer
 	handle, id string
 	seq        int
 	in, out    []byte
@@ -102,7 +122,6 @@ func (c *connection) appCommand(m request) error {
 	if !ok || !c.apps.PhoneCopyValid(copy) || len(m.ID) != 36 || uuid.Validate(m.ID) != nil {
 		return errInvalid
 	}
-	c.active = time.Now()
 	v := c.view
 	if m.Kind == "app-open" {
 		// A lost connection may have swallowed the close for the previous view.
@@ -110,6 +129,7 @@ func (c *connection) appCommand(m request) error {
 		if (v != nil && v.id == m.ID) || m.Seq != 0 || (m.Body != "" && m.Body != "media-v1") || m.More {
 			return errInvalid
 		}
+		c.active = time.Now()
 		c.closeView()
 		v = &appView{handle: m.App, id: m.ID, tasks: make(map[int]*appTask)}
 		c.view = v
@@ -124,10 +144,26 @@ func (c *connection) appCommand(m request) error {
 			return errInvalid
 		}
 		switch m.Kind {
+		case "app-activity":
+			// Only user input in the active document renews the idle lease.
+			// SQL polling and result acknowledgements are transport activity.
+			if m.Seq != 0 || m.Body != "" || m.More {
+				return errInvalid
+			}
+			c.active = time.Now()
+			return nil
+		case "app-abort":
+			// The ordered channel can retire a partial call, never a committed one.
+			if m.Seq != v.seq+1 || len(v.in) == 0 || m.More || m.Body != "" {
+				return errInvalid
+			}
+			v.in = nil
+			v.seq = m.Seq
+			return nil
 		case "app-close":
 			c.closeView()
 			return nil
-		case "app-task", "app-cancel", "app-more":
+		case "app-task", "app-input", "app-cancel", "app-more":
 			return c.taskCommand(m, grant)
 		case "app-next":
 			if m.Seq != v.seq || len(v.out) == 0 || m.Body != "" || m.More {
@@ -156,7 +192,26 @@ func (c *connection) appCommand(m request) error {
 				err = appruntime.ErrPhoneSchema
 			} else {
 				var result any
-				result, err = c.apps.PhoneRPC(c.ctx, copy, v.in)
+				switch op.Method {
+				case "health.stepsShortcut":
+					if !grant.health || stepsDigest == "" {
+						return errInvalid
+					}
+					result, err = stepsShortcut()
+				case "health.start", "health.startPaired", "health.status", "health.finish":
+					if !grant.health {
+						return errInvalid
+					}
+					var in struct {
+						Receipt uint64 `json:"receipt"`
+					}
+					if json.Unmarshal(v.in, &in) != nil {
+						return errInvalid
+					}
+					result, err = c.transfer(grant, op.Method, in.Receipt)
+				default:
+					result, err = c.apps.PhoneRPC(c.ctx, copy, v.in)
+				}
 				if err == nil {
 					if op.Method == "sql.migrate" {
 						v.verified = true
@@ -167,6 +222,11 @@ func (c *connection) appCommand(m request) error {
 			v.in = nil
 			if err != nil {
 				text := "The Mac could not complete this request. Check the app before trying again."
+				if op.Method == "health.start" || op.Method == "health.startPaired" {
+					text = "Cannot start. Check Mac Wi-Fi and close any other transfer."
+				} else if op.Method == "health.finish" || op.Method == "health.status" {
+					text = "Transfer expired or changed. Start again to review the latest data."
+				}
 				if errors.Is(err, appruntime.ErrPhoneSchema) {
 					text = "Open this Mini App once on your Mac, then reopen it on your phone."
 				}
@@ -193,4 +253,27 @@ func (c *connection) window(kind string, seq int, data []byte) []byte {
 		return nil
 	}
 	return data
+}
+
+func (c *connection) transfer(grant appGrant, method string, receipt uint64) (any, error) {
+	v := c.view
+	if method == "health.start" || method == "health.startPaired" {
+		if v.transfer != nil {
+			if _, err := v.transfer.Status(); err == nil {
+				return nil, errInvalid
+			}
+		}
+		transfer, pairing, err := c.apps.StartPhoneTransfer(grant.copy, method == "health.startPaired")
+		v.transfer = transfer
+		return pairing, err
+	}
+	if v.transfer == nil {
+		return nil, errInvalid
+	}
+	if method == "health.status" {
+		return v.transfer.Status()
+	}
+	t := v.transfer
+	v.transfer = nil
+	return t.Finish(receipt)
 }

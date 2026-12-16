@@ -35,6 +35,35 @@ final class PhoneAccessTests: XCTestCase {
         )
     }
 
+    func testPhoneEndReasons() throws {
+        XCTAssertEqual(try request(.stop(attempt: "one", reason: "sleep"))["reason"] as? String, "sleep")
+        let status = try prepared(["state": "ended", "reason": "idle"])
+        XCTAssertEqual(status.reason, "idle")
+    }
+
+    func testSingleCopyQuickApprovalIsExplicitAndScoped() throws {
+        let data = #"{"attempt":"one","state":"compare","mode":"local","code":"123456","conversation":"","url":"","expires":0,"apps":[{"id":"food","name":"Food","health":true,"generation":"Text","vision":"Local","ocr":"Read"}]}"#
+        let status = try JSONDecoder().decode(PhoneStatus.self, from: Data(data.utf8))
+        var selection = PhoneAccessSelection(comparison: status)
+        XCTAssertNil(selection.approval(for: status))
+        selection.apps[0].selected = true
+        XCTAssertNil(try request(selection.approval(for: status))["healthApps"])
+        selection.apps[0].allowOCR = true
+        let quick = try XCTUnwrap(selection.quickSelection(for: status))
+        let fields = try request(quick.approval(for: status))
+        XCTAssertEqual(fields["healthApps"] as? [String], ["food"])
+        XCTAssertEqual(fields["visionApps"] as? [String], ["food"])
+        XCTAssertNil(fields["ocrApps"])
+        XCTAssertNil(fields["generationApps"])
+        let withText = try XCTUnwrap(selection.quickSelection(for: status, allowGeneration: true))
+        XCTAssertEqual(try request(withText.approval(for: status))["generationApps"] as? [String], ["food"])
+        let otherModel = try JSONDecoder().decode(PhoneStatus.self, from: Data(data.replacingOccurrences(of: "Text", with: "Other").utf8))
+        XCTAssertNil(selection.quickSelection(for: otherModel, allowGeneration: true))
+        let changed = try JSONDecoder().decode(PhoneStatus.self, from: Data(data.replacingOccurrences(of: "123456", with: "123457").utf8))
+        XCTAssertNil(selection.quickSelection(for: changed))
+        XCTAssertNil(quick.approval(for: changed))
+    }
+
     private func request(_ control: PhoneControl?) throws -> [String: Any] {
         let data = try JSONEncoder().encode(XCTUnwrap(control))
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -154,7 +183,7 @@ final class PhoneAccessTests: XCTestCase {
         let input = """
         {"attempt":"first","state":"compare","url":"","code":"012345","conversation":"","expires":1234,
          "models":null,"apps":[
-            {"id":"both","name":"Tide","generation":"\(model)","speech":\(speech)},
+            {"id":"both","name":"Tide","vision":"Vision","ocr":"Reader","transcription":"Voice","generation":"\(model)","speech":\(speech)},
             {"id":"voice","name":"Reader","speech":true,"generation":""},
             {"id":"text","name":"Writer","generation":"Other Model","speech":false},
             {"id":"neither","name":"Notes"}
@@ -175,6 +204,34 @@ final class PhoneAccessTests: XCTestCase {
         XCTAssertEqual(body["apps"] as? [String], ["both", "voice", "text", "neither"])
         XCTAssertNil(body["generationApps"])
         XCTAssertNil(body["speechApps"])
+        XCTAssertNil(body["visionApps"])
+        XCTAssertNil(body["ocrApps"])
+        XCTAssertNil(body["transcriptionApps"])
+    }
+
+    func testInputToolsRequireSeparateApprovalAndResetOnDeselect() throws {
+        let comparison = try appChoices()
+        var selection = PhoneAccessSelection(comparison: comparison)
+        selection.apps[0].selected = true
+        selection.apps[0].allowVision = true
+        var body = try request(selection.approval(for: comparison))
+        XCTAssertEqual(body["visionApps"] as? [String], ["both"])
+        XCTAssertNil(body["ocrApps"])
+        XCTAssertNil(body["transcriptionApps"])
+        selection.apps[0].allowOCR = true
+        selection.apps[0].allowTranscription = true
+        body = try request(selection.approval(for: comparison))
+        XCTAssertEqual(body["ocrApps"] as? [String], ["both"])
+        XCTAssertEqual(body["transcriptionApps"] as? [String], ["both"])
+        selection.apps[0].selected = false
+        selection.apps[0].selected = true
+        body = try request(selection.approval(for: comparison))
+        XCTAssertNil(body["visionApps"])
+        XCTAssertNil(body["ocrApps"])
+        XCTAssertNil(body["transcriptionApps"])
+        selection.apps[1].selected = true
+        selection.apps[1].allowOCR = true
+        XCTAssertNil(selection.approval(for: comparison))
     }
 
     func testEachOptionalGrantIsSeparateAndClearedOnDeselect() throws {

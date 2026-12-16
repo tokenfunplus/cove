@@ -108,6 +108,16 @@ addEventListener("message", function mount(event) {
     map.textContent = JSON.stringify({imports}).replaceAll("<","\\u003c");
     doc.head.prepend(map);
     document.open();
+    // A private port reports gestures independently of the SDK message port.
+    // Capture the native sender before package scripts run.
+    const gestures = event.ports[1];
+    if (gestures) {
+      const notify = gestures.postMessage.bind(gestures);
+      const report = e => { if (e.isTrusted && !document.hidden) notify(true); };
+      for (const type of ["pointerdown","keydown","input","wheel"]) {
+        addEventListener(type,report,{capture:true,passive:true});
+      }
+    }
     Object.defineProperty(window,"covePhonePort",{value:port});
     // Resolve dynamic sources too, including audio embedded by older Macs.
     const player = HTMLMediaElement.prototype;

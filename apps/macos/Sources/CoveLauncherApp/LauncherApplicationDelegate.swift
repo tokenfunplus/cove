@@ -64,6 +64,8 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    weak var phonePanel: PhoneAccessPanel?
+    private var showPairing: Bool { ProcessInfo.processInfo.environment["COVE_START_PHONE_SETUP"] == "1" }
     weak var desktop: LauncherDesktopActions?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -71,10 +73,14 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
         let launchReason = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
         let isDefaultLaunch = (notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool) != false
         NSApp.servicesProvider = self
-        launcher?.startAtLaunch(
-            isLoginItem: launchReason == keyAELaunchedAsLogInItem,
-            opensChat: isDefaultLaunch && launchReason != keyAELaunchedAsServiceItem && !openedDesktopContent
-        )
+        let opensWindow = isDefaultLaunch && launchReason != keyAELaunchedAsServiceItem && !openedDesktopContent
+        let login = launchReason == keyAELaunchedAsLogInItem
+        let opensApps = ProcessInfo.processInfo.environment["COVE_START_IN_APPS"] == "1" && opensWindow && !login
+        launcher?.startAtLaunch(isLoginItem: login, opensChat: opensWindow && !opensApps)
+        if opensApps, case .ready = launcher?.state {
+            launcher?.openChatOrRecover(destination: .apps)
+            if showPairing { phonePanel?.show() }
+        }
     }
 
     @objc(askCoveAboutFile:userData:error:)
@@ -117,7 +123,7 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        launcher?.openChatOrRecover()
+        if showPairing { phonePanel?.show() } else { launcher?.openChatOrRecover() }
         return false
     }
 }

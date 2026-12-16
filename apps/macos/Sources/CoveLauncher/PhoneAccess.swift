@@ -14,11 +14,14 @@ public struct PhoneStatus: Decodable {
         public let id, name: String
         public private(set) var generation: String?
         public private(set) var speech: Bool?
+        public private(set) var health: Bool?
+        public private(set) var vision, ocr, transcription: String?
     }
 
     public let attempt, state, url, code, conversation: String
     public let models, apps: [Choice]?
     public let expires: Int64
+    public private(set) var reason: String?
     public private(set) var mode: PhonePairingMode?
     public private(set) var address, certificate, fingerprint: String?
 }
@@ -80,22 +83,27 @@ public struct PhoneControl: Encodable {
     fileprivate let action: String
     fileprivate var attempt, interface, code, model: String?
     fileprivate var apps: [String]?
+    fileprivate var healthApps: [String]?
+    fileprivate var visionApps, ocrApps, transcriptionApps: [String]?
     fileprivate var generationApps, speechApps: [String]?
     fileprivate var mode: PhonePairingMode?
-    fileprivate var fingerprint: String?
+    fileprivate var fingerprint, reason: String?
 
     var timeout: TimeInterval { action == "prepare" ? 60 : 8 }
 
     public static func prepare(interface: String) -> Self { Self(action: "prepare", interface: interface, mode: .local) }
     public static func status(attempt: String) -> Self { Self(action: "status", attempt: attempt) }
-    public static func stop(attempt: String) -> Self { Self(action: "stop", attempt: attempt) }
+    public static func stop(attempt: String, reason: String? = nil) -> Self { Self(action: "stop", attempt: attempt, reason: reason) }
 }
 
 public struct PhoneAccessSelection {
     public struct App: Identifiable {
         public let id, name: String
         public let generationModel: String?
-        public let canSpeak: Bool
+        public let canSpeak, canReceive: Bool
+        public var allowHealth = false
+        public var vision, ocr, transcription: String?
+        public var allowVision = false, allowOCR = false, allowTranscription = false
         public var allowGeneration = false
         public var allowSpeech = false
         public var selected = false {
@@ -103,6 +111,10 @@ public struct PhoneAccessSelection {
                 if !selected {
                     allowGeneration = false
                     allowSpeech = false
+                    allowHealth = false
+                    allowVision = false
+                    allowOCR = false
+                    allowTranscription = false
                 }
             }
         }
@@ -120,8 +132,25 @@ public struct PhoneAccessSelection {
         apps = (comparison?.apps ?? []).map { choice in
             let model = choice.generation?.trimmingCharacters(in: .whitespacesAndNewlines)
             return App(id: choice.id, name: choice.name, generationModel: model?.isEmpty == false ? model : nil,
-                       canSpeak: choice.speech == true)
+                       canSpeak: choice.speech == true, canReceive: choice.health == true, vision: choice.vision, ocr: choice.ocr,
+                       transcription: choice.transcription)
         }
+    }
+
+    // Explicit single-copy action. Do not carry over any custom grants.
+    public func quickSelection(for status: PhoneStatus, allowGeneration: Bool = false) -> Self? {
+        guard apps.count == 1, status.apps?.count == 1, status.mode == .local else { return nil }
+        var choice = Self(comparison: status)
+        guard choice.apps[0].id == apps[0].id, choice.apps[0].name == apps[0].name,
+              choice.apps[0].generationModel == apps[0].generationModel,
+              choice.apps[0].vision == apps[0].vision, choice.apps[0].canReceive == apps[0].canReceive,
+              attempt == status.attempt, code == status.code else { return nil }
+        choice.model = ""
+        choice.apps[0].selected = true
+        choice.apps[0].allowGeneration = allowGeneration && apps[0].generationModel != nil
+        choice.apps[0].allowVision = apps[0].vision != nil
+        choice.apps[0].allowHealth = apps[0].canReceive
+        return choice.approval(for: status) == nil ? nil : choice
     }
 
     public func approval(for status: PhoneStatus) -> PhoneControl? {
@@ -134,10 +163,30 @@ public struct PhoneAccessSelection {
             available[choice.id] = choice
         }
         var selected: [String] = [], generation: [String] = [], speech: [String] = []
-        for app in apps where app.selected || app.allowGeneration || app.allowSpeech {
+        var health: [String] = []
+        var vision: [String] = [], ocr: [String] = [], transcription: [String] = []
+        for app in apps where app.selected || app.allowGeneration || app.allowSpeech ||
+            app.allowHealth || app.allowVision || app.allowOCR || app.allowTranscription {
             guard app.selected, !app.id.isEmpty, let current = available.removeValue(forKey: app.id),
                   current.name == app.name else { return nil }
             selected.append(app.id)
+            if app.allowHealth {
+                guard app.canReceive, current.health == true, status.mode == .local else { return nil }
+                health.append(app.id)
+            }
+            if app.allowVision {
+                guard let name = app.vision, !name.isEmpty, name == current.vision else { return nil }
+                vision.append(app.id)
+            }
+            if app.allowOCR {
+                guard let name = app.ocr, !name.isEmpty, name == current.ocr else { return nil }
+                ocr.append(app.id)
+            }
+            if app.allowTranscription {
+                guard let name = app.transcription, !name.isEmpty, name == current.transcription else { return nil }
+                transcription.append(app.id)
+            }
+
             if app.allowGeneration {
                 guard let displayed = app.generationModel,
                       displayed == current.generation?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
@@ -150,6 +199,10 @@ public struct PhoneAccessSelection {
         }
         guard !model.isEmpty || !selected.isEmpty else { return nil }
         return PhoneControl(action: "approve", attempt: attempt, code: code, model: model, apps: selected,
+                            healthApps: health.isEmpty ? nil : health,
+                            visionApps: vision.isEmpty ? nil : vision,
+                            ocrApps: ocr.isEmpty ? nil : ocr,
+                            transcriptionApps: transcription.isEmpty ? nil : transcription,
                             generationApps: generation.isEmpty ? nil : generation,
                             speechApps: speech.isEmpty ? nil : speech)
     }

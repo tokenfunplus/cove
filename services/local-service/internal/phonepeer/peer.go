@@ -14,6 +14,16 @@ import (
 	"golang.org/x/time/rate"
 )
 
+// Input uploads share the paced data lane with SQL and response windows.
+// Task starts and control messages retain the smaller command budget.
+func appDataFrame(kind string) bool {
+	switch kind {
+	case "app-call", "app-next", "app-more", "app-input":
+		return true
+	}
+	return false
+}
+
 // Config travels once over the private pipe to the helper. Local and Origin
 // are mutually exclusive. The public Launcher API never accepts TLS keys.
 type Config struct {
@@ -22,8 +32,12 @@ type Config struct {
 }
 
 type LocalTLS struct {
-	Address   string
-	Leaf, Key []byte
+	PreviousTab   string
+	PreviousPort  string
+	PreviousUntil int64
+	Recovery      string
+	Address       string
+	Leaf, Key     []byte
 }
 type Event struct {
 	URL  string `json:"url,omitempty"`
@@ -126,13 +140,17 @@ func Run(input io.Reader, output io.Writer) error {
 	if cfg.Local.Address != network.IP.String() {
 		return errPair
 	}
-	listener, err := listenWiFi(network, index)
+	listener, err := listenWiFi(network, index, cfg.Local.PreviousPort)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
 	return serveLocal(socket, listener, cfg.Local, lines, output)
 }
+
+// RecoveryWindow bounds transport silence for an already approved channel.
+// User inactivity and the Launcher lease are enforced independently.
+const RecoveryWindow = 5 * time.Minute
 
 // Serve exchanges an invitation over the supplied pre-bound transport.
 func Serve(socket net.PacketConn, origin string, lines *bufio.Scanner, output io.Writer) error {
@@ -149,7 +167,7 @@ func servePeer(parent context.Context, socket net.PacketConn, inv *invitation, l
 	settings.SetICEUDPMux(mux)
 	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
-	settings.SetICETimeouts(5*time.Second, 30*time.Second, 2*time.Second)
+	settings.SetICETimeouts(5*time.Second, RecoveryWindow, 2*time.Second)
 	settings.SetSCTPMaxMessageSize(16384)
 	settings.SetSCTPMaxReceiveBufferSize(128 << 10)
 	ip := socket.LocalAddr().(*net.UDPAddr).IP
@@ -190,7 +208,7 @@ func servePeer(parent context.Context, socket net.PacketConn, inv *invitation, l
 			return
 		}
 		budget := limit
-		if header.Kind == "app-call" || header.Kind == "app-next" || header.Kind == "app-more" {
+		if appDataFrame(header.Kind) {
 			budget = appLimit
 		}
 		if !budget.Allow() {
@@ -238,11 +256,14 @@ func servePeer(parent context.Context, socket net.PacketConn, inv *invitation, l
 		return err
 	}
 	// Never process a phone-supplied dial target. ICE Lite waits for authenticated checks.
-	if strings.Contains(strings.ToLower(answer), "a=candidate:") || strings.Count(answer, "\nm=") != 1 || !strings.Contains(answer, "\nm=application ") {
+	if !phoneDescription(answer) {
 		return errPair
 	}
 	if err = pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
 		return err
+	}
+	if inv.local != nil {
+		inv.local.enableRestart(ctx, pc, dc, answer)
 	}
 	for {
 		select {

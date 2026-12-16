@@ -193,3 +193,37 @@ func TestLocalRoomHostAndTransportChecks(t *testing.T) {
 		t.Fatal("retained canceled invitation")
 	}
 }
+
+func TestRejoinRequiresLiveOfferAndOriginalTab(t *testing.T) {
+	r := newLocalRoom("phone.test", []byte{1})
+	r.previousTab = "tab"
+	r.previousUntil = time.Now().Add(time.Minute).Unix()
+	r.fragment = "invitation"
+	request := func(key, origin string) int {
+		q := httptest.NewRequest("POST", "/phone/rejoin", nil)
+		q.Host = "phone.test"
+		q.TLS = &tls.ConnectionState{}
+		q.Header.Set("Origin", origin)
+		q.Header.Set("Cove-Tab", key)
+		q.Header.Set("Content-Type", "application/octet-stream")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, q)
+		if w.Code == 200 && w.Body.String() != "invitation" {
+			t.Fatal("missing invitation")
+		}
+		return w.Code
+	}
+	const origin = "https://phone.test"
+	if request("tab", origin) != 403 {
+		t.Fatal("inactive")
+	}
+	r.offer = []byte{0}
+	if request("other", origin) != 403 || request("tab", "https://other.test") != 403 || request("tab", origin) != 200 || request("tab", origin) != 403 {
+		t.Fatal("return not scoped or consumed")
+	}
+	r.previousTab = "tab"
+	r.previousUntil = 0
+	if request("tab", origin) != 403 {
+		t.Fatal("expired")
+	}
+}

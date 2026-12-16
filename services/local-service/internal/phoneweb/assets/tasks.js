@@ -24,6 +24,11 @@ function phoneTasks(view,bundle,reply,interrupt) {
   const jobs = new Map(), tracks = new Set(bundle.media), waiting = new Set();
   const button = document.getElementById("voice");
   const {generation,speech} = view.grants;
+  const inputs = new Set([
+    ...(view.grants.vision ? ["images.recognize"] : []),
+    ...(view.grants.ocr ? ["images.extractText"] : []),
+    ...(view.grants.transcription && window.AudioContext && window.OfflineAudioContext ? ["speech.transcribe"] : []),
+  ]);
   const voice = speech && !!window.AudioContext;
   const roles = voice ? bundle.speechRoles ?? [] : [];
   // The SDK checks both kinds of roles against modelRoles. Enforce the
@@ -96,8 +101,167 @@ function phoneTasks(view,bundle,reply,interrupt) {
       waiting.delete(track);
     }
   }
+  // The trusted page owns the microphone. No recording or stream is
+  // handed to the app, even when it has a transcription grant.
+  const review = document.getElementById("inputReview");
+  const status = document.getElementById("inputStatus");
+  const recorderButton = document.getElementById("recordInput");
+  const file = document.getElementById("audioInput");
+  const controls = document.getElementById("audioTools");
+  let input, interrupted;
+  function releaseMic(item) {
+    clearTimeout(item.timer);
+    if (item.recorder?.state === "recording") item.recorder.stop();
+    item.stream?.getTracks().forEach(track => track.stop());
+    item.stream = null;
+  }
+  function finishInput(item,value,error) {
+    if (!item || item !== input) return;
+    input = null;
+    releaseMic(item);
+    item.decoder?.close().catch(() => {});
+    review.close();
+    file.value = "";
+    file.onchange = recorderButton.onclick = review.oncancel = null;
+    document.getElementById("cancelInput").onclick = null;
+    item.done(value,error);
+  }
+  function cancelInput() {
+    if (!input) return;
+    cancel("input");
+    finishInput(input,null);
+  }
+  function connection(connected) {
+    if (!connected) {
+      // If a partial upload is on the Mac, retire it when this same channel
+      // recovers. Never resume sending data from a cancelled selection.
+      const job = jobs.get("input");
+      if (job) {
+        interrupted = job.seq;
+        job.received = true;
+      }
+      cancelInput();
+    } else if (interrupted) {
+      send("app-cancel",interrupted);
+      interrupted = null;
+    }
+  }
+  async function upload(item,data) {
+    if (input !== item || closed) return;
+    if (!data.length || data.length > 768*1024) return finishInput(item,null,"Choose a smaller input.");
+    controls.hidden = true;
+    status.textContent = "Sending securely to your Mac…";
+    item.started = performance.now();
+    const result = start("input",item.header);
+    result.then(value => finishInput(item,value), () =>
+      finishInput(item,null,"No result from your Mac. Check the input and the local model, then try again."));
+    const job = jobs.get("input");
+    if (!job) return;
+    for (let offset=0;offset<data.length;offset+=11264) {
+      await view.pace();
+      if (closed || input !== item || jobs.get("input") !== job) return;
+      if (performance.now()-item.started > 30000) return cancelInput();
+      const part = data.subarray(offset,offset+11264);
+      const more = offset+part.length < data.length;
+      if (!view.send({kind:"app-input",id:view.id,app:view.app,seq:job.seq,
+          more,body:btoa(String.fromCharCode(...part))})) return interrupt();
+    }
+    status.textContent = "Processing on your Mac. Keep this page open.";
+  }
+  async function transcribe(item,blob) {
+    if (!item || item !== input) return;
+    controls.hidden = true;
+    status.textContent = "Preparing audio…";
+    try {
+      if (!blob.size || blob.size > 4*1024*1024) throw Error();
+      const decoder = item.decoder = new AudioContext();
+      const sound = await decoder.decodeAudioData(await blob.arrayBuffer());
+      if (input !== item) return;
+      if (sound.duration > 21 || sound.duration < 0.2) throw Error();
+      const count = Math.min(320000,Math.floor(sound.duration*16000));
+      const context = new OfflineAudioContext(1,count,16000);
+      const node = context.createBufferSource();
+      node.buffer = sound;
+      node.connect(context.destination);
+      node.start();
+      const samples = (await context.startRendering()).getChannelData(0);
+      const pcm = new DataView(new ArrayBuffer(count*2));
+      for (let i=0;i<count;i++) pcm.setInt16(i*2,Math.max(-1,Math.min(1,samples[i]))*32767,true);
+      await upload(item,new Uint8Array(pcm.buffer));
+    } catch { finishInput(item,null,"Choose a playable recording up to 20 seconds and 4 MiB."); }
+  }
+  async function record() {
+    const item = input;
+    if (!item || item.header.method !== "speech.transcribe" || document.hidden) return;
+    if (item.recorder?.state === "recording") {
+      recorderButton.disabled = true;
+      releaseMic(item);
+      return;
+    }
+    recorderButton.disabled = true;
+    file.disabled = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+      if (input !== item || document.hidden) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      item.stream = stream;
+      const recorder = item.recorder = new MediaRecorder(stream);
+      const parts = [];
+      recorder.ondataavailable = e => parts.push(e.data);
+      recorder.onstop = () => {
+        releaseMic(item);
+        void transcribe(item,new Blob(parts,{type:recorder.mimeType}));
+      };
+      recorder.onerror = () => finishInput(item,null,"Recording failed. Try choosing an audio file.");
+      recorder.start();
+      item.timer = setTimeout(() => releaseMic(item),20000);
+      recorderButton.textContent = "Stop and transcribe";
+      recorderButton.disabled = false;
+      status.textContent = "Recording · Stops after 20 seconds";
+    } catch {
+      releaseMic(item);
+      if (item !== input) return;
+      file.disabled = recorderButton.disabled = false;
+      status.textContent = "Microphone unavailable. Allow access in browser settings or choose audio.";
+    }
+  }
+  function capture(method,params,done) {
+    if (!review || closed || input || document.hidden || view.paused ||
+        document.querySelector("dialog[open]")) return done(null,"Finish the active review first.");
+    const audio = method === "speech.transcribe";
+    const header = {method};
+    let bytes;
+    if (!audio) {
+      if (typeof params?.image !== "string" || params.image.length > 1048600 ||
+          !params.image.startsWith("data:image/jpeg;base64,")) return done(null,"Choose a JPEG up to 768 KiB.");
+      if (method === "images.recognize") {
+        if (typeof params.prompt !== "string" || !params.prompt.trim() || [...params.prompt].length > 1000)
+          return done(null,"Enter an image prompt up to 1,000 characters.");
+        header.prompt = params.prompt;
+      }
+      try { bytes = phoneBytes(params.image.slice(23)); }
+      catch { return done(null,"Invalid picture."); }
+    }
+    const item = input = {header,done};
+    document.getElementById("inputTitle").textContent = audio ? "Voice note" :
+      method === "images.recognize" ? "Analyzing photo" : "Reading text";
+    controls.hidden = !audio;
+    status.textContent = audio ? "Send up to 20 seconds to your Mac. The open app receives only the transcript." : "";
+    recorderButton.hidden = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
+    recorderButton.textContent = "Start recording";
+    recorderButton.disabled = file.disabled = false;
+    recorderButton.onclick = record;
+    file.onchange = () => { if (file.files[0]) void transcribe(item,file.files[0]); };
+    document.getElementById("cancelInput").onclick = cancelInput;
+    review.oncancel = e => { e.preventDefault(); cancelInput(); };
+    review.showModal();
+    if (!audio) void upload(item,bytes);
+  }
   function context(methods) {
-    return {methods:[...methods,
+    return {...(view.grants.imageInput && inputs.has("images.recognize") && {imageInput:true}),
+      methods:[...methods,...inputs,
       ...generation ? ["ai.generate","ai.generateLocal","ai.cancel"] : [],
       ...voice ? ["speech.read","speech.stop","speech.setAutoplay"] : []],
       modelRoles,
@@ -162,16 +326,19 @@ function phoneTasks(view,bundle,reply,interrupt) {
   }
   function visibility() {
     if (document.hidden && voice) mute();
+    if (document.hidden && input?.header.method === "speech.transcribe" && !jobs.has("input")) cancelInput();
   }
   if (voice) {
     button.hidden = false;
     button.textContent = "Enable voice";
     button.onclick = toggle;
-    document.addEventListener("visibilitychange",visibility);
   }
+  document.addEventListener("visibilitychange",visibility);
   function request({method,id,params}) {
     const done = (value,error) => reply({type:"response",id,value,error});
-    if (generation && method === "ai.cancel") {
+    if (inputs.has(method)) {
+      capture(method,params,done);
+    } else if (generation && method === "ai.cancel") {
       cancel("text");
       done(true);
     } else if (generation && (method === "ai.generate" || method === "ai.generateLocal")) {
@@ -201,8 +368,9 @@ function phoneTasks(view,bundle,reply,interrupt) {
   }
   function close() {
     closed = true;
+    document.removeEventListener("visibilitychange",visibility);
+    cancelInput();
     if (voice) {
-      document.removeEventListener("visibilitychange",visibility);
       mute();
       button.hidden = true;
       button.onclick = null;
@@ -210,5 +378,5 @@ function phoneTasks(view,bundle,reply,interrupt) {
     for (const kind of jobs.keys()) cancel(kind);
     waiting.clear();
   }
-  return {context,request,receive,media,close};
+  return {context,request,receive,media,connection,close};
 }

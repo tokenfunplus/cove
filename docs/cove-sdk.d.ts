@@ -8,6 +8,7 @@ interface CoveBrowserSelection {
   domain: string;
   url?: string;
 }
+interface CovePhoneImage { image: string }
 interface CoveContext {
   /** Present only for the chosen receiver during an Ask Cove side-panel delivery. */
   browserSelection?: CoveBrowserSelection;
@@ -15,6 +16,9 @@ interface CoveContext {
   width: number;
   height: number;
   readOnly?: boolean;
+  phone?: boolean;
+  connected?: boolean;
+  imageInput?: boolean;
   modelRoles?: readonly string[];
   speechRoles?: ReadonlyArray<{id: string; languages: readonly string[]; model: string; voice: string}>;
   speechVoice?: {model: string; voice: string};
@@ -58,6 +62,15 @@ interface CoveSDK {
     confirm(options: {title: string; message: string}): Promise<{confirmed: boolean}>;
     toast(message: string): Promise<{ok: boolean}>;
   };
+  health: {
+    /** A reviewed, foreground transfer. The photo is a base64 JPEG without a URL prefix. */
+    receive(): Promise<{
+      day: string;
+      review: boolean;
+      values: Partial<Record<"steps" | "kg" | "active" | "km" | "minutes", number>>;
+      photo?: string;
+    } | null>;
+  };
   web: { readPage(options: {url: string}): Promise<{url: string; title: string; text: string} | null> };
   files: {
     open(): Promise<{name: string; text: string} | null>;
@@ -65,12 +78,13 @@ interface CoveSDK {
     save(options: {name: string; text: string}): Promise<{downloaded: boolean}>;
   };
   images: {
-    recognize(options: {prompt: string}): Promise<{text: string} | null>;
+    recognize(options: {prompt: string; image?: string}): Promise<{text: string} | null>;
     generate(options: {prompt: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;
     /** Remembers the local pixel model the user selects for this installed App copy. */
     generatePixel(options: {prompt: string; model?: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;
     clearPixelModel(): Promise<{cleared: boolean}>;
-    extractText(): Promise<{text: string} | null>;
+    /** Paired phone views may supply a JPEG data URL. Mac views use the host picker. */
+    extractText(options?: CovePhoneImage): Promise<{text: string} | null>;
     removeBackground(): Promise<{mimeType: "image/png"; dataUrl: string} | null>;
   };
   speech: {
@@ -92,6 +106,8 @@ interface CoveSDK {
     transcribe(): Promise<{text: string} | null>;
   };
   sql: {
+    /** Opaque change token for this copy. Compare for equality only within the current session. */
+    dataVersion(): Promise<string>;
     query(sql: string, params?: CoveStatement["params"]): Promise<Record<string, unknown>[]>;
     execute(sql: string, params?: CoveStatement["params"]): Promise<unknown>;
     transaction(statements: CoveStatement[]): Promise<unknown>;

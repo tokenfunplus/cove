@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
@@ -15,7 +16,7 @@ import (
 
 func TestModelSelectionIsPerCopyAndSeparateFromAllowAll(t *testing.T) {
 	s := notesFixture(t)
-	s.status.Apps[0].PhoneModels = appruntime.PhoneModels{Generation: "Local", Speech: true}
+	s.status.Apps[0].PhoneModels = appruntime.PhoneModels{Generation: "Local", Speech: true, Vision: "Vision", OCR: "OCR", Transcription: "Whisper"}
 	s.status.Apps[1].Speech = true
 	a, b := s.copies[0].ID, s.copies[1].ID
 	for _, bad := range []Control{
@@ -23,6 +24,9 @@ func TestModelSelectionIsPerCopyAndSeparateFromAllowAll(t *testing.T) {
 		{Apps: []string{a, b}, GenerationApps: []string{b}},
 		{Apps: []string{a}, GenerationApps: []string{a, a}},
 		{Apps: []string{b}, SpeechApps: []string{"*"}},
+		{Apps: []string{a}, VisionApps: []string{b}},
+		{Apps: []string{a, b}, OCRApps: []string{b}},
+		{Apps: []string{a}, TranscriptionApps: []string{a, a}},
 		{Model: "Local", SpeechApps: []string{a}},
 	} {
 		if validSelection(s.status.Apps, bad) {
@@ -35,15 +39,15 @@ func TestModelSelectionIsPerCopyAndSeparateFromAllowAll(t *testing.T) {
 		t.Fatal("allow all failed")
 	}
 	for _, app := range all.Apps {
-		if app.Generation || app.Speech {
+		if app.Generation || app.Speech || app.Vision || app.OCR || app.Transcription {
 			t.Fatal("Allow All included model access")
 		}
 	}
 	var approved response
-	if !c.grantApps(Control{Apps: []string{a, b}, GenerationApps: []string{a}, SpeechApps: []string{b}}, &approved) {
+	if !c.grantApps(Control{Apps: []string{a, b}, GenerationApps: []string{a}, SpeechApps: []string{b}, VisionApps: []string{a}, OCRApps: []string{a}, TranscriptionApps: []string{a}}, &approved) {
 		t.Fatal("approval failed")
 	}
-	if !approved.Apps[0].Generation || approved.Apps[0].Speech || approved.Apps[1].Generation || !approved.Apps[1].Speech {
+	if !approved.Apps[0].Vision || !approved.Apps[0].OCR || !approved.Apps[0].Transcription || approved.Apps[1].Vision || !approved.Apps[0].Generation || approved.Apps[0].Speech || approved.Apps[1].Generation || !approved.Apps[1].Speech {
 		t.Fatal("crossed copy permissions")
 	}
 }
@@ -99,5 +103,54 @@ func TestViewTasksUseIndependentWindowsAndIgnoreStaleResults(t *testing.T) {
 	c.view = &appView{handle: handle, id: uuid.NewString(), tasks: map[int]*appTask{1: {seq: 1}}}
 	if c.finishAppTask(taskResult{task: task, data: []byte("late")}) != nil || out.Len() != 0 {
 		t.Fatal("delivered a stale result")
+	}
+}
+
+func TestPhoneInputRequiresVerifiedViewAndBoundedActiveUpload(t *testing.T) {
+	c := connection{session: notesFixture(t), out: io.Discard, view: &appView{tasks: map[int]*appTask{}}}
+	g := appGrant{models: appruntime.PhoneModels{OCR: "OCR"}}
+	header := request{Kind: "app-task", Seq: 1, Body: `{"method":"images.extractText"}`}
+	if c.taskCommand(header, g) != errInvalid {
+		t.Fatal("unverified view started upload")
+	}
+	c.view.verified = true
+	header.Seq++
+	if c.taskCommand(header, appGrant{}) != errInvalid {
+		t.Fatal("unapproved upload")
+	}
+	header.Seq++
+	if err := c.taskCommand(header, g); err != nil {
+		t.Fatal(err)
+	}
+	chunk := request{Kind: "app-input", Seq: header.Seq, More: true, Body: "AA=="}
+	if c.taskCommand(chunk, g) != errInvalid {
+		t.Fatal("short non-final chunk")
+	}
+	chunk.Body = base64.StdEncoding.EncodeToString(make([]byte, appChunk))
+	if err := c.taskCommand(chunk, g); err != nil {
+		t.Fatal(err)
+	}
+	task := c.view.tasks[header.Seq]
+	if len(task.input) != appChunk {
+		t.Fatal("missing input")
+	}
+	header.Seq++
+	if c.taskCommand(header, g) != errInvalid {
+		t.Fatal("second concurrent input")
+	}
+	task.input = make([]byte, appruntime.MaxPhoneInput-appChunk+1)
+	if c.taskCommand(chunk, g) != errInvalid {
+		t.Fatal("oversized input")
+	}
+	task.input = nil
+	task.deadline = time.Now().Add(-time.Second)
+	if c.taskCommand(chunk, g) != errInvalid {
+		t.Fatal("expired upload")
+	}
+	if err := c.taskCommand(request{Kind: "app-cancel", Seq: chunk.Seq}, g); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.view.tasks) != 0 || c.taskCommand(chunk, g) != errInvalid {
+		t.Fatal("cancelled upload accepted data")
 	}
 }

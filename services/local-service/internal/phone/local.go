@@ -2,6 +2,7 @@ package phone
 
 import (
 	"net"
+	"net/url"
 	"os"
 	"time"
 
@@ -11,7 +12,33 @@ import (
 
 // Only an explicit Local HTTPS preparation may touch Keychain. Preparing is
 // independent of the two-minute invitation and opens no listener.
+// The key only retrieves one fresh invitation from a newly opened Mac
+// pairing window. No grants or device identifiers survive in storage.
+type returnTab struct {
+	key, port, fingerprint, iface string
+	until                         time.Time
+}
+
+func (l *localSetup) retire(s *session) {
+	// Called after done, under the manager lock.
+	if s.returnTab.key == "" {
+		return
+	}
+	l.previous = returnTab{}
+	switch s.status.Reason {
+	case "", "sleep", "idle", "silence", "window", "network", "duration":
+		l.previous = s.returnTab
+	}
+	s.returnTab = returnTab{}
+}
+func (s *session) rememberPort(link string) {
+	if u, err := url.Parse(link); err == nil && u.Scheme == "https" && u.Hostname() == s.status.Address {
+		s.returnTab.port = u.Port()
+	}
+}
+
 type localSetup struct {
+	previous  returnTab
 	preparing bool
 	prepared  *preparation
 	resolve   func(string) (net.IP, error)
@@ -104,6 +131,15 @@ func (l *localSetup) config(c Control) (phonepeer.Config, string) {
 		}
 		// Move ownership of the private key to the one-shot pipe writer.
 		cfg.Local = &phonepeer.LocalTLS{Address: p.address, Leaf: p.id.Leaf, Key: p.id.Key}
+		last := l.previous
+		if last.key != "" && last.iface == c.Interface && last.fingerprint == c.Fingerprint && time.Now().Before(last.until) {
+			l.previous = returnTab{}
+			cfg.Local.PreviousPort = last.port
+			cfg.Local.PreviousTab = last.key
+			cfg.Local.PreviousUntil = last.until.Unix()
+		} else {
+			l.previous = returnTab{}
+		}
 		p.id.Key = nil
 		l.discard()
 	default:

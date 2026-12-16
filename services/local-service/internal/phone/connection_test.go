@@ -51,15 +51,15 @@ func TestPhoneCloseWaitsForWorkerCleanup(t *testing.T) {
 func TestPhoneTimeoutBoundaries(t *testing.T) {
 	now := time.Now()
 	c := &connection{}
-	if c.timedOut(now) {
+	if c.timeoutReason(now) != "" {
 		t.Fatal("idle timeout applied before approval")
 	}
-	c.active, c.seen = now.Add(-14*time.Minute), now.Add(-34*time.Second)
-	if c.timedOut(now) || !c.timedOut(now.Add(time.Second)) {
+	c.active, c.seen = now.Add(-14*time.Minute), now.Add(-299*time.Second)
+	if c.timeoutReason(now) != "" || c.timeoutReason(now.Add(time.Second)) != "silence" {
 		t.Fatal("heartbeat deadline was not enforced")
 	}
 	c.seen = now.Add(time.Minute)
-	if !c.timedOut(c.seen) {
+	if c.timeoutReason(c.seen) != "idle" {
 		t.Fatal("heartbeats extended the user activity deadline")
 	}
 }
@@ -194,5 +194,46 @@ func TestRejectedChatSendCanBeReconciledWithoutDisconnect(t *testing.T) {
 	}
 	if err := c.command([]byte(`{"kind":"stop","id":"00000000000000000000000000000002"}`)); err == nil {
 		t.Fatal("unrelated request accepted")
+	}
+}
+
+func TestRecoveryProbeEchoesSequenceWithoutRenewingIdle(t *testing.T) {
+	var out bytes.Buffer
+	previous := time.Now().Add(-time.Minute)
+	c := connection{session: &session{ctx: t.Context()}, out: &out, active: previous, seen: previous}
+	if err := c.command([]byte(`{"kind":"ping","seq":9}`)); err != nil {
+		t.Fatal(err)
+	}
+	var response response
+	if json.Unmarshal(out.Bytes(), &response) != nil || response.Kind != "pong" || response.Seq != 9 || !c.active.Equal(previous) || !c.seen.After(previous) {
+		t.Fatal("invalid recovery or user activity")
+	}
+}
+
+func TestIdleNoticeIsExplicitAndCannotExtendTheSession(t *testing.T) {
+	now := time.Now()
+	var out bytes.Buffer
+	c := connection{session: &session{ctx: t.Context()}, out: &out, active: now.Add(-14 * time.Minute), seen: now}
+	c.status.Expires = now.Add(time.Hour).Unix()
+	if got := c.pong(now, 4); got.State != "idle" || got.Seconds != 60 || got.Seq != 4 {
+		t.Fatal("missing idle notice")
+	}
+	if c.pong(now.Add(-61*time.Second), 0).Seconds != 0 {
+		t.Fatal("early notice")
+	}
+	if err := c.command([]byte(`{"kind":"continue"}`)); err != nil || c.active.Before(now) {
+		t.Fatal("activity did not resume")
+	}
+	c.active = now.Add(-14 * time.Minute)
+	c.status.Expires = now.Add(30 * time.Second).Unix()
+	before := c.active
+	if got := c.pong(now, 0); got.State != "duration" || got.Seconds != 30 {
+		t.Fatal("missing duration notice")
+	}
+	if err := c.command([]byte(`{"kind":"continue"}`)); err != nil || !c.active.Equal(before) {
+		t.Fatal("session maximum changed")
+	}
+	if err := c.command([]byte(`{"kind":"continue","body":"extra"}`)); err == nil {
+		t.Fatal("unexpected payload")
 	}
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+	"github.com/tokenfunplus/cove/services/local-service/internal/phonepeer"
 )
 
 type request struct {
@@ -24,18 +25,25 @@ type request struct {
 	Seq  int    `json:"seq,omitempty"`
 	More bool   `json:"more,omitempty"`
 }
+
+const phoneIdleLimit = 15 * time.Minute
+
 type response struct {
-	Kind  string      `json:"kind"`
-	ID    string      `json:"id,omitempty"`
-	Body  string      `json:"body,omitempty"`
-	Reset bool        `json:"reset,omitempty"`
-	Model string      `json:"model,omitempty"`
-	App   string      `json:"app,omitempty"`
-	Code  string      `json:"code,omitempty"`
-	Seq   int         `json:"seq,omitempty"`
-	More  bool        `json:"more,omitempty"`
-	Apps  []appChoice `json:"apps,omitempty"`
-	State string      `json:"state,omitempty"`
+	Seconds         int         `json:"seconds,omitempty"`
+	TabKey          string      `json:"tabKey,omitempty"`
+	Recovery        string      `json:"recovery,omitempty"`
+	RecoverySeconds int         `json:"recoverySeconds,omitempty"`
+	Kind            string      `json:"kind"`
+	ID              string      `json:"id,omitempty"`
+	Body            string      `json:"body,omitempty"`
+	Reset           bool        `json:"reset,omitempty"`
+	Model           string      `json:"model,omitempty"`
+	App             string      `json:"app,omitempty"`
+	Code            string      `json:"code,omitempty"`
+	Seq             int         `json:"seq,omitempty"`
+	More            bool        `json:"more,omitempty"`
+	Apps            []appChoice `json:"apps,omitempty"`
+	State           string      `json:"state,omitempty"`
 }
 type turn struct {
 	batch  string
@@ -60,8 +68,36 @@ type connection struct {
 	active, seen time.Time
 }
 
-func (c *connection) timedOut(now time.Time) bool {
-	return !c.active.IsZero() && (now.Sub(c.active) >= 15*time.Minute || now.Sub(c.seen) >= 35*time.Second)
+func (c *connection) timeoutReason(now time.Time) string {
+	switch {
+	case c.active.IsZero():
+		return ""
+	case now.Sub(c.active) >= phoneIdleLimit:
+		return "idle"
+	case now.Sub(c.seen) >= phonepeer.RecoveryWindow:
+		return "silence"
+	default:
+		return ""
+	}
+}
+
+// Only report the nearest limit. Transport pings never renew user activity.
+func (c *connection) pong(now time.Time, seq int) response {
+	msg := response{Kind: "pong", Seq: seq}
+	if c.active.IsZero() {
+		return msg
+	}
+	limit := c.active.Add(phoneIdleLimit)
+	reason := "idle"
+	if expires := c.snapshot().Expires; expires > 0 && expires <= limit.Unix() {
+		limit = time.Unix(expires, 0)
+		reason = "duration"
+	}
+	if left := limit.Sub(now); left > 0 && left <= 2*time.Minute {
+		msg.State = reason
+		msg.Seconds = int((left + time.Second - 1) / time.Second)
+	}
+	return msg
 }
 
 func (c *connection) write(msg response) {
@@ -104,11 +140,23 @@ func (c *connection) command(data []byte) error {
 	c.seen = time.Now()
 	switch m.Kind {
 	case "disconnect":
+		c.recordEnd("phone")
 		return errInvalid
 	case "ping":
-		c.write(response{Kind: "pong"})
+		c.write(c.pong(c.seen, m.Seq))
 		return nil
-	case "app-open", "app-call", "app-next", "app-close", "app-task", "app-more", "app-cancel":
+	case "continue":
+		// Only a foreground action during the idle warning may extend idle.
+		// The actor checks all session deadlines before dispatching commands.
+		if m.Body != "" || m.ID != "" || m.App != "" || m.Seq != 0 || m.More {
+			return errInvalid
+		}
+		if c.pong(c.seen, 0).State == "idle" {
+			c.active = c.seen
+		}
+		c.write(c.pong(c.seen, 0))
+		return nil
+	case "app-open", "app-activity", "app-abort", "app-call", "app-next", "app-close", "app-task", "app-input", "app-more", "app-cancel":
 		return c.appCommand(m)
 	case "send", "status", "stop":
 		if c.model == "" || len(m.ID) != 32 {

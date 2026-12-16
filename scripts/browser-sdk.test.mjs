@@ -4,13 +4,14 @@ import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import vm from "node:vm";
 
-async function fixture() {
+async function fixture(phone = false) {
  const source=await readFile(new URL("../services/local-service/internal/appruntime/assets/cove-sdk.js",import.meta.url),"utf8");
  const listeners=new Map(), listenerOptions=new Map(), sent=[]; let tick;
  const parent={postMessage:message=>sent.push(message)};
  const document={documentElement:{dataset:{},style:{setProperty(){}}}};
- const window={};
- vm.runInNewContext(source,{window,parent,document,crypto:{randomUUID},setTimeout,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
+ class MessagePort { postMessage(message){sent.push(message)} }
+ const window=phone?{covePhonePort:new MessagePort()}:{};
+ vm.runInNewContext(source,{window,parent,document,MessagePort,crypto:{randomUUID},setTimeout,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
  return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>listeners.get("message")({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
 }
 test("SDK requests context before load, retries and resolves only after context and theme",async()=>{
@@ -370,7 +371,7 @@ test("host SDK functions and author declarations match the method registry", asy
     members && typeof members === "object"
       ? Object.keys(members).filter(key => typeof members[key] === "function").map(key => group + "." + key)
       : []);
-  assert.equal(cove.sdkVersion, "1.15.0");
+  assert.equal(cove.sdkVersion, "1.18.0");
   assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
 
   // Parse the author kit separately so its global `cove` never enters the host's type environment.
@@ -406,7 +407,7 @@ test("each SDK request uses its registered wire name and document binding", asyn
     const message = f.sent.at(-1);
     assert.equal(message.type, "request", name);
     assert.equal(message.method, name);
-    const bound = ["tool", "extension", "review", "inline"].includes(entry.route) || name === "ai.generateLocal";
+    const bound = ["tool", "extension", "review", "inline", "transfer"].includes(entry.route) || name === "ai.generateLocal";
     assert.equal(message.documentId, bound ? documentId : undefined, name);
     if (entry.route === "service") {
       assert.deepEqual(Object.keys(message.params), entry.service.fields, name);
@@ -414,4 +415,25 @@ test("each SDK request uses its registered wire name and document binding", asyn
     await f.emit({ type: "response", id: message.id, value: {} });
     await response;
   }
+});
+
+test("database change tokens are read without parameters or a copy identifier", async()=>{
+ const f=await fixture();
+ const version=f.cove.sql.dataVersion();
+ const request=f.sent.at(-1);
+ assert.equal(request.method,"sql.dataVersion");
+ assert.deepEqual(Object.keys(request.params),[]);
+ await f.emit({type:"response",id:request.id,value:"session-2"});
+ assert.equal(await version,"session-2");
+});
+
+test("phone SDK preserves the same port and pending host request across cache restoration", async()=>{
+ const f=await fixture(true);
+ const pending=f.cove.ui.confirm({title:"Continue?"});
+ const request=f.sent.at(-1);
+ f.listeners.get("pagehide")({persisted:true});
+ f.listeners.get("pageshow")({persisted:true});
+ await f.window.covePhonePort.onmessage({data:{namespace:"cove-spike",type:"response",id:request.id,value:true}});
+ assert.equal(await pending,true);
+ assert.deepEqual(f.sent.map(x=>x.type),["sdk-ready","request","sdk-ready"]);
 });

@@ -128,3 +128,19 @@ func TestLocalPreparationFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestWiFiInterruptionDoesNotPermitAddressChanges(t *testing.T) {
+	state := "network"
+	s := session{networkState: func() string { return state }}
+	if s.networkFailure(false) != "network" || s.networkFailure(true) != "" {
+		t.Fatal("only approved channels can wait for Wi-Fi")
+	}
+	state = ""
+	if s.networkFailure(true) != "" {
+		t.Fatal("original interface did not recover")
+	}
+	state = "addressChanged"
+	if s.networkFailure(true) != state || s.networkFailure(false) != state {
+		t.Fatal("accepted a replacement Wi-Fi address")
+	}
+}

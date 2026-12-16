@@ -70,7 +70,11 @@ func Serve(w http.ResponseWriter, r *http.Request) bool {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex, nofollow")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
-	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	if r.URL.Path == "/phone/index.html" {
+		h.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
+	} else {
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	}
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = io.WriteString(w, body)

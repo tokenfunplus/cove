@@ -13,6 +13,17 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 )
 
+func appImageParameters(modelID string) provider.GenerationParameters {
+	maxTokens := 512
+	params := provider.GenerationParameters{MaxTokens: &maxTokens}
+	if modelID == localmodels.SmolVLMID {
+		// Favor consistent labels across repeated App scans of the same image.
+		temperature := 0.0
+		params.Temperature = &temperature
+	}
+	return params
+}
+
 // RecognizeLocalImage answers a foreground App request without creating a conversation.
 func (service *Service) RecognizeLocalImage(ctx context.Context, modelID, prompt string, png []byte) (string, error) {
 	model, err := localmodels.Lookup(modelID)
@@ -32,11 +43,10 @@ func (service *Service) RecognizeLocalImage(ctx context.Context, modelID, prompt
 	profile := service.localModels.Profile()
 	profile.Model = modelID
 	router := localmodels.RoutedProvider{Local: service.localModels}
-	maxTokens := 512
 	stream, err := router.Stream(ctx, provider.CompletionInput{
 		Profile:              profile,
 		Messages:             []provider.ProviderMessage{{Role: "user", Content: prompt, PNGImages: []string{base64.StdEncoding.EncodeToString(image.Data)}}},
-		GenerationParameters: provider.GenerationParameters{MaxTokens: &maxTokens},
+		GenerationParameters: appImageParameters(modelID),
 	})
 	if err != nil {
 		return "", err

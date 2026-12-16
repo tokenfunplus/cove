@@ -116,3 +116,15 @@ test("voice preparation waits for asynchronous device voices and releases its li
     expect(vi.getTimerCount()).toBe(0);
   } finally { vi.useRealTimers(); }
 });
+
+test("recognition accepts bounded PNG previews and never fetches app image URLs", () => {
+  const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  const request = {prompt: "Describe this picture", image};
+  expect(parseHostTool("images.recognize", request)).toEqual({...request, method: "images.recognize"});
+  const bytes = Uint8Array.from(atob(image.slice(22)), c => c.charCodeAt(0));
+  new DataView(bytes.buffer).setUint32(16, 2049);
+  const oversized = image.slice(0,22) + btoa(String.fromCharCode(...bytes));
+  for (const invalid of ["https://example.org/a.png", "data:image/svg+xml;base64,AAA=", oversized])
+    expect(() => parseHostTool("images.recognize", {...request, image: invalid})).toThrow();
+  expect(() => parseHostTool("images.generate", request)).toThrow("Unexpected");
+});
