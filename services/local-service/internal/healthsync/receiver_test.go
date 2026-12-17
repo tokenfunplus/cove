@@ -213,6 +213,34 @@ type probeMetadata struct {
 func (m probeMetadata) User() string         { return m.user }
 func (m probeMetadata) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.ParseIP(m.address)} }
 
+func TestReceiverSlotsLeaveRoomForOtherPhones(t *testing.T) {
+	var slots receiverSlots
+	first := slots.reserve("a")
+	second := slots.reserve("a")
+	if first == nil || second == nil {
+		t.Fatal("one phone must be able to retry")
+	}
+	if slots.reserve("a") != nil {
+		t.Fatal("one source consumed another phone's capacity")
+	}
+	third, fourth := slots.reserve("b"), slots.reserve("c")
+	if third == nil || fourth == nil || slots.reserve("d") != nil {
+		t.Fatal("global connection limit not enforced")
+	}
+	first()
+	again := slots.reserve("a")
+	if again == nil {
+		t.Fatal("closed connection did not release its slot")
+	}
+	again()
+	second()
+	third()
+	fourth()
+	if slots.sources != [4]string{} {
+		t.Fatal("source addresses retained after connection cleanup")
+	}
+}
+
 func TestPairingCooldownIsScopedToTheSource(t *testing.T) {
 	r := newTestReceiver(t)
 	pub, _, err := ed25519.GenerateKey(rand.Reader)

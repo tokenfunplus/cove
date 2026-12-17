@@ -26,6 +26,35 @@ const unavailable = new LocalServiceError({
   error: { code: "service_unavailable", message: "Disconnected", details: null, request_id: "local" },
 });
 
+test.each(["timeout", "closed"])("a stalled start is discarded on %s", async reason => {
+  vi.useFakeTimers();
+  const app = { id: "diary", revision: 1, generation: 1 } as BrowserApp;
+  const controller = new AbortController();
+  const rpc = vi.spyOn(browserApps, "rpc")
+    .mockImplementationOnce((_app, _method, _params, signal) => new Promise((_, reject) => {
+      signal?.addEventListener("abort", () => reject(unavailable), { once: true });
+    }))
+    .mockResolvedValueOnce(null);
+  const view = renderHook(() => usePhoneTransfer(app));
+  try {
+    const receive = view.result.current.receive(app, controller.signal);
+    const id = rpc.mock.calls[0]?.[2]?.id;
+    expect(rpc.mock.calls[0]?.[3]).toBeDefined();
+    const failed = expect(receive).rejects.toBe(unavailable);
+    if (reason === "closed") controller.abort();
+    else await vi.advanceTimersByTimeAsync(15_000);
+    await failed;
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls[1]?.slice(0, 3)).toEqual([app, "health.finish", { id, receipt: 0, approved: false }]);
+    expect(rpc.mock.calls[1]?.[3]?.aborted).toBe(false);
+    expect(view.result.current.transferDialog).toBeUndefined();
+  } finally {
+    view.unmount();
+    rpc.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 test("a lost start and discard retry only the original discard after the view closes", async () => {
   vi.useFakeTimers();
   const app = { id: "diary", revision: 2, generation: 1 } as BrowserApp;

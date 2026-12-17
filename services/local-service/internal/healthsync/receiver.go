@@ -377,12 +377,41 @@ func (r *receiver) handle(ctx context.Context, conn net.Conn, cfg *ssh.ServerCon
 	}
 }
 
+// Bound work before authentication. Allow a phone to retry while its previous
+// connection is winding down, but keep capacity available to other sources.
+type receiverSlots struct {
+	mu      sync.Mutex
+	sources [4]string
+}
+
+func (s *receiverSlots) reserve(source string) func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	free, used := -1, 0
+	for i, active := range s.sources {
+		if active == "" {
+			free = i
+		} else if active == source {
+			used++
+		}
+	}
+	if source == "" || free < 0 || used >= 2 {
+		return nil
+	}
+	s.sources[free] = source
+	return func() {
+		s.mu.Lock()
+		s.sources[free] = ""
+		s.mu.Unlock()
+	}
+}
+
 func (r *receiver) Serve(ctx context.Context, listener net.Listener, key ssh.Signer, lannet *net.IPNet) error {
 	cfg := &ssh.ServerConfig{PublicKeyCallback: r.allow, MaxAuthTries: 3}
 	cfg.AddHostKey(key)
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	slots := make(chan struct{}, 4)
+	var slots receiverSlots
 	stop := context.AfterFunc(ctx, func() { listener.Close() })
 	defer stop()
 	for {
@@ -393,16 +422,20 @@ func (r *receiver) Serve(ctx context.Context, listener net.Listener, key ssh.Sig
 			}
 			return err
 		}
-		if !lannet.Contains(c.RemoteAddr().(*net.TCPAddr).IP) {
+		remote, ok := c.RemoteAddr().(*net.TCPAddr)
+		if !ok || !lannet.Contains(remote.IP) {
 			c.Close()
 			continue
 		}
-		select {
-		case slots <- struct{}{}:
-			wg.Go(func() { defer func() { <-slots }(); r.handle(ctx, c, cfg) })
-		default:
+		release := slots.reserve(remote.IP.String())
+		if release == nil {
 			c.Close()
+			continue
 		}
+		wg.Go(func() {
+			defer release()
+			r.handle(ctx, c, cfg)
+		})
 	}
 }
 func Network(name string) (*net.IPNet, error) {

@@ -81,14 +81,22 @@ export function usePhoneTransfer(app: BrowserApp) {
     const deadline = Date.now() + transferLifetime;
     const current = () => !signal.aborted && latest.current.id === owner.id &&
       latest.current.revision === owner.revision && latest.current.generation === owner.generation;
+    if (!current()) return null;
     let pairing: Pairing;
+    const start = new AbortController();
+    const cancelStart = () => start.abort();
+    const timer = window.setTimeout(cancelStart, 15_000);
+    signal.addEventListener("abort", cancelStart, {once: true});
     try {
-      pairing = await browserApps.rpc<Pairing>(owner, "health.start", {id, approved: true});
+      pairing = await browserApps.rpc<Pairing>(owner, "health.start", {id, approved: true}, start.signal);
     } catch (error) {
       // The receiver may be live even if the start reply was lost. Discard only
       // this request, independently of the aborted view and without sharing.
       await discardTransfer(owner, id, deadline);
       throw error;
+    } finally {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", cancelStart);
     }
     let receipt = 0;
     if (current()) {
@@ -104,7 +112,8 @@ export function usePhoneTransfer(app: BrowserApp) {
       });
     }
     try {
-      const result = await browserApps.rpc(owner, "health.finish", {id, receipt, approved: receipt > 0});
+      const result = await browserApps.rpc(owner, "health.finish", {id, receipt, approved: receipt > 0},
+        AbortSignal.timeout(15_000));
       return receipt > 0 && current() ? result : null;
     } catch (error) {
       if (error instanceof LocalServiceError && error.envelope.error.code === "service_unavailable") {
