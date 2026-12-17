@@ -711,3 +711,8 @@ func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, expecte
 	delete(store.ready, id)
 	return cloneBrowserInstance(row), nil
 }
+
+// TransferIdentityPath keeps the host key outside any exportable App database.
+func (store *BrowserApps) TransferIdentityPath() string {
+	return filepath.Join(store.root, "transfer.seed")
+}

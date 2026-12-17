@@ -27,6 +27,12 @@ import (
 const DefaultOrigin = "https://www.hicove.io"
 
 type Control struct {
+	Reason            string   `json:"reason,omitempty"`
+	HealthApps        []string `json:"healthApps,omitempty"`
+	VisionApps        []string `json:"visionApps,omitempty"`
+	OCRApps           []string `json:"ocrApps,omitempty"`
+	TranscriptionApps []string `json:"transcriptionApps,omitempty"`
+
 	Action         string   `json:"action"`
 	Mode           string   `json:"mode"`
 	Fingerprint    string   `json:"fingerprint"`
@@ -39,11 +45,13 @@ type Control struct {
 	Code           string   `json:"code"`
 }
 type Choice struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	Health bool   `json:"health,omitempty"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
 	appruntime.PhoneModels
 }
 type Status struct {
+	Reason       string   `json:"reason,omitempty"`
 	Mode         string   `json:"mode,omitempty"`
 	Address      string   `json:"address,omitempty"`
 	Certificate  []byte   `json:"certificate,omitempty"`
@@ -68,17 +76,19 @@ type Manager struct {
 }
 
 type session struct {
-	ctx         context.Context
-	cancel      context.CancelFunc
-	done        chan struct{}
-	chat        *chat.Service
-	apps        *appruntime.Service
-	copies      []appruntime.PhoneCopy
-	approve     chan Control
-	mu          sync.Mutex
-	status      Status
-	lease       time.Time
-	sameNetwork func() bool
+	returnTab    returnTab
+	recovery     string
+	ctx          context.Context
+	cancel       context.CancelFunc
+	done         chan struct{}
+	chat         *chat.Service
+	apps         *appruntime.Service
+	copies       []appruntime.PhoneCopy
+	approve      chan Control
+	mu           sync.Mutex
+	status       Status
+	lease        time.Time
+	networkState func() string
 }
 
 func New(c *chat.Service, a *appruntime.Service) *Manager { return &Manager{chat: c, apps: a} }
@@ -92,7 +102,38 @@ func (s *session) snapshot() Status {
 // Called with s.mu held. The watchdog stops idle sessions, but a pending
 // approval or command must also check its deadline before doing any work.
 func (s *session) liveLocked(now time.Time) bool {
-	return s.ctx.Err() == nil && now.Before(s.lease) && now.Unix() < s.status.Expires
+	if s.ctx.Err() != nil || s.status.Reason != "" {
+		return false
+	}
+	switch {
+	case !now.Before(s.lease):
+		s.status.Reason = "launcher"
+	case now.Unix() >= s.status.Expires:
+		if s.status.State == "connected" {
+			s.status.Reason = "duration"
+		} else {
+			s.status.Reason = "invitation"
+		}
+	default:
+		return true
+	}
+	return false
+}
+
+func (s *session) recordEnd(reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.status.Reason == "" {
+		s.status.Reason = reason
+	}
+}
+
+func stopReason(reason string) string {
+	switch reason {
+	case "lock", "sleep", "window", "network", "userSwitch":
+		return reason
+	}
+	return "mac"
 }
 
 func (m *Manager) Close() {
@@ -122,6 +163,7 @@ func (m *Manager) Control(c Control) Status {
 		if s != nil {
 			select {
 			case <-s.done:
+				m.local.retire(s)
 			default:
 				return Status{State: "busy"}
 			}
@@ -145,15 +187,24 @@ func (m *Manager) Control(c Control) Status {
 		s.status = Status{State: "starting", Mode: "standard", Attempt: uuid.NewString(), Expires: time.Now().Add(120 * time.Second).Unix()}
 		if config.Local != nil {
 			s.status.Mode = "local"
+			s.returnTab = returnTab{fingerprint: c.Fingerprint, iface: c.Interface}
+			s.recovery = rand.Text()
+			config.Local.Recovery = s.recovery
 			s.status.Address = config.Local.Address
-			s.sameNetwork = func() bool {
+			s.networkState = func() string {
 				ip, err := m.local.address(c.Interface)
-				return err == nil && ip.String() == config.Local.Address
+				if err != nil || ip == nil {
+					return "network"
+				}
+				if ip.String() != config.Local.Address {
+					return "addressChanged"
+				}
+				return ""
 			}
 		}
 		permissions := m.apps.PhoneModelsForCopies(s.copies)
 		for _, a := range s.copies {
-			s.status.Apps = append(s.status.Apps, Choice{ID: a.ID, Name: a.Name, PhoneModels: permissions[a.ID]})
+			s.status.Apps = append(s.status.Apps, Choice{ID: a.ID, Name: a.Name, Health: config.Local != nil && a.CanReceive, PhoneModels: permissions[a.ID]})
 		}
 		models, _ := m.chat.LocalModels()
 		for _, v := range models {
@@ -176,8 +227,10 @@ func (m *Manager) Control(c Control) Status {
 		return off
 	}
 	if c.Action == "stop" {
+		s.recordEnd(stopReason(c.Reason))
 		s.cancel()
 		<-s.done
+		m.local.retire(s)
 		off.Conversation = s.snapshot().Conversation
 		m.current = nil
 		return off
@@ -190,7 +243,7 @@ func (m *Manager) Control(c Control) Status {
 		if s.status.State == "addressChanged" || s.status.State == "network" || s.status.State == "ended" {
 			return s.status
 		}
-		return Status{State: "ended", Attempt: s.status.Attempt, Conversation: s.status.Conversation}
+		return Status{State: "ended", Attempt: s.status.Attempt, Conversation: s.status.Conversation, Reason: s.status.Reason}
 	}
 	if c.Action == "status" {
 		s.lease = now.Add(10 * time.Second)
@@ -200,6 +253,11 @@ func (m *Manager) Control(c Control) Status {
 		c.Apps = slices.Clone(c.Apps)
 		c.GenerationApps = slices.Clone(c.GenerationApps)
 		c.SpeechApps = slices.Clone(c.SpeechApps)
+		c.HealthApps = slices.Clone(c.HealthApps)
+		c.VisionApps = slices.Clone(c.VisionApps)
+		c.OCRApps = slices.Clone(c.OCRApps)
+		c.TranscriptionApps = slices.Clone(c.TranscriptionApps)
+
 		s.approve <- c
 	}
 	return s.status
@@ -210,12 +268,16 @@ func validSelection(choices []Choice, approval Control) bool {
 	for _, choice := range choices {
 		available[choice.ID] = choice
 	}
+	health := map[string]bool{}
+	vision, ocr, transcription := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	text, voice := make(map[string]bool), make(map[string]bool)
 	for _, id := range approval.Apps {
 		app, ok := available[id]
 		if id == "" || !ok {
 			return false
 		}
+		health[id] = app.Health
+		vision[id], ocr[id], transcription[id] = app.Vision != "", app.OCR != "", app.Transcription != ""
 		text[id], voice[id] = app.Generation != "", app.Speech
 		delete(available, id)
 	}
@@ -228,7 +290,7 @@ func validSelection(choices []Choice, approval Control) bool {
 		}
 		return true
 	}
-	return subset(approval.GenerationApps, text) && subset(approval.SpeechApps, voice)
+	return subset(approval.HealthApps, health) && subset(approval.VisionApps, vision) && subset(approval.OCRApps, ocr) && subset(approval.TranscriptionApps, transcription) && subset(approval.GenerationApps, text) && subset(approval.SpeechApps, voice)
 }
 
 func contains(choices []Choice, id string) bool {
@@ -264,6 +326,20 @@ func (s *session) run(config phonepeer.Config) {
 		return
 	}
 	defer input.Close()
+	// Cancel the grant immediately. Give the transport a bounded chance to
+	// deliver a fixed reason on the existing channel before killing it.
+	kill := cmd.Cancel
+	cmd.WaitDelay = 200 * time.Millisecond
+	cmd.Cancel = func() error {
+		status := s.snapshot()
+		if status.State != "connected" || status.Reason == "" || status.Reason == "phone" {
+			return kill()
+		}
+		go func() {
+			_ = json.NewEncoder(input).Encode(response{Kind: "ended", State: status.Reason})
+		}()
+		return nil
+	}
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		return
@@ -299,6 +375,19 @@ func readEvents(ctx context.Context, r io.Reader, out chan<- phonepeer.Event, ca
 	}
 }
 
+// A temporary loss of the original interface cannot admit a new phone.
+// Its existing sockets remain bound and subject to the silence deadline.
+func (s *session) networkFailure(approved bool) string {
+	if s.networkState == nil {
+		return ""
+	}
+	reason := s.networkState()
+	if approved && reason == "network" {
+		return ""
+	}
+	return reason
+}
+
 func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 	link := &connection{session: s, out: input, turns: make(map[string]turn)}
 	defer link.close()
@@ -310,23 +399,23 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 		case <-s.ctx.Done():
 			return
 		case <-idle.C:
-			if s.sameNetwork != nil && !s.sameNetwork() {
-				s.mu.Lock()
-				s.status.State = "addressChanged"
-				s.mu.Unlock()
+			if reason := s.networkFailure(!link.active.IsZero()); reason != "" {
+				s.recordEnd(reason)
 				return
 			}
 			if !link.grantsValid() {
+				s.recordEnd("permissions")
 				return
 			}
-			if link.timedOut(time.Now()) {
+			if reason := link.timeoutReason(time.Now()); reason != "" {
+				s.recordEnd(reason)
 				return
 			}
 		case a := <-s.approve:
 			if !s.live() {
 				return
 			}
-			msg := response{Kind: "allowed"}
+			msg := response{Kind: "allowed", Recovery: s.recovery, RecoverySeconds: int(phonepeer.RecoveryWindow / time.Second)}
 			for _, c := range s.snapshot().Models {
 				if c.ID == a.Model {
 					link.model = c.ID
@@ -341,6 +430,11 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 				s.mu.Unlock()
 				return
 			}
+			if s.recovery != "" && s.returnTab.port != "" {
+				s.returnTab.key = rand.Text()
+				s.returnTab.until = time.Now().Add(4 * time.Hour)
+				msg.TabKey = s.returnTab.key
+			}
 			s.status.State = "connected"
 			s.status.URL = ""
 			s.status.Code = ""
@@ -350,13 +444,18 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 			link.seen = link.active
 			link.writeApproval(msg)
 		case event := <-events:
-			if !s.live() || link.timedOut(time.Now()) {
+			if !s.live() {
+				return
+			}
+			if reason := link.timeoutReason(time.Now()); reason != "" {
+				s.recordEnd(reason)
 				return
 			}
 			current := s.snapshot()
 			switch {
 			case event.URL != "" && current.State == "starting":
 				s.mu.Lock()
+				s.rememberPort(event.URL)
 				s.status.URL = event.URL
 				s.status.State = "scan"
 				s.mu.Unlock()
@@ -374,6 +473,7 @@ func (s *session) handle(input io.Writer, events <-chan phonepeer.Event) {
 				link.write(response{Kind: "compare", Code: code})
 			case len(event.Data) > 0 && current.State == "connected":
 				if link.command(event.Data) != nil {
+					s.recordEnd("request")
 					return
 				}
 			default:

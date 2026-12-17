@@ -1,3 +1,4 @@
+import { usePhoneTransfer } from "./PhoneTransfer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { browserApps, describeSpeechRoles, type BrowserSpeechRole, type ActionResult } from "@/api/browser-apps";
 import { getSpeechConfiguration } from "@/api/speech";
@@ -13,6 +14,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const latest = useRef(props);
   latest.current = props;
+  const { receive: receivePhone, transferDialog } = usePhoneTransfer(app);
   const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
   useEffect(() => cancelApproval, [app.revision, cancelApproval]);
   const [reload, setReload] = useState(0);
@@ -135,7 +137,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
       requestReview: () => setReviewRequested(true),
       current: () => latest.current,
       documentId: () => hostDocument.current,
-      send, ask, reportError: setError,
+      send, ask, receive: receivePhone, reportError: setError,
       handleTool: (method, params) => currentHostTools.current.handle(method, params,
         open => actionRequests.setImageReviewOpen(open)),
     });
@@ -253,7 +255,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
       window.removeEventListener("message", receive);
       actionRequests.closeDocument();
     };
-  }, [app.id, app.generation, reload, send, ask, cancelApproval, actionRequests, canSendPanelContext, takeSelection]);
+  }, [app.id, app.generation, reload, send, ask, receivePhone, cancelApproval, actionRequests, canSendPanelContext, takeSelection]);
   async function invokeAction(
     name: string,
     values: Record<string, unknown>,
@@ -273,7 +275,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
     return browserApps.action(app, name, { result: value });
   }
   return {
-    frame, reload, setReload, approvalDialog, toolsView: hostTools.view,
+    frame, reload, setReload, approvalDialog, transferDialog, toolsView: hostTools.view,
     startup, runtimeIssue, registered, invokeAction, attachReference, error, setError,
     reviewRequested: reviewRequested && canReview, setReviewRequested,
   };

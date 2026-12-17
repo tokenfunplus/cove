@@ -135,12 +135,32 @@ form small {display:block;text-align:center;font-size:12px;margin-top:6px}
 #fullscreen .collapse {display:none}
 #appStatus:not(:empty),#retry {margin:10px var(--space);flex:none}
 #appStatus {color:var(--muted);font-size:14px}
-main.interactive {max-width:78rem}
+:root:has(main.interactive) {overscroll-behavior-x:none}
+main.interactive {max-width:78rem;overflow-x:clip}
 .interactive #appPanel {padding:0;overflow:hidden}
 .interactive .appTitle {padding:0 var(--space) 4px}
 .interactive #copy {font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .interactive #clips {display:flex;flex:1;min-height:0;overflow:hidden;background:#fff;border-top:1px solid var(--line)}
 .interactive #clips iframe {display:block;width:100%;height:100%;min-height:0;min-width:0;border:0}
+
+/* One active app can share the trusted header with the connection controls. */
+@media (min-width:320px) {
+  main.interactive:not(.immersive):has(nav[hidden]):has(#status.online):has(#voice[hidden]) {
+    & header {padding:4px 8px;gap:5px}
+    & header strong {font-size:17px}
+    & header .mark {width:22px;height:22px}
+    & #leave {font-size:12px;padding-inline:5px}
+    & #status.online {position:absolute;top:calc(var(--top) + 22px);left:calc(var(--left) + 81px);margin:0;font-size:0;gap:0}
+    & .appTitle {
+      position:absolute;top:calc(var(--top) + 4px);
+      left:calc(var(--left) + 98px);right:calc(var(--right) + 91px);
+      padding:0;min-height:44px;gap:4px;
+    }
+    & #copy {font-size:15px}
+    & #fullscreen {padding:0;border:0;background:transparent}
+    & #fullscreen span.expand {display:none}
+  }
+}
 
 /* Native fullscreen and the in-page alternative keep the same trusted parent and iframe. */
 .immersive header,.immersive #status,.immersive nav,.immersive #back,.immersive #copy,
@@ -154,6 +174,10 @@ main.interactive {max-width:78rem}
   gap:5px;min-height:0;pointer-events:none;
 }
 .immersive :is(#voice,#fullscreen) {pointer-events:auto;border-radius:22px;box-shadow:0 2px 9px #0c243524;border-color:#fff5;background:#153947f2;color:white}
+/* Keep the trusted controls clear of navigation and dialog buttons in scrolling apps. */
+.immersive.scrolling-app .appTitle {
+  position:static;transform:none;flex:none;justify-content:flex-end;padding:4px 8px;
+}
 .immersive #fullscreen .collapse {display:block}
 .immersive #clips {border-top:none}
 .immersive #appStatus:not(:empty) {position:absolute;bottom:var(--bottom);background:#fff;padding:7px 14px;border-radius:12px;box-shadow:0 4px 14px #11374030;pointer-events:none}
@@ -182,4 +206,77 @@ main.interactive {max-width:78rem}
   #chat,#apps {grid-column:1/-1;grid-row:3}
   #leave {font-size:12px;padding:5px}
   #status.online {margin-top:-9px}
+}
+
+#healthTransfer, #approval {
+  width:min(92vw,26rem); max-height:88dvh; padding:20px; border-radius:22px;
+  border:1px solid var(--line); color:var(--ink); background:white;
+  box-shadow:0 24px 70px #04262e42; overflow-wrap:anywhere;
+}
+#healthTransfer::backdrop, #approval::backdrop {background:#082c3c85;backdrop-filter:blur(5px)}
+#approvalTitle {font-size:20px}
+#approvalHint {color:var(--muted);font-size:14px;margin-top:7px}
+#approvalText {
+  margin:16px 0; padding:14px; max-height:38dvh; overflow:auto; white-space:pre-wrap;
+  background:var(--paper); border-radius:14px; border:1px solid var(--line);
+}
+#approval > div {display:flex;gap:10px}
+#approval button {flex:1}
+#accept {color:white;background:var(--sea);border-color:var(--sea)}
+
+main.interrupted #status:not(.online) {
+  display:block; background:#fff1cb; color:#683c12;
+  padding:8px 12px; border-radius:12px; margin:4px var(--space);
+}
+#inputReview {
+  margin:auto; width:min(90vw,23rem); padding:22px; border:1px solid var(--line);
+  border-radius:22px; color:#12383a; box-shadow:0 14px 52px #132f3840
+}
+#inputReview::backdrop {background:#082c3c85;backdrop-filter:blur(5px)}
+#inputTitle {font-size:20px}
+#inputStatus {color:var(--muted);margin:12px 0 18px;line-height:1.45}
+#inputReview button,#chooseInput {display:block;width:100%;min-height:44px;margin-top:10px}
+#recordInput {background:#166857;color:white}
+#chooseInput {position:relative;overflow:hidden;border:1px solid var(--line);border-radius:14px;text-align:center;padding:11px}
+#chooseInput:focus-within {outline:2px solid var(--sea)}
+#audioInput {position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#timeLeft {color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px;white-space:nowrap}
+
+#healthTransfer {text-align:center;overscroll-behavior:contain}
+#healthTransfer p, #healthTransfer details {margin:12px 0;color:var(--muted);font-size:15px}
+#healthTransfer summary {cursor:pointer;color:var(--sea);padding:8px}
+#healthTransfer code {font-size:13px;user-select:text}
+#healthTransfer button, #healthRun {width:100%;margin-top:8px}
+#healthPaired, #healthLaunch, #healthRun, #healthShare {background:var(--sea);color:white}
+#healthRun {display:block;text-decoration:none;font-weight:600;padding:12px;border-radius:13px}
+#healthCode {font:600 30px/1.3 ui-monospace,monospace;letter-spacing:.07em;user-select:all}
+#healthTransfer #healthProgress {font-weight:600;color:var(--ink)}
+
+#healthGet, #healthDownload {background:var(--foam);color:var(--sea)}
+#healthDownload {display:block;padding:12px;border-radius:13px;font-weight:600;text-decoration:none}
+#healthSetup {padding-bottom:12px;border-bottom:1px solid var(--line)}
+#healthSetup #healthHelp {font-size:14px}
+#healthHelp:empty {display:none}
+#healthTransfer #healthBegin {color:var(--sea);background:var(--foam)}
+
+#recover {margin:0 var(--space) 6px;flex:none}
+#recover button {min-height:38px;padding:5px 14px}
+#returnTab {margin:auto;overflow:auto;padding:20px;max-width:28rem}
+#returnTab button {width:100%;margin-top:10px}
+#forgetTab {background:var(--foam);color:var(--sea)}
+
+#healthStages {display:flex;gap:4px;list-style:none;padding:0;margin:12px 0}
+#healthStages li {flex:1;min-width:0;font-size:12px;border-top:3px solid var(--line);padding-top:5px;color:var(--muted)}
+#healthStages [aria-current] {color:var(--sea);font-weight:700;border-color:currentColor}
+#healthTransfer button {min-height:44px}
+#healthTransfer #healthShare {position:sticky;bottom:0}
+
+#expiry {display:flex;align-items:center;gap:8px;flex:none;margin:4px var(--space);padding:6px 9px;background:#fff1cb;color:#683c12;border-radius:12px;font-size:13px;line-height:1.35}
+#expiry button {flex:none;background:var(--sea);color:white;padding-inline:9px;font-size:13px}
+@media (orientation:landscape) and (min-width:520px) {
+  main:not(.immersive):has(nav:not([hidden])):is(:has(#expiry:not([hidden])),.interrupted) {
+    grid-template-rows:auto auto auto minmax(0,1fr);
+    & :is(#expiry,#recover) {grid-area:3/1/4/3}
+    & :is(#chat,#apps) {grid-row:4}
+  }
 }

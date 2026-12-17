@@ -12,6 +12,7 @@ type Host = {
   ask: ModelApproval;
   reportError: (message: string) => void;
   requestReview: () => void;
+  receive?: (app: BrowserApp, signal: AbortSignal) => Promise<unknown>;
 };
 
 type FrameRequest = {
@@ -54,7 +55,7 @@ export function createAppRpcDispatcher(host: Host) {
       host.send({ type: "response", id, error: "App request rate exceeded; wait before retrying" });
       return;
     }
-    const requiresDocument = method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
+    const requiresDocument = routesTo(method, "transfer") || method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
     const bound = requiresDocument || routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
     // Older SDKs omitted document IDs on some host requests.
     if ((requiresDocument || (bound && documentId !== undefined)) &&
@@ -99,6 +100,16 @@ export function createAppRpcDispatcher(host: Host) {
         value = { ok: !!navigate };
       } else if (surface === "inline") {
         throw new Error("This saved App view is read-only. Open the App panel to use live data or AI.");
+      } else if (routesTo(method, "transfer")) {
+        if (!host.receive || app.cloudEnabled || Object.keys(params).length || !navigator.userActivation?.isActive)
+          throw new Error("Start a transfer in a local-only App on your Mac.");
+        const approved = await host.ask({
+          title: "Receive from an iPhone?",
+          description: "Open a receiver on private Wi-Fi for five minutes. You can review which health totals and meal photo to share with " + app.name + " before continuing.",
+          confirmLabel: "Start transfer",
+        });
+        value = approved && isCurrent() && app.revision === host.current().app.revision
+          ? await host.receive(app, signal) : null;
       } else if (routesTo(method, "tool")) {
         value = await host.handleTool(method, params);
       } else if (routesTo(method, "draft")) {

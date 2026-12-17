@@ -19,14 +19,18 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
 )
 
-// PhoneModels is an invitation snapshot. The Launcher can narrow either
+// PhoneModels is an invitation snapshot. The Launcher can narrow each
 // permission. Only the display label and availability leave the Mac.
 type PhoneModels struct {
-	Generation   string `json:"generation,omitempty"`
-	Speech       bool   `json:"speech,omitempty"`
-	copy         PhoneCopy
-	target       persistence.ActiveModelTarget
-	speechDigest [32]byte
+	Vision                    string `json:"vision,omitempty"`
+	OCR                       string `json:"ocr,omitempty"`
+	Transcription             string `json:"transcription,omitempty"`
+	visionID, transcriptionID string
+	Generation                string `json:"generation,omitempty"`
+	Speech                    bool   `json:"speech,omitempty"`
+	copy                      PhoneCopy
+	target                    persistence.ActiveModelTarget
+	speechDigest              [32]byte
 }
 
 type PhoneSpeechRole struct {
@@ -64,7 +68,9 @@ func (s *Service) PhoneModelsForCopies(copies []PhoneCopy) map[string]PhoneModel
 		if ctx.Err() != nil {
 			break
 		}
-		out[c.ID], _ = inventory.snapshot(ctx, c, true, true)
+		caps, _ := inventory.snapshot(ctx, c, true, true)
+		inventory.inputs(c, &caps)
+		out[c.ID] = caps
 	}
 	return out
 }

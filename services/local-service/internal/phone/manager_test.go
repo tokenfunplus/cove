@@ -12,7 +12,7 @@ import (
 func TestGrantBoundToAttemptAndApproval(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	s := &session{ctx: ctx, cancel: cancel, approve: make(chan Control, 1), done: make(chan struct{}), lease: time.Now().Add(5 * time.Second),
+	s := &session{ctx: ctx, recovery: "test-only", cancel: cancel, approve: make(chan Control, 1), done: make(chan struct{}), lease: time.Now().Add(5 * time.Second),
 		status: Status{State: "scan", Attempt: "a", Models: []Choice{{ID: "local", Name: "Local"}}, Expires: time.Now().Unix() + 15}}
 	m := Manager{current: s}
 	events := make(chan phonepeer.Event, 1)
@@ -22,7 +22,7 @@ func TestGrantBoundToAttemptAndApproval(t *testing.T) {
 	events <- phonepeer.Event{Open: true}
 	var compare response
 	dec := json.NewDecoder(out)
-	if err := dec.Decode(&compare); err != nil || compare.Kind != "compare" || len(compare.Code) != 6 {
+	if err := dec.Decode(&compare); err != nil || compare.Recovery != "" || compare.Kind != "compare" || len(compare.Code) != 6 {
 		t.Fatal("expected code", err)
 	}
 	for _, bad := range []Control{
@@ -38,7 +38,7 @@ func TestGrantBoundToAttemptAndApproval(t *testing.T) {
 	}
 	m.Control(Control{Action: "approve", Attempt: "a", Code: compare.Code, Model: "local"})
 	var allowed response
-	if err := dec.Decode(&allowed); err != nil || allowed.Model != "Local" || allowed.Kind != "allowed" || len(allowed.Apps) != 0 {
+	if err := dec.Decode(&allowed); err != nil || allowed.Model != "Local" || allowed.Recovery != s.recovery || allowed.Kind != "allowed" || allowed.RecoverySeconds != 300 || len(allowed.Apps) != 0 {
 		t.Fatal("wrong scopes", err)
 	}
 	events <- phonepeer.Event{Data: []byte(`{"kind":"highlights"}`)}
@@ -73,9 +73,26 @@ func TestExpiredLeaseCannotBeApprovedBetweenWatchdogTicks(t *testing.T) {
 			}
 			m := Manager{current: s}
 			status := m.Control(Control{Action: "approve", Attempt: "attempt", Code: "123456", Model: "model"})
-			if status.State == "approving" || len(s.approve) != 0 || ctx.Err() == nil {
+			if status.Reason != deadline || status.State == "approving" || len(s.approve) != 0 || ctx.Err() == nil {
 				t.Fatal("an expired invitation was still eligible for approval")
 			}
 		})
+	}
+}
+
+func TestPhoneEndReasons(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	now := time.Now()
+	s := &session{ctx: ctx, cancel: cancel, lease: now.Add(time.Second), status: Status{State: "connected", Expires: now.Unix()}}
+	if s.liveLocked(now) || s.status.Reason != "duration" {
+		t.Fatal("missing session expiry")
+	}
+	s.recordEnd("phone")
+	if s.status.Reason != "duration" {
+		t.Fatal("replaced first reason")
+	}
+	if stopReason("raw message") != "mac" || stopReason("lock") != "lock" {
+		t.Fatal("unexpected stop reason")
 	}
 }

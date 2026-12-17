@@ -125,10 +125,10 @@ export function useConversationLifecycle({
     return () => window.removeEventListener("beforeunload", protectDraft);
   }, [hasDraft]);
 
-  async function withNavigationBusy(action: () => Promise<unknown>) {
+  async function withNavigationBusy<T>(action: () => Promise<T>) {
     setIsNavigating(true);
     try {
-      await action();
+      return await action();
     } finally {
       setIsNavigating(false);
     }
@@ -149,7 +149,7 @@ export function useConversationLifecycle({
       });
       return;
     }
-    await withNavigationBusy(() => createConversation(projectId, initialDraft));
+    return withNavigationBusy(() => createConversation(projectId, initialDraft));
   }
 
   async function handleConversationListMode(archived: boolean) {

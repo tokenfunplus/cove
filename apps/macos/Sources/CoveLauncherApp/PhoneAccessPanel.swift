@@ -29,6 +29,7 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
     private var monitor: NWPathMonitor?
     private var previousPath: NWPath?
     private var epoch = UUID()
+    fileprivate let localOnly = ProcessInfo.processInfo.environment["COVE_PHONE_LOCAL_ONLY"] == "1"
     @Published fileprivate var setup = PhonePairingSetup()
     @Published fileprivate var status: PhoneStatus?
     @Published fileprivate var selection = PhoneAccessSelection()
@@ -43,6 +44,7 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
         self.service = service
         self.launcher = launcher
         super.init()
+        if localOnly { setup = PhonePairingSetup(mode: .local) }
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
                      NSWorkspace.screensDidSleepNotification] {
@@ -54,7 +56,15 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     @objc private func interrupted(_ notification: Notification) {
-        if poll != nil || stopping || preparing { stop() }
+        guard poll != nil || stopping || preparing else { return }
+        let reason: String
+        switch notification.name {
+        case NSWorkspace.sessionDidResignActiveNotification: reason = "userSwitch"
+        case NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification: reason = "sleep"
+        default: reason = "lock"
+        }
+        stop(reason: reason)
+        message = errorMessage(reason)
     }
 
     func show() {
@@ -75,13 +85,13 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        stop()
-        setup = PhonePairingSetup()
+        stop(reason: "window")
+        setup = PhonePairingSetup(mode: localOnly ? .local : .standard)
         message = ""
     }
 
     fileprivate func choose(_ mode: PhonePairingMode) {
-        guard poll == nil, !stopping else { return }
+        guard poll == nil, !stopping, !localOnly || mode == .local else { return }
         epoch = UUID()
         preparation?.cancel()
         preparation = nil
@@ -91,7 +101,7 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
         prepareLocal()
     }
 
-    private func prepareLocal(refreshing previous: PhoneCertificate? = nil) {
+    fileprivate func prepareLocal(refreshing previous: PhoneCertificate? = nil, showCode: Bool = false) {
         guard setup.mode == .local, !stopping, poll == nil, !preparing else { return }
         guard let name = CWWiFiClient.shared().interface()?.interfaceName else {
             message = errorMessage("network")
@@ -112,7 +122,7 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
                 return
             }
             setup = PhonePairingSetup(mode: .local, certificate: certificate)
-            if let previous {
+            if showCode { begin() } else if let previous {
                 if previous == certificate {
                     begin()
                 } else {
@@ -142,13 +152,23 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
 
     private func errorMessage(_ state: String) -> String {
         switch state {
+        case "phone": return "Disconnected on the phone."
+        case "lock": return "Phone access stopped when this Mac locked."
+        case "sleep": return "Phone access stopped when the Mac or its display went to sleep."
+        case "userSwitch": return "Phone access stopped when the Mac user changed."
+        case "idle": return "No activity for 15 minutes. Pair again to continue."
+        case "duration": return "The two-hour session ended. Pair again to continue."
+        case "silence": return "No phone response for five minutes. Check Wi-Fi and pair again."
+        case "launcher": return "The Launcher stopped reaching the Local Service. Pair again."
+        case "permissions": return "A shared app or its permissions changed. Review access and pair again."
+        case "request": return "A phone request was rejected. Check saved changes before pairing again."
         case "network": return "Connect this Mac to a private Wi-Fi network, then try again."
         case "certificate": return "Could not verify the local certificate. Check Keychain access and prepare it again."
         case "addressChanged": return "Wi-Fi address changed. Remove the old certificate from your phone and prepare a new one."
         case "unavailable": return "Phone access is unavailable. Check the Local Service and try again."
         case "empty": return "Install a local chat model or an eligible Mini App on this Mac first."
         case "busy": return "Another pairing is active. Disconnect it or wait a moment before trying again."
-        case "expired": return "The code expired. Show a new QR code to try again."
+        case "expired", "invitation": return "The code expired. Show a new QR code to try again."
         default: return "Connection ended. Check Wi-Fi and show a new QR code."
         }
     }
@@ -174,9 +194,12 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
         path.pathUpdateHandler = { [weak self] update in
             Task { @MainActor in
                 guard let self, self.epoch == current else { return }
+                // Keep the last verified path during a brief outage. The service
+                // still owns the deadline, bound interface and address checks.
+                if update.status != .satisfied && self.connected { return }
                 if update.status != .satisfied || (self.previousPath != nil && self.previousPath != update) {
-                    self.stop()
-                    self.message = self.errorMessage(self.setup.mode == .local ? "addressChanged" : "network")
+                    self.stop(reason: "network")
+                    self.message = "The Wi-Fi path changed. Check the network and pair again."
                 } else {
                     self.previousPath = update
                 }
@@ -205,6 +228,7 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
                     if !submitted || next.state != "compare" {
                         if next.state == "compare", status?.attempt != next.attempt || status?.code != next.code {
                             selection = PhoneAccessSelection(comparison: next)
+                            if localOnly { selection.model = "" }
                         }
                         status = next
                     }
@@ -218,7 +242,7 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
                         }
                     default:
                         stop()
-                        message = errorMessage(next.state)
+                        message = errorMessage(next.reason ?? next.state)
                         return
                     }
                     request = .status(attempt: next.attempt)
@@ -251,7 +275,7 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
-    func stop(takeOver: Bool = false, refresh: Bool = false) {
+    func stop(takeOver: Bool = false, refresh: Bool = false, reason: String? = nil) {
         epoch = UUID()
         let current = epoch
         preparation?.cancel()
@@ -291,7 +315,7 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
                 return
             }
             do {
-                let final = try await service.phoneControl(.stop(attempt: attempt))
+                let final = try await service.phoneControl(.stop(attempt: attempt, reason: reason))
                 restart = refresh && final.state == "off"
                 if epoch == current, takeOver, let id = UUID(uuidString: final.conversation) {
                     _ = launcher?.openConversationInBrowser(id)
@@ -307,6 +331,18 @@ final class PhoneAccessPanel: NSObject, ObservableObject, NSWindowDelegate {
 private struct PhoneAccessView: View {
     static let size = NSSize(width: 480, height: 620)
     @ObservedObject var panel: PhoneAccessPanel
+    @State private var customize = false
+    @State private var textAttempt: String?
+    @ViewBuilder private var shortcuts: some View {
+        if let path = ProcessInfo.processInfo.environment["COVE_PHONE_SHORTCUTS_DIR"] {
+            Button("Show Shortcuts") {
+                let file = URL(fileURLWithPath: path).appendingPathComponent("Morsel Sync Steps.shortcut")
+                NSWorkspace.shared.activateFileViewerSelecting([file])
+            }
+            Text("For Apple Health, AirDrop Morsel Sync Steps once. Start each sync from Apple Health in Morsel.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -325,17 +361,39 @@ private struct PhoneAccessView: View {
                     Button("Refresh QR Code") { panel.stop(refresh: true) }
                 case "compare":
                     Text("Do the codes match?").font(.title)
-                    Text("Allow only if these digits match the ones on your phone.")
+                    Text("Match the digits on your phone, then select what to share. Leave chat off to open a single Mini App directly.")
                     Text(status.code).font(.system(size: 38, weight: .medium, design: .monospaced))
-                    Picker("New chat saved on this Mac", selection: $panel.selection.model) {
-                        Text("Off").tag("")
-                        ForEach(status.models ?? []) { item in Text(item.name).tag(item.id) }
+                    if panel.localOnly, let quick = panel.selection.quickSelection(
+                        for: status, allowGeneration: textAttempt == status.attempt
+                    ), !customize {
+                        let app = quick.apps[0]
+                        Text("Read and change " + app.name + " data on this Mac. Chat stays off.")
+                        if let model = app.generationModel {
+                            Toggle("Local AI text · " + model, isOn: Binding(
+                                get: { textAttempt == status.attempt },
+                                set: { textAttempt = $0 ? status.attempt : nil }
+                            ))
+                            .toggleStyle(.switch)
+                            .disabled(panel.submitted)
+                        }
+                        if app.allowVision { Label("Recognize photos on this Mac", systemImage: "photo") }
+                        if app.allowHealth { Label("Start five-minute Wi-Fi transfers from Shortcuts", systemImage: "heart") }
+                        Button("Codes Match · Allow " + app.name + " Once") {
+                            panel.selection = quick
+                            panel.approve()
+                        }.buttonStyle(.borderedProminent).disabled(panel.submitted)
+                        Button("Choose permissions instead") { customize = true }.disabled(panel.submitted)
+                    } else {
+                        Picker("New chat saved on this Mac", selection: $panel.selection.model) {
+                            Text("Off").tag("")
+                            ForEach(status.models ?? []) { item in Text(item.name).tag(item.id) }
+                        }
+                        .disabled(panel.submitted || status.models?.isEmpty != false)
+                        appPermissions.disabled(panel.submitted)
+                        Button("Allow Once") { panel.approve() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(panel.submitted || panel.selection.approval(for: status) == nil)
                     }
-                    .disabled(panel.submitted || status.models?.isEmpty != false)
-                    appPermissions.disabled(panel.submitted)
-                    Button("Allow Once") { panel.approve() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(panel.submitted || panel.selection.approval(for: status) == nil)
                 case "connected":
                     Image(systemName: "iphone.radiowaves.left.and.right").font(.largeTitle)
                     Text("Phone connected").font(.title)
@@ -354,6 +412,10 @@ private struct PhoneAccessView: View {
                                             if app.allowGeneration, let model = app.generationModel {
                                                 Text("Text generation on this Mac · " + model)
                                             }
+                                            if app.allowHealth { Text("Receive Wi-Fi transfers from Shortcuts") }
+                                            if app.allowVision { Text("Recognize photos on this Mac") }
+                                            if app.allowOCR { Text("Read image text on this Mac") }
+                                            if app.allowTranscription { Text("Transcribe audio on this Mac") }
                                             if app.allowSpeech {
                                                 Text("Speech from this Mac · Plays on your phone")
                                             }
@@ -363,6 +425,7 @@ private struct PhoneAccessView: View {
                             }
                         }.multilineTextAlignment(.leading)
                     }
+                    shortcuts
                     Text("Closing this window, locking your Mac or changing networks ends access. You can minimize this window.")
                     if !status.conversation.isEmpty {
                         Button("Stop and Continue on Mac") { panel.stop(takeOver: true) }
@@ -383,12 +446,16 @@ private struct PhoneAccessView: View {
 
     @ViewBuilder private var pairingSetup: some View {
         Text("Pair a phone").font(.title)
-        Picker("Pairing mode", selection: Binding(get: { panel.setup.mode }, set: panel.choose)) {
-            Text("Standard").tag(PhonePairingMode.standard)
-            Text("Local HTTPS").tag(PhonePairingMode.local)
+        if panel.localOnly {
+            Label("Local HTTPS · Same Wi-Fi only", systemImage: "lock.shield")
+        } else {
+            Picker("Pairing mode", selection: Binding(get: { panel.setup.mode }, set: panel.choose)) {
+                Text("Standard").tag(PhonePairingMode.standard)
+                Text("Local HTTPS").tag(PhonePairingMode.local)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
         if panel.setup.mode == .standard {
             Spacer(minLength: 8)
             Image(systemName: "iphone.radiowaves.left.and.right")
@@ -405,17 +472,26 @@ private struct PhoneAccessView: View {
             } else if let certificate = panel.setup.certificate {
                 ScrollView { certificateInstructions(certificate) }
             } else {
-                Button("Prepare Certificate") { panel.choose(.local) }
+                if panel.localOnly {
+                    Button("First time · Set Up iPhone") { panel.choose(.local) }
+                    Button("Already trusted · Show QR Code") { panel.prepareLocal(showCode: true) }
+                        .buttonStyle(.borderedProminent)
+                    shortcuts
+                } else {
+                    Button("Prepare Certificate") { panel.choose(.local) }
+                }
             }
         }
         if !panel.message.isEmpty {
             Text(panel.message).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
         }
-        Text("Before pairing, open each Mini App once on this Mac to set up its database.")
+        Text("If an older Mini App asks for setup, open it once on this Mac.")
             .foregroundStyle(.secondary)
-        Button("Show QR Code") { panel.begin() }
-            .buttonStyle(.borderedProminent)
-            .disabled(!panel.setup.ready || panel.preparing)
+        if !panel.localOnly || panel.setup.ready {
+            Button("Show QR Code") { panel.begin() }
+                .buttonStyle(.borderedProminent)
+                .disabled(!panel.setup.ready || panel.preparing)
+        }
     }
 
     private func certificateInstructions(_ certificate: PhoneCertificate) -> some View {
@@ -454,18 +530,37 @@ private struct PhoneAccessView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Selected apps can read and change their saved data on this Mac. Allow All excludes future apps, text generation and speech.")
+                    Text("Selected apps can read and change their saved data on this Mac. Allow All shares only the listed apps. Turn on local AI tools separately.")
                         .fixedSize(horizontal: false, vertical: true)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach($panel.selection.apps) { $app in
                                 Toggle(isOn: $app.selected) { Text(app.name) }
+                                if app.selected && app.canReceive {
+                                    Toggle("Allow five-minute Wi-Fi transfers from Shortcuts", isOn: $app.allowHealth)
+                                        .padding(.leading, 20)
+                                }
                                 if app.selected, let model = app.generationModel {
                                     Toggle(isOn: $app.allowGeneration) {
                                         Text("Generate text on this Mac with " + model)
                                     }
                                     .accessibilityLabel(Text(app.name + " · Generate text on this Mac with " + model))
                                     .padding(.leading, 20)
+                                }
+                                if app.selected, let model = app.vision {
+                                    Toggle("Recognize photos · " + model, isOn: $app.allowVision)
+                                        .accessibilityLabel(Text(app.name + " · Recognize photos · " + model))
+                                        .padding(.leading, 20)
+                                }
+                                if app.selected, let model = app.ocr {
+                                    Toggle("Read image text · " + model, isOn: $app.allowOCR)
+                                        .accessibilityLabel(Text(app.name + " · Read image text · " + model))
+                                        .padding(.leading, 20)
+                                }
+                                if app.selected, let model = app.transcription {
+                                    Toggle("Transcribe audio · " + model, isOn: $app.allowTranscription)
+                                        .accessibilityLabel(Text(app.name + " · Transcribe audio · " + model))
+                                        .padding(.leading, 20)
                                 }
                                 if app.selected && app.canSpeak {
                                     Toggle("Use this Mac’s voice to read aloud on your phone", isOn: $app.allowSpeech)

@@ -3,6 +3,22 @@ import XCTest
 
 @MainActor
 final class LauncherStateMachineTests: XCTestCase {
+    func testPairingRecoveryDoesNotOpenChat() throws {
+        let readiness = try ServiceReadiness.parse(
+            #"{"url":"http://127.0.0.1:47123","launch_token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#
+        )
+        let service = FakeService(readiness: readiness)
+        let browser = RecordingBrowser()
+        let launcher = LauncherStateMachine(service: service, browser: browser)
+        try launcher.start()
+        launcher.serviceExited()
+        XCTAssertTrue(launcher.ensureReady())
+        XCTAssertTrue(launcher.ensureReady())
+        XCTAssertEqual(service.startCount, 2)
+        XCTAssertEqual(launcher.state, .ready(readiness))
+        XCTAssertTrue(browser.openedURLs.isEmpty)
+    }
+
     func testLauncherStartupStartsTheLocalServiceAndOpensChat() throws {
         let readiness = try ServiceReadiness.parse(
             #"{"url":"http://127.0.0.1:47123","launch_token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#

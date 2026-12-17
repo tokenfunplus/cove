@@ -194,7 +194,7 @@ public final class LauncherStateMachine: ObservableObject {
         return true
     }
 
-    private func ensureReady() -> Bool {
+    public func ensureReady() -> Bool {
         switch state {
         case .starting: return false
         case .ready: return true

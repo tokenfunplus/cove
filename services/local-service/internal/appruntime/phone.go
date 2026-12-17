@@ -15,9 +15,9 @@ import (
 
 // PhoneCopy is retained on the Mac. The channel uses a fresh handle per grant.
 type PhoneCopy struct {
-	ID, Name, Release    string
-	Generation, Revision uint64
-	CanAttach            bool
+	ID, Name, Release     string
+	Generation, Revision  uint64
+	CanAttach, CanReceive bool
 }
 
 func (s *Service) PhoneCopies() []PhoneCopy {
@@ -40,7 +40,7 @@ func (s *Service) PhoneCopies() []PhoneCopy {
 		}
 		names[name]++
 		copies = append(copies, PhoneCopy{ID: row.ID, Name: name, Release: row.ReleaseID, Generation: row.Generation, Revision: row.Revision,
-			CanAttach: HasCapability(app.Manifest, "chat.attach") && slices.Contains(row.Grants, "chat.attach")})
+			CanReceive: !row.CloudEnabled, CanAttach: HasCapability(app.Manifest, "chat.attach") && slices.Contains(row.Grants, "chat.attach")})
 	}
 	for i, c := range copies {
 		if names[c.Name] > 1 {
@@ -152,6 +152,11 @@ func (s *Service) PhoneRPC(ctx context.Context, c PhoneCopy, raw []byte) (any, e
 		return nil, err
 	}
 	switch in.Method {
+	case "sql.dataVersion":
+		if in.Statement != nil || in.Statements != nil || in.Steps != nil {
+			return nil, invalid
+		}
+		return db.DataVersion(ctx, c.Generation)
 	case "sql.migrate":
 		if in.Statement != nil || in.Statements != nil || in.Steps == nil {
 			return nil, invalid

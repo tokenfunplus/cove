@@ -14,6 +14,19 @@ import (
 	"time"
 )
 
+func TestPhoneFrameBudgets(t *testing.T) {
+	for _, kind := range []string{"app-input", "app-call", "app-next", "app-more"} {
+		if !appDataFrame(kind) {
+			t.Errorf("data frame %q uses the control budget", kind)
+		}
+	}
+	for _, kind := range []string{"ping", "app-task", "app-activity", "app-cancel", "send", "unknown"} {
+		if appDataFrame(kind) {
+			t.Errorf("command %q uses the data budget", kind)
+		}
+	}
+}
+
 func TestLocalPathAndInvitation(t *testing.T) {
 	_, ipnet, _ := net.ParseCIDR("192.168.10.0/24")
 	ipnet.IP = net.ParseIP("192.168.10.3")

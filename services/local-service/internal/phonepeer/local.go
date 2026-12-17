@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -22,10 +23,17 @@ import (
 
 // Listen on a single interface and its current IPv4 address. Filter before
 // the TLS handshake so an unrelated interface cannot reach the pairing page.
-func listenWiFi(network *net.IPNet, index int) (net.Listener, error) {
+func listenWiFi(network *net.IPNet, index int, previous ...string) (net.Listener, error) {
 	config := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error {
 		return bindRaw(raw, index)
 	}}
+	// Reusing the previous origin lets the original tab ask for a fresh
+	// invitation. Port contention must never prevent ordinary QR pairing.
+	if len(previous) > 0 && previous[0] != "" {
+		if listener, err := config.Listen(context.Background(), "tcp4", net.JoinHostPort(network.IP.String(), previous[0])); err == nil {
+			return &localListener{listener, network}, nil
+		}
+	}
 	listener, err := config.Listen(context.Background(), "tcp4", net.JoinHostPort(network.IP.String(), "0"))
 	if err != nil {
 		return nil, err
@@ -85,6 +93,10 @@ func serveLocal(socket net.PacketConn, listener net.Listener, identity *LocalTLS
 	defer cancel()
 	inv := newInvitation("https://" + tcp.String())
 	inv.local = newLocalRoom(tcp.String(), inv.room)
+	inv.local.recovery = identity.Recovery
+	if _, port, _ := net.SplitHostPort(tcp.String()); port == identity.PreviousPort {
+		inv.local.previousTab, inv.local.previousUntil = identity.PreviousTab, identity.PreviousUntil
+	}
 	srv := &http.Server{
 		Handler: inv.local, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 10 * time.Second,
 		IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0),
@@ -101,10 +113,14 @@ func serveLocal(socket net.PacketConn, listener net.Listener, identity *LocalTLS
 // The only producer is the local invitation. A single encrypted answer
 // consumes this mailbox. The app frame remains available until disconnect.
 type localRoom struct {
-	host, id string
-	mu       sync.Mutex
-	offer    []byte
-	answer   chan []byte
+	host, id              string
+	previousTab, fragment string
+	previousUntil         int64
+	recovery              string
+	restart               *iceRestart
+	mu                    sync.Mutex
+	offer                 []byte
+	answer                chan []byte
 }
 
 func newLocalRoom(host string, id []byte) *localRoom {
@@ -114,8 +130,9 @@ func newLocalRoom(host string, id []byte) *localRoom {
 func (room *localRoom) exchange(ctx context.Context, sealed []byte, link string, ready func(string) error) ([]byte, error) {
 	room.mu.Lock()
 	room.offer = sealed
+	_, room.fragment, _ = strings.Cut(link, "#")
 	room.mu.Unlock()
-	defer func() { room.mu.Lock(); room.offer = nil; room.mu.Unlock() }()
+	defer func() { room.mu.Lock(); room.offer = nil; room.fragment = ""; room.mu.Unlock() }()
 	if err := ready(link); err != nil {
 		return nil, err
 	}
@@ -138,12 +155,40 @@ func (room *localRoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if phoneweb.Serve(w, r) {
 		return
 	}
-	if r.Method != http.MethodPost || (r.URL.Path != "/phone/read" && r.URL.Path != "/phone/answer") {
+	if r.Method == http.MethodPost && r.URL.Path == "/phone/rejoin" {
+		// Never expose a grant here. Only the Mac can open this invitation.
+		if r.Header.Get("Origin") != "https://"+room.host || r.Header.Get("Content-Type") != "application/octet-stream" || r.ContentLength != 0 {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		room.mu.Lock()
+		defer room.mu.Unlock()
+		if room.previousTab == "" || time.Now().Unix() >= room.previousUntil ||
+			subtle.ConstantTimeCompare([]byte(room.previousTab), []byte(r.Header.Get("Cove-Tab"))) != 1 {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if room.offer == nil || room.fragment == "" {
+			w.Header().Set("Retry-After", "3")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		room.previousTab = ""
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, room.fragment)
+		return
+	}
+	if r.Method != http.MethodPost || (r.URL.Path != "/phone/read" && r.URL.Path != "/phone/answer" && r.URL.Path != "/phone/restart") {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	if r.Header.Get("Origin") != "https://"+room.host || r.Header.Get("Content-Type") != "application/octet-stream" ||
 		subtle.ConstantTimeCompare([]byte(r.Header.Get("Cove-Room")), []byte(room.id)) != 1 {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	restarting := r.URL.Path == "/phone/restart"
+	if restarting && (room.recovery == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Cove-Recovery")), []byte(room.recovery)) != 1) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -154,6 +199,12 @@ func (room *localRoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	room.mu.Lock()
+	if restarting {
+		restart := room.restart
+		room.mu.Unlock()
+		restart.serve(w, r, string(body))
+		return
+	}
 	offer := room.offer
 	if offer != nil && !read {
 		room.offer = nil

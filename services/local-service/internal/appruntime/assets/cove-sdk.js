@@ -2,7 +2,7 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
-  const interactive = new Set(["web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
+  const interactive = new Set(["health.receive", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
   const hostTools = new Set([...interactive, "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -22,7 +22,9 @@
     else parent.postMessage(message, "*");
   };
   const announce = () => send({type: "sdk-ready", documentId});
-  addEventListener("pagehide", () => {
+  addEventListener("pagehide", event => {
+    // A cached phone document retains the same private port and host dialog.
+    if (port && event.persisted) return;
     send({type: "sdk-pagehide", documentId});
     for (const [id, request] of pending) {
       if (!request.hostTool) continue;
@@ -51,7 +53,7 @@
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal";
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" ? 630000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : 10000);
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && method.startsWith("sql.") ? 50000 : 10000);
       pending.set(id, { resolve, reject, timer, hostTool });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
@@ -90,7 +92,7 @@
   else addEventListener("message", receive);
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.15.0",
+    sdkVersion: "1.18.0",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -111,6 +113,8 @@
       confirm: options => rpc("ui.confirm", options),
       toast: message => rpc("ui.toast", {message}),
     }),
+    health: Object.freeze({receive: () => hostContext.methods?.includes("health.receive")
+      ? rpc("health.receive") : Promise.reject(new Error("Open this App on a Mac with phone transfers."))}),
     web: Object.freeze({readPage: options => rpc("web.readPage", options)}),
     files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
     images: Object.freeze({
@@ -118,7 +122,7 @@
       generate: options => rpc("images.generate", options),
       generatePixel: options => rpc("images.generatePixel", options),
       clearPixelModel: () => rpc("images.clearPixelModel"),
-      extractText: () => rpc("images.extractText"),
+      extractText: options => rpc("images.extractText", port ? options : undefined),
       removeBackground: () => rpc("images.removeBackground")
     }),
     speech: Object.freeze({
@@ -132,6 +136,7 @@
       transcribe: () => rpc("speech.transcribe")
     }),
     sql: Object.freeze({
+      dataVersion: () => rpc("sql.dataVersion"),
       query: (sql, params = []) => rpc("sql.query", { statement: { sql, params } }).then(result => result.rows ?? []),
       execute: (sql, params = []) => rpc("sql.execute", { statement: { sql, params } }),
       transaction: statements => rpc("sql.transaction", { statements }),

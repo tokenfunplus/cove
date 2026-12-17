@@ -34,7 +34,7 @@ export function BrowserAppFrame({
 }) {
   const [actionToolsOpen, setActionToolsOpen] = useState(false);
   const {
-    frame, reload, setReload, approvalDialog, toolsView, startup, runtimeIssue,
+    frame, reload, setReload, approvalDialog, transferDialog, toolsView, startup, runtimeIssue,
     registered, invokeAction, attachReference, error, setError,
     reviewRequested, setReviewRequested,
   } = useBrowserAppSession({
@@ -59,6 +59,7 @@ export function BrowserAppFrame({
       }
     >
       {approvalDialog}
+      {transferDialog}
       {toolsView}
       {startup === "failed" && (
         <div role="alert" className="p-3 text-sm">

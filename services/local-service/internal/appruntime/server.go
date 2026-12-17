@@ -344,6 +344,8 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch in.Method {
+	case "sql.dataVersion":
+		value, err = host.Database.DataVersion(r.Context(), in.Generation)
 	case "sql.query", "sql.execute":
 		value, err = host.Database.SQL(r.Context(), in.Generation, in.Statement, in.Method == "sql.query")
 	case "sql.transaction":

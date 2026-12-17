@@ -167,21 +167,33 @@ function ChatWorkspacePage({
     change: tools.state.setDraft,
     addContext: tools.attachments.addAppContext,
   });
-  const routedDebate = useRef("");
+  const routedNewChat = useRef("");
   useEffect(() => {
     if (connection !== "ready" || isNavigating || !workspace.appDraftReady) return;
     function openFromAddress() {
       const address = new URL(window.location.href);
       const id = address.searchParams.get("app");
       if (!isConversationId(id)) return;
-      if (conversationView?.debate_id) {
-        if (routedDebate.current !== id) {
-          routedDebate.current = id;
-          void handleCreateConversation();
+      // Bind explicit Use in Chat requests to a real destination before model
+      // setup. Never retarget a pending attachment when the user navigates.
+      if (conversationView?.debate_id || (!conversationView && firstSetup)) {
+        if (routedNewChat.current !== id) {
+          routedNewChat.current = id;
+          void handleCreateConversation().then(created => {
+            if (created !== false || routedNewChat.current !== id) return;
+            // Consume this failed intent before allowing another explicit
+            // request. Rerenders must not retry it or replace a newer route.
+            const current = new URL(window.location.href);
+            if (current.href === address.href) {
+              current.searchParams.delete("app");
+              navigateWorkspace(current.pathname + current.search + current.hash, true);
+            }
+            routedNewChat.current = "";
+          });
         }
         return;
       }
-      routedDebate.current = "";
+      routedNewChat.current = "";
       workspace.setProjectPage(undefined);
       appWorkspace.open(bindMainAppDraft(), id);
       address.searchParams.delete("app");
@@ -193,6 +205,7 @@ function ChatWorkspacePage({
   }, [
     connection,
     workspace.appDraftReady,
+    firstSetup,
     isNavigating,
     conversationView?.id,
     conversationView?.debate_id,

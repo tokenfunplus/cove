@@ -7,7 +7,7 @@ const pendingActions = new Map();
 const status = document.getElementById("status");
 const taskState = document.getElementById("taskState");
 const review = document.getElementById("review");
-const allowed = new Set(["sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.generateLocal", "ai.cancel", "chat.addToDraft"]);
+const allowed = new Set(["sql.dataVersion", "sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.generateLocal", "ai.cancel", "chat.addToDraft"]);
 const hostMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"];
 for (const method of hostMethods) allowed.add(method);
 const bytes = text => new TextEncoder().encode(text).length;

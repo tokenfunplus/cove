@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
+	"github.com/tokenfunplus/cove/services/local-service/internal/healthsync"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
@@ -23,6 +24,7 @@ import (
 // Service coordinates local installation and admission. Persistence owns files
 // and SQL; Chat continues to own all model execution and settlement.
 type Service struct {
+	transfers healthsync.Manager
 	Store     *persistence.BrowserApps
 	Tasks     *persistence.AppRuntimeTasks
 	Chat      *chat.Service
@@ -91,6 +93,21 @@ func newer(next, old string) bool {
 	}
 	return false
 }
+func installedSchema(pkg *Package) ([][]persistence.AppSQLStatement, error) {
+	raw, ok := pkg.Files["cove-startup.json"]
+	if !ok {
+		return nil, nil
+	}
+	var meta struct {
+		Format string                          `json:"format"`
+		Steps  [][]persistence.AppSQLStatement `json:"steps"`
+	}
+	if len(raw) > 256<<10 || decodeStrict(raw, &meta) != nil || meta.Format != "cove.startup/1" || len(meta.Steps) == 0 {
+		return nil, errors.New("invalid Mini App startup schema")
+	}
+	return meta.Steps, nil
+}
+
 func validGrants(manifest Manifest, grants []string) error {
 	seen := map[string]bool{}
 	for _, grant := range grants {
@@ -151,6 +168,10 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 			return Installed{}, errors.New("updates must increase the version; restore a backup to recover an older version")
 		}
 	}
+	steps, err := installedSchema(pkg)
+	if err != nil {
+		return Installed{}, err
+	}
 	raw, _ := json.Marshal(pkg.Manifest)
 	release, err := s.Store.SaveRelease(persistence.BrowserRelease{PublisherKey: pkg.PublisherKey, Publisher: pkg.Manifest.Publisher, App: pkg.Manifest.App, Version: pkg.Manifest.Version, Digest: pkg.Digest(), Manifest: raw}, pkg.Files)
 	if err != nil {
@@ -165,8 +186,32 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 	if err != nil {
 		return Installed{}, err
 	}
+	if target != "" {
+		s.transfers.Revoke(target)
+	}
 	if target != "" && s.Chat != nil {
 		s.Chat.RevokeBrowserAppSpeech(ctx, target)
+	}
+	if len(steps) > 0 && row.Enabled {
+		// Only the locally reviewed release supplies these statements. No
+		// phone request can install, alter or advance the schema.
+		db, prepareErr := s.Store.Database(row.ID, row.Generation, false)
+		if prepareErr == nil {
+			prepareErr = db.PrepareInstalledSchema(ctx, row.Generation, steps)
+		}
+		if prepareErr == nil {
+			prepareErr = s.Store.MarkReady(row.ID, row.Generation)
+		}
+		if prepareErr == nil {
+			row.PendingUpgrade = false
+		} else if target == "" {
+			// The new copy has never been exposed outside the lifecycle lock.
+			if cleanupErr := s.Store.Delete(row.ID); cleanupErr != nil {
+				return Installed{}, errors.Join(prepareErr, cleanupErr)
+			}
+			return Installed{}, prepareErr
+		}
+		// Updates that need a migration retain the normal recovery path.
 	}
 	s.DiscardPreview(owner, preview)
 	return s.Describe(row)
@@ -204,6 +249,7 @@ func (s *Service) Configure(id string, revision uint64, name string, enabled boo
 	if err != nil {
 		return Installed{}, err
 	}
+	s.transfers.Revoke(id)
 	if s.Chat != nil {
 		s.Chat.RevokeBrowserAppSpeech(context.Background(), id)
 	}
@@ -231,6 +277,7 @@ func (s *Service) Check(id string, generation uint64, capability string) (Instal
 }
 
 type Request struct {
+	Receipt        uint64                          `json:"receipt,omitempty"`
 	Role           string                          `json:"role,omitempty"`
 	ExpectedTarget *persistence.ActiveModelTarget  `json:"expectedTarget,omitempty"`
 	Revision       uint64                          `json:"revision,omitempty"`
@@ -284,6 +331,32 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 	if err = in.checkLocalView(app); err != nil {
 		return nil, err
 	}
+	if in.Method == "health.start" || in.Method == "health.status" || in.Method == "health.finish" {
+		if in.viewLifetime != nil || owner == "" || len(in.ID) != 36 || in.Revision != app.Revision || app.CloudEnabled {
+			return nil, errors.New("use an active local-only App to receive a transfer")
+		}
+		session := healthsync.Session{Owner: owner, Instance: id, Request: in.ID, Revision: in.Revision, Generation: in.Generation}
+		switch in.Method {
+		case "health.start":
+			if !in.Approved {
+				return nil, errors.New("approve the transfer in Cove")
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			pairing, err := s.transfers.Start(session, s.Store.TransferIdentityPath())
+			if err == nil && ctx.Err() != nil {
+				// Cancellation during Wi-Fi setup must not strand an unowned receiver.
+				_, _ = s.transfers.Finish(session, false, 0)
+				return nil, ctx.Err()
+			}
+			return pairing, err
+		case "health.status":
+			return s.transfers.Status(session)
+		default:
+			return s.transfers.Finish(session, in.Approved, in.Receipt)
+		}
+	}
 	if isHostReview(in.Method) {
 		err := s.CheckHostReview(id, in.Generation, in.Revision, in.Method)
 		return map[string]bool{"ok": err == nil}, err
@@ -307,6 +380,8 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 		return nil, err
 	}
 	switch in.Method {
+	case "sql.dataVersion":
+		return db.DataVersion(ctx, in.Generation)
 	case "sql.query", "sql.execute":
 		return db.SQL(ctx, in.Generation, in.Statement, in.Method == "sql.query")
 	case "sql.transaction":
@@ -462,6 +537,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		s.Chat.StopAppTask(owner, "")
 		s.Chat.RevokeBrowserAppSpeech(ctx, id)
 	}
+	s.transfers.Revoke(id)
 	if err := s.Store.Delete(id); err != nil && !errors.Is(err, persistence.ErrBrowserAppMissing) {
 		return err
 	}

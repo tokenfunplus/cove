@@ -6,7 +6,7 @@ import { waitForBrowserAudio } from "./browser-audio";
 // Host-only validation and playback. App windows do not receive audio objects.
 export type { HostToolMethod };
 export type HostToolRequest =
-  | { method: "images.recognize" | "images.generate"; prompt: string }
+  | { method: "images.recognize" | "images.generate"; prompt: string; image?: string }
   | { method: "images.generatePixel"; prompt: string; model?: string }
   | { method: "images.clearPixelModel" }
   | { method: BrowserFileTool }
@@ -57,6 +57,17 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
     case "images.generate": case "images.recognize": case "images.generatePixel": {
       const prompt = text(params.prompt, "Image prompt", 4000).trim();
       if ([...prompt].length > 1000) throw new Error("Enter an image prompt of up to 1,000 characters.");
+      if (method === "images.recognize" && params.image !== undefined) {
+        const image = params.image;
+        if (typeof image !== "string" || image.length > 2800000 ||
+            !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(image))
+          throw new Error("Provide a PNG preview up to 2 MiB.");
+        const header = atob(image.slice(22, 54));
+        const size = new DataView(Uint8Array.from(header, c => c.charCodeAt(0)).buffer);
+        if (header.slice(12, 16) !== "IHDR" || size.getUint32(16) > 2048 || size.getUint32(20) > 2048)
+          throw new Error("Use a PNG up to 2048 pixels per side.");
+        return { method, prompt, image };
+      }
       if (method === "images.generatePixel" && params.model !== undefined) {
         if (typeof params.model !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(params.model)) throw new Error("Choose a Cove pixel model.");
         return {method, prompt, model: params.model};

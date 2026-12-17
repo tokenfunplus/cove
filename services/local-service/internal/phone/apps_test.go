@@ -222,3 +222,92 @@ func TestPhoneBrowserInteractive(t *testing.T) {
 		}
 	}
 }
+
+func TestAppIdleLeaseAndInterruptedCall(t *testing.T) {
+	s := notesFixture(t)
+	id := uuid.NewString()
+	c := connection{session: s, out: io.Discard, grants: map[string]appGrant{"a": {copy: s.copies[0]}}, view: &appView{handle: "a", id: id, verified: true}}
+	now := time.Now()
+	c.active, c.seen = now.Add(-15*time.Minute+time.Second), now
+	send := func(kind string, seq int, more bool, body string) error {
+		return c.appCommand(request{Kind: kind, App: "a", ID: id, Seq: seq, More: more, Body: base64.StdEncoding.EncodeToString([]byte(body))})
+	}
+	if err := send("app-call", 1, false, `{"method":"sql.dataVersion"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := send("app-call", 2, false, `{"method":"sql.query","statement":{"sql":"SELECT body FROM notes"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if c.timeoutReason(now.Add(2*time.Second)) != "idle" {
+		t.Fatal("polling extended idle lease")
+	}
+	if err := send("app-activity", 0, false, ""); err != nil || c.timeoutReason(now.Add(2*time.Second)) != "" {
+		t.Fatal("gesture failed to renew lease")
+	}
+	if send("app-abort", 2, false, "") == nil {
+		t.Fatal("retired completed call")
+	}
+	if err := send("app-call", 3, true, `{"method":"sql.execute",`); err != nil {
+		t.Fatal(err)
+	}
+	if send("app-abort", 4, false, "") == nil {
+		t.Fatal("aborted unrelated sequence")
+	}
+	if err := send("app-abort", 3, false, ""); err != nil || len(c.view.in) != 0 {
+		t.Fatal("partial call retained")
+	}
+	if send("app-call", 3, false, "late") == nil {
+		t.Fatal("accepted stale tail")
+	}
+	if err := send("app-call", 4, false, `{"method":"sql.dataVersion"}`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHealthRequiresSeparateGrant(t *testing.T) {
+	s := notesFixture(t)
+	id := s.copies[0].ID
+	c := connection{session: s, out: io.Discard}
+	control := Control{Apps: []string{id}, HealthApps: []string{id}}
+	if c.grantApps(control, &response{}) {
+		t.Fatal("not offered")
+	}
+	s.status.Apps[0].Health = true
+	for _, ids := range [][]string{{id, id}, {"other"}} {
+		if validSelection(s.status.Apps, Control{Apps: []string{id}, HealthApps: ids}) {
+			t.Fatal("bad subset")
+		}
+	}
+	var msg response
+	if !c.grantApps(Control{Apps: control.Apps}, &msg) || msg.Apps[0].Health {
+		t.Fatal("implicit access")
+	}
+	view := uuid.NewString()
+	c.view = &appView{handle: msg.Apps[0].ID, id: view, verified: true}
+	if c.appCommand(request{Kind: "app-call", App: c.view.handle, ID: view, Seq: 1, Body: base64.StdEncoding.EncodeToString([]byte(`{"method":"health.start"}`))}) != errInvalid {
+		t.Fatal("unapproved receiver")
+	}
+	c.view.seq = 0
+	if c.appCommand(request{Kind: "app-call", App: c.view.handle, ID: view, Seq: 1, Body: base64.StdEncoding.EncodeToString([]byte(`{"method":"health.startPaired"}`))}) != errInvalid {
+		t.Fatal("unapproved paired receiver")
+	}
+	msg = response{}
+	if !c.grantApps(control, &msg) || !msg.Apps[0].Health {
+		t.Fatal("explicit approval")
+	}
+}
+
+func TestBackgroundRecoveryIsIndependentOfTransfer(t *testing.T) {
+	now := time.Now()
+	c := connection{active: now, seen: now.Add(-40 * time.Second), view: &appView{}}
+	for _, transfer := range []*appruntime.PhoneTransfer{nil, {}} {
+		c.view.transfer = transfer
+		if c.timeoutReason(now) != "" || c.timeoutReason(c.seen.Add(299*time.Second)) != "" || c.timeoutReason(c.seen.Add(300*time.Second)) != "silence" {
+			t.Fatal("background deadline changed with transfer state")
+		}
+	}
+	c.active = now.Add(-15 * time.Minute)
+	if c.timeoutReason(now) != "idle" {
+		t.Fatal("transfer renewed idle lease")
+	}
+}

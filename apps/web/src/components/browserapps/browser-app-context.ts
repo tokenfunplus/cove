@@ -63,6 +63,7 @@ export function publishAppContext({
       ...(methods.includes("speech.record") && tools.recordingContext()),
       ...(surface !== "inline" && {modelRoles: (app.modelRoles ?? []).map(role => role.id), speechRoles}),
       surface,
+      imageInput: surface !== "inline",
       readOnly: surface === "inline",
       snapshot: inlineSnapshot(snapshot),
       ...(includeSuggestion && { suggestedText: surface === "panel" ? props.suggestedText : undefined }),
