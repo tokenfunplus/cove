@@ -96,8 +96,16 @@ const valid = invitationFormat.test(invitation);
 if (valid && window.isSecureContext && window.RTCPeerConnection) $("connect").disabled = false;
 else say("Scan a fresh code with Safari or Chrome. A secure connection is required.");
 
+// A paused channel cannot open another view. Keep just the original close
+// until its probe succeeds, without retaining the view, data or pending calls.
+let pendingAppClose;
 function send(message) {
-  if (channel?.readyState !== "open" || (lost && message.kind !== "ping") || closed) return false;
+  if (channel?.readyState !== "open" || closed) return false;
+  if (lost && message.kind === "app-close") {
+    pendingAppClose = {kind:"app-close",app:message.app,id:message.id};
+    return true;
+  }
+  if (lost && message.kind !== "ping") return false;
   try { channel.send(JSON.stringify(message)); return true; }
   catch { end("Could not send to the Mac. Check saved changes before scanning a new code."); return false; }
 }
@@ -147,6 +155,7 @@ function endFromMac(state) {
 function end(reason = "The phone session closed. Check the pairing window and scan a new code.") {
   if (closed) return;
   closed = true;
+  pendingAppClose = undefined;
   clearTimeout(quietCheck);
   quietCheck = null;
   expiryNotice();
@@ -215,6 +224,11 @@ function resumeConnection() {
   quietCheck=null;
   clearTimeout(timeout);
   lost = checking = false;
+  if (pendingAppClose) {
+    const message = pendingAppClose;
+    pendingAppClose = undefined;
+    if (!send(message)) return channelClosed();
+  }
   $("recover").hidden=true;
   interruptedAt = 0;
   showTime(0);

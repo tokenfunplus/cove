@@ -12,6 +12,51 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+func TestEarlyDiscardFencesOnlyTheMatchingStart(t *testing.T) {
+	var m Manager
+	s := Session{Owner: "browser", Instance: "diary", Request: "first", Revision: 1, Generation: 1}
+	path := filepath.Join(t.TempDir(), "identity")
+	network := &net.IPNet{IP: net.IPv4(127, 0, 0, 1), Mask: net.CIDRMask(32, 32)}
+	defer m.Revoke(s.Instance)
+	// The cleanup request reaches the lifecycle lock first.
+	_, _ = m.Finish(s, false, 0)
+	if _, err := m.start(s, path, network, 0, false); err == nil {
+		t.Fatal("late start reopened an already discarded receiver")
+	}
+	next := s
+	next.Request = "second"
+	if _, err := m.start(next, path, network, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.Finish(s, false, 0)
+	if _, err := m.Status(next); err != nil {
+		t.Fatal("stale cleanup affected the next receiver")
+	}
+	m.Revoke(s.Instance)
+	other := s
+	other.Owner = "another browser"
+	if _, err := m.start(other, path, network, 0, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscardHistoryIsBoundedAndExpires(t *testing.T) {
+	var m Manager
+	s := Session{Owner: "browser", Instance: "diary", Request: "request"}
+	for i := range 300 {
+		s.Generation = uint64(i)
+		_, _ = m.Finish(s, false, 0)
+	}
+	if len(m.discarded) != 256 || !time.Now().Before(m.discarded[s]) {
+		t.Fatal("discard history did not retain a bounded set of recent requests")
+	}
+	m.discarded[s] = time.Now().Add(-time.Second)
+	_, _ = m.Finish(s, false, 0)
+	if !time.Now().Before(m.discarded[s]) {
+		t.Fatal("expired discard prevented recording a new cancellation")
+	}
+}
+
 func TestTransferReviewAndCancellation(t *testing.T) {
 	m := &Manager{}
 	session := Session{Instance: "one", Owner: "test", Request: "one"}

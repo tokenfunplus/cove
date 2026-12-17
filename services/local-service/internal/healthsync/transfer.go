@@ -102,12 +102,43 @@ type Session struct {
 	Owner, Instance, Request string
 	Revision, Generation     uint64
 }
+
+const transferWindow = 5 * time.Minute
+
 type Manager struct {
-	mu      sync.Mutex
-	session Session
-	stop    context.CancelFunc
-	pending *inbox
-	done    chan struct{}
+	mu        sync.Mutex
+	session   Session
+	stop      context.CancelFunc
+	pending   *inbox
+	done      chan struct{}
+	discarded map[Session]time.Time
+}
+
+// A discard can acquire the lifecycle lock before the start it cancels.
+// Block that identity for one transfer window without storing inbox contents.
+// Called with m.mu held.
+func (m *Manager) rememberDiscard(s Session) {
+	if m.discarded == nil {
+		m.discarded = make(map[Session]time.Time)
+	}
+	now := time.Now()
+	if now.Before(m.discarded[s]) {
+		return
+	}
+	const limit = 256
+	var oldest Session
+	var earliest time.Time
+	for id, until := range m.discarded {
+		if !now.Before(until) {
+			delete(m.discarded, id)
+		} else if earliest.IsZero() || until.Before(earliest) {
+			oldest, earliest = id, until
+		}
+	}
+	if len(m.discarded) >= limit {
+		delete(m.discarded, oldest)
+	}
+	m.discarded[s] = now.Add(transferWindow)
 }
 
 func (m *Manager) Start(s Session, path string) (Pairing, error) {
@@ -136,6 +167,9 @@ func (m *Manager) startWiFi(s Session, path string, paired bool) (Pairing, error
 func (m *Manager) start(s Session, path string, network *net.IPNet, port int, paired bool) (Pairing, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if time.Now().Before(m.discarded[s]) {
+		return Pairing{}, errors.New("transfer already discarded")
+	}
 	if m.pending != nil {
 		return Pairing{}, errors.New("finish or cancel the current transfer first")
 	}
@@ -160,7 +194,7 @@ func (m *Manager) start(s Session, path string, network *net.IPNet, port int, pa
 	if err != nil {
 		return Pairing{}, errors.New("the Wi-Fi transfer port is unavailable")
 	}
-	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, stop := context.WithTimeout(context.Background(), transferWindow)
 	expires, _ := ctx.Deadline()
 	pending := &inbox{paired: paired, expires: expires}
 	done := make(chan struct{})
@@ -187,6 +221,9 @@ func (m *Manager) Finish(s Session, accept bool, receipt uint64) (Summary, error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.pending == nil || m.session != s {
+		if !accept && receipt == 0 {
+			m.rememberDiscard(s)
+		}
 		return Summary{}, errors.New("transfer expired or closed")
 	}
 	m.stop()

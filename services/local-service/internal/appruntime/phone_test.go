@@ -3,6 +3,7 @@ package appruntime
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -60,6 +61,20 @@ func openPhoneFixtureOnMac(t *testing.T, service *Service, c PhoneCopy) {
 	req.Generation = c.Generation
 	if _, err := service.RPC(t.Context(), "owner", c.ID, req); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCancelledHealthStartCannotAcquireReceiver(t *testing.T) {
+	service, copies := phoneFixture(t, "Diary")
+	c := copies[0]
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := service.RPC(ctx, "owner", c.ID, Request{
+		Method: "health.start", Generation: c.Generation, Revision: c.Revision,
+		ID: "11111111-1111-4111-8111-111111111111", Approved: true,
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled start returned %v", err)
 	}
 }
 

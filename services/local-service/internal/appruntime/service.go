@@ -341,7 +341,16 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 			if !in.Approved {
 				return nil, errors.New("approve the transfer in Cove")
 			}
-			return s.transfers.Start(session, s.Store.TransferIdentityPath())
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			pairing, err := s.transfers.Start(session, s.Store.TransferIdentityPath())
+			if err == nil && ctx.Err() != nil {
+				// Cancellation during Wi-Fi setup must not strand an unowned receiver.
+				_, _ = s.transfers.Finish(session, false, 0)
+				return nil, ctx.Err()
+			}
+			return pairing, err
 		case "health.status":
 			return s.transfers.Status(session)
 		default:
