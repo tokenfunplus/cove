@@ -1,5 +1,6 @@
 import { Check, CircleAlert, CircleStop, LoaderCircle } from "lucide-react";
-import { useId, useState, type ComponentProps } from "react";
+import { ArenaContext, BlindReplies, ArenaActions } from "../studio/Arena";
+import { useContext, useId, useState, type ComponentProps } from "react";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
 import { ComparisonSummary } from "@/components/chat/ComparisonSummary";
 import { comparisonStyles as styles } from "@/styles/comparison";
@@ -63,7 +64,7 @@ type GridProps = {
   copy: ApplicationCopy;
 };
 
-type Reply = {
+export type Reply = {
   key: string;
   position: number;
   providerId: string;
@@ -203,6 +204,7 @@ function ComparisonGrid({
   live?: boolean;
 }) {
   const id = useId();
+  const arena = useContext(ArenaContext);
   const viewed = tabs.viewed(requestId, replies);
   const active =
     replies.find((reply) => reply.position === viewed) ??
@@ -225,6 +227,15 @@ function ComparisonGrid({
       data-generation-batch={batch?.id}
       data-app-selection-source={batch?.conversation_id}
     >
+      {arena?.hidden(requestId) && !!requestId && replies.length > 1 &&
+        !batch?.context_frozen && !batch?.selected_generation_id && !batch?.context_skipped ? (
+        <BlindReplies
+          replies={replies}
+          round={requestId}
+          terminal={terminal}
+          stop={batch && onCancelTarget ? (id) => onCancelTarget(batch.id, id) : undefined}
+        />
+      ) : <>
       {replies.length > 1 && (
         <RadioGroup
           aria-label="View a reply"
@@ -350,6 +361,8 @@ function ComparisonGrid({
           );
         })}
       </div>
+      {terminal && <ArenaActions replies={replies} round={requestId} />}
+      </>}
       <MiniAppSourceLinks userBody={appSourcePrompt} />
       <ComparisonSummary
         targetCount={replies.length}

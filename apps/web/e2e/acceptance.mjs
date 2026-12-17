@@ -891,9 +891,10 @@ try {
     key: "k",
     code: "KeyK",
   });
-  await until(
-    `!document.querySelector('.conversation-sidebar--collapsed') && document.activeElement === document.querySelector('.conversation-list__search input')`,
-  );
+  await until(`document.activeElement?.getAttribute("aria-label")==="Search Cove"`);
+  await snapshot("studio-search");
+  await click('button[aria-label="Close Studio"]');
+  await click('button[aria-label="Expand sidebar"]');
   await evaluate(
     `document.querySelector('button[aria-label="Toggle day / night edition"]').click()`,
   );
@@ -1245,7 +1246,11 @@ try {
   await click('button[aria-label="Enter Focus mode"]');
   await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 4 });
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 4 });
-  await until(`!document.querySelector('main').dataset.focusMode && document.activeElement===document.querySelector('.conversation-list__search input')`);
+  await until(`document.querySelector('main').dataset.focusMode && document.activeElement?.getAttribute("aria-label")==="Search Cove"`);
+  await click('button[aria-label="Close Studio"]');
+  await until(`!document.querySelector('[role="dialog"]')`);
+  await escapeKey();
+  await until(`!document.querySelector('main').dataset.focusMode`);
   assert.equal(await evaluate(`document.querySelector('#generation-input').value`), "Keep this Focus draft");
   await fill("#generation-input", "");
   await evaluate(
@@ -1454,12 +1459,10 @@ try {
     key: "k",
     code: "KeyK",
   });
-  assert(
-    await evaluate(
-      `document.activeElement===document.querySelector('.conversation-list__search input')`,
-    ),
-    "Search shortcut did not focus",
-  );
+  await until(`document.activeElement?.getAttribute("aria-label")==="Search Cove"`);
+  await fill('input[aria-label="Search Cove"]', "Review conversation");
+  await until(`!!document.querySelector('[role="dialog"] [data-result]')`);
+  await click('button[aria-label="Close Studio"]');
   await fill(".conversation-list__search input", "Review conversation");
   await until(`document.querySelectorAll('.conversation-row').length===1`);
   assert.equal(
@@ -2256,6 +2259,40 @@ try {
   await evaluate(axe);
   const toolsViolations = await evaluate(`axe.run(document.querySelector('aside[aria-label="Answer tools"]'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}).then(r=>r.violations.filter(v=>v.impact==='critical'||v.impact==='serious').map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})))`);
   assert.deepEqual(toolsViolations, [], "Answer tools accessibility findings");
+
+  // Check the narrow Studio layout, including a second window pausing a memory.
+  const workbench = 'aside[aria-label="Answer tools"]';
+  const studioDialog = '[role="dialog"]';
+  const requestCount = requests.length;
+  await clickText("Save canvas", workbench);
+  await fill('input[aria-label="Canvas title"]', "Revision notes");
+  await clickText("Save", workbench);
+  await until(`document.querySelector('${workbench}').textContent.includes('Saved')`);
+  await clickText("Canvas", workbench);
+  await until(`document.querySelector('[role="dialog"]')?.textContent.includes('Revision notes')`);
+  await clickText("Open & versions", studioDialog);
+  await until(`document.querySelector('[role="dialog"]')?.textContent.includes('Keep this paragraph.')`);
+  await clickText("Memory", studioDialog);
+  await clickText("New memory", studioDialog);
+  await fill('input[aria-label="Memory name"]', "Style");
+  await fill('textarea[aria-label="Memory text"]', "Keep paragraphs short.");
+  await click('button[aria-label="Close Studio"]');
+  await until(`document.querySelectorAll('[role="dialog"]').length === 2`);
+  await clickText("Keep editing", studioDialog);
+  await until(`document.querySelectorAll('[role="dialog"]').length === 1`);
+  await clickText("Save memory", studioDialog);
+  await until(`document.querySelector('[role="dialog"]')?.textContent.includes('Add to draft')`);
+  const [memory] = await api("/api/chat-library?kind=memory");
+  assert.equal(memory.body, "Keep paragraphs short.");
+  await api("/api/chat-library", "POST", { ...memory, paused: true });
+  await clickText("Add to draft", studioDialog);
+  await until(`document.querySelector('[role="dialog"]')?.textContent.includes('This memory changed')`);
+  assert.equal(await evaluate(`document.querySelector('#generation-input').value`), "");
+  assert.equal(requests.length, requestCount, "Studio sent an unexpected inference request");
+  assert(await evaluate(`document.querySelector('[role="dialog"]').scrollWidth <= innerWidth`));
+  await snapshot("studio-memory-conflict-390");
+  await click('button[aria-label="Close Studio"]');
+  await until(`!document.querySelector('[role="dialog"]')`);
   await click('button[aria-label="Close answer tools"]');
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await click('[role="combobox"][aria-label="Model"]');

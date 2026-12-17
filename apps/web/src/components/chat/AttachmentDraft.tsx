@@ -148,7 +148,7 @@ export function AttachmentDraft({
             return (
               <div
                 key={item.key}
-                className="flex max-w-full items-center gap-1 rounded-xl border border-border/70 bg-card py-1 pl-1 pr-1.5 text-sm"
+                className="chat-attachment flex max-w-full items-center gap-1 rounded-xl border border-border/70 bg-card py-1 pl-1 pr-1.5 text-sm"
               >
                 <Tooltip
                   suppressRestoredFocus
@@ -194,7 +194,7 @@ export function AttachmentDraft({
       {ordinarySources.map((item) => (
         <div
           className={cn(
-            "mb-2 flex items-start gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm",
+            "chat-attachment mb-2 flex items-start gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm",
             compact && "order-first basis-full",
           )}
           key={item.key}

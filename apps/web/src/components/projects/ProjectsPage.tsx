@@ -1,3 +1,4 @@
+import { useStudio } from "../studio/StudioContext";
 import { Textarea } from "@/components/ui/textarea";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
 import { useEffect, useState } from "react";
@@ -197,6 +198,7 @@ function ProjectHome({
   id: string;
   workspace: ChatWorkspace;
 }) {
+  const studio = useStudio();
   const project = useQuery({
     queryKey: [...projectKeys, id],
     queryFn: () => getProject(id),
@@ -298,6 +300,11 @@ function ProjectHome({
                   </DisclosureContent></Disclosure>
                 ))}
             </div>
+            {studio && (
+              <Button size="sm" variant="outline" onClick={() => studio.open("canvas")}>
+                Canvas
+              </Button>
+            )}
             <ProjectActions project={p} workspace={w} />
           </header>
           <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_18rem]">

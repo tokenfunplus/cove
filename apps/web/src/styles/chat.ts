@@ -30,7 +30,7 @@ export const chatStyles = {
     [&>:first-child]:mt-5 max-[767px]:[&>:first-child]:mt-4
     [&_.model-comparison-grid]:w-full [&_.model-comparison-grid]:max-w-[1680px]
     [&_.message]:max-w-(--chat-focus-width)
-    [&_.message\_\_markdown]:text-[15px] [&_.message\_\_markdown]:leading-[1.85]
+    [&_.message\_\_markdown]:text-[16px] [&_.message\_\_markdown]:leading-[1.85]
     [&_.model-answer-card\_\_body_.message\_\_markdown]:text-[15px]
     [&_.model-answer-card\_\_body_.message\_\_markdown]:leading-[1.85]
     [&_.model-answer-card\_\_header]:sticky [&_.model-answer-card\_\_header]:top-0
@@ -86,7 +86,7 @@ export const chatStyles = {
   generationComposer_box: cn(String.raw`
     generation-composer__box @container border border-border-strong/70 bg-popover px-3.5 pt-4 pb-3
     rounded-[clamp(14px,calc(var(--radius)*2),24px)]
-    [box-shadow:var(--composer-shadow)] transition-[box-shadow,border-color]
+    [box-shadow:var(--composer-shadow)] transition-[box-shadow,border-color,translate]
     focus-within:border-primary/55 focus-within:ring-3 focus-within:ring-primary/7
     [&>label]:sr-only [&_textarea]:px-1.5 max-sm:px-2.5 max-sm:pb-2.5
   `),

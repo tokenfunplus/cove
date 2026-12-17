@@ -127,7 +127,7 @@ export function ConversationTimeline({
                     onNavigate(entry.id);
                   }}
                 >
-                  <span aria-hidden="true" className={styles.line} data-active={activeId === entry.id} data-bookmarked={saved} />
+                  <span aria-hidden="true" className={styles.line} data-chapter={entry.chapter} data-active={activeId === entry.id} data-bookmarked={saved} />
                   {saved && <span aria-hidden="true" className={styles.saved} />}
                 </Button>
               </Popover.Trigger>
@@ -153,6 +153,7 @@ export function ConversationTimeline({
                     setPreviewId(undefined);
                   }}
                 >
+                  {entry.chapter&&<p className="mb-1 text-xs font-medium text-primary">Chapter {entry.chapter}</p>}
                   <div className={styles.previewHeader}>
                     <h3 className={styles.title}>{entry.title || copy.you}</h3>
                     <Button

@@ -82,3 +82,50 @@
     transform: translateY(0);
   }
 }
+
+/* Keep the printed edges of the illustration transparent through all four light levels. */
+[data-harbor="sunset"] img {
+  filter: sepia(.38) saturate(1.35) hue-rotate(-18deg);
+}
+[data-harbor="dawn"] img {
+  filter: sepia(.18) saturate(.94) brightness(1.04);
+}
+[data-harbor] > span {
+  background: radial-gradient(ellipse 4% 12% at 35% 22%, #ffdd95b3, transparent);
+}
+[data-harbor="sunset"] > span {
+  background: radial-gradient(ellipse 30% 42% at 62% 38%, #ff995b75, transparent);
+}
+@keyframes cove-beacon {
+  0%, 65%, 100% { opacity: .22; }
+  35% { opacity: .95; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .message:not(:last-child):not(:hover):not(:focus-within) .chat-answer-actions:not(:has([role="alert"],[data-app-suggestion])) {
+    opacity: .9;
+  }
+  [data-focus-mode="true"] .message:not(:hover):not(:focus-within) .chat-answer-actions:not(:has([role="alert"],[data-app-suggestion])) {
+    opacity: .78;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-chat-motion="off"]) [data-harbor] > span {
+    animation: cove-beacon 6s ease-in-out infinite;
+  }
+  :root:not([data-chat-motion="off"]) .chat-answer-actions {
+    transition: opacity 160ms ease;
+  }
+  :root:not([data-chat-motion="off"]) .answer-tools-main .generation-composer__box:focus-within {
+    translate: 0 -2px;
+  }
+  :root:not([data-chat-motion="off"]) .chat-attachment {
+    animation: cove-unfold 180ms ease-out both;
+  }
+}
+:root[data-chat-motion="off"] :is(.conversation-panel, .conversation-panel *, [data-waiting-wave] > span) {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}

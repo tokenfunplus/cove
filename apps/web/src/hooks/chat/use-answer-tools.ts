@@ -93,7 +93,7 @@ export function useAnswerTools({
     quote?: string;
     question?: string;
   }>();
-  const [lastExported, setLastExported] = useState("");
+  const [lastExported, setLastExported] = useState<string>();
   const cache = useQueryClient();
   const { loadConversation } = useConversationCache();
   const createConversation = useCreateConversation().mutateAsync;
@@ -212,12 +212,53 @@ export function useAnswerTools({
       return;
     }
     setDocumentSource(next);
-    setHistory(workbenchHistory(next.body));
-    setLastExported("");
+    setHistory(workbenchHistory(next.initialBody ?? next.body));
+    setLastExported(undefined);
+    resetThread();
     setRevisionRange(undefined);
     setRevisionInstruction("");
     setCandidate(undefined);
     setRevisionTask(undefined);
+  }
+  function appendToCanvas(next: AnswerSource, text: string) {
+    if (busy || externalBusy || !text.trim()) return;
+    // A draft from another chat must not silently inherit this passage.
+    const differentChat =
+      documentSource?.conversationId && documentSource.conversationId !== next.conversationId;
+    const scope = documentSource?.canvas?.project_id ?? documentSource?.saveProjectId;
+    if (!documentSource || differentChat || scope !== next.saveProjectId) {
+      openEditor({
+        messageId: crypto.randomUUID(),
+        conversationId: next.conversationId,
+        saveProjectId: next.saveProjectId,
+        body: "",
+        initialBody: text,
+      });
+      return;
+    }
+    showTab("write");
+    setOpen(true);
+    const content = history.content ? history.content + "\n\n" + text : text;
+    if (content.length > 120000) {
+      setFeedback(toolCopy.draftTooLong);
+      return;
+    }
+    dispatch({ type: "replace", content });
+    setFeedback("Added to canvas.");
+  }
+  function markSaved(original: AnswerSource, item: import("@cove/api-contract").LibraryItem) {
+    setDocumentSource((current) =>
+      current === original
+        ? { ...current, body: item.body, canvas: item, initialBody: undefined }
+        : current,
+    );
+  }
+  function detachCanvas(id: string) {
+    setDocumentSource((current) =>
+      current?.canvas?.id === id
+        ? { ...current, body: "", canvas: undefined, initialBody: undefined }
+        : current,
+    );
   }
   function confirmReplacement() {
     if (!replacement) return;
@@ -385,6 +426,9 @@ export function useAnswerTools({
     quote,
     openAsk,
     openEditor,
+    appendToCanvas,
+    markSaved,
+    detachCanvas,
     replacement,
     setReplacement,
     confirmReplacement,

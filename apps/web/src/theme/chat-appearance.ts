@@ -11,6 +11,7 @@ export const chatChoices = {
 export type ChatAppearance = {
   [K in keyof typeof chatChoices]: (typeof chatChoices)[K][number];
 } & {
+  motion: boolean;
   visualReplies: boolean;
   followUpSuggestions: boolean;
 };
@@ -20,6 +21,7 @@ export const defaultChatAppearance: ChatAppearance = {
   width: "standard",
   bubble: "tinted",
   background: "plain",
+  motion: true,
   visualReplies: true,
   followUpSuggestions: true,
 };
@@ -38,6 +40,7 @@ function read(): ChatAppearance {
       width: chatChoices.width.find(value => value === saved.width) ?? defaultChatAppearance.width,
       bubble: chatChoices.bubble.find(value => value === saved.bubble) ?? defaultChatAppearance.bubble,
       background: chatChoices.background.find(value => value === saved.background) ?? defaultChatAppearance.background,
+      motion: saved.motion !== false,
       visualReplies: saved.visualReplies !== false,
       followUpSuggestions: saved.followUpSuggestions !== false,
     };
@@ -49,6 +52,7 @@ function read(): ChatAppearance {
 function apply(value: ChatAppearance) {
   current = value;
   const root = document.documentElement.dataset;
+  root.chatMotion = value.motion ? "on" : "off";
   root.chatFont = value.font;
   root.chatWidth = value.width;
   root.chatBubble = value.bubble;

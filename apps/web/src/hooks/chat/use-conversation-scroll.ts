@@ -1,3 +1,4 @@
+import { readPosition, savePosition } from "@/lib/chat/reading";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -77,7 +78,7 @@ export function useConversationScroll({
       article?.dataset.generationTarget ?? article?.dataset.timelineAnchor;
     readingAnchorRef.current = {
       element,
-      top: element.getBoundingClientRect().top,
+      top: element.getBoundingClientRect().top - top,
       key,
       index: article
         ? [...article.querySelectorAll("p,h1,h2,h3,h4,li,pre")].indexOf(element)
@@ -131,7 +132,7 @@ export function useConversationScroll({
           element;
       }
       if (element.isConnected && element.getBoundingClientRect().height > 0)
-        node.scrollTop += element.getBoundingClientRect().top - anchor.top;
+        node.scrollTop += element.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.top;
     }
     if (quickPanel && view) {
       scrollPositionsRef.current[view.id] = node.scrollTop;
@@ -158,11 +159,27 @@ export function useConversationScroll({
     const node = messageListRef.current;
     if (!node || !view) return;
     const saved = scrollPositionsRef.current[view.id];
+    const marker = !quickPanel && navigation?.conversationId !== view.id && readPosition(view.id);
     explicitNavigationRef.current = false;
     readingAnchorRef.current = undefined;
     quickPanelQuestionIdRef.current = undefined;
     lengthsRef.current.clear();
     clearUpdatedReplies();
+    if (marker) {
+      const article = Array.from(
+        node.querySelectorAll<HTMLElement>("[data-generation-target],[data-timeline-anchor]"),
+      ).find((el) => (el.dataset.generationTarget ?? el.dataset.timelineAnchor) === marker.key);
+      const block =
+        article?.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,li,pre")[marker.index] ?? article;
+      if (block && block.getBoundingClientRect().height > 0) {
+        scrollModeRef.current = "reading";
+        node.scrollTop +=
+          block.getBoundingClientRect().top - node.getBoundingClientRect().top - marker.offset;
+        setShowReturnToLatest(true);
+        rememberReadingAnchor();
+        return;
+      }
+    }
     if (saved !== undefined) {
       node.scrollTop = saved;
       scrollModeRef.current = distanceFromLatest(node) > latestThreshold
@@ -178,6 +195,7 @@ export function useConversationScroll({
 
   useEffect(() => {
     if (!liveTurn || liveTurn.restored) return;
+    if (!quickPanel && view) savePosition(view.id);
     const node = messageListRef.current;
     scrollModeRef.current = initialScrollMode;
     explicitNavigationRef.current = false;
@@ -237,6 +255,14 @@ export function useConversationScroll({
     preserveReadingPosition();
   }, [view?.messages, liveTurn, generationBatch?.state, generation?.state]);
 
+  function storeAnchor() {
+    if (quickPanel || !view) return;
+    const anchor = readingAnchorRef.current;
+    const node = messageListRef.current;
+    if (node && anchor?.key && scrollModeRef.current === "reading") {
+      savePosition(view.id, { key: anchor.key, index: anchor.index, offset: anchor.top });
+    } else if (scrollModeRef.current === "latest") savePosition(view.id);
+  }
   function handleMessageScroll() {
     const node = messageListRef.current;
     if (!node || !view) return;
@@ -264,6 +290,7 @@ export function useConversationScroll({
     );
     if (scrollModeRef.current === "latest") clearUpdatedReplies();
     else if (scrollModeRef.current === "reading") rememberReadingAnchor();
+
   }
 
   function returnToLatest() {
@@ -271,10 +298,11 @@ export function useConversationScroll({
     if (!node) return;
     userIntentRef.current = 0;
     scrollModeRef.current = "latest";
+    storeAnchor();
     explicitNavigationRef.current = false;
     setShowReturnToLatest(false);
     clearUpdatedReplies();
-    const reducedMotion =
+    const reducedMotion = document.documentElement.dataset.chatMotion === "off" ||
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     node.scrollTo({
@@ -304,6 +332,7 @@ export function useConversationScroll({
     });
     handleMessageScroll();
     rememberReadingAnchor();
+    storeAnchor();
     return true;
   }
 
@@ -342,10 +371,18 @@ export function useConversationScroll({
         rememberReadingAnchor();
       }
     };
+    // A scroll gesture can fire dozens of events. Persist only the final position.
+    const save = () => {
+      if (!explicitNavigationRef.current) storeAnchor();
+    };
+    node.addEventListener("scrollend", save);
+    window.addEventListener("pagehide", save);
     const events = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
     for (const event of events)
       node.addEventListener(event, resumeUserScroll, { passive: true });
     return () => {
+      node.removeEventListener("scrollend", save);
+      window.removeEventListener("pagehide", save);
       for (const event of events)
         node.removeEventListener(event, resumeUserScroll);
     };

@@ -49,7 +49,7 @@ func TestProjectConversationDeletionCancelsSpeechBeforeRemovingHistory(t *testin
 				voices.failure = errors.New("cleanup fixture failure")
 			}
 			service.speech = voices
-			err = service.DeleteProject(ctx, project.ID, project.Revision, true, project.MembershipToken)
+			err = service.DeleteProject(ctx, project.ID, project.Revision, true, project.MembershipToken, "")
 			if len(voices.canceled) != 1 || voices.canceled[0] != conversation.ID {
 				t.Fatal("project deletion bypassed speech ownership cleanup")
 			}

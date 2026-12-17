@@ -1,3 +1,5 @@
+import { Studio } from "@/components/studio/Studio";
+import { ArenaContext } from "@/components/studio/Arena";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
@@ -235,6 +237,7 @@ function ChatWorkspacePage({
         setSettingsEntry("local-models");
       }}
     >
+      <Studio workspace={workspace} appendDraft={appendToDraft}>
       <main
         className={cn(
           focusMode ? workspaceStyles.focusSurface : workspaceStyles.surface,
@@ -377,14 +380,18 @@ function ChatWorkspacePage({
                     <div className={`${answerToolsStyles.layout} relative`}>
                       <AnswerToolsContext.Provider
                         value={{
-                          busy: isSending || isNavigating,
+                          busy: isSending || isNavigating || tools.busy || tools.externalBusy,
                           ask: (...args) => {
                             appWorkspace.close();
                             workspace.answerTools.openAsk(...args);
                           },
-                          edit: (...args) => {
+                          append: (source, text) => {
                             appWorkspace.close();
-                            workspace.answerTools.openEditor(...args);
+                            tools.appendToCanvas({ ...source, saveProjectId: conversationView?.project_id ?? "" }, text);
+                          },
+                          edit: (source) => {
+                            appWorkspace.close();
+                            tools.openEditor({ ...source, saveProjectId: conversationView?.project_id ?? "" });
                           },
                         }}
                       >
@@ -558,7 +565,9 @@ function ChatWorkspacePage({
                       )}
                       {!appWorkspace.panel && workspace.answerTools.open && (
                         <AppDraftScope value={bindSideAppDraft}>
-                          <AnswerToolsPanel tools={workspace.answerTools} />
+                          <ArenaContext.Provider value={undefined}>
+                            <AnswerToolsPanel tools={workspace.answerTools} />
+                          </ArenaContext.Provider>
                         </AppDraftScope>
                       )}
                     </div>
@@ -613,6 +622,7 @@ function ChatWorkspacePage({
           onOpenSettings={() => setSettingsEntry("provider")}
         />
       </main>
+      </Studio>
     </LocalSpeechProvider>
   );
 }

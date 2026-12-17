@@ -1,3 +1,4 @@
+import { useStudio } from "../studio/StudioContext";
 import { SuggestedAppAction } from "./SuggestedAppAction";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
@@ -33,6 +34,9 @@ export interface AnswerSource {
   conversationId: string;
   body: string;
   snapshot?: ProviderSnapshot;
+  canvas?: import("@cove/api-contract").LibraryItem;
+  initialBody?: string;
+  saveProjectId?: string;
 }
 
 export const AnswerToolsContext = createContext<
@@ -40,6 +44,7 @@ export const AnswerToolsContext = createContext<
       busy: boolean;
       ask: (source: AnswerSource, quote: string, question?: string) => void;
       edit: (source: AnswerSource) => void;
+      append?: (source: AnswerSource, text: string) => void;
     }
   | undefined
 >(undefined);
@@ -61,6 +66,7 @@ export function AnswerActions({
   const appReferences=(sources.forMessage?.(source.messageId)??[]).flatMap(source=>source.document.app_context?[source.document.app_context]:[]);
   const tools = useContext(AnswerToolsContext);
   const speech = useLocalSpeech();
+  const studio = useStudio();
   const askLabel = source.body.length > 8000 ? toolCopy.askExcerpt : toolCopy.askAnswer;
   const root = useRef<HTMLDivElement>(null);
   const prose = useMemo(() => {
@@ -178,6 +184,32 @@ export function AnswerActions({
           style={{ left: selection.x, top: selection.y }}
           onPointerDown={(event) => event.preventDefault()}
         >
+          {tools.append && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={tools.busy}
+              onClick={() => {
+                tools.append?.(source, selection.text);
+                setSelection(undefined);
+              }}
+            >
+              Add to canvas
+            </Button>
+          )}
+          {studio && tools.append && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={tools.busy}
+              onClick={() => {
+                studio.open("memory", { selection: selection.text });
+                setSelection(undefined);
+              }}
+            >
+              Remember
+            </Button>
+          )}
           {highlights && quote && (
             <Button type="button" size="sm" variant="ghost" className="text-highlight-quote-foreground"
               aria-pressed={!!saved}

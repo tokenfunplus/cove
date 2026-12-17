@@ -56,12 +56,13 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
 			Revision            int64  `json:"revision"`
 			DeleteConversations bool   `json:"delete_conversations"`
 			MembershipToken     string `json:"membership_token"`
+			LibraryToken        string `json:"library_token"`
 		}
 		if decodeJSON(r, &input) != nil {
 			writeProjectError(w, persistence.ErrInvalidProject)
 			return
 		}
-		err = p.DeleteProject(r.Context(), id, input.Revision, input.DeleteConversations, input.MembershipToken)
+		err = p.DeleteProject(r.Context(), id, input.Revision, input.DeleteConversations, input.MembershipToken, input.LibraryToken)
 		result = map[string]bool{"deleted": true}
 	case r.Method == http.MethodPost || r.Method == http.MethodPatch:
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)

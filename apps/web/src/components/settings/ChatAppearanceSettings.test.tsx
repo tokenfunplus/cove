@@ -37,14 +37,14 @@ test("changing appearance updates chat immediately without saving workspace sett
   for (const name of ["Serif", "Wide", "Mint", "Dots"]) {
     await user.click(screen.getByRole("radio", { name }));
   }
-  for (const name of ["Visual replies", "Follow-up suggestions"]) {
+  for (const name of ["Visual replies", "Follow-up suggestions", "Chat motion"]) {
     const checkbox = screen.getByRole("checkbox", { name });
     expect(checkbox.getAttribute("aria-checked")).toBe("true");
     await user.click(checkbox);
   }
   expect(result.current).toEqual({
     font: "serif", width: "wide", bubble: "mint", background: "dots",
-    visualReplies: false, followUpSuggestions: false,
+    motion: false, visualReplies: false, followUpSuggestions: false,
   });
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual(result.current);
   expect(document.documentElement.dataset).toMatchObject({

@@ -701,12 +701,16 @@ test("Escape closes a Focus context dialog before exiting Focus", async () => {
   expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(false);
 });
 
-test("conversation search exits Focus and reveals the search field", async () => {
+test("global search preserves Focus and returns to the conversation on Escape", async () => {
+  vi.spyOn(projectApi, "getProjects").mockResolvedValue([]);
   const { user } = await openWorkspace();
   await user.click(screen.getByRole("button", { name: "Enter Focus mode" }));
   await user.keyboard("{Control>}k{/Control}");
-  await waitFor(() => expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(false));
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search conversations" })));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search Cove" })));
+  await user.keyboard("needle");
+  await waitFor(() => expect(transport.searchConversations).toHaveBeenCalledWith("needle", false, expect.any(AbortSignal)));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(true));
 });
 
 test.each(["before opening", "during streaming"])("local Qwen starts and stops when internet is lost %s", async (offlineAt) => {
@@ -3007,7 +3011,7 @@ test("project cards expose deletion directly and cancel keeps the project", asyn
   await user.click(screen.getByRole("menuitem", {name: "Delete project"}));
   vi.mocked(projectApi.getProjects).mockResolvedValue([]);
   await user.click(screen.getByRole("button", {name: "Confirm deletion"}));
-  await waitFor(() => expect(remove).toHaveBeenCalledWith(p.id, p.revision, true, p.membership_token));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(p.id, p.revision, true, p.membership_token, p.library_token));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(localStorage.getItem(highlights)).toBeNull();
   await waitFor(() => expect(screen.queryByRole("button", {name: `Open project ${p.name}`})).toBeNull());

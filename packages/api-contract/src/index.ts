@@ -668,6 +668,7 @@ export interface Project {
   sources: ProjectSource[];
   conversation_count: number;
   membership_token: string;
+  library_token?: string;
   historical_copies: number;
   created_at: string;
   updated_at: string;
@@ -722,3 +723,17 @@ export * from "./interactive";
 export * from "./interactive-source";
 
 export type * from "./mini-apps";
+
+/** Canvas text is omitted from library listings. Load a version to read it. */
+export interface LibraryItem {
+  id: string;
+  project_id: string;
+  kind: "canvas" | "memory";
+  title: string;
+  body: string;
+  paused: boolean;
+  revision: number;
+  updated_at: number;
+}
+
+export type CanvasVersion = Pick<LibraryItem, "body" | "revision" | "updated_at">;

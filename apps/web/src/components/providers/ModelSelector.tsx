@@ -1,3 +1,4 @@
+import { BlindToggle } from "../studio/Arena";
 import {
   ModelOptionLabel,
   modelSearchText,
@@ -309,6 +310,7 @@ export function ModelSelector({
                 <HardDrive aria-hidden="true" />On this Mac
               </Button>
             )}
+            {workspace && <BlindToggle/>}
             {onApplyModelSet && (
               <ModelPresets
                 targets={targets}

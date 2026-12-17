@@ -1,5 +1,5 @@
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
-import { useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { X, Undo2, Redo2, Copy, Download, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,11 +11,12 @@ import {
 } from "@/components/ui/dialog";
 import { ConversationPanel } from "@/components/chat/ConversationPanel";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
-import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { CanvasPreview } from "../studio/CanvasPreview";
+import { CanvasActions } from "../studio/CanvasActions";
 import { ModelAnswerCard } from "@/components/chat/ModelAnswerCard";
 import { inferenceModeForSnapshot } from "@/components/providers/model-selection";
 import type { AnswerTools } from "@/hooks/chat/use-answer-tools";
-import { workbenchDiff } from "@/lib/chat/workbench";
+import { DraftDiff } from "../studio/DraftDiff";
 import { copyText } from "@/lib/clipboard";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
 
@@ -31,12 +32,16 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
     history,
     documentSource,
   } = tools;
-  const [view, setView] = useState<"edit" | "preview" | "changes">("edit");
+  const [view, setView] = useState<"edit" | "split" | "preview" | "changes">("edit");
+  useEffect(() => setView("edit"), [documentSource?.messageId]);
+  const preview = useDeferredValue(history.content);
   const editor = useRef<HTMLTextAreaElement>(null);
   const revisionReview = useRef<HTMLElement>(null);
   useEffect(() => {
     if (tools.candidate === undefined) return;
-    revisionReview.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const reduce = document.documentElement.dataset.chatMotion === "off" ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    revisionReview.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "instant" : "smooth" });
   }, [tools.candidate]);
   if (!open) return null;
   const disabled = busy || externalBusy;
@@ -206,15 +211,18 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
           </>
         ) : documentSource ? (
           <>
-            <div className="space-y-3 border-b border-border p-4">
+            <div className="max-h-[32%] space-y-2 overflow-y-auto border-b border-border px-4 py-3">
+              <CanvasActions key={documentSource.messageId} tools={tools} />
               <p className={styles.hint}>
-                Draft from {documentSource.snapshot?.model_id ?? "saved answer"}
-                . Edits stay separate from the original answer and Provider
-                context.
+                {documentSource.snapshot?.model_id && (
+                  <>Draft from {documentSource.snapshot.model_id}. </>
+                )}
+                Edits stay separate from chat history and context.
               </p>
               <div className="flex flex-wrap items-center gap-1">
                 {[
                   ["edit", toolCopy.edit],
+                  ["split", "Split"],
                   ["preview", toolCopy.preview],
                   ["changes", toolCopy.changes],
                 ].map(([value, label]) => (
@@ -270,39 +278,48 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
               </div>
             </div>
             <div className={`${styles.body} flex flex-col gap-4`}>
-              {view === "edit" ? (
-                <label className="flex min-h-64 flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                  {toolCopy.workingDraft}
-                  <Textarea
-                    ref={editor}
-                    aria-label={toolCopy.workingDraft}
-                    className={styles.editor}
-                    value={history.content}
-                    maxLength={120000}
-                    disabled={busy}
-                    onChange={(event) =>
-                      tools.dispatch({
-                        type: "edit",
-                        content: event.target.value,
-                      })
+              {view === "edit" || view === "split" ? (
+                <>
+                  <label
+                    className={
+                      "flex flex-1 flex-col gap-2 text-xs text-muted-foreground " +
+                      (view === "split" ? "min-h-32" : "min-h-64")
                     }
-                    onBlur={() => tools.dispatch({ type: "checkpoint" })}
-                    onSelect={(event) => {
-                      const { selectionStart: start, selectionEnd: end } =
-                        event.currentTarget;
-                      tools.setRevisionRange(
-                        end > start ? { start, end } : undefined,
-                      );
-                    }}
-                  />
-                </label>
+                  >
+                    {toolCopy.workingDraft}
+                    <Textarea
+                      ref={editor}
+                      aria-label={toolCopy.workingDraft}
+                      className={styles.editor}
+                      value={history.content}
+                      maxLength={120000}
+                      disabled={busy}
+                      onChange={(event) =>
+                        tools.dispatch({
+                          type: "edit",
+                          content: event.target.value,
+                        })
+                      }
+                      onBlur={() => tools.dispatch({ type: "checkpoint" })}
+                      onSelect={(event) => {
+                        const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+                        tools.setRevisionRange(end > start ? { start, end } : undefined);
+                      }}
+                    />
+                  </label>
+                  {view === "split" && (
+                    <section
+                      className="min-h-32 flex-1 overflow-auto border-t pt-3"
+                      aria-label="Live preview"
+                    >
+                      <CanvasPreview body={preview} />
+                    </section>
+                  )}
+                </>
               ) : view === "preview" ? (
-                <MarkdownMessage content={history.content} />
+                <CanvasPreview body={history.content} />
               ) : (
-                <DraftDiff
-                  before={documentSource.body}
-                  after={history.content}
-                />
+                <DraftDiff before={documentSource.body} after={history.content} />
               )}
               {tools.revisionTask && liveRevisionTargets.length > 0 && (
                 <div className="space-y-2" role="status">
@@ -313,7 +330,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                       targetId={target.targetId ?? target.key}
                       modelId={target.modelId}
                       body={target.assistantBody}
-                        reasoning={target.reasoningBody}
+                      reasoning={target.reasoningBody}
                       phase={target.phase}
                       snapshot={target.snapshot}
                       errorCode={target.errorCode}
@@ -456,11 +473,17 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   </Button>
                 )}
               </div>
-              <p className={styles.hint}>{toolCopy.revisionNotice}</p>
+              <p className={styles.hint}>
+                {toolCopy.revisionNotice}{" "}
+                {documentSource.conversationId
+                  ? "The source chat’s current project context also applies."
+                  : "This opens a new ungrouped chat."}
+              </p>
             </div>
           </>
         ) : (
           <div className={styles.body}>
+            <CanvasActions tools={tools} />
             <p className={styles.hint}>{toolCopy.emptyWorkbench}</p>
           </div>
         )}
@@ -489,38 +512,5 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
         </DialogContent>
       </Dialog>
     </AnswerToolsContext.Provider>
-  );
-}
-
-function DraftDiff({ before, after }: { before: string; after: string }) {
-  if (before === after)
-    return <p className={styles.hint}>{toolCopy.noChanges}</p>;
-  return (
-    <div
-      aria-label={toolCopy.draftDifferences}
-      className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed"
-    >
-      {workbenchDiff(before, after).map((line, index) => (
-        <div
-          key={index}
-          className={
-            line.kind === "added"
-              ? "bg-primary/10 text-primary"
-              : line.kind === "removed"
-                ? "bg-destructive/10 text-destructive line-through"
-                : "text-muted-foreground"
-          }
-        >
-          <span className="select-none" aria-hidden="true">
-            {line.kind === "added"
-              ? "+ "
-              : line.kind === "removed"
-                ? "− "
-                : "  "}
-          </span>
-          {line.text || " "}
-        </div>
-      ))}
-    </div>
   );
 }

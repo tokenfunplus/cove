@@ -1,3 +1,4 @@
+import { ContinueCard } from "../studio/ContinueCard";
 import { suggestionForAnswer } from "@/lib/chat/app-suggestions";
 import {
   InteractiveAnswer,
@@ -500,6 +501,39 @@ export function ConversationPanel({
           data-workspace-empty={hasMessages ? undefined : "true"}
           data-quick-panel-conversation={quickPanel || undefined}
         >
+          {composerId !== "side-generation-input" &&
+            !isSending &&
+            !focusMode &&
+            !quickPanel &&
+            timelineEntries.length >= 4 && (
+              <ContinueCard
+                key={view.id}
+                id={view.id}
+                updated={view.updated_at}
+                entries={timelineEntries}
+                searching={navigation?.conversationId === view.id}
+                go={scrollToMessage}
+                resume={() => {
+                  returnToLatest();
+                  composerRef.current?.focus({ preventScroll: true });
+                }}
+                branch={
+                  onEditPrompt &&
+                  !view.archived &&
+                  !navigationBusy &&
+                  !draft.trim() &&
+                  !attachmentDraft?.attachments.length &&
+                  lastBatch &&
+                  isTerminalBatch(lastBatch) &&
+                  lastBatch.user_message_id === timelineEntries.at(-1)?.id
+                    ? (id) => {
+                        setEditError(undefined);
+                        setEditing({ batch: lastBatch, body: userPrompts.get(id) ?? "" });
+                      }
+                    : undefined
+                }
+              />
+            )}
           {view.branch && (
             <p
               className="mx-5 my-2 text-xs text-muted-foreground"

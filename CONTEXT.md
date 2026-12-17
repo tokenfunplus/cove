@@ -143,8 +143,14 @@ A separate locally saved conversation opened beside a source answer. Its first u
 _Avoid_: Hidden context, merged conversation
 
 **Working Draft**:
-An editable, window-local copy of a saved answer. Manual edits and explicitly applied model revisions do not modify the original answer, verification evidence, or Provider context. Downloading preserves the draft outside this window.
+An editable, window-local copy of a saved answer. Manual edits and explicitly applied model revisions do not modify the original answer, verification evidence, or Provider context. Downloading or explicitly saving a Canvas preserves a copy outside this window.
 _Avoid_: Edited Generation, verified revision
+
+**Canvas**:
+An independently saved Working Draft in the personal or project library. The latest 12 explicit saves are retained. See [ADR 0105](docs/adr/0105-save-canvas-versions-and-explicit-memories.md).
+
+**Memory**:
+A named reference the user saves locally and can explicitly add to a draft. A project memory is available within its project. Saving a Memory changes no generation context.
 
 **Generation Metrics**:
 Observed per-attempt elapsed times and optional Provider-reported input/output token counts. Browser measurements include the private-inference verification path. Missing measurements are unavailable, not zero; costs calculated from user-supplied rates are estimates.
