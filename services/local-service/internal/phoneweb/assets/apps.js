@@ -93,7 +93,11 @@ const phoneApps = (() => {
       const discard = method === "health.finish" && receipt === 0;
       if (view !== current || (!discard && (view.paused || view.queue.length >= 32))) return reject(Error("Reconnect to your Mac and try again."));
       const bytes = new TextEncoder().encode(JSON.stringify({method,receipt}));
-      view.queue.push({bytes, discard, deadline:discard ? Infinity : Date.now()+7000, finish:(value,error) => error ? reject(Error(error)) : resolve(value)});
+      const job = {
+        bytes, discard, deadline:discard ? Infinity : Date.now()+7000,
+        finish:(value,error) => error ? reject(Object.assign(Error(error),{sent:!!job.sent})) : resolve(value),
+      };
+      view.queue.push(job);
       if (!view.paused && view.queue.length === 1) void pump(view);
     });
     const stage = step => Array.from(node("Stages").children).forEach((el,i)=>{
@@ -175,7 +179,15 @@ const phoneApps = (() => {
       if (started) {
         view.finishing = true;
         try { value = await call("health.finish",share ? receipt : 0); }
-        catch (e) { error ||= e.message; }
+        catch (e) {
+          error ||= e.message;
+          // A sent finish retires the Mac receiver, even on error. For an unsent
+          // Share, keep the slot reserved until the Mac acknowledges a discard.
+          if (share && !e.sent && view === current) {
+            try { await call("health.finish",0); }
+            catch (discardError) { error = discardError.message; }
+          }
+        }
         finally { view.finishing = false; }
       }
       reply(view,{type:"response",id,value:share ? value : null,error});
@@ -378,7 +390,7 @@ const phoneApps = (() => {
       frame.addEventListener("load", () => {
         if (view !== current) return;
         // The sandbox intentionally has an opaque origin.
-        frame.contentWindow.postMessage({kind:"install",bundle},"*",ports);
+        frame.contentWindow.postMessage({kind:"install",bundle,connected:!view.paused},"*",ports);
       },{once:true});
       view.container.replaceChildren(frame);
     } catch { fail(view,"Could not load this Mini App. Try an up-to-date browser."); }

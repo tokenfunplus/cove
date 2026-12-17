@@ -37,7 +37,7 @@ function phoneTasks(view,bundle,reply,interrupt) {
   const generationRoles = new Set(generation ? bundle.generationRoles : []);
   const modelRoles = [...new Set([...generationRoles,...speechRoles])];
   let closed = false, serial = 0, audio, source, reading;
-  let paused = !!view.paused, draining = false;
+  let paused = !!view.paused, draining = false, mediaEpoch = 0;
   const cancelled = new Set();
   function send(kind,seq,body) {
     if (paused) {
@@ -110,10 +110,11 @@ function phoneTasks(view,bundle,reply,interrupt) {
   async function drainMedia() {
     if (draining || paused || closed) return;
     draining = true;
-    for (const track of waiting) {
-      if (paused) break;
+    while (waiting.size && !paused && !closed) {
+      const track = waiting.values().next().value, epoch = mediaEpoch;
       const bytes = await start("media",{method:"media.load",name:track}).catch(() => null);
-      if (closed) return;
+      // A retry of the same track can arrive before cancellation settles.
+      if (closed || paused || epoch !== mediaEpoch) continue;
       view.port.postMessage({type:"media",name:track,bytes},bytes ? [bytes] : []);
       waiting.delete(track);
     }
@@ -151,7 +152,13 @@ function phoneTasks(view,bundle,reply,interrupt) {
   }
   function connection(connected) {
     paused = !connected;
-    if (paused) return cancelInput();
+    if (paused) {
+      mediaEpoch++;
+      cancel("media");
+      for (const name of waiting) view.port.postMessage({type:"media",name,bytes:null});
+      waiting.clear();
+      return cancelInput();
+    }
     // Retire cancelled work before starting another task on the same lane.
     for (const seq of cancelled) send("app-cancel",seq);
     cancelled.clear();

@@ -39,7 +39,8 @@ addEventListener("message", function mount(event) {
     }
     // Keep the first play() inside the tap even while the Mac sends the track.
     // Each deferred source gets its own URL for the same 100 ms of silent PCM.
-    const tracks = new Map(), transfers = new Map();
+    const tracks = new Map(), transfers = new Map(), cachedTracks = new Set();
+    let connected = event.data.connected !== false, playbackEpoch = 0;
     if (media.length) {
       const silence = new Blob([
         bytes("UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAAA="),
@@ -65,6 +66,11 @@ addEventListener("message", function mount(event) {
     }
     port.addEventListener("message", event => {
       const data = event.data;
+      if (data?.type === "host-context" && typeof data.value?.connected === "boolean") {
+        connected = data.value.connected;
+        if (!connected) playbackEpoch++;
+        return;
+      }
       if (data?.type !== "media") return;
       event.stopImmediatePropagation();
       const pending = transfers.get(data.name);
@@ -72,7 +78,10 @@ addEventListener("message", function mount(event) {
       transfers.delete(data.name);
       const url = data.bytes instanceof ArrayBuffer && data.bytes.byteLength
         ? blob(data.bytes,types.mp3) : null;
-      if (url) assets.set(file(data.name),url);
+      if (url) {
+        cachedTracks.add(url);
+        assets.set(file(data.name),url);
+      }
       pending.finish(url);
     });
     port.start();
@@ -147,9 +156,12 @@ addEventListener("message", function mount(event) {
       player.load = function() { cancel(this); load.call(this); };
       player.play = function() {
         const source = this.src, name = tracks.get(source);
+        if (!connected && (name || cachedTracks.has(source))) {
+          return Promise.reject(new DOMException("Track unavailable.", "NotSupportedError"));
+        }
         if (!name) return play.call(this);
         if (attempts.has(this)) return attempts.get(this).promise;
-        const attempt = {loop:this.loop};
+        const attempt = {loop:this.loop,epoch:playbackEpoch};
         attempts.set(this,attempt);
         this.loop = true;
         attempt.promise = new Promise((resolve,reject) => {
@@ -157,7 +169,7 @@ addEventListener("message", function mount(event) {
           Promise.all([play.call(this),track(name)]).then(([,url]) => {
             if (attempts.get(this) !== attempt) return;
             if (this.src !== source || this.paused) return cancel(this);
-            if (!url) throw new DOMException("Track unavailable.", "NotSupportedError");
+            if (!url || !connected || attempt.epoch !== playbackEpoch) throw new DOMException("Track unavailable.", "NotSupportedError");
             attempts.delete(this);
             this.loop = attempt.loop;
             this.src = url;
