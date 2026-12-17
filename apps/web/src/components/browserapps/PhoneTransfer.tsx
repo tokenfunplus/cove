@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { LocalServiceError } from "@/api/client";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 
 type Pairing = {code: string; fingerprint: string};
@@ -9,11 +10,29 @@ const labels: Record<string,string> = {
   steps: "Steps", kg: "Weight", active: "Active energy", km: "Distance", minutes: "Exercise", photo: "Meal photo",
 };
 
+const transferLifetime = 300_000;
+
+// The view may already be gone. Only retry an unapproved discard for this
+// exact receiver, never the start or an approved receipt.
+async function discardTransfer(owner: BrowserApp, id: string, deadline: number, delay = 1000) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return;
+  try {
+    await browserApps.rpc(owner, "health.finish", {id, receipt: 0, approved: false},
+      AbortSignal.timeout(Math.min(remaining, 5000)));
+  } catch (error) {
+    if (!(error instanceof LocalServiceError) || error.envelope.error.code !== "service_unavailable") return;
+    if (Date.now() + delay < deadline) {
+      window.setTimeout(() => void discardTransfer(owner, id, deadline, Math.min(delay * 2, 10_000)), delay);
+    }
+  }
+}
+
 function TransferDialog({session}: {session: Session}) {
   const [state, setState] = useState<Progress>();
   const [remaining, setRemaining] = useState(300);
   useEffect(() => {
-    const deadline = Date.now() + 300000;
+    const deadline = Date.now() + transferLifetime;
     const controller = new AbortController();
     const {signal} = controller;
     let checking = false;
@@ -59,6 +78,7 @@ export function usePhoneTransfer(app: BrowserApp) {
   }, [app.revision, session]);
   const receive = useCallback(async (owner: BrowserApp, signal: AbortSignal) => {
     const id = crypto.randomUUID();
+    const deadline = Date.now() + transferLifetime;
     const current = () => !signal.aborted && latest.current.id === owner.id &&
       latest.current.revision === owner.revision && latest.current.generation === owner.generation;
     let pairing: Pairing;
@@ -67,7 +87,7 @@ export function usePhoneTransfer(app: BrowserApp) {
     } catch (error) {
       // The receiver may be live even if the start reply was lost. Discard only
       // this request, independently of the aborted view and without sharing.
-      await browserApps.rpc(owner, "health.finish", {id, receipt: 0, approved: false}).catch(() => {});
+      await discardTransfer(owner, id, deadline);
       throw error;
     }
     let receipt = 0;
@@ -83,8 +103,15 @@ export function usePhoneTransfer(app: BrowserApp) {
         setSession({...pairing, id, app: owner, settle});
       });
     }
-    const result = await browserApps.rpc(owner, "health.finish", {id, receipt, approved: receipt > 0});
-    return receipt > 0 && current() ? result : null;
+    try {
+      const result = await browserApps.rpc(owner, "health.finish", {id, receipt, approved: receipt > 0});
+      return receipt > 0 && current() ? result : null;
+    } catch (error) {
+      if (error instanceof LocalServiceError && error.envelope.error.code === "service_unavailable") {
+        await discardTransfer(owner, id, deadline);
+      }
+      throw error;
+    }
   }, []);
   return {receive, transferDialog: session && <TransferDialog session={session} />};
 }
