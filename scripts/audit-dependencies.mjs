@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 export const patchedAdvisory = "GHSA-fc5q-39xc-vjpf";
 export const patchedAdvisoryUpdated = "2026-11-17T15:56:44.000Z";
-export const patchedLockSha256 = "6487b843d65ac6e2c2f32724f36367afcc33c12cac6b12409730be3c29d2aed8";
+export const patchedLockSha256 = "82c81f1fd3f45a610889ed7d28daee470df18f268771af328e3c8aa361cec6fe";
 export const patchedPackages = {
   picomatch: { version: "4.0.7", files: {
     "lib/parse.js": "b75bd0fa8314f1243488fb1344bf3e9971c198c7282a064b112eeeedda1b2324",
