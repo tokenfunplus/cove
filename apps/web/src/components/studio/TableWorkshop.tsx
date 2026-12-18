@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useVisualField, VisualFields } from "./visual-field";
+import { useState, useContext, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -33,6 +34,7 @@ const titles = {
   decision: ["Decision matrix", Scale],
 } as const;
 export function TableWorkshop({ data, actions }: Props) {
+  const fields = useContext(VisualFields);
   const [version, reset] = useState(0);
   if (!data.tool) return null;
   const [title, Icon] = titles[data.tool];
@@ -47,7 +49,7 @@ export function TableWorkshop({ data, actions }: Props) {
       <header className="flex items-center gap-2 border-b bg-gradient-to-r from-primary/10 to-transparent px-4 py-3">
         <Icon size={18} className="text-primary" />
         <strong className="text-sm">{title}</strong>
-        <Button className="ml-auto" size="xs" variant="ghost" onClick={() => reset((n) => n + 1)}>
+        <Button className="ml-auto" size="xs" variant="ghost" onClick={() => fields ? fields.clear() : reset((n) => n + 1)}>
           <RotateCcw />
           Reset
         </Button>
@@ -81,11 +83,11 @@ function CopyTable({ text }: { text: string }) {
 }
 
 function Itinerary({ data, actions }: Props) {
-  const [rows, edit] = useState(data.rows);
-  const [order, reorder] = useState(() => rows.map((_, i) => i));
-  const [skipped, skip] = useState<number[]>([]);
-  const [day, setDay] = useState("");
-  const [selected, select] = useState(0);
+  const [rows, edit] = useVisualField("rows", data.rows);
+  const [order, reorder] = useVisualField("order", () => rows.map((_, i) => i));
+  const [skipped, skip] = useVisualField<number[]>("skipped", []);
+  const [day, setDay] = useVisualField("day", "");
+  const [selected, select] = useVisualField("selected", 0);
   const dayColumn = data.headers.findIndex((h) => /^(day|date|\u65e5\u671f)$/iu.test(h));
   const days = dayColumn < 0 ? [] : [...new Set(data.rows.map((row) => row[dayColumn]))];
   const visible = order.filter((id) => !day || rows[id][dayColumn] === day);
@@ -235,8 +237,8 @@ function Itinerary({ data, actions }: Props) {
 }
 
 function Recipe({ data, actions }: Props) {
-  const [scale, change] = useState(1);
-  const [done, mark] = useState<number[]>([]);
+  const [scale, change] = useVisualField("scale", 1);
+  const [done, mark] = useVisualField<number[]>("done", []);
   const rows = data.rows.map((row) => {
     const item = ingredient(row[1])!;
     const number = (item.quantity * scale).toLocaleString("en-US", {
@@ -312,10 +314,10 @@ function Recipe({ data, actions }: Props) {
 }
 
 function Study({ data, actions }: Props) {
-  const [ids, setIds] = useState(() => data.rows.map((_, i) => i));
-  const [index, advance] = useState(0);
-  const [revealed, reveal] = useState(false);
-  const [repeat, save] = useState<number[]>([]);
+  const [ids, setIds] = useVisualField("ids", () => data.rows.map((_, i) => i));
+  const [index, advance] = useVisualField("index", 0);
+  const [revealed, reveal] = useVisualField("revealed", false);
+  const [repeat, save] = useVisualField<number[]>("repeat", []);
   const finished = index >= ids.length;
   const card = data.rows[ids[index]];
   function next(again: boolean) {
@@ -410,7 +412,7 @@ function Study({ data, actions }: Props) {
 }
 
 function Decision({ data, actions }: Props) {
-  const [criteria, update] = useState(() =>
+  const [criteria, update] = useVisualField("criteria", () =>
     data.series.map((s) => ({
       weight: 5,
       lower:

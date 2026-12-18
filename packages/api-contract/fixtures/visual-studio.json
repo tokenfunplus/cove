@@ -1,0 +1,100 @@
+{
+  "cove_ui": 2,
+  "thread": "studio",
+  "title": "Weekend print studio",
+  "children": [
+    {
+      "type": "Text",
+      "content": "Explore how a longer session or a member discount changes your studio cost.",
+      "id": "node1"
+    },
+    {
+      "type": "Columns",
+      "children": [
+        {
+          "type": "Slider",
+          "id": "hours",
+          "label": "Studio hours",
+          "min": 1,
+          "max": 12,
+          "value": 5
+        },
+        {
+          "type": "Slider",
+          "id": "rate",
+          "label": "Hourly rate ($)",
+          "min": 20,
+          "max": 100,
+          "value": 48
+        }
+      ],
+      "id": "node2"
+    },
+    {
+      "type": "Select",
+      "id": "tier",
+      "label": "Pricing",
+      "options": [
+        "Standard",
+        "Member · 20% off"
+      ],
+      "value": "Standard"
+    },
+    {
+      "type": "Columns",
+      "children": [
+        {
+          "type": "Formula",
+          "id": "base",
+          "label": "Studio fee",
+          "unit": "$",
+          "expr": [
+            "mul",
+            "hours",
+            "rate"
+          ]
+        },
+        {
+          "type": "Formula",
+          "id": "discount",
+          "label": "Savings",
+          "unit": "$",
+          "expr": [
+            "if",
+            [
+              "is",
+              "tier",
+              "Member · 20% off"
+            ],
+            [
+              "mul",
+              "base",
+              0.2
+            ],
+            0
+          ]
+        },
+        {
+          "type": "Formula",
+          "id": "total",
+          "label": "Your total",
+          "unit": "$",
+          "expr": [
+            "sub",
+            "base",
+            "discount"
+          ]
+        }
+      ],
+      "id": "node3"
+    },
+    {
+      "type": "Action",
+      "target": "total",
+      "action": "followUp",
+      "id": "node4"
+    }
+  ],
+  "type": "Stack",
+  "id": "model"
+}

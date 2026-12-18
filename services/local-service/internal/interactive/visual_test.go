@@ -95,7 +95,7 @@ func TestVisualRejectsInvalidOrExecutableData(t *testing.T) {
 		`"children":[{"type":"Text","id":"a","content":"Hi"},{"type":"Text","id":"a","content":"Hello"}]`,
 		`"children":[{"type":"Slider","id":"a","min":0,"max":4,"value":0,"label":"Amount"},{"type":"Action","action":"set","value":5,"target":"a"}]`,
 		`"children":[{"type":"Text","id":"a","content":"Hi"},{"type":"Action","action":"openURL","target":"a"}]`,
-		`"children":[{"type":"Card","children":[{"type":"Card","children":[{"type":"Card","children":[{"type":"Text","content":"Too deep"}]}]}]}]`,
+		`"children":[{"type":"Card","children":[{"type":"Card","children":[{"type":"Card","children":[{"type":"Card","children":[{"type":"Card","children":[{"type":"Text","content":"Too deep"}]}]}]}]}]}]`,
 		`"children":[` + strings.Repeat(`{"type":"Text","content":"x"},`, 29) + `{"type":"Text","content":"x"}]`,
 	} {
 		if doc, _, err := ParseVisual([]byte(`{"cove_ui":2,` + body + "}")); err == nil || doc != nil {

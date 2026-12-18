@@ -286,13 +286,21 @@ With **Visual replies** on, Cove gives eligible single models instructions for c
 
 For example, drag a spending limit to compare it with the current plan. **Fit to limit** reduces the categories proportionally. Linked totals and charts update locally. **Text view** shows the original data and **Reset all** restores the starting values. **Copy view** copies the current results. When offered, **Draft follow-up** puts a snapshot in the composer for review and **Add to canvas** opens a working draft. Send or save explicitly to keep the result. Leaving the view discards unsaved adjustments. Avoid entering secrets in generated fields.
 
+Try **Model a price** or **Compare scenarios** in Explore. When the model supplies linked controls, moving a slider can change several totals and filter a chart. Use the chart legend to switch series and **Explore data** to select a row with the keyboard. Some replies group views in tabs, sections, cards or steps.
+
+- **Compare scenarios** lets you name and pin up to three combinations of values. **Apply** brings back the chosen controls. Use **Undo changes** or **Redo changes** to revisit edits.
+- When a follow-up revises the same **Living card**, use the version menu or **Changes** to inspect the update. **Undo update** changes the displayed version. The original message stays in the conversation.
+- **Immersive view** expands the reply. On a narrow screen, open **Conversation** for recent messages. **Review in chat** moves your question to the composer. Press Escape to leave the view.
+- **Save state** keeps this version's values and pinned scenarios on this Mac. Choose **Update saved state** after further edits. **Forget saved state** removes the saved values and leaves your open view intact. Deleting the conversation removes these snapshots.
+- **Save as Mini App** keeps a separate copy of the visual and its current values in **Mini Apps → Saved from chat**. Deleting the chat leaves this copy in place. Open the app and choose **Save progress** to keep changes. Use the trash button in Mini Apps to remove it. The copy runs locally without a model or package permissions.
+
 If a layout is incomplete or unsupported, read the surrounding answer and any fallback text. **View original JSON** exposes the source. Turning off **Visual replies** shows saved visual layouts as text and removes their extra instructions from new prompts.
 
 Cove can show a short list of names as illustrated covers. Select one to read its description, save the idea or draft a follow-up about that choice.
 
 ![Three illustrated reading club names with Between Tides selected](images/chat-visual-ideas.png)
 
-On a timed agenda, check off activities as you go. If meeting lengths are available, choose one to recalculate the schedule locally. **Original text** shows what the model wrote. The selection, timing and checkboxes reset when you leave the view.
+On a timed agenda, check off activities as you go. If meeting lengths are available, choose one to recalculate the schedule locally. **Original text** shows what the model wrote. In an ordinary Markdown reply the selection, timing and checkboxes reset when you leave the view.
 
 ![A meeting extended to 90 minutes with the first activity checked in dark mode](images/chat-agenda-dark.png)
 

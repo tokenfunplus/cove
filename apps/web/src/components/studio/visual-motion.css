@@ -1,0 +1,70 @@
+@keyframes cove-visual-enter {
+  from {
+    opacity: 0.35;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes cove-visual-number {
+  from {
+    color: var(--primary);
+    transform: translateY(0.24em);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes cove-visual-grow {
+  from {
+    transform: scaleY(0.15);
+    opacity: 0.2;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+@keyframes cove-visual-trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-visual-reply]
+    [data-ui-component]:not([data-ui-component="Stack"]):not([data-ui-component="Columns"]),
+  [data-visual-versions] > div:last-child,
+  [data-visual-reply] [role="tabpanel"]:not([hidden]) {
+    animation: cove-visual-enter 220ms ease-out both;
+  }
+  [data-visual-reply] [data-ui-component]:nth-child(2) {
+    animation-delay: 35ms;
+  }
+  [data-visual-reply] [data-ui-component]:nth-child(3) {
+    animation-delay: 70ms;
+  }
+  [data-visual-reply] [data-ui-component]:nth-child(n + 4) {
+    animation-delay: 100ms;
+  }
+  [data-visual-reply] output {
+    animation: cove-visual-number 260ms ease-out;
+  }
+  [data-visual-reply] [data-plot] svg {
+    animation: cove-visual-grow 360ms cubic-bezier(0.22, 0.78, 0.28, 1);
+    transform-origin: center 90%;
+  }
+  [data-visual-reply] [data-plot] polyline {
+    stroke-dasharray: 1;
+    animation: cove-visual-trace 540ms ease-out;
+  }
+  [data-visual-reply] circle {
+    transition:
+      stroke-dasharray 160ms ease-out,
+      stroke-dashoffset 160ms ease-out;
+  }
+}

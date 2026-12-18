@@ -1,3 +1,4 @@
+import { useVisualField } from "../studio/visual-field";
 import { useState, type ReactNode } from "react";
 import {
   AlignLeft, Bookmark, BookmarkCheck, BookOpen, CalendarDays, Check,
@@ -81,7 +82,7 @@ const covers = [tides, edition, lake];
 
 function IdeaShelf({ data, prompt, onSave, isSaved, onDraft, children, keepSource, report }:
   ViewProps & Pick<Props, "prompt" | "onSave" | "isSaved"> & { data: Ideas }) {
-  const [choice, setChoice] = useState("0");
+  const [choice, setChoice] = useVisualField("choice", "0");
   const { title, description } = data.ideas[Number(choice)];
   const saved = isSaved?.(title);
   const invitation = /\b(?:club|event|gathering|party|meeting)\b|\u8bfb\u4e66\u4f1a|\u805a\u4f1a|\u6d3b\u52a8/iu.test(prompt ?? "");
@@ -148,8 +149,8 @@ function lengthLabel(total?: number) {
 }
 
 function LiveAgenda({ data, onDraft, children, keepSource, report }: ViewProps & { data: Agenda }) {
-  const [length, setLength] = useState<number>();
-  const [done, setDone] = useState<boolean[]>([]);
+  const [length, setLength] = useVisualField<number | undefined>("length", undefined);
+  const [done, setDone] = useVisualField<boolean[]>("done", []);
   const lengths = agendaLengths(data.activities);
   const activities = resizeAgenda(data.activities, length);
   const time = (minutes: number) => timeLabel(minutes, data.meridiem);

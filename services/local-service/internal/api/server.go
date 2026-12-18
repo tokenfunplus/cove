@@ -177,6 +177,9 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/conversations/{id}", browserSession(http.HandlerFunc(server.deleteConversation)))
 	mux.Handle("DELETE /api/data", browserSession(http.HandlerFunc(server.clearChatData)))
 	mux.Handle("GET /api/conversations/{id}/messages", browserSession(http.HandlerFunc(server.getConversationMessages)))
+	for _, path := range []string{"GET /api/visual-apps", "POST /api/visual-apps", "GET /api/visual-apps/{item}", "POST /api/visual-apps/{item}", "DELETE /api/visual-apps/{item}", "GET /api/generations/{id}/visual-state", "POST /api/generations/{id}/visual-state", "DELETE /api/generations/{id}/visual-state"} {
+		mux.Handle(path, browserSession(http.HandlerFunc(server.visualRecords)))
+	}
 	mux.Handle("POST /api/generations/{id}/interactive-card", browserSession(http.HandlerFunc(server.interactiveCard)))
 	mux.Handle("PATCH /api/generations/{id}/interactive-card", browserSession(http.HandlerFunc(server.interactiveCard)))
 	mux.Handle("POST /api/conversations/{id}/messages", browserSession(http.HandlerFunc(server.createGeneration)))

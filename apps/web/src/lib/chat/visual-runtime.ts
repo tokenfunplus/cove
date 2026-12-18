@@ -1,8 +1,14 @@
+import { dependencies, evaluator, formulaText } from "./visual-expressions";
 import type { BudgetNode, TableNode, VisualNode } from "@cove/api-contract";
 import { ingredient, numericSeries, type VisualTable } from "./visual-table";
 
 export type Edits = {
   revision?: number;
+  slots?: Record<string, unknown>;
+  page?: number;
+  expanded?: number[];
+  hidden?: number[];
+  focus?: number;
   text?: string;
   value?: number;
   amounts?: Record<number, number>;
@@ -30,6 +36,16 @@ export function trajectory(speed: number, angle: number) {
 export function tableFromNode(node: TableNode): VisualTable | undefined {
   const { headers, rows, type } = node;
   const series = numericSeries(headers, rows);
+  if (node.kind && node.kind !== "sankey" && series.length !== headers.length - 1) return;
+  if (node.kind === "scatter" && (series[0]?.column !== 1 || series.length < 2)) return;
+  if (
+    node.kind === "sankey" &&
+    (headers.length !== 3 ||
+      series.at(-1)?.column !== 2 ||
+      series.at(-1)?.values.some((x) => x <= 0))
+  )
+    return;
+  if (node.kind === "radar" && rows.length < 3) return;
   if (
     (type === "Chart" && !series.length) ||
     (type === "DecisionMatrix" && series.length < 2) ||
@@ -76,7 +92,12 @@ export function prepareVisual(root: VisualNode) {
     }
     return !("children" in node) || node.children.every(walk);
   };
-  return walk(root) ? { nodes, tables, actions } : undefined;
+  if (!walk(root)) return;
+  try {
+    return { nodes, tables, actions, graph: dependencies(nodes) };
+  } catch {
+    return;
+  }
 }
 
 export function budgetView(node: BudgetNode, state: VisualState, nodes: Map<string, VisualNode>) {
@@ -153,9 +174,14 @@ export function metricText(
 }
 
 // Text mode deliberately avoids Markdown interpretation of model cells.
-export function visualText(node: VisualNode): string {
+export function visualText(
+  node: VisualNode,
+  evaluate = evaluator(prepareVisual(node)?.nodes ?? new Map(), {}),
+): string {
   const lines = node.title ? [node.title] : [];
-  if ("children" in node) lines.push(...node.children.map(visualText));
+  if ("children" in node) lines.push(...node.children.map((child) => visualText(child, evaluate)));
+  else if (node.type === "Formula")
+    lines.push(node.label + " · " + formulaText(node, evaluate(node)));
   else if ("content" in node) lines.push(node.content);
   else if ("rows" in node) {
     if ("headers" in node) lines.push(node.headers.join(" · "));

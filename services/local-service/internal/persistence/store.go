@@ -22,7 +22,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 35
+const schemaVersion = 36
 
 const defaultConversationTitle = "New conversation"
 
@@ -864,6 +864,12 @@ PRAGMA user_version=22;`); err != nil {
 	if version == 34 {
 		if _, err := tx.Exec(libraryMigration); err != nil {
 			return fmt.Errorf("apply SQLite migration 35: %w", err)
+		}
+		version = 35
+	}
+	if version == 35 {
+		if _, err := tx.Exec(visualMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 36: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

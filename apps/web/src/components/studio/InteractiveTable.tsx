@@ -1,3 +1,4 @@
+import { useVisualField } from "./visual-field";
 import type { CSSProperties } from "react";
 import { sumAmounts, validCap } from "@/lib/chat/visual-runtime";
 import { Slider } from "@/components/ui/slider";
@@ -35,8 +36,8 @@ export function InteractiveTable({
   source: AnswerSource;
 }) {
   const [original, toggle] = useState(false);
-  const [metric, select] = useState(0);
-  const [focus, setFocus] = useState(0);
+  const [metric, select] = useVisualField("metric", 0);
+  const [focus, setFocus] = useVisualField("focus", 0);
   const [localEdits, editLocal] = useState<Record<number, number>>({});
   const [localLimit, limitLocal] = useState<string>();
   const { edits, change, limit, setLimit } = budget ?? {

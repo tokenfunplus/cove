@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
+import studioSample from "../../../packages/api-contract/fixtures/visual-studio.json" with { type: "json" };
 import visualSample from "../../../packages/api-contract/fixtures/visual-reply.json" with { type: "json" };
 import { markVisibleAction } from "./visible-action.mjs";
 
 export function visualReplyFixture(prompt) {
+  if (prompt === "Print studio fixture" || prompt === "Update studio fixture") {
+    const model = structuredClone(studioSample);
+    if (prompt === "Update studio fixture") model.children[1].children[0].value = 8;
+    return "Studio estimate.\n\n```cove-ui\n" + JSON.stringify(model) + "\n```";
+  }
   if (prompt === "Unsupported layout fixture") {
     return 'An **alternative**.\n\n```cove-ui\n{"cove_ui":2,"type":"Unknown","fallback":"Walk along the bay."}\n```';
   }
@@ -134,6 +140,29 @@ export async function runVisualReplies({
   await reloadPage();
   await until(`document.querySelector('output[aria-label="Planned"]')?.textContent === "$574.5"`);
 
+  await button("Set Spending limit to 450", board);
+  await button("Fit to limit", board);
+  await button("Save state", board);
+  await until(`document.querySelector('${board}')?.innerText.includes("Update saved state")`);
+  await reloadPage();
+  await until(`document.querySelector('output[aria-label="Planned"]')?.textContent === "$450"`);
+  assert.equal(requests.length, 3);
+  await newChat("Print studio");
+  await send("Print studio fixture", board);
+  const total = `document.querySelector('[data-visual-content]')?.querySelector('output[aria-label="Your total"]')?.textContent`;
+  await until(total + ' === "$240.00"');
+  await send("Update studio fixture", "[data-visual-versions]");
+  await until(total + ' === "$384.00"');
+  assert(requests.at(-1).messages.some(m => m.role === "assistant" && m.content.includes("Visual thread studio")));
+  const versions = "[data-visual-content] [data-visual-versions]";
+  await button("Changes", versions);
+  await audit("[data-visual-content]");
+  await button("Undo update", versions);
+  await until(total + ' === "$240.00"');
+  await button("Show latest", versions);
+  await until(total + ' === "$384.00"');
+  assert.equal(requests.length, 5);
+
   await newChat("Plain text fallback");
   await send("Unsupported layout fixture", "[data-visual-content] [role=status]");
   assert(await evaluate("document.body.innerText.includes('Walk along the bay.')"));
@@ -157,7 +186,7 @@ export async function runVisualReplies({
   await click('button[aria-label="Chat highlights"]');
   await button("Quote in reply", "[role=dialog]");
   await until(input + ".value.includes('> For an hour')");
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 7);
   await fill("#generation-input", "");
   await size(390);
   await click('button[aria-label="Chat highlights"]');
@@ -187,5 +216,5 @@ export async function runVisualReplies({
   await click('button[aria-label="Save answer"]');
   await until("!document.querySelector('button[aria-label=\"Chat highlights\"]')");
   assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(key)})`), null);
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 7);
 }

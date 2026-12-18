@@ -1,3 +1,4 @@
+import { useVisualField } from "./visual-field";
 import { Slider } from "@/components/ui/slider";
 import { useState, type ReactNode } from "react";
 import { trajectory } from "@/lib/chat/visual-runtime";
@@ -47,7 +48,7 @@ export function InteractiveDiagram({
     setSpeed: changeSpeed,
     setAngle: changeAngle,
   };
-  const [chosen, choose] = useState("");
+  const [chosen, choose] = useVisualField("chosen", "");
   const studio = useStudio();
   const { range, peak } = trajectory(speed, angle);
   const scale = Math.min(3, 124 / peak);

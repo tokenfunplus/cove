@@ -1,6 +1,17 @@
-import { useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import "./visual-motion.css";
+import {
+  useRef,
+  memo,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
+  SavedVisual,
   VisualNode,
   VisualAction,
   VisualResult,
@@ -11,6 +22,9 @@ import type {
 import {
   ArrowUpRight,
   Check,
+  Maximize2,
+  Undo2,
+  Redo2,
   Copy,
   Layers3,
   NotebookPen,
@@ -29,8 +43,17 @@ import { useHighlights } from "../chat/ChatHighlights";
 import { RichReply } from "../chat/RichReply";
 import { InteractiveTable, palette } from "./InteractiveTable";
 import { InteractiveDiagram } from "./InteractiveDiagram";
+import { VisualChart } from "./VisualChart";
+import { VisualScenarios } from "./VisualScenarios";
+import { VisualSave } from "./VisualSave";
+import { VisualFields, useVisualField } from "./visual-field";
+import { VisualFocus } from "./VisualFocus";
+import { LivingReply } from "./LivingReply";
+import { useVisualState, type Frame } from "./use-visual-state";
+import { Pages } from "./VisualLayout";
 import { useStudio } from "./StudioContext";
 import { copyText } from "@/lib/clipboard";
+import { evaluator, formulaText } from "@/lib/chat/visual-expressions";
 import { fitBudget } from "@/lib/chat/visual-table";
 import {
   prepareVisual,
@@ -39,7 +62,6 @@ import {
   budgetView,
   visualText,
   type Edits,
-  type VisualState,
 } from "@/lib/chat/visual-runtime";
 
 type Document = VisualResult["visual"];
@@ -71,7 +93,7 @@ export default function VisualReply({ id, source, raw, fallback, enabled, onDraf
   return (
     <div data-visual-content className="my-3 min-w-0 space-y-2">
       {doc && prepared && enabled ? (
-        <VisualBoard key={id} root={doc} prepared={prepared} source={source} onDraft={onDraft} />
+        <LivingReply key={id} id={id} doc={doc} source={source} onDraft={onDraft} />
       ) : (
         <div className="space-y-2 rounded-xl border bg-muted/30 p-4 text-sm">
           <p className="whitespace-pre-wrap break-words">
@@ -114,6 +136,16 @@ function Report({ id, text, publish }: { id: string; text: string; publish: Publ
   return null;
 }
 
+// A leaf reads only its compiled input set. Layouts stay mounted so hidden
+// children retain focus-independent local data during navigation.
+const Leaf = memo(
+  function Leaf({ paint }: { paint: () => ReactNode; inputs: unknown[] }) {
+    return <>{paint()}</>;
+  },
+  (a, b) =>
+    a.inputs.length === b.inputs.length &&
+    a.inputs.every((value, i) => Object.is(value, b.inputs[i])),
+);
 type Kind = VisualNode["type"];
 type Registry = { [K in Kind]: (node: VisualNode & { type: K }) => ReactNode };
 type Prepared = NonNullable<ReturnType<typeof prepareVisual>>;
@@ -123,21 +155,53 @@ export function VisualBoard({
   prepared,
   source,
   onDraft,
+  initial,
+  generationId,
+  stored,
+  app = false,
+  onDirty,
+  onFrame,
 }: {
+  stored?: SavedVisual;
+  app?: boolean;
+  onDirty?: (dirty: boolean) => void;
+  generationId?: string;
+  initial?: Frame;
+  onFrame?: (frame: Frame) => void;
   onDraft?: (text: string) => void;
   root: Document;
   prepared: Prepared;
   source: AnswerSource;
 }) {
-  const [state, setState] = useState<VisualState>({});
+  const { history, setState, send } = useVisualState(initial);
+  const previous = useRef(history.now);
+  useLayoutEffect(() => {
+    if (previous.current !== history.now) {
+      previous.current = history.now;
+      onFrame?.(history.now);
+    }
+  }, [history.now, onFrame]);
+  const [record, saveRecord] = useState(stored);
+  const [savedFrame, remember] = useState(() =>
+    record?.revision && JSON.stringify(record.state) === JSON.stringify(initial)
+      ? initial
+      : undefined,
+  );
+  const dirty = record?.revision ? savedFrame !== history.now : !!history.past.length;
+  useLayoutEffect(() => onDirty?.(dirty), [dirty, onDirty]);
+  const state = history.now.fields;
+  const [compare, showCompare] = useState(!!initial?.scenarios.length);
   const [snapshots, setSnapshots] = useState(new Map<string, string>());
   const [version, restart] = useState(0);
+  const [expanded, expand] = useState(false);
+  const [sideDraft, writeDraft] = useState("");
   const [original, toggle] = useState(false);
   const [notice, notify] = useState("");
   const studio = useStudio();
   const highlights = useHighlights();
   const tools = useContext(AnswerToolsContext);
   const { nodes, tables } = prepared;
+  const compute = useMemo(() => evaluator(nodes, state), [nodes, state]);
   const publish = useCallback<Publish>((id, text) => {
     setSnapshots((current) => {
       if (current.get(id) === text) return current;
@@ -148,7 +212,7 @@ export function VisualBoard({
     });
   }, []);
   const update = (id: string, patch: Edits) =>
-    setState((s) => ({ ...s, [id]: { ...s[id], ...patch } }));
+    setState((s) => ({ ...s, [id]: { ...s[id], ...patch } }), id);
   function reset(id: string) {
     const target = nodes.get(id);
     setState((s) => {
@@ -162,12 +226,29 @@ export function VisualBoard({
     return (text: string) => <Report id={id} text={text} publish={publish} />;
   }
   function layout(n: VisualLayout) {
+    if (n.type === "Grid")
+      return (
+        <div
+          className="grid items-start gap-3"
+          style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,14rem),1fr))" }}
+        >
+          {n.children.map(render)}
+        </div>
+      );
+    if (["Tabs", "Accordion", "Carousel", "Stepper"].includes(n.type))
+      return (
+        <Pages node={n} edit={state[n.id]} change={(edits) => update(n.id, edits)}>
+          {n.children.map((child) => render(child, true))}
+        </Pages>
+      );
     if (n.type === "Columns")
       return (
         <div
           className="grid items-start gap-3"
           style={{
-            gridTemplateColumns: n.children.every((c) => c.type === "Metric")
+            gridTemplateColumns: n.children.every(
+              (c) => c.type === "Metric" || c.type === "Formula",
+            )
               ? "repeat(auto-fit,minmax(min(100%,8rem),1fr))"
               : "repeat(auto-fit,minmax(min(100%,17rem),1fr))",
           }}
@@ -275,8 +356,10 @@ export function VisualBoard({
             size="sm"
             disabled={!text || tools?.busy || !tools?.append}
             onClick={() => {
-              if (text && tools?.append?.(source, text))
+              if (text && tools?.append?.(source, text)) {
+                expand(false);
                 notify("Added to the working draft. Save in Canvas to keep a copy.");
+              }
             }}
           >
             <NotebookPen />
@@ -293,6 +376,7 @@ export function VisualBoard({
                 studio?.appendDraft?.(
                   "Review this selection and suggest the next step.\n\n" + text,
                 );
+                expand(false);
                 notify("Added to your draft. Review before sending.");
               }
             }}
@@ -305,6 +389,11 @@ export function VisualBoard({
   }
   const registry: Registry = {
     Stack: layout,
+    Grid: layout,
+    Tabs: layout,
+    Accordion: layout,
+    Carousel: layout,
+    Stepper: layout,
     Card: layout,
     Columns: layout,
     Text: (n) => (
@@ -320,6 +409,26 @@ export function VisualBoard({
         <p className="whitespace-pre-wrap">{n.content}</p>
       </div>
     ),
+    Formula: (n) => {
+      const value = compute(n);
+      const text = formulaText(n, value);
+      return (
+        <div className="rounded-xl border border-primary/15 bg-gradient-to-br from-primary/[.08] to-card p-4">
+          {Number.isFinite(value) && report(n.id)(n.label + " · " + text)}
+          <p className="text-xs font-medium text-muted-foreground">{n.label}</p>
+          <output
+            key={text}
+            aria-label={n.label}
+            className="mt-1 block text-2xl font-semibold tracking-tight tabular-nums"
+          >
+            {text}
+          </output>
+          {!Number.isFinite(value) && (
+            <span className="text-xs text-muted-foreground">Adjust inputs to calculate.</span>
+          )}
+        </div>
+      );
+    },
     Metric: (n) => {
       const value = metricText(n, state, nodes);
       return (
@@ -327,6 +436,7 @@ export function VisualBoard({
           {value !== "—" && report(n.id)(n.label + " · " + value)}
           <p className="text-xs text-muted-foreground">{n.label}</p>
           <output
+            key={value}
             aria-label={n.label}
             className="mt-1 block text-xl font-semibold tracking-tight tabular-nums"
           >
@@ -402,7 +512,20 @@ export function VisualBoard({
     },
     BudgetPlanner: budget,
     Chart: (n) => {
-      if (!("source" in n)) return table(n);
+      if (!("source" in n)) {
+        if (!n.kind) return table(n);
+        const driver = n.minFrom ? nodes.get(n.minFrom) : undefined;
+        return (
+          <VisualChart
+            node={n}
+            data={tables.get(n.id)!}
+            min={driver?.type === "Slider" ? (state[driver.id]?.value ?? driver.value) : undefined}
+            report={report(n.id)}
+            edit={state[n.id]}
+            change={(patch) => update(n.id, patch)}
+          />
+        );
+      }
       const parent = nodes.get(n.source);
       if (parent?.type !== "BudgetPlanner") return null;
       return (
@@ -472,8 +595,13 @@ export function VisualBoard({
     ),
     Action: action,
   };
-  function render<K extends Kind>(node: VisualNode & { type: K }): ReactNode {
+  function render<K extends Kind>(
+    node: VisualNode & { type: K },
+    hideTitle: boolean | number = false,
+  ): ReactNode {
     const component = registry[node.type as K];
+    if (app && "action" in node && (node.action === "canvas" || node.action === "followUp"))
+      return null;
     const button = node.type === "Action";
     return (
       <div
@@ -485,25 +613,86 @@ export function VisualBoard({
             : "min-w-0 space-y-2"
         }
       >
-        {node.id !== root.id && node.title && !button && (
+        {hideTitle !== true && node.id !== root.id && node.title && !button && (
           <h4 className="text-sm font-semibold">{node.title}</h4>
         )}
-        {component(node)}
+        {"children" in node ? (
+          component(node)
+        ) : (
+          <Leaf
+            paint={() => (
+              <VisualFields.Provider
+                value={{
+                  values: state[node.id]?.slots,
+                  clear: () => reset(node.id),
+                  set: (key, value) =>
+                    setState(
+                      (s) => ({
+                        ...s,
+                        [node.id]: { ...s[node.id], slots: { ...s[node.id]?.slots, [key]: value } },
+                      }),
+                      node.id,
+                    ),
+                }}
+              >
+                {component(node)}
+              </VisualFields.Provider>
+            )}
+            inputs={[
+              node,
+              studio,
+              tools,
+              highlights,
+              source,
+              onDraft,
+              prepared,
+              ...(prepared.graph.get(node.id) ?? []).map((id) => state[id]),
+              "target" in node ? snapshots.get(node.target) : null,
+            ]}
+          />
+        )}
       </div>
     );
   }
-  return (
+  const board = (
     <section
       data-visual-reply="2"
       className="min-w-0 space-y-3 break-words [overflow-wrap:anywhere]"
     >
       <header className="flex flex-wrap items-center gap-2">
-        <span className="rounded-lg bg-primary/10 p-1.5 text-primary">
-          <Layers3 className="size-4" />
-        </span>
-        <h3 className="min-w-0 flex-1 text-base font-semibold tracking-tight">
-          {root.title ?? "Interactive reply"}
-        </h3>
+        {!expanded && (
+          <>
+            <span className="rounded-lg bg-primary/10 p-1.5 text-primary">
+              <Layers3 className="size-4" />
+            </span>
+            <h3 className="min-w-36 flex-1 text-base font-semibold tracking-tight">
+              {root.title ?? "Interactive reply"}
+            </h3>
+          </>
+        )}
+        {[...nodes.values()].some((n) =>
+          ["Slider", "BudgetPlanner", "Projectile", "Formula"].includes(n.type),
+        ) && (
+          <Button
+            size="xs"
+            variant="outline"
+            aria-pressed={compare}
+            onClick={() => showCompare(!compare)}
+          >
+            Compare scenarios
+          </Button>
+        )}
+        {!expanded && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Immersive view"
+            title="Immersive view"
+            onClick={() => expand(true)}
+          >
+            <Maximize2 />
+          </Button>
+        )}
         <Button size="xs" variant="ghost" onClick={() => toggle((v) => !v)}>
           {original ? "Show interactive view" : "Text view"}
         </Button>
@@ -520,6 +709,18 @@ export function VisualBoard({
           Reset all
         </Button>
       </header>
+      {compare && !original && (
+        <VisualScenarios
+          nodes={nodes}
+          fields={state}
+          saved={history.now.scenarios}
+          save={(value) => send({ kind: "scenarios", value })}
+          apply={(fields) => {
+            setState(fields);
+            restart((v) => v + 1);
+          }}
+        />
+      )}
       <div key={version} hidden={original}>
         {render(root)}
       </div>
@@ -527,7 +728,54 @@ export function VisualBoard({
         <p className="whitespace-pre-wrap rounded-xl bg-muted/60 p-4 text-sm">{visualText(root)}</p>
       )}
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span className="mr-auto">Changes stay in this view</span>
+        <span className="mr-auto" role="status">
+          {record?.revision
+            ? dirty
+              ? "Unsaved changes"
+              : "Saved on this Mac"
+            : "Changes stay in this view"}
+        </span>
+        <div className="flex items-center">
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label="Undo changes"
+            title="Undo changes"
+            disabled={!history.past.length}
+            onClick={() => {
+              send({ kind: "undo" });
+              notify("");
+            }}
+          >
+            <Undo2 />
+          </Button>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label="Redo changes"
+            title="Redo changes"
+            disabled={!history.future.length}
+            onClick={() => {
+              send({ kind: "redo" });
+              notify("");
+            }}
+          >
+            <Redo2 />
+          </Button>
+        </div>
+        {record && (
+          <VisualSave
+            record={record}
+            dirty={dirty}
+            frame={history.now}
+            app={app}
+            title={root.title ?? "Interactive reply"}
+            clean={(next) => {
+              saveRecord(next);
+              remember(next.revision ? (next.state as Frame) : undefined);
+            }}
+          />
+        )}
         {notice && <span role="status">{notice}</span>}
         <Button
           variant="ghost"
@@ -547,6 +795,20 @@ export function VisualBoard({
       </div>
     </section>
   );
+  return expanded ? (
+    <VisualFocus
+      title={root.title ?? "Interactive reply"}
+      close={() => expand(false)}
+      chat={!!generationId}
+      conversationId={source.conversationId}
+      draft={sideDraft}
+      write={writeDraft}
+    >
+      {board}
+    </VisualFocus>
+  ) : (
+    board
+  );
 }
 
 function AllocationChart({
@@ -558,7 +820,7 @@ function AllocationChart({
   view: ReturnType<typeof budgetView>;
   report: (text: string) => ReactNode;
 }) {
-  const [focus, select] = useState(0);
+  const [focus, select] = useVisualField("focus", 0);
   const portions = view.values.map((n) => (view.total > 0 ? n / view.total : 0));
   const percent = (i: number) => (portions[i] * 100).toFixed(1) + "%";
   let offset = 0;

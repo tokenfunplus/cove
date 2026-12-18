@@ -28,12 +28,14 @@ var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 // The registry is closed. In particular, data fields cannot act as event
 // handlers or override labels on actions that cross a workspace boundary.
 var visualFields = map[string]string{
-	"Stack": "children", "Columns": "children", "Card": "children",
+	"Grid": "children", "Tabs": "children", "Accordion": "children", "Stepper": "children", "Carousel": "children",
+	"Formula": "label expr unit",
+	"Stack":   "children", "Columns": "children", "Card": "children",
 	"Text": "content", "Letter": "content",
 	"Form": "children", "TextInput": "label value", "Select": "label options value",
 	"Slider": "label min max value", "Metric": "label source field",
 	"BudgetPlanner": "items limit currency limitFrom",
-	"Chart":         "headers rows source", "Timeline": "headers rows",
+	"Chart":         "headers rows source kind minFrom", "Timeline": "headers rows",
 	"Itinerary": "headers rows", "RecipeScaler": "headers rows",
 	"StudyDeck": "headers rows", "DecisionMatrix": "headers rows",
 	"Agenda": "rows", "Ideas": "rows", "Flow": "paths",
@@ -60,8 +62,25 @@ func ExtractVisual(body string) (Visual, bool, error) {
 	return ParseVisual([]byte(block.json))
 }
 
+// VisualSource keeps only the self-contained data document when saving a copy.
+func VisualSource(body string) (string, error) {
+	block, err := modelBlock(body)
+	if err != nil {
+		return "", ErrInvalid
+	}
+	if _, ok, e := ParseVisual([]byte(block.json)); !ok || e != nil {
+		return "", ErrInvalid
+	}
+	return block.json, nil
+}
+
 func ParseVisual(raw []byte) (Visual, bool, error) {
 	value, err := decodeData(raw, true)
+	if err != nil && len(raw) <= 32768 {
+		if repaired, end, e := modelObject(string(raw)); e == nil && strings.TrimSpace(string(raw[end:])) == "" {
+			value, err = decodeData([]byte(repaired), true)
+		}
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -73,7 +92,7 @@ func ParseVisual(raw []byte) (Visual, bool, error) {
 	var visit func(any, int) bool
 	visit = func(v any, depth int) bool {
 		m, ok := v.(map[string]any)
-		if !ok || len(nodes) >= 30 || depth > 4 {
+		if !ok || len(nodes) >= 30 || depth > 6 {
 			return false
 		}
 		kind := stringValue(m["type"])
@@ -86,7 +105,10 @@ func ParseVisual(raw []byte) (Visual, bool, error) {
 			return false
 		}
 		if depth == 1 {
-			fields += " cove_ui fallback"
+			fields += " cove_ui fallback thread"
+			if thread, exists := m["thread"]; exists && !id(thread) {
+				return false
+			}
 			if f, exists := m["fallback"]; exists && !text(f) {
 				return false
 			}
@@ -108,12 +130,22 @@ func ParseVisual(raw []byte) (Visual, bool, error) {
 		}
 		nodes[name] = m
 		switch kind {
-		case "Stack", "Card", "Columns", "Form":
+		case "Stack", "Card", "Columns", "Form", "Grid", "Tabs", "Accordion", "Stepper", "Carousel":
 			children, _ := m["children"].([]any)
 			if len(children) == 0 || (kind == "Columns" && (len(children) < 2 || len(children) > 3)) {
 				return false
 			}
+			paged := kind == "Tabs" || kind == "Accordion" || kind == "Carousel" || kind == "Stepper"
+			if paged && (len(children) < 2 || len(children) > 8) {
+				return false
+			}
 			for _, child := range children {
+				if paged {
+					entry, _ := child.(map[string]any)
+					if !visualText(entry["title"], 48) || entry["type"] == "Action" {
+						return false
+					}
+				}
 				if kind == "Form" {
 					field, _ := child.(map[string]any)
 					switch field["type"] {
@@ -148,6 +180,11 @@ func ParseVisual(raw []byte) (Visual, bool, error) {
 				m["value"] = options[0]
 			}
 			return seen[stringValue(m["value"])]
+		case "Formula":
+			if unit, ok := m["unit"]; ok && !visualText(unit, 16) {
+				return false
+			}
+			return visualText(m["label"], 64)
 		case "Metric":
 			return visualText(m["label"], 64) && identifier.MatchString(stringValue(m["source"]))
 		case "Slider":
@@ -203,10 +240,22 @@ func ParseVisual(raw []byte) (Visual, bool, error) {
 		case "Action":
 			return identifier.MatchString(stringValue(m["target"]))
 		default:
+			if kind == "Chart" {
+				if variant, exists := m["kind"]; exists {
+					switch variant {
+					case "line", "radar", "heatmap", "scatter", "sankey":
+					default:
+						return false
+					}
+				}
+				if limit, exists := m["minFrom"]; exists && (!id(limit) || m["kind"] == nil) {
+					return false
+				}
+			}
 			if source, exists := m["source"]; exists {
 				_, headers := m["headers"]
 				_, rows := m["rows"]
-				return !headers && !rows && identifier.MatchString(stringValue(source))
+				return !headers && !rows && m["kind"] == nil && id(source)
 			}
 			return visualRows(kind, m)
 		}
@@ -215,8 +264,9 @@ func ParseVisual(raw []byte) (Visual, bool, error) {
 	if !visit(root, 1) {
 		return nil, true, invalidAt("/visual", "invalid component or properties")
 	}
+	checked := map[string]bool{}
 	for _, node := range nodes {
-		if !validLink(nodes, node) {
+		if !validLink(nodes, node) || node["type"] == "Formula" && !validateFormula(node, nodes, checked) {
 			return nil, true, invalidAt("/visual", "unknown or incompatible binding")
 		}
 	}
@@ -296,6 +346,9 @@ func validLink(nodes map[string]Visual, n Visual) bool {
 	case "BudgetPlanner":
 		return n["limitFrom"] == nil || nodes[stringValue(n["limitFrom"])]["type"] == "Slider"
 	case "Chart":
+		if from, ok := n["minFrom"]; ok && nodes[stringValue(from)]["type"] != "Slider" {
+			return false
+		}
 		return n["source"] == nil || src["type"] == "BudgetPlanner"
 	case "Metric":
 		fields := map[string]string{"Slider": "value", "Select": "value", "TextInput": "value", "BudgetPlanner": "limit total remaining", "Projectile": "speed angle range peak"}
@@ -324,13 +377,13 @@ func validLink(nodes map[string]Visual, n Visual) bool {
 			return t["type"] == "BudgetPlanner"
 		case "reset":
 			switch t["type"] {
-			case "Action", "Text", "Letter", "Stack", "Columns", "Card", "Metric":
+			case "Action", "Text", "Letter", "Stack", "Columns", "Card", "Metric", "Formula", "Grid":
 				return false
 			}
 			return true
 		case "followUp", "canvas":
 			switch t["type"] {
-			case "Stack", "Columns", "Card", "Action":
+			case "Stack", "Columns", "Card", "Action", "Grid", "Tabs", "Accordion", "Stepper", "Carousel":
 				return false
 			}
 			return true
@@ -344,8 +397,15 @@ func validLink(nodes map[string]Visual, n Visual) bool {
 func visualHistory(node Visual) string {
 	lines := []string{}
 	if node["type"] != "Action" {
-		for _, key := range []string{"title", "content", "label", "currency", "limit", "items", "headers", "rows", "paths", "options", "speed", "angle", "value"} {
+		if name := stringValue(node["id"]); id(name) {
+			lines = append(lines, stringValue(node["type"])+" "+name)
+		}
+		for _, key := range []string{"thread", "title", "content", "kind", "min", "max", "source", "field", "minFrom", "limitFrom", "expr", "unit", "label", "currency", "limit", "items", "headers", "rows", "paths", "options", "speed", "angle", "value"} {
 			if value, ok := node[key]; ok {
+				if key == "thread" {
+					lines = append(lines, "Visual thread "+stringValue(value))
+					continue
+				}
 				if s, ok := value.(string); ok {
 					lines = append(lines, s)
 				} else {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Layers3 } from "lucide-react";
 
 const labels = new Map(
@@ -16,63 +17,113 @@ const labels = new Map(
     Letter: "Letter",
     Slider: "Slider",
     Form: "Form",
+    Formula: "Formula",
+    Tabs: "Tabs",
+    Carousel: "Carousel",
+    Accordion: "Sections",
+    Grid: "Grid",
+    Stepper: "Steps",
     Metric: "Metric",
   }),
 );
 
 // Consume complete string tokens only. Never repair a partial document, mount a
 // control, or use streamed values as action parameters.
-export function visualPreview(raw: string) {
-  if (raw.length > 32768 || !/^\s*\{\s*"cove_ui"\s*:\s*2\s*[,}]/.test(raw)) return;
-  const parts: string[] = [];
-  let title = "";
-  const bars: { label: string; amount: number }[] = [];
-  const token = /"(?:[^"\\\r\n]|\\.)*"/y;
-  const amount = /\s*:\s*(\d{1,9}(?:\.\d{1,2})?)\s*[,}]/y;
-  const separator = /\s*:\s*/y;
-  let label = "";
-  for (let i = 0; i < raw.length; ) {
-    if (raw[i] === "{") label = "";
-    if (raw[i] !== '"') {
-      i++;
-      continue;
+export function createPreview() {
+  let previous = "",
+    start = -1,
+    escaped = false,
+    waiting = false,
+    key = "",
+    label = "",
+    title = "",
+    digits = "";
+  let parts: string[] = [],
+    bars: { label: string; amount: number }[] = [];
+  return (raw: string) => {
+    if (raw.length > 32768 || !/^\s*\{\s*"cove_ui"\s*:\s*2\s*[,}]/.test(raw)) return;
+    if (!raw.startsWith(previous)) {
+      previous = "";
+      start = -1;
+      escaped = waiting = false;
+      key = label = title = digits = "";
+      parts = [];
+      bars = [];
     }
-    token.lastIndex = i;
-    const name = token.exec(raw);
-    if (!name) break;
-    i = token.lastIndex;
-    if (name[0] === '"amount"' && label && bars.length < 5 && parts.includes("Budget")) {
-      amount.lastIndex = i;
-      const n = amount.exec(raw);
-      if (n) bars.push({ label, amount: Number(n[1]) });
-      label = "";
+    for (let i = previous.length; i < raw.length; i++) {
+      const ch = raw[i];
+      if (start >= 0) {
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (ch === "\\") {
+          escaped = true;
+          continue;
+        }
+        if (ch !== '"') continue;
+        const from = start;
+        start = -1;
+        let value = "";
+        if (i - from < 400)
+          try {
+            value = JSON.parse(raw.slice(from, i + 1));
+          } catch {
+            value = "";
+          }
+        if (!waiting) {
+          key = value;
+          continue;
+        }
+        if (key === "title" && !title) title = value.slice(0, 100);
+        if (key === "type" && parts.length < 6) {
+          const name = labels.get(value);
+          if (name) parts.push(name);
+        }
+        if (key === "label") label = value.slice(0, 64);
+        waiting = false;
+        key = "";
+        continue;
+      }
+      if (ch === '"') {
+        start = i;
+        continue;
+      }
+      if (ch === ":") {
+        waiting = true;
+        continue;
+      }
+      if (ch === "{" || ch === "[") {
+        waiting = false;
+        key = digits = "";
+        label = "";
+        continue;
+      }
+      if (ch === "," || ch === "}" || ch === "]") {
+        if (
+          waiting &&
+          key === "amount" &&
+          label &&
+          parts.includes("Budget") &&
+          bars.length < 5 &&
+          /^\d{1,9}(?:\.\d{1,2})?$/.test(digits.trim())
+        )
+          bars.push({ label, amount: Number(digits) });
+        waiting = false;
+        key = digits = "";
+        if (ch !== ",") label = "";
+      } else if (waiting && key === "amount" && digits.length < 24) digits += ch;
     }
-    if (!['"title"', '"type"', '"label"'].includes(name[0])) continue;
-    separator.lastIndex = i;
-    if (!separator.exec(raw)) continue;
-    token.lastIndex = separator.lastIndex;
-    const s = token.exec(raw);
-    if (!s) continue;
-    i = token.lastIndex;
-    if (s[0].length > 400) continue;
-    let value: string;
-    try {
-      value = JSON.parse(s[0]);
-    } catch {
-      continue;
-    }
-    if (name[0] === '"title"' && !title) title = value.slice(0, 100);
-    if (name[0] === '"label"') label = value.slice(0, 64);
-    if (name[0] === '"type"' && parts.length < 6) {
-      const text = labels.get(value);
-      if (text) parts.push(text);
-    }
-  }
-  return { title, parts, bars };
+    previous = raw;
+    return { title, parts: [...parts], bars: [...bars] };
+  };
 }
-
+export function visualPreview(raw: string) {
+  return createPreview()(raw);
+}
 export function VisualStream({ json }: { json: string }) {
-  const view = visualPreview(json);
+  const [read] = useState(() => createPreview());
+  const view = read(json);
   if (!view)
     return (
       <p role="status" className="my-3 text-sm text-muted-foreground">

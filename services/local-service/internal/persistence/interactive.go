@@ -52,6 +52,26 @@ func cardEligible(ctx context.Context, db batchReader, id string) bool {
 	g, e := scanGeneration(db.QueryRowContext(ctx, generationQuery+` WHERE id=?`, id))
 	return e == nil && generationSelectable(g)
 }
+
+func (s *SQLiteStore) cardSource(ctx context.Context, id string) (Generation, string, error) {
+	g, e := s.GetGeneration(ctx, id)
+	if e != nil {
+		return Generation{}, "", e
+	}
+	b, e := s.GetGenerationBatch(ctx, g.GenerationBatchID)
+	if e != nil {
+		return Generation{}, "", e
+	}
+	if !b.Interactive || len(b.Targets) != 1 || !generationSelectable(g) {
+		return Generation{}, "", interactive.ErrInvalid
+	}
+	var body string
+	if e = s.db.QueryRowContext(ctx, `SELECT body FROM messages WHERE id=?`, g.AssistantMessageID).Scan(&body); e != nil {
+		return Generation{}, "", e
+	}
+	return g, body, nil
+}
+
 func (s *SQLiteStore) MaterializeCard(ctx context.Context, id string) (interactive.Run, error) {
 	if r, e := readCard(ctx, s.db, id); e == nil {
 		r.CanContinue = r.Definition.HasContinuation() && r.SubmittedBatchID == "" && cardEligible(ctx, s.db, id)
@@ -59,27 +79,15 @@ func (s *SQLiteStore) MaterializeCard(ctx context.Context, id string) (interacti
 	} else if !errors.Is(e, sql.ErrNoRows) {
 		return r, e
 	}
-	g, e := s.GetGeneration(ctx, id)
+	g, body, e := s.cardSource(ctx, id)
 	if e != nil {
-		return interactive.Run{}, e
-	}
-	b, e := s.GetGenerationBatch(ctx, g.GenerationBatchID)
-	if e != nil {
-		return interactive.Run{}, e
-	}
-	if !b.Interactive || len(b.Targets) != 1 || !generationSelectable(g) {
-		return interactive.Run{}, interactive.ErrInvalid
-	}
-	var body string
-	if e = s.db.QueryRowContext(ctx, `SELECT body FROM messages WHERE id=?`, g.AssistantMessageID).Scan(&body); e != nil {
 		return interactive.Run{}, e
 	}
 	if visual, marked, err := interactive.ExtractVisual(body); marked {
 		if err != nil || !interactive.AdvertisedVisual(g.ConfigurationSnapshot.SystemPrompt) || g.ConfigurationSnapshot.MiniApp != nil {
 			return interactive.Run{}, interactive.ErrInvalid
 		}
-		// The definition is reproduced from this saved answer. Gestures have
-		// no server state, revision, or continuation to persist.
+		// This read creates no run. Explicit snapshots are stored separately.
 		return interactive.Run{GenerationID: id, Visual: visual}, nil
 	}
 	d, e := interactive.Extract(body)

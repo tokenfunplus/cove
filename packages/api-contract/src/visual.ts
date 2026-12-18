@@ -2,9 +2,18 @@ import { parseCardJSON } from "./interactive";
 
 // Wire representation after Local Service validation. Every node has an ID,
 // including unnamed leaves. Only explicit author IDs may be referenced.
+export type Expression = number | string | [string, ...Expression[]];
+export type Formula = {
+  id: string;
+  type: "Formula";
+  label: string;
+  expr: Expression;
+  unit?: string;
+  title?: string;
+};
 type VisualBase = { id: string; title?: string };
 export type VisualLayout = VisualBase & {
-  type: "Stack" | "Card" | "Columns";
+  type: "Stack" | "Card" | "Columns" | "Grid" | "Tabs" | "Accordion" | "Carousel" | "Stepper";
   children: VisualNode[];
 };
 export type BudgetNode = VisualBase & {
@@ -16,6 +25,8 @@ export type BudgetNode = VisualBase & {
 };
 export type TableNode = VisualBase & {
   type: "Itinerary" | "Timeline" | "RecipeScaler" | "StudyDeck" | "DecisionMatrix" | "Chart";
+  kind?: "line" | "radar" | "heatmap" | "scatter" | "sankey";
+  minFrom?: string;
   headers: string[];
   rows: string[][];
 };
@@ -24,6 +35,7 @@ export type VisualAction = VisualBase & { type: "Action"; target: string } & (
     | { action: "fit" | "reset" | "followUp" | "canvas" }
   );
 export type VisualNode =
+  | Formula
   | VisualLayout
   | (VisualBase & {
       type: "Form";
@@ -51,7 +63,7 @@ export type VisualNode =
       ));
 export type VisualResult = {
   generation_id: string;
-  visual: VisualNode & { cove_ui: 2; fallback?: string };
+  visual: VisualNode & { cove_ui: 2; thread?: string; fallback?: string };
 };
 
 // Routing only. Never render model data until materialization succeeds.

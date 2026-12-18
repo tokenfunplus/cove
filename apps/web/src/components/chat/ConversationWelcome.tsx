@@ -6,6 +6,8 @@ import { CoveMark } from "@/components/ui/CoveMark";
 import {
   MapPinned,
   ChartColumn,
+  Calculator,
+  PanelsTopLeft,
   Workflow,
   Orbit,
   History,
@@ -155,6 +157,24 @@ const starters = [
       "Create a budget for a weekend on the coast. Give a short introduction and a Markdown table with Category and Cost. Use four rows with whole dollar amounts and omit the total row.",
   },
   {
+    preview: <Calculator className="text-primary" />,
+    label: "Model a price",
+    topic: "a print studio",
+    visualPrompt:
+      "Estimate a booking at a print studio. Let me change the hourly rate and hours with sliders and choose standard or 20% member pricing. Show the fee, savings and total in USD as live formulas. Use illustrative rates.",
+    prompt:
+      "Compare standard and 20% member pricing at a print studio. Give a Markdown table with example booking lengths, cost and savings in USD.",
+  },
+  {
+    preview: <PanelsTopLeft className="text-teal-600" />,
+    label: "Compare scenarios",
+    topic: "a bike commute",
+    visualPrompt:
+      "Model the weekly time for a bike commute. Use sliders for commuting days and one-way minutes. Calculate round-trip minutes per week and hours per month with live formulas. Assume four weeks per month.",
+    prompt:
+      "Compare weekly and monthly travel time for a bike commute. Use a Markdown table for 2, 3 and 5 round trips per week at 20 minutes each way. Assume four weeks per month.",
+  },
+  {
     preview: <MapPinned className="h-8 w-14 shrink-0 text-teal-600" />,
     label: "Build an itinerary",
     visualPrompt:
@@ -195,7 +215,7 @@ const starters = [
     label: "Chart the data",
     topic: "sunshine hours",
     visualPrompt:
-      "Make an interactive chart comparing sunshine hours for four cities in winter and summer. Use sample data.",
+      "Compare sunshine hours for four cities in winter and summer. Use clearly labeled sample data. Put a line chart and a radar chart in separate tabs with the same data.",
     prompt:
       "Compare sunshine hours for four cities in winter and summer using one Markdown table with numeric sample data.",
   },

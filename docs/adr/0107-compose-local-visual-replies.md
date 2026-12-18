@@ -1,5 +1,8 @@
 # Compose local visual replies with a bounded data language
 
+[ADR 0108](0108-extend-visual-replies-and-save-local-views.md) updates the
+layout depth and the lifetime of explicitly saved views.
+
 This extends [ADR 0066](0066-normalize-model-ui-and-bound-chat-overhead.md),
 [ADR 0067](0067-preserve-chat-prose-and-bound-model-json-repair.md),
 [ADR 0068](0068-keep-card-previews-local-and-admission-consistent.md) and

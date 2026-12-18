@@ -727,6 +727,7 @@ export interface DownloadNetworkTest {
 export * from "./interactive";
 export * from "./interactive-source";
 export * from "./visual";
+export * from "./visual-storage";
 
 export type * from "./mini-apps";
 
