@@ -1,0 +1,125 @@
+import { expect, test } from "vitest";
+import {
+  fitBudget,
+  timeOrder,
+  visualTable,
+  ingredient,
+  markdownTable,
+  rankOptions,
+} from "@/lib/chat/visual-table";
+import { passageOffsets, passages } from "@/lib/chat/reading-blocks";
+import { figureChecks } from "./Arena";
+import { preference } from "./MemoryMatch";
+import { price } from "./Insights";
+import { harborLight } from "../chat/SkinIllustration";
+
+test("budget reductions preserve the limit down to the last cent", () => {
+  expect(fitBudget([1, 1, 1], 1)).toEqual([0.33, 0.34, 0.33]);
+  expect(fitBudget([0, 0], 20)).toEqual([0, 0]);
+  expect(fitBudget([3, 7], 0)).toEqual([0, 0]);
+  expect(fitBudget([5, 10], 20)).toEqual([5, 10]);
+});
+test("time sorting stays inside the date, leaves skipped stops and declines ambiguous times", () => {
+  const headers = ["Day", "Time"];
+  const rows = [
+    ["Fri", "11:10"],
+    ["Fri", "12:20"],
+    ["Fri", "9:30"],
+    ["Sat", "07:00"],
+  ];
+  const order = [0, 1, 2, 3];
+  expect(timeOrder(headers, rows, order, [0, 2, 3])).toEqual([2, 1, 0, 3]);
+  rows[2][1] = "9 PM";
+  expect(timeOrder(headers, rows, order, order)).toEqual(order);
+});
+test("workshops only activate for structurally compatible answers and requests", () => {
+  const route = "Day | Time | Activity\n---|---|---\nMon|9:00|Walk\nMon|10:00|Swim";
+  expect(visualTable(route, "itinerary")?.tool).toBe("itinerary");
+  expect(visualTable(route, "generic data")).toBeUndefined();
+  const cards = "Question | Answer\n---|---\nOne|First\nTwo|Second";
+  expect(visualTable(cards, "Study cards")?.tool).toBe("study");
+  expect(visualTable(cards, "Compare")?.tool).toBeUndefined();
+  expect(visualTable(cards + "\nTwo|Second", "Study cards")).toBeUndefined();
+  expect(
+    visualTable("\u95ee\u9898|\u7b54\u6848\n---|---\nQ|A\nY|Z", "\u590d\u4e60\u5361")?.tool,
+  ).toBe("study");
+  expect(markdownTable(["Time", "Activity"], [["09:00", "Tea | coffee\nand toast"]])).toContain(
+    "Tea \\| coffee and toast",
+  );
+});
+test("recipes reject ambiguous units, ranges, and invalid divisors", () => {
+  expect(ingredient("1 1/2 cups")?.quantity).toBe(1.5);
+  expect(ingredient("1/4 cup")).toEqual({ quantity: 0.25, unit: "cup" });
+  for (const s of ["0 g", "1/0 kg", "2-3 g", "2 x 30 ml", "2.5.1"])
+    expect(ingredient(s)).toBeUndefined();
+  const recipe = "Ingredient | Amount\n---|---\nTea|1/2 tsp\nWater|";
+  expect(visualTable(recipe + "250 ml", "recipe")?.tool).toBe("recipe");
+  expect(visualTable(recipe + "to taste", "recipe")?.tool).toBeUndefined();
+});
+test("decision scores normalize units, respect direction and ignore constant criteria", () => {
+  const table = visualTable(
+    "Place|Cost|Days|Stars\n---|---|---|---\nA|$500|2|5\nB|$600|5|5",
+    "compare",
+  );
+  expect(table?.tool).toBe("decision");
+  const criteria = [
+    { weight: 3, lower: true },
+    { weight: 1, lower: false },
+    { weight: 5, lower: true },
+  ];
+  expect(rankOptions(table!.series, criteria)).toEqual([
+    { i: 0, score: 75 },
+    { i: 1, score: 25 },
+  ]);
+  expect(
+    rankOptions(
+      table!.series,
+      criteria.map((c) => ({ ...c, weight: 0 })),
+    ),
+  ).toEqual([]);
+});
+test("figure checks require different answers, preserve units and skip fenced snippets", () => {
+  const a = ["1. Walk 2 km", "Same", "~~~js\nconst v=12\n~~~"];
+  const b = ["3. Walk 2 km", "Same", "~~~js\nconst v=13\n~~~"];
+  expect(figureChecks([a, b])).toEqual([]);
+  expect(figureChecks([a, ["Walk 5 mi"]])).toEqual([]);
+  expect(figureChecks([a, ["Walk 5 km"]])).toEqual([
+    [
+      { index: 0, line: a[0] },
+      { index: 1, line: "Walk 5 km" },
+    ],
+  ]);
+  expect(figureChecks([["Walk 1 km", "Walk 3 km"], ["Walk 3 km"]])).toEqual([]);
+});
+test("reader references distinguish duplicate passages after hidden text and CRLF", () => {
+  const prose = "Repeated\r\nline\r\n\r\nRepeated\r\nline";
+  const body = "<think>Repeated\r\nline</think>\r\n" + prose;
+  const offsets = passageOffsets(body, prose, passages(prose));
+  expect(offsets.map((v) => body.slice(v?.from, v?.to))).toEqual([
+    "Repeated\r\nline",
+    "Repeated\r\nline",
+  ]);
+  expect(offsets[1]?.from).toBe(body.lastIndexOf("Repeated"));
+  expect(offsets[0]?.from).toBe(body.indexOf(prose));
+});
+test("memory candidates preserve decimal values and never save a truncated preference", () => {
+  expect(preference("I prefer 1.5 km walks. Next.")).toBe("I prefer 1.5 km walks");
+  expect(preference("I prefer " + "x".repeat(2000))).toBeUndefined();
+});
+test("fractional estimated charges stay distinct from zero", () => {
+  expect(price(0)).toBe("$0.0000");
+  expect(price(0.000005)).toBe("<$0.0001");
+  expect(price(0.0001)).toBe("$0.0001");
+});
+test("light changes at each local boundary", () => {
+  expect([4, 5, 8, 9, 16, 17, 19, 20].map(harborLight)).toEqual([
+    "night",
+    "dawn",
+    "dawn",
+    "day",
+    "day",
+    "sunset",
+    "sunset",
+    "night",
+  ]);
+});

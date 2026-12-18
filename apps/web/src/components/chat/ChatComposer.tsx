@@ -6,6 +6,7 @@ import {
 } from "./AppDiscovery";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { DraftActions } from "./DraftActions";
+import { DraftEstimate } from "../studio/SmartContext";
 import { NextContext } from "./NextContext";
 import { deliverySummary } from "@/lib/chat/delivery";
 import { ComposerCardReference } from "@/components/interactive/ComposerCardReference";
@@ -524,6 +525,7 @@ export function ChatComposer({
             {(!compact || quickPanel) && attach?.button}
             {!quickPanel && !groupTools && webpage?.button}
             {contextAction}
+            {!compact && !groupTools && !quickPanel && draft.length > 36 && <DraftEstimate body={draft} />}
             {!quickPanel && webSearch && (
               <Tooltip
                 content={

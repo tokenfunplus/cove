@@ -46,7 +46,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               : "This interactive reply did not finish. You can ask to try again."}
         </p>
       )}
-      {answer ? <MarkdownMessage content={answer} /> : null}
+      {answer ? <MarkdownMessage content={answer} streaming={streaming} /> : null}
       {!streaming && answer && <SourceReferences content={answer} />}
     </div>
   );

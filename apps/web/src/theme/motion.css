@@ -129,3 +129,64 @@
   transition-duration: 0s !important;
   transition-delay: 0s !important;
 }
+
+.harbor-stars { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  [data-reply-light="complete"] { display: none; }
+}
+:root[data-chat-motion="off"] [data-reply-light="complete"] { display: none; }
+[data-harbor="night"] .harbor-stars, .dark .harbor-stars { opacity: .9; }
+.harbor-glints { opacity: .6; }
+[data-harbor="night"] .harbor-glints, .dark .harbor-glints { opacity: .25; }
+[data-harbor="dawn"]::after {
+  content: "";
+  position: absolute;
+  inset: 16% 9% 8%;
+  pointer-events: none;
+  background: radial-gradient(ellipse 58% 20% at 52% 54%, #f6fcffaa, transparent),
+              radial-gradient(ellipse 33% 12% at 37% 72%, #f9eeecbb, transparent);
+}
+[data-harbor="sunset"] > span {
+  background: radial-gradient(ellipse 33% 48% at 62% 38%, #ff925582, transparent),
+              radial-gradient(ellipse 15% 25% at 61% 73%, #ffb46799, transparent);
+}
+.cove-reply-light {
+  box-shadow: 0 1px 10px color-mix(in srgb, var(--primary) 16%, transparent);
+  margin: auto;
+  width: min(65%, 28rem);
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--primary), #50bdac, transparent);
+  border-radius: 100%;
+  transform: translateY(-6px);
+  opacity: .6;
+}
+.cove-reply-light[data-reply-light="search"] {
+  background: linear-gradient(90deg, transparent, #8e83ef, #639ef8, transparent);
+}
+[data-focus-mode="true"] :is(.cove-reply-light, .harbor-stars, .harbor-glints) { display:none; }
+
+@keyframes glint {
+  0%,100% { opacity: .22; transform:translateX(-.35%); }
+  54% { opacity: .82; transform:translateX(.4%); }
+}
+@keyframes mist {
+  0%,100% { opacity:.6; transform:translateX(-2%); }
+  50% { opacity:1; transform:translateX(3%); }
+}
+@keyframes reply-breathe {
+  0%,100% { opacity:.38; scale:.45 1; }
+  55% { opacity:.95; scale:.95 1; }
+}
+@keyframes reply-done {
+  from { opacity:1; scale:.25 1; }
+  to { opacity:0; scale:1.35 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-chat-motion="off"]) [data-harbor="dawn"]::after { animation:mist 18s ease-in-out infinite; }
+  :root:not([data-chat-motion="off"]) [data-harbor="night"] .harbor-stars { animation:cove-beacon 8s ease-in-out infinite; }
+  :root:not([data-chat-motion="off"]) [data-harbor]:not([data-harbor="night"]) .harbor-glints { animation:glint 7s ease-in-out infinite; }
+  :root:not([data-chat-motion="off"]) .cove-reply-light { animation:reply-breathe 2.6s ease-in-out infinite; }
+  :root:not([data-chat-motion="off"]) [data-reply-light="complete"] { animation:reply-done 950ms ease-out both; }
+}
+[data-focus-mode="true"] [data-harbor] > span,
+[data-focus-mode="true"] [data-harbor]::after { animation:none !important; }

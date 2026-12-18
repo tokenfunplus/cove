@@ -737,3 +737,19 @@ export interface LibraryItem {
 }
 
 export type CanvasVersion = Pick<LibraryItem, "body" | "revision" | "updated_at">;
+
+export type BranchLink = { id: string; parent: string; batch: string };
+export type RelatedMemories = { model: string; ids: string[] };
+export type ModelUsage = {
+  provider: string;
+  model: string;
+  replies: number;
+  metered: number;
+  input: number;
+  output: number;
+  first_ms: number;
+  timed: number;
+  streamed_tokens: number;
+  output_ms: number;
+};
+export type UsageReport = { today: string; days: number[]; models: ModelUsage[] };

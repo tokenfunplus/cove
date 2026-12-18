@@ -11,6 +11,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { englishConversationCopy as copy } from "@/messages";
+import { SmartContext } from "../studio/SmartContext";
 import { ListFilter } from "lucide-react";
 
 export function DraftContext({
@@ -172,12 +173,13 @@ export function DraftContext({
             )}
             {preview.isSuccess && (
               <>
+                <SmartContext messages={messages} body={body} id={conversationId} close={() => setOpen(false)} />
                 <p className="text-sm">
                   {characters.toLocaleString()} / 240,000 {copy.characters} ·{" "}
                   {copy.contextBudgetNotice}
                 </p>
                 <div
-                  className="min-h-0 space-y-4 overflow-auto"
+                  className="min-h-40 space-y-4 overflow-auto"
                   tabIndex={0}
                   aria-label={copy.reviewContext}
                 >

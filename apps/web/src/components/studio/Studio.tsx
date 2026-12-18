@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, type ContextType } from "react";
+import { useCommittedEvent } from "@/hooks/use-committed-event";
+import { ChartNoAxesCombined, GitFork } from "lucide-react";
+import { useRef, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bookmark,
@@ -21,10 +24,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
-import { StudioContext, useStudio, type StudioOptions, type StudioPane } from "./StudioContext";
+import {
+  ActiveChat,
+  StudioContext,
+  useStudio,
+  type StudioOptions,
+  type StudioPane,
+} from "./StudioContext";
 import { useArenaState, ArenaContext, Ranking } from "./Arena";
 import { TemporaryChat } from "./TemporaryChat";
 import { LibraryPanel, type EditorState, type OpenCanvas } from "./LibraryPanel";
+
+const Branches = lazy(() => import("./Branches").then((m) => ({ default: m.Branches })));
+const Insights = lazy(() => import("./Insights").then((m) => ({ default: m.Insights })));
 
 const panes = [
   ["search", "Search", Search],
@@ -44,6 +56,9 @@ export function Studio({
 }) {
   const active = useWorkspaceActive();
   const app = useAppWorkspace();
+  const branchEditor = useRef<((conversation: string, batch: string) => void) | undefined>(
+    undefined,
+  );
   const arena = useArenaState();
   const [panel, setPanel] = useState<{ pane: StudioPane } & StudioOptions>();
   const activeProject = w.projectPage
@@ -60,6 +75,18 @@ export function Studio({
   }
   const close = () => navigate();
   const open = (pane: StudioPane, options?: StudioOptions) => navigate({ pane, ...options });
+  const openEvent = useCommittedEvent(open);
+  const appendEvent = useCommittedEvent((text: string) => appendDraft?.(text));
+  const canAppend = !!appendDraft && !w.projectPage;
+  const context = useMemo<ContextType<typeof StudioContext>>(
+    () => ({
+      branchEditor,
+      project,
+      open: openEvent,
+      appendDraft: canAppend ? appendEvent : undefined,
+    }),
+    [project, openEvent, canAppend, appendEvent],
+  );
   const tools = w.answerTools;
   const busy =
     w.isSending || w.isNavigating || w.isClearingChatData || tools.busy || tools.externalBusy;
@@ -106,111 +133,118 @@ export function Studio({
     if (w.isClearingChatData) close();
   }, [w.isClearingChatData]);
   return (
-    <StudioContext.Provider
-      value={{ project, open, appendDraft: w.projectPage ? undefined : appendDraft }}
-    >
-      <ArenaContext.Provider value={arena}>
-        {children}
-        {panel && (
-          <Dialog
-            open
-            onClose={close}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3"
-          >
-            <DialogOverlay />
-            <DialogContent className="flex max-h-[min(88dvh,720px)] min-h-[min(400px,80dvh)] [@media(max-height:540px)]:max-h-[96dvh] [@media(max-height:540px)]:gap-2 w-full max-w-[630px] flex-col gap-4 overflow-hidden rounded-3xl p-5 max-sm:p-3">
-              {discard && (
-                <Dialog
-                  open
-                  layer="confirmation"
-                  label="Discard memory edits?"
-                  onClose={() => setDiscard(undefined)}
-                  className="fixed inset-0 flex items-center justify-center p-3"
-                >
-                  <DialogOverlay />
-                  <DialogContent className="w-full max-w-sm space-y-4 rounded-2xl p-5">
-                    <DialogTitle>Discard memory edits?</DialogTitle>
-                    <p className="text-sm text-muted-foreground">
-                      Your changes have not been saved.
-                    </p>
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <Button variant="outline" onClick={() => setDiscard(undefined)}>
-                        Keep editing
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        onClick={() => {
-                          setPanel(discard.next);
-                          setDiscard(undefined);
-                        }}
-                      >
-                        Discard changes
-                      </Button>
-                    </div>
-                  </DialogContent>
-                </Dialog>
-              )}
-              <header className="flex items-center gap-2">
-                <GalleryVerticalEnd size={19} className="text-primary" />
-                <DialogTitle className="text-base">Cove Studio</DialogTitle>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className="ml-auto"
-                  disabled={editor === "pending"}
-                  aria-label="Close Studio"
-                  onClick={close}
-                >
-                  <X />
-                </Button>
-              </header>
-              <div
-                role="group"
-                aria-label="Studio tools"
-                className="grid grid-cols-5 gap-0.5 rounded-2xl bg-muted/70 p-1"
-              >
-                {panes.map(([pane, title, Icon]) => (
-                  <Button
-                    className="h-auto min-w-0 flex-col gap-1 rounded-xl px-0 py-2 text-xs max-sm:text-[11px] max-[360px]:text-[10px]"
-                    variant={panel.pane === pane ? "outline" : "ghost"}
-                    key={pane}
-                    disabled={editor === "pending"}
-                    aria-pressed={panel.pane === pane}
-                    onClick={() => {
-                      if (panel.pane !== pane) open(pane);
-                    }}
+    <StudioContext.Provider value={context}>
+      <ActiveChat.Provider value={w}>
+        <ArenaContext.Provider value={arena}>
+          {children}
+          {panel && (
+            <Dialog
+              open
+              onClose={close}
+              className="fixed inset-0 z-50 flex items-center justify-center p-3"
+            >
+              <DialogOverlay />
+              <DialogContent className="flex max-h-[min(88dvh,720px)] min-h-[min(400px,80dvh)] [@media(max-height:540px)]:max-h-[96dvh] [@media(max-height:540px)]:gap-2 w-full max-w-[630px] flex-col gap-4 overflow-hidden rounded-3xl p-5 max-sm:p-3">
+                {discard && (
+                  <Dialog
+                    open
+                    layer="confirmation"
+                    label="Discard memory edits?"
+                    onClose={() => setDiscard(undefined)}
+                    className="fixed inset-0 flex items-center justify-center p-3"
                   >
-                    <Icon className={panel.pane === pane ? "text-primary" : ""} />
-                    {title}
+                    <DialogOverlay />
+                    <DialogContent className="w-full max-w-sm space-y-4 rounded-2xl p-5">
+                      <DialogTitle>Discard memory edits?</DialogTitle>
+                      <p className="text-sm text-muted-foreground">
+                        Your changes have not been saved.
+                      </p>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button variant="outline" onClick={() => setDiscard(undefined)}>
+                          Keep editing
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          onClick={() => {
+                            setPanel(discard.next);
+                            setDiscard(undefined);
+                          }}
+                        >
+                          Discard changes
+                        </Button>
+                      </div>
+                    </DialogContent>
+                  </Dialog>
+                )}
+                <header className="flex items-center gap-2">
+                  <GalleryVerticalEnd size={19} className="text-primary" />
+                  <DialogTitle className="text-base">Cove Studio</DialogTitle>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    className="ml-auto"
+                    disabled={editor === "pending"}
+                    aria-label="Close Studio"
+                    onClick={close}
+                  >
+                    <X />
                   </Button>
-                ))}
-              </div>
-              {panel.pane === "search" ? (
-                <QuickSearch w={w} close={close} />
-              ) : panel.pane === "arena" ? (
-                <Ranking />
-              ) : panel.pane === "temporary" ? (
-                <TemporaryChat
-                  discover={() => {
-                    close();
-                    w.setSettingsEntry("local-models");
-                  }}
-                />
-              ) : (
-                <LibraryPanel
-                  kind={panel.pane}
-                  key={JSON.stringify([panel.pane, project, w.conversationView?.id])}
-                  onEditorChange={setEditor}
-                  onDeleted={tools.detachCanvas}
-                  selection={panel.selection}
-                  openCanvas={openCanvas}
-                  close={close}
-                />
-              )}
-            </DialogContent>
-          </Dialog>
-        )}
-      </ArenaContext.Provider>
+                </header>
+                <div
+                  role="group"
+                  aria-label="Studio tools"
+                  className="grid grid-cols-5 gap-0.5 rounded-2xl bg-muted/70 p-1"
+                >
+                  {panes.map(([pane, title, Icon]) => (
+                    <Button
+                      className="h-auto min-w-0 flex-col gap-1 rounded-xl px-0 py-2 text-xs max-sm:text-[11px] max-[360px]:text-[10px]"
+                      variant={panel.pane === pane ? "outline" : "ghost"}
+                      key={pane}
+                      disabled={editor === "pending"}
+                      aria-pressed={panel.pane === pane}
+                      onClick={() => {
+                        if (panel.pane !== pane) open(pane);
+                      }}
+                    >
+                      <Icon className={panel.pane === pane ? "text-primary" : ""} />
+                      {title}
+                    </Button>
+                  ))}
+                </div>
+                <Suspense fallback={<p role="status">Opening tool…</p>}>
+                  {panel.pane === "search" ? (
+                    <QuickSearch w={w} close={close} />
+                  ) : panel.pane === "insights" ? (
+                    <Insights />
+                  ) : panel.pane === "branches" ? (
+                    <Branches close={close} key={w.conversationView?.id} />
+                  ) : panel.pane === "arena" ? (
+                    <Ranking />
+                  ) : panel.pane === "temporary" ? (
+                    <TemporaryChat
+                      discover={() => {
+                        close();
+                        w.setSettingsEntry("local-models");
+                      }}
+                    />
+                  ) : (
+                    <LibraryPanel
+                      kind={panel.pane}
+                      key={JSON.stringify([panel.pane, project, w.conversationView?.id])}
+                      onEditorChange={setEditor}
+                      onDeleted={tools.detachCanvas}
+                      selection={panel.selection}
+                      origin={panel.origin}
+                      openCanvas={openCanvas}
+                      close={close}
+                    />
+                  )}
+                </Suspense>
+              </DialogContent>
+            </Dialog>
+          )}
+        </ArenaContext.Provider>
+      </ActiveChat.Provider>
     </StudioContext.Provider>
   );
 }
@@ -240,6 +274,8 @@ function QuickSearch({ w, close }: { w: ChatWorkspace; close: () => void }) {
     (c) => !saved || highlights.has(c.id),
   );
   const actions = [
+    { title: "Insights", icon: ChartNoAxesCombined, run: () => studio.open("insights") },
+    { title: "Branches", icon: GitFork, run: () => studio.open("branches") },
     ...panes.slice(1).map(([pane, title, icon]) => ({ title, icon, run: () => studio.open(pane) })),
     {
       title: "New chat",
@@ -300,6 +336,16 @@ function QuickSearch({ w, close }: { w: ChatWorkspace; close: () => void }) {
           Saved
         </Button>
       </div>
+      {!query && !saved && (
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => studio.open("branches")}>
+            <GitFork /> Branches
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => studio.open("insights")}>
+            <ChartNoAxesCombined /> Insights
+          </Button>
+        </div>
+      )}
       <div className="min-h-0 overflow-y-auto">
         {!saved &&
           query &&

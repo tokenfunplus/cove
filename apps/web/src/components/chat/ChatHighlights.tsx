@@ -149,7 +149,7 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
       return { id, kind: "idea", from, to: from + text.length, length: body.length };
   }
 
-  const value: Highlights | undefined = key && answers.size && !(storage.key === key && storage.deleted) ? {
+  const value = useMemo<Highlights | undefined>(() => key && answers.size && !(storage.key === key && storage.deleted) ? {
     entries, roots, sessionOnly: storage.sessionOnly, onDraft, toggleRef,
     isSaved(id, text) {
       const ref = reference(id, text);
@@ -159,7 +159,7 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
       const ref = reference(id, text);
       if (ref) toggleRef(ref);
     },
-  } : undefined;
+  } : undefined, [key, answers, storage, entries, roots, onDraft]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

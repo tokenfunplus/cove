@@ -1,3 +1,11 @@
+import {
+  MemoryMatch,
+  memoryText,
+  MemorySource,
+  useMemorySources,
+  rememberOrigin,
+  type Origin,
+} from "./MemoryMatch";
 import { FrontSelect } from "@/components/ui/front-select";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -14,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { LibraryItem } from "@cove/api-contract";
-import { useStudio } from "./StudioContext";
+import { useActiveChat, useStudio } from "./StudioContext";
 import { CanvasPreview } from "./CanvasPreview";
 import { DraftDiff } from "./DraftDiff";
 
@@ -34,6 +42,7 @@ const blankMemory = {
 export function LibraryPanel({
   kind,
   selection,
+  origin,
   onEditorChange,
   onDeleted,
   openCanvas,
@@ -41,6 +50,7 @@ export function LibraryPanel({
 }: {
   kind: "canvas" | "memory";
   selection?: string;
+  origin?: Origin;
   onDeleted?: (id: string) => void;
   onEditorChange?: (state: EditorState) => void;
   openCanvas?: OpenCanvas;
@@ -52,9 +62,14 @@ export function LibraryPanel({
   const [editing, edit] = useState<LibraryItem | undefined>(
     selection ? { ...blankMemory, body: selection, project_id: project } : undefined,
   );
+  const [source, setSource] = useState(origin);
   const [original, setOriginal] = useState(editing);
   const [checking, check] = useState(false);
   const [notice, warn] = useState("");
+  const draft = useActiveChat()?.draft ?? "";
+  const inserted = (item: LibraryItem) => draft.includes(memoryText(item).trim());
+  const latestDraft = useRef(draft);
+  useEffect(() => { latestDraft.current = draft; }, [draft]);
   const destination = useRef(appendDraft);
   useEffect(() => {
     destination.current = appendDraft;
@@ -73,9 +88,11 @@ export function LibraryPanel({
   const change = useMutation({
     mutationFn: async ({ item, deleting }: { item: LibraryItem; deleting?: boolean }) => {
       if (deleting) await deleteItem(item);
-      else await saveItem(item);
+      else return saveItem(item);
     },
-    onSuccess: async (_, { item, deleting }) => {
+    onSuccess: async (saved, { item, deleting }) => {
+      if (deleting && item.kind === "memory") rememberOrigin(item.id);
+      if (saved && !item.id && source) rememberOrigin(saved.id, source);
       if (deleting) onDeleted?.(item.id);
       if (item.project_id)
         void cache.invalidateQueries({ queryKey: [...projectKeys, item.project_id] });
@@ -104,6 +121,7 @@ export function LibraryPanel({
     return () => window.removeEventListener("beforeunload", protect);
   }, [dirty, change.isPending]);
   function startEditing(item: LibraryItem) {
+    setSource(undefined);
     change.reset();
     warn("");
     setOriginal(item);
@@ -127,6 +145,7 @@ export function LibraryPanel({
         return;
       }
       if (!destination.current) return;
+      if (latestDraft.current.includes(memoryText(current).trim())) {warn("This memory is already in the draft.");return;}
       destination.current(memoryText(current));
       close();
     } catch {
@@ -141,6 +160,7 @@ export function LibraryPanel({
       (i.title + " " + i.body).toLowerCase().includes(filter.trim().toLowerCase()),
   );
   const memory = kind === "memory";
+  const sources = useMemorySources(memory, list.data);
   if (versions)
     return (
       <VersionList item={versions} openCanvas={openCanvas} back={() => showVersions(undefined)} />
@@ -177,6 +197,17 @@ export function LibraryPanel({
             if (!busy) change.mutate({ item: editing });
           }}
         >
+          {(list.data ?? []).some(
+            (i) =>
+              i.id !== editing.id &&
+              !i.paused &&
+              (i.body.trim().toLowerCase() === editing.body.trim().toLowerCase() ||
+                i.title.trim().toLowerCase() === editing.title.trim().toLowerCase()),
+          ) && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              A memory has the same name or text. Check for conflicting preferences before saving.
+            </p>
+          )}
           <Input
             disabled={busy}
             aria-label="Memory name"
@@ -254,6 +285,16 @@ export function LibraryPanel({
               </Button>
             )}
           </div>
+          {memory && (
+            <MemoryMatch
+              items={list.data ?? []}
+              busy={busy}
+              save={(body) =>
+                startEditing({ ...blankMemory, body, title: "Preference", project_id: project })
+              }
+              insert={(item) => void insert(item)}
+            />
+          )}
           {list.isError ? (
             <p role="alert">
               Could not load the library.{" "}
@@ -283,7 +324,13 @@ export function LibraryPanel({
                 </span>
               </div>
               {memory ? (
-                <p className="whitespace-pre-wrap break-words text-sm">{item.body}</p>
+                <>
+                  <p className="whitespace-pre-wrap break-words text-sm">{item.body}</p>
+                  <MemorySource origin={sources.get(item.id)} close={close} />
+                  {Date.now() - item.updated_at > 180 * 86400000 && (
+                    <p className={hint}>Over six months old · Review before use</p>
+                  )}
+                </>
               ) : (
                 <p className={hint}>
                   Version {item.revision} · {new Date(item.updated_at).toLocaleString()}
@@ -315,10 +362,10 @@ export function LibraryPanel({
                         <Button
                           size="sm"
                           variant="secondary"
-                          disabled={!appendDraft || item.paused || busy || list.isFetching}
+                          disabled={!appendDraft || item.paused || busy || list.isFetching || inserted(item)}
                           onClick={() => void insert(item)}
                         >
-                          Add to draft
+                          {inserted(item) ? "In draft" : "Add to draft"}
                         </Button>
                         <Button
                           size="sm"
@@ -378,11 +425,7 @@ export function LibraryPanel({
     </div>
   );
 }
-export function memoryText(item: LibraryItem) {
-  return (
-    "[" + (item.project_id ? "Project" : "Personal") + " memory · " + item.title + "]\n" + item.body
-  );
-}
+
 function useProjectName(project: string) {
   const projects = useQuery({
     queryKey: projectKeys,

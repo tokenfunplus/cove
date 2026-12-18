@@ -21,12 +21,13 @@ import { splitReasoning } from "@/lib/chat/reasoning";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
-import { Check, Copy, Highlighter, MessageSquarePlus, SquarePen } from "lucide-react";
+import { BookOpen, Check, Copy, Highlighter, MessageSquarePlus, SquarePen } from "lucide-react";
 import { ChatHighlightsButton, SaveAnswerButton, useHighlightSource } from "./ChatHighlights";
 import { highlightKey, quoteReference, type HighlightRef } from "@/lib/chat/answer-highlights";
 import { ReadAloudButton, useLocalSpeech } from "./LocalSpeech";
 
 import { useSourceNavigation } from "./SourceDocuments";
+const Reader = lazy(() => import("../studio/Reader"));
 const BrowserAppReplyViews=lazy(()=>import("@/components/browserapps/BrowserAppReplyViews").then(module=>({default:module.BrowserAppReplyViews})));
 
 export interface AnswerSource {
@@ -74,6 +75,7 @@ export function AnswerActions({
     const body = source.body;
     return splitReasoning(copyMode === "interactive" ? cardBlock(body)?.prose ?? body : body).answer;
   }, [source.body, copyMode]);
+  const [reading, read] = useState(false);
   const highlights = useHighlightSource(root, source, prose);
   const [selection, setSelection] = useState<{
     text: string;
@@ -142,6 +144,12 @@ export function AnswerActions({
       {(tools || speech || suggestion || actions) && (
         <div className={cn(styles.actions, actions ? styles.comparisonActions : styles.inlineActions)}>
           {tools && prose.trim() && <CopyAnswerButton text={prose} />}
+          {tools && studio && (prose.length >= 450 || /^#{1,3} /m.test(prose)) && (
+            <Tooltip content="Reading room" suppressRestoredFocus>
+              <Button size="icon-sm" variant="ghost" className={styles.action} aria-label="Reading room" onClick={() => read(true)}><BookOpen /></Button>
+            </Tooltip>
+          )}
+          {reading && <Suspense fallback={null}><Reader source={source} prose={prose} close={() => read(false)} /></Suspense>}
           <ReadAloudButton source={source} />
           {tools && prose.trim() && <SaveAnswerButton id={source.messageId} />}
           {tools && (
@@ -203,7 +211,7 @@ export function AnswerActions({
               variant="ghost"
               disabled={tools.busy}
               onClick={() => {
-                studio.open("memory", { selection: selection.text });
+                studio.open("memory", { selection: selection.text, origin: { conversationId: source.conversationId, messageId: source.messageId } });
                 setSelection(undefined);
               }}
             >

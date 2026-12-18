@@ -1,5 +1,5 @@
 import { request } from "./client";
-import type { LibraryItem, CanvasVersion } from "@cove/api-contract";
+import type { LibraryItem, CanvasVersion, UsageReport, BranchLink, RelatedMemories } from "@cove/api-contract";
 
 export const libraryKey = ["chat-library"] as const;
 
@@ -31,5 +31,21 @@ export function temporaryChat(model: string, turns: string[], signal: AbortSigna
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ model, turns }),
     signal,
+  });
+}
+
+export function getUsageReport() {
+  return request<UsageReport>("/api/studio/insights");
+}
+
+export function getBranchLinks() {
+  return request<BranchLink[]>("/api/studio/branches");
+}
+
+export function relatedMemories(project: string, query: string) {
+  return request<RelatedMemories>("/api/chat-library/related", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project, query }),
   });
 }

@@ -22,7 +22,7 @@ export function savePosition(chat: string, value?: Position) {
   }
 }
 export function removeReadingData(ids?: string[]) {
-  const prefixes = [readingPrefix, "cove.decisions."];
+  const prefixes = [readingPrefix, "cove.memory-origin.", "cove.preferred.", "cove.decisions."];
   try {
     for (const key of Object.keys(localStorage)) {
       if (

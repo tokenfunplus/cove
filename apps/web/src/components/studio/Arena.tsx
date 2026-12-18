@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useState, useContext, createContext, useEffect } from "react";
 import { Eye, Shuffle, Square, Trophy } from "lucide-react";
@@ -297,6 +298,7 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
   const tools = useContext(AnswerToolsContext);
   const arena = useContext(ArenaContext);
   const [mode, choose] = useState<"combine" | "challenge" | "diff">();
+  const [attribute, setAttribute] = useState(false);
   const [parts, pick] = useState(new Set<string>());
   if (!studio || !tools?.append || !arena) return null;
   const saved = replies.flatMap((reply) =>
@@ -322,7 +324,7 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
       : [];
   const joined = fragments
     .filter((f) => parts.has(f.id))
-    .map((f) => f.part)
+    .map((f) => (attribute ? f.name + "\n" + f.part : f.part))
     .join("\n\n");
   return (
     <div className="mt-2 space-y-2">
@@ -413,6 +415,13 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
             ))}
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <Checkbox
+                checked={attribute}
+                onCheckedChange={(value) => setAttribute(value === true)}
+              />
+              Include model names
+            </label>
             <span>{joined.length.toLocaleString()} characters · First 100 passages per reply</span>
             <Button
               size="sm"
@@ -432,6 +441,47 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
   );
 }
 
+// Flag matching wording with different figures. Never infer which answer is correct.
+export function figureChecks(paragraphs: string[][]) {
+  const byPattern = new Map<string, Map<number, { line: string; numbers: string } | null>>();
+  paragraphs.forEach((parts, index) => {
+    for (const part of parts.slice(0, 100)) {
+      if (part.length > 1200 || /[\x60~]/.test(part)) continue;
+      for (const line of part.split("\n").slice(0, 12)) {
+        if (line.length > 240) continue;
+        const figures: string[] = [];
+        const key = line
+          .trim()
+          .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+          .toLowerCase()
+          .replace(/\s+/g, " ")
+          .replace(/[+-]?\d+(?:[,.]\d+)*/g, (value) => {
+            figures.push(value);
+            return "#";
+          });
+        if (!figures.length || !/\p{L}/u.test(key)) continue;
+        const entries = byPattern.get(key) ?? new Map();
+        const numbers = figures.join("|");
+        if (!entries.has(index)) entries.set(index, { line, numbers });
+        else if (entries.get(index)?.numbers !== numbers) entries.set(index, null);
+        byPattern.set(key, entries);
+      }
+    }
+  });
+  const checks: { index: number; line: string }[][] = [];
+  for (const entries of byPattern.values()) {
+    const values = new Set<string>();
+    const rows = Array.from(entries).flatMap(([index, v]) => {
+      if (!v) return [];
+      values.add(v.numbers);
+      return [{ index, line: v.line }];
+    });
+    if (values.size > 1) checks.push(rows);
+    if (checks.length >= 4) break;
+  }
+  return checks;
+}
+
 function TextDifferences({
   answers,
   draft,
@@ -442,11 +492,45 @@ function TextDifferences({
   const paragraphs = answers.map((answer) => comparisonPassages(answer.text).map((p) => p.trim()));
   const others = paragraphs.slice(1).map((parts) => new Set(parts));
   const common = new Set(paragraphs[0].filter((part) => others.every((set) => set.has(part))));
+  const checks = figureChecks(paragraphs);
   return (
     <div className="space-y-3 rounded-xl border bg-card p-3 text-xs">
+      {!!checks.length && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-400/10 p-3 space-y-2">
+          <strong>Check figures</strong>
+          <p>Similar wording, different numbers. Verify against the original sources.</p>
+          <div className="max-h-36 overflow-auto space-y-2">
+            {checks.map((rows, i) => (
+              <div key={i} className="space-y-1 border-t pt-2">
+                {rows.map(({ index, line }) => (
+                  <p key={index} className="break-words">
+                    <b className="mr-2">{answers[index].name}</b>
+                    {line}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {!!common.size && (
+        <Disclosure>
+          <DisclosureTrigger className="hover:underline text-primary font-medium">
+            Shared passages ({common.size})
+          </DisclosureTrigger>
+          <DisclosureContent className="max-h-40 space-y-2 overflow-auto">
+            {[...common].slice(0, 100).map((text, i) => (
+              <p key={i} className="pt-2 whitespace-pre-wrap break-words">
+                {text}
+              </p>
+            ))}
+            {common.size > 100 && <p>Showing the first 100 shared passages.</p>}
+          </DisclosureContent>
+        </Disclosure>
+      )}
       <p className="leading-relaxed text-muted-foreground">
-        Local text comparison · {common.size} identical passages hidden. Up to 100 differences per
-        reply. Ask a model to check the meaning by reviewing the draft with all replies.
+        Local text comparison · Up to 100 differences per reply. Ask a model to check the meaning by
+        reviewing the draft with all replies.
       </p>
       <div className="max-h-64 space-y-3 overflow-y-auto">
         {answers.map((a, i) => (
