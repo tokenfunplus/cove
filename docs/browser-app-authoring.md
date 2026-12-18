@@ -5,7 +5,7 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.25 ships SDK 1.15. Mini Apps can receive reviewed browser text
+Cove 0.1.0-beta.26 ships SDK 1.18. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
 with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
@@ -24,8 +24,28 @@ for the page, panel and Chat card workflow. This guide also covers optional
 | beta.21 | On-device-only text generation, multilingual managed narration, playback-level visualization, and packaged MP3 audio (SDK 1.13). |
 | beta.23 | Installed App suggestions and text handoff in Chat, plus reviewed browser selection delivery and acknowledgment (SDK 1.14). |
 | beta.25 | Context review, adaptive card height and draft transfer from a card to its panel (SDK 1.15). |
+| beta.26 | Phone connection state, reviewed Shortcut transfers, approved local input tools and database change detection (SDK 1.18). |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
+
+For a paired phone, wait for `cove.ready` and read `cove.ui.getContext()`.
+When `phone` is true and `connected` becomes false, pause writes. Use
+`cove.ui.onContextChange` to detect recovery and reread the saved state
+before offering a retry. Check `cove.supports("sql.dataVersion")` before
+comparing tokens from `await cove.sql.dataVersion()` for changes in the same
+running copy. Discard tokens on restart.
+
+Check each method with `cove.supports` before showing a control. A phone
+can offer `images.recognize`, `images.extractText` or `speech.transcribe`
+only with the matching approval. Call `cove.health.receive()` from a user
+gesture when supported. Handle cancellation and let the user review
+the returned fields and date before saving.
+
+To prepare a new copy before first opening it on a phone, optionally
+include `cove-startup.json` at the package root with `format` set to
+`cove.startup/1` and `steps` set to the same ordered migration batches as
+the App uses on the Mac. Test both a fresh install and an existing copy.
+An upgrade with different migration history still needs desktop startup.
 
 Use the kit shipped for your installed Cove release. Stable CoveWeb downloads
 and guides target the published host; preview guides and packages require the

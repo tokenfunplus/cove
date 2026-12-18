@@ -24,22 +24,24 @@ if ! kill -0 "$cove_pid" 2>/dev/null; then
   exit 0
 fi
 
-if ! curl -fsS --connect-timeout 1 -X POST \
+if ! curl -fsS --connect-timeout 1 --max-time 5 -X POST \
   -H "X-Cove-Control-Token: $cove_control_token" \
   "$cove_url/internal/control/shutdown" >/dev/null; then
   printf 'Could not stop Local Service through its control endpoint. State retained to avoid stopping an unrelated process: %s\n' "$cove_state" >&2
   exit 1
 fi
 
+# The control endpoint accepts shutdown before handlers drain and SQLite closes.
+# Allow time for both shutdown and debate cleanup. Never signal a possibly reused PID.
 cove_attempt=0
-while kill -0 "$cove_pid" 2>/dev/null && [ "$cove_attempt" -lt 50 ]; do
+while kill -0 "$cove_pid" 2>/dev/null; do
+  if [ "$cove_attempt" -ge 150 ]; then
+    printf '%s\n' 'Cove Local Service did not exit in time. State retained. Wait for exit and retry make stop-local before copying or restoring data.' >&2
+    exit 1
+  fi
   cove_attempt=$((cove_attempt + 1))
   sleep 0.1
 done
-
-if kill -0 "$cove_pid" 2>/dev/null; then
-  kill "$cove_pid" 2>/dev/null || true
-fi
 
 rm -f "$cove_state"
 printf 'Cove Local Service stopped\n'

@@ -8,6 +8,10 @@ Opening **Pair a Phone…** does not contact a pairing site. In **Standard**, ch
 
 Trust the site or Mac supplying the phone code. Chat text, answers, names of selected Mini Apps, their interface resources, database requests and results travel on a direct encrypted WebRTC channel. An approved phone can read, edit and delete records in each checked copy. Allow All covers only the copies shown at approval. Optional per-copy text and voice approvals allow the phone to submit prompts or text to local Mac models. Prompts, generated text, packaged music and synthesized audio use the same direct channel. The trusted phone page decodes narration and keeps its audio outside the Mini App frame. Following an answer link opens the destination in a separate tab. No grant carries over to a later pairing. The phone page keeps them in memory. Revoking access cannot erase screenshots or text already delivered. Saved Chat turns remain on the Mac.
 
+On a paired phone, the Mac user can approve photo recognition, image text extraction and audio transcription separately for each Mini App copy. Images and audio for these tools travel to the Mac for local processing. The trusted phone page controls recording. The Mini App receives the transcript and can save it or a photo it submitted.
+
+An eligible Mini App can request a separate five-minute Wi-Fi transfer from an iOS Shortcut. The user approves the receiver and chooses whether to share a specific receipt with the App. A paired handoff can pass a single-use ticket to Shortcuts on the phone. The ticket carries no measurements. Treat it as private and use only a trusted shortcut. See [phone permissions and recovery](phone-access.md#photos-audio-and-shortcut-transfers).
+
 | Information | Location or destination |
 | --- | --- |
 | History, settings, snapshots, completed verification records | Local SQLite database under `~/Library/Application Support/cove/` |

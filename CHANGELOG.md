@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## 0.1.0-beta.26 - 2026-12-18
+
+### Before upgrading
+
+- Quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Confirm all Local Services have exited, then [back up every data directory](docs/releases/0.1.0-beta.26.md#before-upgrading) before first launch. Beta 26 upgrades the local database from schema 34 to 36. Beta 25 and earlier cannot open the upgraded database.
+
+### Added
+
+- Open Studio with Command-K to search chats, save and restore canvas versions, reuse memories in drafts, compare answers without model names, or start a temporary local chat.
+- Adjust sliders, explore charts and compare up to three pinned scenarios in supported visual replies. Review revisions in a living card, open an immersive view, or save a separate Mini App on this Mac. Markdown remains available.
+- Review and compact context, compare branches, queue a follow-up or redirect an answer in progress. Inspect local usage and estimated costs in Studio.
+- Approve photo recognition, image text extraction and audio transcription separately for each paired Mini App. Compatible Apps can request a reviewed transfer from iOS Shortcuts.
+- SDK 1.18 adds phone connection state, reviewed transfers and a database change token. Compatible Mini Apps can prepare an empty database at installation.
+
+### Changed
+
+- An approved phone connection can recover from an interruption of up to five minutes. A returning Local HTTPS tab can request a fresh invitation with a new approval.
+- Updated web, testing and Go dependencies, including the SQLite driver and its matching libc. Group CodeQL components in future dependency updates.
+
+### Fixed
+
+- Prevent stale windows from overwriting saved visual values or deleting updated canvases and memories. Preserve unsent follow-ups when switching card versions.
+- Keep skipped turns and isolated Mini App prompts out of immersive chat history. Stop interrupted phone operations from replaying writes automatically.
+- `make stop-local` now waits for the Local Service to exit. If shutdown times out, the command reports an error and keeps the service state for a retry.
+
 ## 0.1.0-beta.25 - 2026-12-15
 
 ### Added
