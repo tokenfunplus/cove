@@ -1,10 +1,10 @@
 # Phone access preview
 
-The Mac runs local models and stores each Mini App's data. The phone uses its camera and browser. Choose how the browser gets the pairing page before showing a QR code. Both modes use the same approval, Chat and Mini App permissions.
+The Mac runs local models and stores each Mini App's data. The phone uses its camera and browser. Choose how the browser gets the pairing page before showing a QR code. Both modes require approval on the Mac. Some features, including paired Shortcut transfers, require Local HTTPS.
 
 ## Connect
 
-1. Join Wi-Fi that permits direct communication. Keep the Mac awake and unlocked. Install a managed chat model for Chat. For Mini Apps, open each copy once on the Mac to initialize its database and finish any pending upgrade.
+1. Join Wi-Fi that permits direct communication. Keep the Mac awake and unlocked. Install a managed chat model for Chat. Some Mini Apps prepare their databases at installation. If a copy is missing or needs an upgrade, open it on the Mac and finish setup before creating the invitation.
 2. Choose **Pair a Phone…** from the Mac menu. Select **Standard** for setup through the Cove website or **Local HTTPS** for a page served by this Mac. For Local HTTPS, [set up the certificate](#local-https) first. Choose **Show QR Code**. Keep the code private. It expires in two minutes. **Refresh QR Code** cancels the old invitation.
 3. Scan with the phone camera. Verify the site, tap **Connect** and allow local network access if prompted. Reject any browser certificate warning.
 4. Compare all six digits. Cancel if they differ or the request is unexpected. Choose a local chat model or **Off**. Check the Mini Apps this phone may use, or choose **Allow All** to check every copy listed now. Review the selection and choose **Allow Once**. At least one model or copy must be selected.
@@ -17,16 +17,22 @@ Each checked copy grants **read and write access to its saved data**, including 
 
 The phone runs the installed interface in an isolated frame. Changes saved there go directly to the selected Mac database. Reopen a desktop view to see the latest data. Avoid concurrent edits to the same record. If the connection drops during a save, reopen the copy and inspect the record before trying again. Saves are never retried automatically.
 
-The phone supports ordinary database reads, edits and transactions, notices and confirmations. The Mac performs installations, schema changes and recovery. Some desktop features remain unavailable, including file dialogs, web access, image generation and recording. Apps relying on advanced SQLite features or desktop-only layouts may have limited functionality. Packaged music transfers on demand, so a track may take a few seconds to begin.
+The phone supports ordinary database reads, edits and transactions, notices and confirmations. The Mac performs installations, schema changes and recovery. Some desktop features remain unavailable, including general file dialogs, web access and image generation. Apps relying on advanced SQLite features or desktop-only layouts may have limited functionality. Packaged music transfers on demand, so a track may take a few seconds to begin.
 
 ### Text generation and voice
 
-Select a copy to see its optional permissions. **Allow All** leaves these off. Enable each permission only for the copies that need it. Either permission works independently of the phone Chat picker.
+Select a copy to see its optional permissions. **Allow All** selects copies without enabling extra tools. Enable each permission only for the copies that need it. Each works independently of the phone Chat picker.
 
 - **Generate text on this Mac** uses the installed local model shown in the pairing window. The model comes from the copy’s settings or the first active Chat model on the Mac. If this option is missing, grant text generation to the copy and choose a ready local model. Mini App roles that inherit or select the same model can use it. Roles assigned to another model are unavailable on the phone. Phone Mini Apps cannot call cloud providers.
 - **Use this Mac’s voice to read aloud on your phone** requires permission to speak and an installed managed speech model. Choose a voice compatible with the app’s language. On the phone, tap **Enable voice** in the app toolbar to allow playback for this view. Use **Mute voice** to stop. This leaves the Mac’s automatic reading preference unchanged.
 
 For Tide, enable both permissions, tap **Enable voice**, then **Start**. Text generation supplies the guidance and the speech model reads each sentence. Breathing and packaged background music also work without either permission. If model settings change, reconnect to review them again.
+
+### Photos, audio and Shortcut transfers
+
+When a compatible local model is ready, you can enable **Recognize photos**, **Read image text** or **Transcribe audio** for a selected copy. Review the model beside each switch. For transcription, the phone page can record a short clip or accept a recording. It sends audio to the Mac and returns the transcript to the Mini App. Microphone capture requires browser permission. A Mini App can save photos it submits and text it receives.
+
+With **Local HTTPS**, an eligible copy can also offer **Allow five-minute Wi-Fi transfers from Shortcuts**. Pairing alone gives no access to Apple Health. Install and authorize a compatible shortcut on your iPhone separately. Open the transfer dialog in the App, start the transfer and review the receipt before sharing. Cancel if you do not recognize the request. A new arrival requires a fresh review.
 
 ## Local HTTPS
 
@@ -65,6 +71,10 @@ Keep the certificate key outside the checkout. The optional local HTTPS server i
 
 ## Recovery
 
-For Standard, check the pairing site and its database migration. For Local HTTPS, check the Wi-Fi address, Keychain access and phone certificate trust. Allow incoming connections for Cove when macOS asks. A scanned code can fail if a guest network isolates clients, the browser denies local network access or the network blocks direct UDP. Allow up to 30 seconds for a brief interruption. Reloading, losing the tab or changing networks requires a fresh scan. Disabling, removing, updating, restoring or changing settings for a shared copy ends the session.
+For Standard, check the pairing site and its database migration. For Local HTTPS, check the Wi-Fi address, Keychain access and phone certificate trust. Allow incoming connections for Cove when macOS asks. A scanned code can fail if a guest network isolates clients, the browser denies local network access or the network blocks direct UDP.
+
+After approval, keep the same tab open during a brief interruption. The original channel can recover for up to five minutes. The 15-minute idle limit and two-hour session limit still apply. Check the saved record before retrying an interrupted operation. Locking the Mac, putting it to sleep, changing networks or changing a shared copy's permissions ends access.
+
+For Local HTTPS, reopen pairing on the Mac and show a fresh QR code. The previous tab may offer **Reconnect to Mac** for up to four hours if the address, port and certificate still match. Compare the six digits and approve again. Scan the new code if reconnecting is unavailable, you closed the tab or you restarted Cove.
 
 The preview supports one phone and one optional chat with up to 128 sends. This website can also display the older single-copy, read-only Reading Inbox grant. Install the updated Mac build to grant interactive access. See [phone grants](adr/0095-scope-phone-access-to-one-channel.md) and [local hosting](adr/0096-host-phone-pairing-on-the-mac.md).
