@@ -8,24 +8,33 @@ import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/
 import { useConfirmation } from "@/components/ui/use-confirmation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { restoreFrame } from "./visual-restore";
+import type { prepareVisual } from "@/lib/chat/visual-runtime";
 import type { Frame } from "./use-visual-state";
 
 export function VisualSave({
   frame,
+  prepared,
   app,
   record,
   title,
   dirty,
   clean,
+  conflict,
+  reload,
 }: {
   frame: Frame;
+  prepared: NonNullable<ReturnType<typeof prepareVisual>>;
   app: boolean;
   record: SavedVisual;
   title: string;
   dirty: boolean;
   clean: (record: SavedVisual) => void;
+  conflict: boolean;
+  reload: () => void;
 }) {
   const client = useQueryClient();
+  const key = [app ? "local-visual-app" : "visual-state", record.id];
   const [name, rename] = useState(title.slice(0, 100));
   const [open, show] = useState(false);
   const [saving, wait] = useState(false);
@@ -33,7 +42,7 @@ export function VisualSave({
   const [issue, fail] = useState("");
   const { ask, dialog } = useConfirmation();
   async function act(kind: "app" | "save" | "forget") {
-    if (saving) return;
+    if (saving || (kind !== "app" && conflict)) return;
     if (
       kind === "forget" &&
       !(await ask({
@@ -49,30 +58,41 @@ export function VisualSave({
     note("");
     fail("");
     try {
+      // JSON omits cleared fields and fills sparse checkbox arrays with null.
+      // Check exactly what a different window would read before replacing a save.
+      const state =
+        kind === "forget" ? undefined : restoreFrame(JSON.parse(JSON.stringify(frame)), prepared);
+      if (kind !== "forget" && !state) {
+        fail("These values cannot be restored. Review your inputs before saving.");
+        return;
+      }
       if (kind === "app") {
-        await visualStorage.create(record.id, name.trim(), frame);
+        await visualStorage.create(record.id, name.trim(), state);
         void client.invalidateQueries({ queryKey: appListKey });
         note("Saved in Mini Apps on this Mac.");
         show(false);
       } else if (kind === "save") {
-        const next = await visualStorage.save(record.id, app, record.revision, frame);
+        const next = await visualStorage.save(record.id, app, record.revision, state);
         const saved = {
           ...record,
           revision: next.revision,
-          state: frame,
+          state,
           updated_at: next.updated_at,
         };
-        if (!app) client.setQueryData(["visual-state", record.id], saved);
-        clean(saved);
+        client.setQueryData(key, saved);
+        clean({ ...saved, state: frame });
         if (app) void client.invalidateQueries({ queryKey: appListKey });
       } else {
         await visualStorage.delete(record.id, false, record.revision);
         const cleared = { ...record, revision: 0, state: undefined };
-        client.setQueryData(["visual-state", record.id], cleared);
+        client.setQueryData(key, cleared);
         clean(cleared);
         note("Saved state removed.");
       }
     } catch (e) {
+      if (e instanceof LocalServiceError && e.envelope.error.code === "visual_conflict") {
+        void client.invalidateQueries({ queryKey: key });
+      }
       fail(e instanceof LocalServiceError ? e.message : "Could not save these changes. Try again.");
     } finally {
       wait(false);
@@ -84,7 +104,7 @@ export function VisualSave({
         <Button
           size="xs"
           variant="ghost"
-          disabled={saving || (!!record.revision && !dirty)}
+          disabled={saving || conflict || (!!record.revision && !dirty)}
           onClick={() => void act("save")}
         >
           {record.revision && !dirty ? <BookmarkCheck /> : <Bookmark />}
@@ -92,7 +112,7 @@ export function VisualSave({
         </Button>
         {!app && record.revision > 0 && (
           <Button
-            disabled={saving}
+            disabled={saving || conflict}
             aria-label="Forget saved state"
             title="Forget saved state"
             size="icon-xs"
@@ -117,8 +137,36 @@ export function VisualSave({
           </Button>
         )}
       </div>
-      {feedback && <span role="status">{feedback}</span>}
-      {issue && !open && (
+      {conflict && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          Saved values changed elsewhere. Your current view is still here.
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={saving}
+            onClick={async () => {
+              if (
+                dirty &&
+                !(await ask({
+                  title: "Load latest values?",
+                  description:
+                    "This replaces your unsaved changes with the latest saved values or the original if the saved state was removed.",
+                  confirmLabel: "Load latest",
+                  destructive: true,
+                }))
+              )
+                return;
+              fail("");
+              note("");
+              reload();
+            }}
+          >
+            Load latest values
+          </Button>
+        </div>
+      )}
+      {!conflict && feedback && <span role="status">{feedback}</span>}
+      {issue && !open && !conflict && (
         <span className="text-destructive" role="alert">
           {issue}
         </span>

@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef } from "react";
+import { useId, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { keepPreviousData, useQuery, useQueries } from "@tanstack/react-query";
 import {
   cardBlock,
@@ -15,8 +15,8 @@ import { loadVisualReply } from "@/api/interactive";
 import { prepareVisual, visualText } from "@/lib/chat/visual-runtime";
 import type { AnswerSource } from "../chat/AnswerActions";
 import { useActiveChat } from "./StudioContext";
-import { VisualBoard } from "./VisualReply";
-import type { Frame } from "./use-visual-state";
+import { VisualBoard, type VisualDraft } from "./VisualReply";
+import { setInteractiveDraftDirty } from "@/lib/chat/interactive-drafts";
 
 type Doc = VisualResult["visual"];
 type Candidate = { id: string; source: AnswerSource };
@@ -84,6 +84,18 @@ export function visualThreads(view: ConversationView) {
   cache.set(view, result);
   return result;
 }
+function needsWarning({ frame, saved, note }: VisualDraft) {
+  if (note.trim() || frame.scenarios !== saved?.scenarios) return true;
+  return [frame.fields, saved?.fields].some(
+    (fields) =>
+      fields &&
+      Object.entries(fields).some(
+        ([key, edit]) =>
+          (edit.text !== undefined || edit.slots?.rows !== undefined) &&
+          frame.fields[key] !== saved?.fields[key],
+      ),
+  );
+}
 function changes(before: Doc, after: Doc) {
   const old = visualText(before).split("\n");
   const next = visualText(after).split("\n");
@@ -132,7 +144,9 @@ export function LivingReply({
   if (!versions.some((v) => v.id === id)) versions.unshift({ id, doc, source });
   const [pick, choose] = useState<string>();
   const [diff, show] = useState(false);
-  const frames = useRef(new Map<string, Frame>());
+  const frames = useRef(new Map<string, VisualDraft>());
+  const warning = useId();
+  useLayoutEffect(() => () => setInteractiveDraftDirty(warning, false), [warning]);
   const latest = versions[versions.length - 1];
   const target = versions.find((v) => v.id === pick) ?? latest;
   // Keep the current card in place while loading the target snapshot. Never
@@ -226,9 +240,14 @@ export function LivingReply({
           prepared={prepared}
           source={current.source}
           onDraft={onDraft}
-          initial={frames.current.get(current.id) ?? frame}
-          onFrame={(frame) => {
-            frames.current.set(current.id, frame);
+          initial={frame}
+          draft={frames.current.get(current.id)}
+          onFrame={(edit) => {
+            if (edit) frames.current.set(current.id, edit);
+            else frames.current.delete(current.id);
+            // Protect authored text and pinned scenarios even on a different version.
+            // Simply exploring a chart or paging through the view stays transient.
+            setInteractiveDraftDirty(warning, [...frames.current.values()].some(needsWarning));
             choose(current.id);
           }}
         />

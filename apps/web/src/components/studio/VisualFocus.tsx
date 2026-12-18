@@ -5,6 +5,54 @@ import { Textarea } from "@/components/ui/textarea";
 import { MessagesSquare, Minimize2, ArrowUpRight, PanelsTopLeft } from "lucide-react";
 import { useActiveChat, useStudio, StudioContext } from "./StudioContext";
 import { answerProse } from "@/lib/chat/reasoning";
+import type { ConversationView } from "@cove/api-contract";
+
+// Only show pairs from the active chat. Looking at every user message would
+// reintroduce skipped turns and prompts belonging to isolated app actions.
+export function focusMessages(view: ConversationView | undefined, conversationId: string) {
+  if (!view || view.id !== conversationId) return [];
+  const recent = view.messages.slice(-30);
+  const byId = new Map(recent.map((m) => [m.id, m]));
+  const visible = new Map<string, string>();
+  for (const batch of view.generation_batches ?? []) {
+    const selected = batch.selected_answer;
+    if (
+      !selected ||
+      !byId.has(selected.assistant_message_id) ||
+      batch.conversation_id !== conversationId ||
+      batch.context_skipped ||
+      batch.selected_generation_id !== selected.generation_id ||
+      batch.attachments?.some((a) => a.app_context) ||
+      batch.targets.some((t) => t.generation.configuration_snapshot.mini_app)
+    )
+      continue;
+    const target = batch.targets.find(
+      (t) => t.generation.id === selected.generation_id,
+    )?.generation;
+    if (
+      !target ||
+      target.state !== "completed" ||
+      target.assistant_message_id !== selected.assistant_message_id ||
+      target.verification?.status === "failed" ||
+      target.verification?.status === "pending"
+    )
+      continue;
+    const answer = byId.get(selected.assistant_message_id);
+    if (!answer || answer.role !== "assistant" || answer.conversation_id !== conversationId)
+      continue;
+    const question = byId.get(batch.user_message_id ?? "");
+    if (question?.role === "user" && question.conversation_id === conversationId)
+      visible.set(question.id, batch.submitted_prompt ?? question.body);
+    visible.set(answer.id, answerProse(answer.body, batch.interactive).trim());
+  }
+  return recent.flatMap((m) => {
+    const body = visible.get(m.id);
+    return body
+      ? [{ id: m.id, role: m.role, body: body.slice(0, 600) + (body.length > 600 ? "…" : "") }]
+      : [];
+  });
+}
+
 export function VisualFocus({
   children,
   title,
@@ -38,25 +86,7 @@ export function VisualFocus({
         : studio,
     [studio, close],
   );
-  const messages = useMemo(() => {
-    if (!view || view.id !== conversationId) return [];
-    const eligible = new Set(
-      view.generation_batches
-        ?.filter(
-          (b) =>
-            !b.context_skipped &&
-            !b.targets.some((t) => t.generation.configuration_snapshot.mini_app),
-        )
-        .map((b) => b.selected_answer?.assistant_message_id),
-    );
-    return view.messages.slice(-30).flatMap((m) => {
-      if (m.role !== "user" && !eligible.has(m.id)) return [];
-      const body = m.role === "user" ? m.body : answerProse(m.body, true).trim();
-      return body
-        ? [{ id: m.id, role: m.role, body: body.slice(0, 600) + (body.length > 600 ? "…" : "") }]
-        : [];
-    });
-  }, [view, conversationId]);
+  const messages = useMemo(() => focusMessages(view, conversationId), [view, conversationId]);
   return (
     <Dialog
       open

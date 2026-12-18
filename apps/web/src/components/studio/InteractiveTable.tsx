@@ -149,6 +149,7 @@ export function InteractiveTable({
                       Limit
                       <Input
                         aria-label="Budget limit"
+                        maxLength={64}
                         type="text"
                         inputMode="decimal"
                         className="w-24 h-8 rounded-lg px-2 py-1 border text-sm bg-background text-foreground"

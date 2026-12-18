@@ -6,6 +6,7 @@ import { markVisibleAction } from "./visible-action.mjs";
 export function visualReplyFixture(prompt) {
   if (prompt === "Print studio fixture" || prompt === "Update studio fixture") {
     const model = structuredClone(studioSample);
+    model.children.push({ id: "seven", type: "Action", action: "set", target: "hours", value: 7 });
     if (prompt === "Update studio fixture") model.children[1].children[0].value = 8;
     return "Studio estimate.\n\n```cove-ui\n" + JSON.stringify(model) + "\n```";
   }
@@ -147,7 +148,7 @@ export async function runVisualReplies({
   await reloadPage();
   await until(`document.querySelector('output[aria-label="Planned"]')?.textContent === "$450"`);
   assert.equal(requests.length, 3);
-  await newChat("Print studio");
+  const studioId = await newChat("Print studio");
   await send("Print studio fixture", board);
   const total = `document.querySelector('[data-visual-content]')?.querySelector('output[aria-label="Your total"]')?.textContent`;
   await until(total + ' === "$240.00"');
@@ -159,8 +160,23 @@ export async function runVisualReplies({
   await audit("[data-visual-content]");
   await button("Undo update", versions);
   await until(total + ' === "$240.00"');
+  await button("Set Studio hours to 7", board);
+  await until(total + ' === "$336.00"');
   await button("Show latest", versions);
   await until(total + ' === "$384.00"');
+
+  // Another window saved the original while this editor was on the latest version.
+  const original = (await api("/api/conversations/" + studioId)).generation_batches[0];
+  const statePath = "/api/generations/" + original.selected_generation_id + "/visual-state";
+  await api(statePath, "POST", { revision: 0, state: { version: 1, fields: { hours: { value: 10 } }, scenarios: [] } });
+  await button("Undo update", versions);
+  await until(total + ' === "$336.00"');
+  await until(`document.querySelector('[data-visual-content]')?.innerText.includes("Load latest values")`);
+  assert(await evaluate(`Array.from(document.querySelector('[data-visual-content]').querySelectorAll("button")).some(b => b.textContent.trim() === "Save state" && b.disabled)`));
+  await button("Load latest values", board);
+  await button("Load latest");
+  await until(total + ' === "$480.00"');
+  assert.equal((await api(statePath)).state.fields.hours.value, 10);
   assert.equal(requests.length, 5);
 
   await newChat("Plain text fallback");

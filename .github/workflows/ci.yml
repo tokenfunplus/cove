@@ -46,6 +46,7 @@ jobs:
           node scripts/test-browser-app-installation.mjs .artifacts/cove-local-service
           node scripts/test-browser-app-startup.mjs .artifacts/cove-local-service
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=interactive COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/interactive node apps/web/e2e/acceptance.mjs
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=visual-replies COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/visual-replies node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=local-capabilities COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/local-capabilities node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=debate-controls COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/debate-controls node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=web-sources COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/web-sources node apps/web/e2e/acceptance.mjs

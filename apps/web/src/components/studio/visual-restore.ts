@@ -95,7 +95,8 @@ function slotsValid(n: VisualNode, slots: Record<string, unknown>, prepared: Pre
         if (typeof v !== "string" || v.length > 480) return false;
         break;
       case "choice":
-        if (typeof v !== "string" || !integer(Number(v), 0, count - 1)) return false;
+        if (typeof v !== "string" || String(Number(v)) !== v || !integer(Number(v), 0, count - 1))
+          return false;
         break;
       case "metric":
         if (!integer(v, 0, series - 1)) return false;
@@ -161,6 +162,7 @@ function validFields(data: unknown, prepared: Prepared): data is VisualState {
             !object(v) ||
             !Object.entries(v).every(
               ([k, x]) =>
+                String(Number(k)) === k &&
                 integer(+k, 0, node.items.length - 1) &&
                 typeof x === "number" &&
                 Number.isFinite(x) &&
@@ -171,7 +173,13 @@ function validFields(data: unknown, prepared: Prepared): data is VisualState {
             return false;
           break;
         case "limit":
-          if (node.type !== "BudgetPlanner" || typeof v !== "string" || v.length > 64) return false;
+          if (
+            node.type !== "BudgetPlanner" ||
+            node.limitFrom ||
+            typeof v !== "string" ||
+            v.length > 64
+          )
+            return false;
           break;
         case "speed":
         case "angle":

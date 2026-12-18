@@ -49,7 +49,8 @@ import { VisualSave } from "./VisualSave";
 import { VisualFields, useVisualField } from "./visual-field";
 import { VisualFocus } from "./VisualFocus";
 import { LivingReply } from "./LivingReply";
-import { useVisualState, type Frame } from "./use-visual-state";
+import { restoreFrame } from "./visual-restore";
+import { emptyFrame, useVisualState, type Frame } from "./use-visual-state";
 import { Pages } from "./VisualLayout";
 import { useStudio } from "./StudioContext";
 import { copyText } from "@/lib/clipboard";
@@ -150,6 +151,15 @@ type Kind = VisualNode["type"];
 type Registry = { [K in Kind]: (node: VisualNode & { type: K }) => ReactNode };
 type Prepared = NonNullable<ReturnType<typeof prepareVisual>>;
 
+// A suspended editor retains the revision it actually read. A fresh query
+// after a version switch cannot grant an older draft permission to overwrite it.
+export type VisualDraft = {
+  frame: Frame;
+  base?: SavedVisual;
+  saved?: Frame;
+  note: string;
+};
+
 export function VisualBoard({
   root,
   prepared,
@@ -161,40 +171,42 @@ export function VisualBoard({
   app = false,
   onDirty,
   onFrame,
+  draft,
 }: {
   stored?: SavedVisual;
   app?: boolean;
   onDirty?: (dirty: boolean) => void;
   generationId?: string;
   initial?: Frame;
-  onFrame?: (frame: Frame) => void;
+  draft?: VisualDraft;
+  onFrame?: (draft?: VisualDraft) => void;
   onDraft?: (text: string) => void;
   root: Document;
   prepared: Prepared;
   source: AnswerSource;
 }) {
-  const { history, setState, send } = useVisualState(initial);
-  const previous = useRef(history.now);
-  useLayoutEffect(() => {
-    if (previous.current !== history.now) {
-      previous.current = history.now;
-      onFrame?.(history.now);
-    }
-  }, [history.now, onFrame]);
-  const [record, saveRecord] = useState(stored);
-  const [savedFrame, remember] = useState(() =>
-    record?.revision && JSON.stringify(record.state) === JSON.stringify(initial)
-      ? initial
-      : undefined,
+  const start = draft?.frame ?? initial ?? emptyFrame;
+  const { history, setState, send } = useVisualState(start);
+  const [record, saveRecord] = useState(draft ? draft.base : stored);
+  const [savedFrame, remember] = useState(
+    draft ? draft.saved : stored?.revision ? initial : emptyFrame,
   );
-  const dirty = record?.revision ? savedFrame !== history.now : !!history.past.length;
+  const dirty = savedFrame !== history.now;
+  const conflict = !!stored && !!record && stored.revision !== record.revision;
   useLayoutEffect(() => onDirty?.(dirty), [dirty, onDirty]);
   const state = history.now.fields;
-  const [compare, showCompare] = useState(!!initial?.scenarios.length);
+  const [compare, showCompare] = useState(!!start.scenarios.length);
   const [snapshots, setSnapshots] = useState(new Map<string, string>());
   const [version, restart] = useState(0);
   const [expanded, expand] = useState(false);
-  const [sideDraft, writeDraft] = useState("");
+  const [sideDraft, writeDraft] = useState(draft?.note ?? "");
+  const previous = useRef({ frame: history.now, base: record, note: sideDraft });
+  useLayoutEffect(() => {
+    const before = previous.current;
+    if (before.frame === history.now && before.base === record && before.note === sideDraft) return;
+    previous.current = { frame: history.now, base: record, note: sideDraft };
+    onFrame?.(dirty || sideDraft ? { ...previous.current, saved: savedFrame } : undefined);
+  }, [history.now, record, sideDraft, dirty, savedFrame, onFrame]);
   const [original, toggle] = useState(false);
   const [notice, notify] = useState("");
   const studio = useStudio();
@@ -768,11 +780,24 @@ export function VisualBoard({
             record={record}
             dirty={dirty}
             frame={history.now}
+            prepared={prepared}
             app={app}
             title={root.title ?? "Interactive reply"}
+            conflict={conflict}
+            reload={() => {
+              if (!stored) return;
+              const current = stored.revision ? restoreFrame(stored.state, prepared) : emptyFrame;
+              if (!current) return;
+              saveRecord(stored);
+              remember(current);
+              send({ kind: "load", value: current });
+              restart((v) => v + 1);
+              showCompare(!!current.scenarios.length);
+              notify("");
+            }}
             clean={(next) => {
               saveRecord(next);
-              remember(next.revision ? (next.state as Frame) : undefined);
+              remember(next.revision ? (next.state as Frame) : emptyFrame);
             }}
           />
         )}

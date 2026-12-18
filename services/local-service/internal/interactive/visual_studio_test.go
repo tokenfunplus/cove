@@ -42,3 +42,32 @@ func TestVisualStudioRepairAndLayouts(t *testing.T) {
 		}
 	}
 }
+
+func TestVisualStateIsBoundToControls(t *testing.T) {
+	doc, ok, err := ParseVisual([]byte(`{"cove_ui":2,"children":[
+   {"type":"Tabs","id":"tabs","children":[
+      {"type":"Chart","id":"line","kind":"line","title":"Trend","headers":["Day","A","B"],"rows":[["M",1,2],["T",2,3]]},
+      {"type":"Agenda","id":"agenda","title":"Plan","rows":[[420,450,"First"],[450,480,"Next"]]}]},
+   {"type":"BudgetPlanner","id":"cost","currency":"USD","items":[{"label":"A","amount":2},{"label":"B","amount":4}]},
+   {"type":"Form","children":[{"type":"TextInput","id":"name","label":"Name"},{"type":"Select","id":"team","label":"Team","options":["A","B"]}]},
+   {"type":"Projectile","id":"flight"}
+ ]}`))
+	if !ok || err != nil {
+		t.Fatal(err)
+	}
+	check := func(edits string) bool {
+		return ValidVisualState([]byte(`{"version":1,"fields":{`+edits+`},"scenarios":[]}`), doc)
+	}
+	if !check(`"tabs":{"page":1},"line":{"hidden":[1],"focus":1},"cost":{"limit":"3.50","amounts":{"1":1.75}},"name":{"text":"\u6211"},"team":{"text":"A"},"agenda":{"slots":{"done":[null,true]}},"flight":{"speed":30,"angle":45}`) {
+		t.Fatal("valid snapshot rejected")
+	}
+	for _, bad := range []string{
+		`"tabs":{"page":2}`, `"line":{"hidden":[1,2]}`, `"line":{"hidden":[0]}`, `"line":{"hidden":[2,2]}`, `"line":{"focus":2}`,
+		`"agenda":{"slots":{"chosen":"A"}}`, `"cost":{"amounts":{"2":4}}`, `"cost":{"amounts":{"00":4}}`, `"cost":{"amounts":{"0":-1}}`,
+		`"team":{"text":"C"}`, `"flight":{"angle":86}`, `"flight":{"speed":40}`, `"name":{"text":"` + strings.Repeat("x", 481) + `"}`,
+	} {
+		if check(bad) {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}

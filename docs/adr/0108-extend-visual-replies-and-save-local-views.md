@@ -48,11 +48,14 @@ projection. Immersive mode can move a follow-up into the composer for review.
 
 Schema 36 adds `visual_records`. Opening a view creates no record. A
 version-one snapshot contains field edits and up to three named scenarios.
-The service bounds state at 256 KiB and validates the envelope. The client
-checks fields, component-specific slots, ranges and scenarios against the
-validated document before restoring. Undo and redo history stays in memory
+The service bounds state at 256 KiB and checks unique keys, nesting,
+component IDs, control types and ranges against the saved document for
+both current values and scenarios. The client checks the serialized fields,
+component-specific slots and chart series before writing and restoring. Undo and redo history stays in memory
 with at most 30 prior frames. Mutations compare revisions to reject stale
-writers. All routes use the existing local session and no-store responses.
+writers. A local edit retains its original revision across version changes.
+When another window saves, the user can keep the draft or explicitly load
+the new values. Pending side questions stay with their version. All routes use the existing local session and no-store responses.
 
 - `/api/generations/{id}/visual-state` reads, saves or forgets a snapshot.
   A missing snapshot has revision zero. The generation owns the snapshot

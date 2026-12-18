@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppWindow, Trash2, X } from "lucide-react";
 import { visualStorage } from "@/api/visual-storage";
@@ -26,6 +26,15 @@ export default function VisualApps({
   const [id, pick] = useState("");
   const [dirty, edited] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    if (!dirty) return;
+    function protect(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [dirty]);
   const { ask, dialog } = useConfirmation();
   const current = useQuery({
     queryKey: ["local-visual-app", id],
@@ -150,9 +159,15 @@ export default function VisualApps({
               </Button>
             </div>
             <div className="min-w-0 overflow-auto p-4 sm:p-6">
-              {item?.visual && prepared && frame ? (
+              {item?.visual && prepared ? (
                 <StudioContext.Provider value={undefined}>
                   <AnswerToolsContext.Provider value={undefined}>
+                    {!frame && (
+                      <p role="alert" className="mb-3 text-sm">
+                        Saved progress is incompatible. Showing original values. Save progress to
+                        replace the stored values.
+                      </p>
+                    )}
                     <VisualBoard
                       key={item.id}
                       app

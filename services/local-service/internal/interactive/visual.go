@@ -9,8 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-// Visual is the validated, window-local branch of the card protocol. It has
-// no continuation, writable server fields, expression evaluator or URL actions.
+// Visual is the validated declarative document. Local snapshots live separately
+// from the model response and cannot initiate a continuation.
 type Visual map[string]any
 
 //go:embed visual-guide.txt
@@ -63,15 +63,16 @@ func ExtractVisual(body string) (Visual, bool, error) {
 }
 
 // VisualSource keeps only the self-contained data document when saving a copy.
-func VisualSource(body string) (string, error) {
+func VisualSource(body string) (string, Visual, error) {
 	block, err := modelBlock(body)
 	if err != nil {
-		return "", ErrInvalid
+		return "", nil, ErrInvalid
 	}
-	if _, ok, e := ParseVisual([]byte(block.json)); !ok || e != nil {
-		return "", ErrInvalid
+	doc, ok, e := ParseVisual([]byte(block.json))
+	if !ok || e != nil {
+		return "", nil, ErrInvalid
 	}
-	return block.json, nil
+	return block.json, doc, nil
 }
 
 func ParseVisual(raw []byte) (Visual, bool, error) {
@@ -338,8 +339,7 @@ func visualRows(kind string, m Visual) bool {
 	return true
 }
 
-// Bindings only read primitive controls or their derived values. Layouts
-// and outputs are never valid inputs, so reference cycles cannot form.
+// Check direct edges here. Formula references have a separate cycle check.
 func validLink(nodes map[string]Visual, n Visual) bool {
 	src := nodes[stringValue(n["source"])]
 	switch n["type"] {

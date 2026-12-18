@@ -8,6 +8,8 @@ import { evaluator, formulaText } from "@/lib/chat/visual-expressions";
 import { prepareVisual, tableFromNode } from "@/lib/chat/visual-runtime";
 import { transition, emptyFrame } from "./use-visual-state";
 import { restoreFrame } from "./visual-restore";
+import { focusMessages } from "./VisualFocus";
+import type { ConversationView } from "@cove/api-contract";
 import { createPreview } from "./VisualStream";
 import { VisualBoard } from "./VisualReply";
 
@@ -132,4 +134,72 @@ test("applying a pinned scenario restores previous values and is reversible", ()
   expect(screen.getByLabelText("Your total").textContent).toBe("$240.00");
   click("Undo changes");
   expect(screen.getByLabelText("Your total").textContent).toBe("$288.00");
+});
+
+test("immersive history keeps only matched, eligible turns and displayed question text", () => {
+  const view = {
+    id: "chat",
+    messages: [
+      { id: "u", role: "user", body: "Expanded source", conversation_id: "chat" },
+      {
+        id: "a",
+        role: "assistant",
+        body: "<think>Internal</think>Answer",
+        conversation_id: "chat",
+      },
+      { id: "orphan", role: "user", body: "Unpaired", conversation_id: "chat" },
+    ],
+    generation_batches: [
+      {
+        conversation_id: "chat",
+        user_message_id: "u",
+        submitted_prompt: "Question",
+        selected_generation_id: "g",
+        selected_answer: { assistant_message_id: "a", generation_id: "g" },
+        targets: [
+          {
+            generation: {
+              id: "g",
+              state: "completed",
+              assistant_message_id: "a",
+              configuration_snapshot: {},
+            },
+          },
+        ],
+      },
+    ],
+  } as unknown as ConversationView;
+  expect(focusMessages(view, "chat").map((m) => m.body)).toEqual(["Question", "Answer"]);
+  expect(focusMessages(view, "other")).toEqual([]);
+  const original = view.generation_batches![0];
+  for (const patch of [
+    { context_skipped: true },
+    { selected_generation_id: "other" },
+    { attachments: [{ app_context: {} }] },
+  ]) {
+    expect(
+      focusMessages(
+        { ...view, generation_batches: [{ ...original, ...patch }] } as ConversationView,
+        "chat",
+      ),
+    ).toEqual([]);
+  }
+  const generation = original.targets[0].generation;
+  for (const patch of [
+    { state: "failed" },
+    { verification: { status: "pending" } },
+    { configuration_snapshot: { mini_app: {} } },
+  ]) {
+    expect(
+      focusMessages(
+        {
+          ...view,
+          generation_batches: [
+            { ...original, targets: [{ generation: { ...generation, ...patch } }] },
+          ],
+        } as ConversationView,
+        "chat",
+      ),
+    ).toEqual([]);
+  }
 });

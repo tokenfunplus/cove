@@ -1,7 +1,6 @@
 package persistence
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -86,36 +85,36 @@ func (s *SQLiteStore) VisualRecord(ctx context.Context, id string, app bool) (Vi
 	return v, nil
 }
 
-// Nested component slots are restored only after validation against the
-// original node type and bounds in the view. The service never executes state.
-func validVisualState(raw []byte) bool {
-	if len(raw) > 256<<10 {
-		return false
+// Recover the original definition, never one supplied with an update.
+// A racing update or delete is still checked by the conditional write.
+func (s *SQLiteStore) savedVisualSource(ctx context.Context, id string, app bool, revision int64) (interactive.Visual, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT CASE WHEN v.generation_id IS NULL THEN v.document ELSE m.body END
+ FROM visual_records v LEFT JOIN generations g ON g.id=v.generation_id
+ LEFT JOIN messages m ON m.id=g.assistant_message_id
+ WHERE v.id=? AND (v.generation_id IS NULL)=? AND v.revision=?`, id, app, revision).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrLibraryConflict
 	}
-	type scenario struct {
-		Title  string                    `json:"title"`
-		Fields map[string]map[string]any `json:"fields"`
+	if err != nil {
+		return nil, err
 	}
-	var state struct {
-		Version   int                       `json:"version"`
-		Fields    map[string]map[string]any `json:"fields"`
-		Scenarios []scenario                `json:"scenarios"`
+	var doc interactive.Visual
+	var ok bool
+	if app {
+		doc, ok, err = interactive.ParseVisual([]byte(raw))
+	} else {
+		doc, ok, err = interactive.ExtractVisual(raw)
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if !json.Valid(raw) || d.Decode(&state) != nil || state.Version != 1 || state.Fields == nil || len(state.Fields) > 30 || state.Scenarios == nil || len(state.Scenarios) > 3 {
-		return false
+	if err != nil || !ok {
+		return nil, ErrLibraryInput
 	}
-	for _, s := range state.Scenarios {
-		if strings.TrimSpace(s.Title) == "" || editorLength(s.Title) > 32 || s.Fields == nil || len(s.Fields) > 30 {
-			return false
-		}
-	}
-	return true
+	return doc, nil
 }
+
 func (s *SQLiteStore) SaveVisual(ctx context.Context, id string, app bool, in VisualInput) (VisualRecord, error) {
 	var v VisualRecord
-	if !validVisualState(in.State) || in.Revision < 0 || (app && (id == "") != (in.Revision == 0)) {
+	if in.Revision < 0 || (app && (id == "") != (in.Revision == 0)) {
 		return v, ErrLibraryInput
 	}
 	v.UpdatedAt = time.Now().UnixMilli()
@@ -141,8 +140,8 @@ func (s *SQLiteStore) SaveVisual(ctx context.Context, id string, app bool, in Vi
 		if e != nil || !interactive.AdvertisedVisual(g.ConfigurationSnapshot.SystemPrompt) || g.ConfigurationSnapshot.MiniApp != nil {
 			return v, ErrLibraryInput
 		}
-		raw, e := interactive.VisualSource(body)
-		if e != nil {
+		raw, doc, e := interactive.VisualSource(body)
+		if e != nil || !interactive.ValidVisualState(in.State, doc) {
 			return v, ErrLibraryInput
 		}
 		if app {
@@ -151,6 +150,13 @@ func (s *SQLiteStore) SaveVisual(ctx context.Context, id string, app bool, in Vi
 			result, err = s.db.ExecContext(ctx, "INSERT OR IGNORE INTO visual_records VALUES(?,?,'','',?,?,?)", id, id, string(in.State), v.Revision, v.UpdatedAt)
 		}
 	} else {
+		doc, e := s.savedVisualSource(ctx, id, app, in.Revision)
+		if e != nil {
+			return v, e
+		}
+		if !interactive.ValidVisualState(in.State, doc) {
+			return v, ErrLibraryInput
+		}
 		result, err = s.db.ExecContext(ctx, "UPDATE visual_records SET state=?,revision=revision+1,updated_at=? WHERE id=? AND (generation_id IS NULL)=? AND revision=?", string(in.State), v.UpdatedAt, id, app, in.Revision)
 	}
 	if err != nil {

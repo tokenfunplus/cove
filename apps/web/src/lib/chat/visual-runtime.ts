@@ -73,7 +73,17 @@ export function tableFromNode(node: TableNode): VisualTable | undefined {
   };
 }
 
+// Query results are immutable. A thread can mount the same revision in
+// several messages and re-render them for each streaming update.
+const compiled = new WeakMap<VisualNode, ReturnType<typeof compileVisual>>();
 export function prepareVisual(root: VisualNode) {
+  if (compiled.has(root)) return compiled.get(root);
+  const result = compileVisual(root);
+  compiled.set(root, result);
+  return result;
+}
+
+function compileVisual(root: VisualNode) {
   const nodes = new Map<string, VisualNode>();
   const tables = new Map<string, VisualTable>();
   const actions = new Map<string, Set<string>>();

@@ -8,9 +8,11 @@ type History = { past: Frame[]; now: Frame; future: Frame[]; group?: string; at?
 type Change =
   | { kind: "fields"; value: SetStateAction<VisualState>; group?: string; at: number }
   | { kind: "scenarios"; value: Scenario[] }
+  | { kind: "load"; value: Frame }
   | { kind: "undo" | "redo" };
 export function transition(h: History, c: Change): History {
   const { now, past, future } = h;
+  if (c.kind === "load") return { past: [], now: c.value, future: [] };
   if (c.kind === "undo")
     return past.length
       ? { now: past[past.length - 1], past: past.slice(0, -1), future: [now, ...future] }

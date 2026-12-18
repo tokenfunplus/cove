@@ -81,6 +81,24 @@ func TestVisualRecordsUpgradeRestoreAndLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, target := range []struct {
+		id       string
+		app      bool
+		revision int64
+	}{{id, false, next.Revision}, {app.ID, true, app.Revision}} {
+		for _, invalid := range []string{
+			`{"version":1,"fields":{"cap":{"value":1001}},"scenarios":[]}`,
+			`{"version":1,"fields":{"missing":{"value":450}},"scenarios":[]}`,
+			`{"version":1,"fields":{"cap":{"text":"wrong type"}},"scenarios":[]}`,
+			`{"version":1,"fields":{"cap":null},"scenarios":[]}`,
+			`{"version":1,"fields":{},"scenarios":[{"title":"Old","fields":{"cap":{"value":12}}}]}`,
+			`{"version":1,"fields":{},"fields":{},"scenarios":[]}`,
+		} {
+			if _, e := store.SaveVisual(ctx, target.id, target.app, VisualInput{Revision: target.revision, State: []byte(invalid)}); !errors.Is(e, ErrLibraryInput) {
+				t.Fatal("incompatible snapshot", e)
+			}
+		}
+	}
 	reopen()
 	remembered, err := store.VisualRecord(ctx, id, false)
 	if err != nil || string(remembered.State) != string(state) || remembered.Revision != next.Revision {
@@ -115,7 +133,7 @@ func TestVisualRecordsUpgradeRestoreAndLifetime(t *testing.T) {
 
 func TestVisualStateEnvelope(t *testing.T) {
 	for _, s := range []string{`{}`, `{"version":1,"fields":{}}`, `{"version":1,"fields":{},"scenarios":null}`, `{"version":2,"fields":{},"scenarios":[]}`, `{"version":1,"fields":{},"scenarios":[],"script":true}`, `{"version":1,"fields":{},"scenarios":[{}]}`, strings.Repeat(" ", 256<<10) + `{"version":1,"fields":{},"scenarios":[]}`} {
-		if validVisualState([]byte(s)) {
+		if interactive.ValidVisualState([]byte(s), interactive.Visual{"id": "root", "type": "Text"}) {
 			t.Fatal("accepted invalid state")
 		}
 	}

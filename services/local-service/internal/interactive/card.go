@@ -11,7 +11,6 @@ import (
 	"io"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -88,7 +87,19 @@ func Decode(raw []byte) (any, error) {
 }
 
 func decodeData(raw []byte, visual bool) (any, error) {
-	if len(raw) > 32768 || !utf8.Valid(raw) {
+	return decodeBounded(raw, 32768, func(x json.Number) bool {
+		if visual && decimal.MatchString(string(x)) {
+			return true
+		}
+		_, e := x.Int64()
+		return e == nil
+	})
+}
+
+// Both model documents and local snapshots require bounded depth, unique keys
+// and exactly one root. Their limits and numeric domains differ.
+func decodeBounded(raw []byte, limit int, numberOK func(json.Number) bool) (any, error) {
+	if len(raw) > limit || !utf8.Valid(raw) {
 		return nil, ErrInvalid
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -154,10 +165,7 @@ func decodeData(raw []byte, visual bool) (any, error) {
 			}
 			return x, nil
 		case json.Number:
-			if visual && decimal.MatchString(string(x)) {
-				return x, nil
-			}
-			if _, e := strconv.ParseInt(string(x), 10, 64); e != nil {
+			if !numberOK(x) {
 				return nil, ErrInvalid
 			}
 			return x, nil
