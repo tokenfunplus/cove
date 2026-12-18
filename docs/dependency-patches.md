@@ -1,6 +1,6 @@
 # Local dependency security patches
 
-Cove applies pnpm patches to its build and test dependencies while no fixed release is available for [GHSA-fc5q-39xc-vjpf / CVE-2026-112366](https://github.com/advisories/GHSA-fc5q-39xc-vjpf). The advisory reviewed on November 17, 2026 affects picomatch through 4.0.7. Vite 7.3.7, Vitest 4.1.12, tinyglobby 0.2.17, and fdir 6.5.0 resolve to that parser. Rollup 4.63.1 also embeds six parser copies across four distribution files. Updating only the standalone package leaves those bundled copies unchanged.
+GitHub withdrew [GHSA-fc5q-39xc-vjpf / CVE-2026-112366](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) on November 18, 2026. Cove retains its existing parser limits for build and test filters. Vite 7.3.8, Vitest 5.1.2, tinyglobby 0.2.17, and fdir 6.5.0 resolve to picomatch 4.0.7. Rollup 4.63.1 also embeds six parser copies across four distribution files. Updating only the standalone package leaves those bundled copies unchanged.
 
 ## Patch behavior and compatibility
 
@@ -12,7 +12,7 @@ This intentionally restricts complex repeated-extglob syntax in build/test filte
 
 ## Audit gate
 
-Run `pnpm run audit:dependencies` for the CI gate, and `pnpm audit` to inspect the registry's raw report. The raw report still identifies the published package version as vulnerable: the registry cannot inspect local patches.
+Run `pnpm run audit:dependencies` for the CI gate, and `pnpm audit` to inspect the registry's raw report. The registry cannot inspect local patches. The December 18, 2026 refresh verified one reachable copy each of picomatch and Rollup, all five patched file checksums and all six embedded analyzers. The registry no longer listed the withdrawn advisory, so the audit passed without using the historical exception.
 
 The gate first checks the exact lockfile inventory and every reachable installed picomatch/Rollup package version and patched source checksum. It follows pnpm consumer dependency edges, including aliases and peers, rather than unused cache directories. Missing, additional unpatched, renamed, modified, or differently versioned parser copies fail closed. The lockfile checksum forces dependency changes to receive a new bundled-copy review.
 

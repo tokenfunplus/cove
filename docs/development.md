@@ -38,6 +38,8 @@ The Go wrapper sets a macOS 13 deployment target and matching cgo compiler/linke
 
 See [local dependency patches](dependency-patches.md) before updating picomatch, Rollup, or the lockfile inventory.
 
+When updating `modernc.org/sqlite`, match `modernc.org/libc` to the exact version in that SQLite release's `go.mod`. Cove uses the low-level SQLite callback API for phone access. Follow the [driver's version guidance](https://pkg.go.dev/modernc.org/sqlite#hdr-Fragile_modernc_org_libc_dependency) and run the persistence tests after changing either module.
+
 For project-specific browser acceptance, use `COVE_BROWSER_SCENARIO=projects make test-web-browser`. The scenario checks creation, fixed-file upload, conversation moves, comparison inputs, immutable snapshots, preserved revision-conflict drafts, and reference-safe deletion with disposable data.
 
 ## Brand assets

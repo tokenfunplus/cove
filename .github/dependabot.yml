@@ -14,3 +14,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # CodeQL initialization and analysis must use the same action version.
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action/*"
