@@ -8,9 +8,11 @@ See the [Beta 26 release notes](releases/0.1.0-beta.26.md) for what changed in t
 
 ## Install and upgrade
 
-Quit Cove and **back up the entire `~/Library/Application Support/cove/` folder before opening Beta 26**. If you set `COVE_DATA_DIR`, back up that directory instead. The upgrade from Beta 25 moves the local database from schema 34 to 36 to store canvases, memories, visual reply state and saved visual apps.
+Quit Cove before backing up or restoring data. If you used `make start-local`, run `make stop-local` in the same checkout. Quitting the Mac app leaves that separate service running.
 
-Beta 25 and earlier cannot open this database. To return to an older release, quit Cove and move the current data directory aside to preserve newer conversations and settings. Restore the pre-upgrade backup at the original path before opening the older version.
+**Back up the entire `~/Library/Application Support/cove/` folder before opening Beta 26**. If you set `COVE_DATA_DIR`, back up that directory instead. The upgrade from Beta 25 moves the local database from schema 34 to 36 to store canvases, memories, visual reply state and saved visual apps.
+
+Beta 25 and earlier cannot open this database. To return to an older release, stop Cove and any separate Local Service as described above. Move the current data directory aside to preserve newer conversations and settings. Restore the pre-upgrade backup at the original path before opening the older version.
 
 Download [0.1.0-beta.26](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.26), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
 

@@ -6,7 +6,7 @@
 
 ### Before upgrading
 
-- Quit Cove and [back up the data directory](docs/releases/0.1.0-beta.26.md#before-upgrading) before first launch. Beta 26 upgrades the local database from schema 34 to 36. Beta 25 and earlier cannot open the upgraded database.
+- Quit Cove. If you used `make start-local`, run `make stop-local` in the same checkout. Then [back up the data directory](docs/releases/0.1.0-beta.26.md#before-upgrading) before first launch. Beta 26 upgrades the local database from schema 34 to 36. Beta 25 and earlier cannot open the upgraded database.
 
 ### Added
 
