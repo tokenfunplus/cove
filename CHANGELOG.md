@@ -6,7 +6,7 @@
 
 ### Before upgrading
 
-- Quit Cove. If you used `make start-local`, run `make stop-local` in the same checkout. Then [back up the data directory](docs/releases/0.1.0-beta.26.md#before-upgrading) before first launch. Beta 26 upgrades the local database from schema 34 to 36. Beta 25 and earlier cannot open the upgraded database.
+- Quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Confirm all Local Services have exited, then [back up every data directory](docs/releases/0.1.0-beta.26.md#before-upgrading) before first launch. Beta 26 upgrades the local database from schema 34 to 36. Beta 25 and earlier cannot open the upgraded database.
 
 ### Added
 
@@ -25,6 +25,7 @@
 
 - Prevent stale windows from overwriting saved visual values or deleting updated canvases and memories. Preserve unsent follow-ups when switching card versions.
 - Keep skipped turns and isolated Mini App prompts out of immersive chat history. Stop interrupted phone operations from replaying writes automatically.
+- `make stop-local` now waits for the Local Service to exit. If shutdown times out, the command reports an error and keeps the service state for a retry.
 
 ## 0.1.0-beta.25 - 2026-12-15
 

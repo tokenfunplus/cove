@@ -103,9 +103,9 @@ Browser preferences, manual rates, combinations, and bookmarks are not part of a
 | Source-build process state and logs | `.artifacts/` in the checkout; treat these files as sensitive. |
 | Skins, timeline bookmarks, favorite/recent models, saved model combinations, and manual cost rates | Browser storage for the Local Service address. |
 
-Quit Cove before backing up its data directory. The database and exported conversations are not encrypted by Cove, and a database backup does not include Keychain credentials or browser bookmarks.
+Quit Cove and confirm all Local Services have exited before [backing up or restoring each data directory](user-guide.md#install-and-upgrade). The database and exported conversations are not encrypted by Cove, and a database backup does not include Keychain credentials or browser bookmarks.
 
-Current source builds migrate schema 16 through 24 on startup. Existing history is retained; missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup rather than modifying the database schema number. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
+Beta 26 upgrades the database to schema 36 on startup. Existing history is retained. Missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
 
 ## Development environment variables
 
