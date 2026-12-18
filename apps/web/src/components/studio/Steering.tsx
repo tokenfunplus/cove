@@ -1,3 +1,4 @@
+import { useWorkspaceActive } from "@/lib/workspace-active";
 import { Textarea } from "@/components/ui/textarea";
 import { useEffect, useRef, useState } from "react";
 import { CornerDownRight, ListPlus } from "lucide-react";
@@ -9,6 +10,7 @@ import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 
 type Task = {
   id: string;
+  generationId: string;
   route: string;
   body: string;
   mode: "next" | "redirect" | "revise";
@@ -59,7 +61,8 @@ export function Steering() {
   const [held, hold] = useState("");
   const batch = w?.generationBatch;
   const turn = w?.liveTurn;
-  const route = w && routeKey(w);
+  const visible = useWorkspaceActive();
+  const route = visible && w ? routeKey(w) : "";
   const active = !!(
     w?.isSending &&
     batch?.id &&
@@ -84,7 +87,12 @@ export function Steering() {
   }
   useEffect(() => {
     if (!task || !w || !lock.current) return;
-    if (route !== task.route || batch?.id !== task.id || document.hidden) {
+    if (
+      route !== task.route ||
+      batch?.id !== task.id ||
+      batch.targets[0]?.generation.id !== task.generationId ||
+      document.hidden
+    ) {
       recover(task.body);
       return;
     }
@@ -96,10 +104,23 @@ export function Steering() {
       last.id !== task.id ||
       last.state !== (task.mode === "next" ? "completed" : "stopped") ||
       last.targets.length !== 1 ||
+      last.targets[0].generation.id !== task.generationId ||
+      last.targets[0].generation.state !== last.state ||
       last.targets[0].generation.verification?.status === "failed" ||
+      (task.mode === "next" && last.targets[0].generation.verification?.status === "pending") ||
+      (last.selected_generation_id && last.selected_generation_id !== task.generationId) ||
       last.context_skipped ||
       w.conversationView?.active_generation_batch ||
       w.pendingSubmissionRef.current
+    ) {
+      recover(task.body);
+      return;
+    }
+    const provider = w.providerProfiles.find((p) => p.id === last.targets[0].provider_id);
+    if (
+      !provider ||
+      last.targets[0].provider_id !== w.activeModelSet[0]?.providerId ||
+      last.targets[0].model_id !== w.activeModelSet[0]?.modelId
     ) {
       recover(task.body);
       return;
@@ -111,6 +132,7 @@ export function Steering() {
     change("");
     void w.handleSend({
       body: task.body,
+      steering: { generation_id: task.generationId, provider_updated_at: provider.updated_at },
       draftOnFailure: task.body,
       conversationId: last.conversation_id,
       editOfBatchId: task.mode === "redirect" ? last.id : undefined,
@@ -164,11 +186,18 @@ export function Steering() {
           ]
             .filter(Boolean)
             .join("\n\n");
-    if (!body || body.length > 32000) {
+    if (!body || Array.from(body).length > 240000) {
       recover(body);
       return;
     }
-    const claim = { mode, body, route, id: batch.id, waiting: mode !== "next" };
+    const claim = {
+      mode,
+      body,
+      route,
+      id: batch.id,
+      generationId: batch.targets[0].generation.id,
+      waiting: mode !== "next",
+    };
     lock.current = claim;
     queue(claim);
     if (mode !== "next") {
@@ -229,7 +258,6 @@ export function Steering() {
               <Textarea
                 className="w-full rounded-lg bg-muted/60 px-3 py-2 text-sm"
                 rows={2}
-                maxLength={32000}
                 value={text}
                 onChange={(e) => change(e.target.value)}
                 placeholder="Add a constraint or ask a follow-up…"

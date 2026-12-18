@@ -39,6 +39,12 @@ type ProviderCatalogSource interface {
 	CheckResolvedProfile(ctx context.Context, profile provider.Profile) error
 }
 
+// SteeringExpectation accompanies only an explicitly queued request.
+type SteeringExpectation struct {
+	GenerationID      string    `json:"generation_id"`
+	ProviderUpdatedAt time.Time `json:"provider_updated_at"`
+}
+
 type ExpectedGenerationTarget struct {
 	ProviderID        string `json:"provider_id"`
 	ModelID           string `json:"model_id"`
@@ -67,6 +73,7 @@ type SendInput struct {
 	ExpectedWebSearch    *WebSearchExpectation
 	EditOfBatchID        string
 	ExpectedTargets      []ExpectedGenerationTarget
+	Steering             *SteeringExpectation
 	ConversationID       string
 	ProviderID           string
 	ModelID              string

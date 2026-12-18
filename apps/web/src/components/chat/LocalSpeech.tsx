@@ -34,15 +34,21 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
   const epoch=useRef(0);const jobId=useRef<string|undefined>(undefined);const audio=useRef<HTMLAudioElement|undefined>(undefined);
   const urls=useRef(new Set<string>());const queue=useRef<string[]>([]);const paused=useRef(false);const hasAudio=useRef(false);const complete=useRef(false);const controller=useRef<AbortController|undefined>(undefined);
   const attempt=useRef(0);
+  const drained=useRef<(() => void) | undefined>(undefined);
+  const settlePlayback=useCallback(()=>{
+    const resolve=drained.current;
+    drained.current=undefined;
+    resolve?.();
+  },[]);
   const audioFailure=useRef<string|undefined>(undefined);
   const callbacks=useRef({onDiscover,onSettings});callbacks.current={onDiscover,onSettings};
   const stop=useCallback(()=>{
-    epoch.current++;controller.current?.abort();controller.current=undefined;
+    epoch.current++;settlePlayback();controller.current?.abort();controller.current=undefined;
     const id=jobId.current;jobId.current=undefined;if(id)void api.stopSpeech(id).catch(()=>{});
     if(audio.current){audio.current.onended=null;audio.current.onerror=null;audio.current.pause();audio.current.removeAttribute("src");audio.current.load();audio.current=undefined;}
     for(const url of urls.current)URL.revokeObjectURL(url);urls.current.clear();queue.current=[];hasAudio.current=false;paused.current=false;complete.current=false;audioFailure.current=undefined;
     setPlayback(undefined);
-  },[]);
+  },[settlePlayback]);
   useEffect(()=>{stop();return stop;},[conversationId,stop]);
   useEffect(()=>{const end=()=>stop();window.addEventListener("pagehide",end);return()=>window.removeEventListener("pagehide",end);},[stop]);
 
@@ -56,6 +62,7 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
       if(!current()) return;
       if(player.error) {
         audioFailure.current="This browser could not play the local audio.";
+        settlePlayback();
         setPlayback(value=>value?{...value,phase:"failed",error:audioFailure.current}:value);
       } else {
         paused.current=true;
@@ -67,11 +74,11 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
   playNext.current=()=>{
     const player=audio.current;if(!player||paused.current||hasAudio.current)return;
     const next=queue.current.shift();
-    if(!next){setPlayback(value=>value?{...value,phase:complete.current?"finished":"buffering"}:value);return;}
+    if(!next){if(complete.current)settlePlayback();setPlayback(value=>value?{...value,phase:complete.current?"finished":"buffering"}:value);return;}
     const version=epoch.current;hasAudio.current=true;player.src=next;
     setPlayback(value=>value?{...value,passage:(value.passage??0)+1}:value);
     player.onended=()=>{if(version!==epoch.current)return;URL.revokeObjectURL(next);urls.current.delete(next);hasAudio.current=false;playNext.current();};
-    player.onerror=()=>{if(version!==epoch.current)return;player.pause();audioFailure.current="This browser could not play the local audio.";setPlayback(value=>value?{...value,phase:"failed",error:audioFailure.current}:value);};
+    player.onerror=()=>{if(version!==epoch.current)return;player.pause();audioFailure.current="This browser could not play the local audio.";settlePlayback();setPlayback(value=>value?{...value,phase:"failed",error:audioFailure.current}:value);};
     play(player);
   };
   async function begin(start:()=>Promise<SpeechJob>,kind:Playback["kind"],sourceId?:string,label?:string):Promise<SpeechResult>{
@@ -96,8 +103,19 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
           if(version!==epoch.current)return "stopped";
           const url=URL.createObjectURL(blob);urls.current.add(url);queue.current.push(url);playNext.current();
         }
-        if(status.state==="completed"){complete.current=true;if(!hasAudio.current&&!queue.current.length)setPlayback(value=>value?{...value,phase:"finished"}:value);if(!hasAudio.current&&!queue.current.length)break;}
-        await new Promise(resolve=>setTimeout(resolve,status.state==="completed"?1000:350));
+        if(status.state==="completed"){
+          // The job can expire while the user is paused. Playback now owns all
+          // passages and needs no further status requests to finish locally.
+          complete.current=true;
+          if(!audioFailure.current && (hasAudio.current || queue.current.length)){
+            await new Promise<void>(resolve=>{drained.current=resolve;});
+          }
+          if(version!==epoch.current)return "stopped";
+          if(audioFailure.current)throw new Error(audioFailure.current);
+          setPlayback(value=>value?{...value,phase:"finished"}:value);
+          break;
+        }
+        await new Promise(resolve=>setTimeout(resolve,350));
       }
       return version===epoch.current?"finished":"stopped";
     }catch(error){
@@ -133,7 +151,7 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
   async function download(){
     const id=jobId.current;if(!id)return;
     try{const blob=await api.speechAudio(id);if(jobId.current!==id)return;const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="cove-reading.wav";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-    catch{setPlayback(value=>value?{...value,error:"The audio could not be exported. Try again."}:value);}
+    catch{if(jobId.current===id)setPlayback(value=>value?{...value,error:"The audio could not be exported. Try again."}:value);}
   }
   const value=useMemo<SpeechControl>(()=>({playback,read:(source,selection)=>void begin(()=>api.readAnswer(source.conversationId,source.messageId,selection),"answer",source.messageId),readDebateTurn:(debateId,turnId,label)=>begin(()=>api.readDebateTurn({debate_id:debateId,turn_id:turnId}),"debate",turnId,label),ensureReady,preview:input=>void begin(()=>api.previewSpeech(input),"preview"),stop,pause,resume,download:()=>void download(),openSettings:()=>{stop();callbacks.current.onSettings();}}),[playback,conversationId,stop]);
   const player=(playback?.kind==="answer"||playback?.kind==="debate")&&<div role="region" aria-label="Local read aloud"

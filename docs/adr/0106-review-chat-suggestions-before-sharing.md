@@ -20,7 +20,10 @@ separate actions.
   budgets and costs use available catalog metadata or saved manual rates.
   Compaction creates an editable, extractive draft in a separate chat.
   Pinning and excluding messages apply to that preview only. System instructions
-  are excluded from the draft. Projects and pending attachments are ineligible.
+  are excluded from the draft. Use the original submitted questions instead of
+  the expanded source text sent to the Provider. Skip compaction if the preview
+  cannot be paired with the saved turns. Projects and pending attachments are
+  ineligible.
 - Studio shows the visible family of an edited prompt. A preferred path is
   a browser-local marker. Comparing paths loads the other chat on demand.
   Combining answers edits a draft. The current answer selection remains intact.
@@ -29,7 +32,13 @@ separate actions.
   reissues the prompt in a new branch with its saved context. The Provider
   can charge for both requests. Stop and revise keeps available partial text
   in the window. The queue does not persist or retry. A hidden window,
-  changed destination or uncertain completion prevents automatic submission.
+  hidden Chat Surface, changed destination or uncertain completion prevents
+  automatic submission. For a queued request the client supplies the originating
+  Generation ID and Provider Profile update time in the optional `steering`
+  field. Chat checks the resolved profile revision. Persistence checks the
+  latest attempt and disposition inside the admission transaction before
+  starting a new turn or creating a branch. A repeated client request ID still
+  returns the original admitted batch.
 - Memory can suggest saving a sentence from the current draft. Find related
   searches up to 64 recent active memories in the personal and current project
   scopes. A ready, installed local embedding model scores short excerpts under
@@ -43,7 +52,8 @@ separate actions.
   preparation. Passage progress reflects playback, independent of synthesis.
 - Arena compares visible answer text locally. It flags matching lines with
   differing numbers for review, without assigning correctness. Combining
-  passages can include model names when explicitly selected.
+  passages can include model names when explicitly selected. Blind comparisons
+  also hide answer excerpts in the outline and timeline until reveal.
 - Personal insights aggregate completed attempts over 84 local calendar
   days. Branch copies are excluded. Missing measurements remain unknown.
   Rate estimates are illustrative and do not represent historical invoices.

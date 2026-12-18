@@ -414,6 +414,8 @@ export interface ExpectedGenerationTarget {
 }
 
 export interface GenerationInput {
+  /** Bind a queued follow-up or redirect to the exact turn and provider revision. */
+  steering?: { generation_id: string; provider_updated_at: string };
   mini_app?: MiniAppTurnScope;
   interactive?: boolean;
   interaction?: import("./interactive").CardSubmission;

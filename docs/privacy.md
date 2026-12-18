@@ -35,6 +35,10 @@ Side Conversations send the selected passage, question and their own selected hi
 
 Unsaved working drafts and undo history stay in window memory. Explicitly saved canvases, their last 12 versions and memories live in the local database. Clearing history keeps them. Deleting or dissolving a project removes its copies. Reopening a saved canvas starts new revision requests outside any project. Adding a memory or comparison text to a draft makes that copy part of the message when sent. The original can be deleted independently.
 
+Opening Memory can suggest a sentence from the current draft. **Find related** checks active personal and current-project memories on this Mac using a ready local embedding model or keyword matching. Looking up a match does not save the draft or send it to a chat Provider. Memory source links store identifiers in the browser.
+
+**Compact history** uses original questions and reply excerpts. Answers may quote attachments. Check the new draft before sharing it. **Send next** and **Redirect** authorize another Provider request. A stale turn or changed Provider Profile prevents the queued request from starting.
+
 Temporary chat uses only a managed local model and the current panel transcript. Closing the panel drops that transcript. Arena picks stay in browser storage until reset. Reading positions and marked decisions store references without message text.
 
  General model pricing preferences stay browser-local. Rates explicitly saved with a debate are copied into its local record so the Local Service can enforce estimated budgets while the page is closed. Stage summaries use public answers only, with an additional call to a selected participant model. Generation Metrics contain timing observations and optional Provider-reported token counts; they are not billing receipts or independently verified performance evidence.

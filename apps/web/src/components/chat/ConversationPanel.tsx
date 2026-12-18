@@ -1,12 +1,13 @@
 import { historyIndex } from "@/lib/chat/history-index";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { HistoryArticle } from "./HistoryArticle";
+import { ArenaContext } from "../studio/Arena";
 import { ContinueCard } from "../studio/ContinueCard";
 import { suggestionForAnswer } from "@/lib/chat/app-suggestions";
 import {
   type CardContinue,
 } from "@/components/interactive/InteractiveAnswer";
-import { lazy, Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
 import { SpeechDock } from "./LocalSpeech";
 import { ReplyLight } from "../studio/ReplyLight";
 import { Steering } from "../studio/Steering";
@@ -211,6 +212,11 @@ export function ConversationPanel({
     body: string;
   }>();
   const [editError, setEditError] = useState<string>();
+  const blind = useContext(ArenaContext)?.hidden;
+  const timelineEntries = useMemo(
+    () => conversationTimeline(view, liveTurn, blind),
+    [view, liveTurn, blind],
+  );
   const branchEditor=useStudio()?.branchEditor;
   useEffect(() => {
     if (!branchEditor || quickPanel || !onEditPrompt || !view || view.archived || isSending ||
@@ -425,7 +431,6 @@ export function ConversationPanel({
   const welcome = !quickPanel && !hasMessages && !view.archived;
   const showStarters = welcome && !draft && !attachmentDraft?.attachments.length &&
     !navigationBusy && !isSending && onDraftChange;
-  const timelineEntries = conversationTimeline(view, liveTurn);
   const latestButton = showReturnToLatest && (
     <Button
       variant={quickPanel ? "ghost" : "outline"}

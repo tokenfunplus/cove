@@ -151,6 +151,7 @@ export function useGenerationCommands({
     optimisticBody?: string;
     expectedProject?: ProjectExpectation;
     editOfBatchId?: string;
+    steering?: GenerationInput["steering"];
     onAccepted?: () => void;
     onFailure?: (message: string) => void;
     targets?: ActiveModelSet;
@@ -270,6 +271,7 @@ export function useGenerationCommands({
           ? (cardReference as import("@cove/api-contract").CardSubmission)
           : undefined);
       const selection = {
+        ...(override?.steering ? { steering: override.steering } : {}),
         ...(override?.miniApp ? { miniApp:override.miniApp } : {}),
         ...(interactive ? { interactive: true } : {}),
         ...(interaction ? { interaction } : {}),

@@ -352,6 +352,7 @@ type GenerationTargetInput struct {
 }
 
 type BeginGenerationBatchInput struct {
+	SteeringGenerationID string
 	Phone                bool
 	AllowImages          bool
 	MiniApp              *MiniAppScope

@@ -677,6 +677,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		WebSearchEnabled  bool                            `json:"web_search_enabled"`
 		ExpectedWebSearch *chat.WebSearchExpectation      `json:"expected_web_search"`
 		WebSourceTokens   []string                        `json:"web_source_tokens"`
+		Steering          *chat.SteeringExpectation       `json:"steering"`
 		ExpectedTargets   []chat.ExpectedGenerationTarget `json:"expected_targets"`
 	}
 	request.Body = http.MaxBytesReader(writer, request.Body, documents.MaxRequestBytes)
@@ -693,6 +694,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		WebSearchEnabled: input.WebSearchEnabled, ExpectedWebSearch: input.ExpectedWebSearch,
 		WebSourceTokens: input.WebSourceTokens, WebSourceOwner: session.ID,
 		ExpectedTargets: input.ExpectedTargets,
+		Steering:        input.Steering,
 	})
 	if err != nil {
 		if errors.Is(err, persistence.ErrProjectChanged) {

@@ -88,6 +88,11 @@ func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginG
 	} else if *input.ExpectedProject != expectedProject {
 		return GenerationBatch{}, ErrProjectChanged
 	}
+	if input.SteeringGenerationID != "" {
+		if err := checkSteeringTurn(ctx, tx, input); err != nil {
+			return GenerationBatch{}, err
+		}
+	}
 	if input.Card != nil && input.EditOfBatchID != "" {
 		return GenerationBatch{}, ErrCardConflict
 	}

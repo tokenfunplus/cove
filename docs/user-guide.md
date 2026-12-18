@@ -203,6 +203,19 @@ results to chats with highlights in this browser. Search also finds actions
 such as **New chat** and **Focus mode**. Arrow keys move between results.
 Escape returns to the current view.
 
+### Review and steer a conversation
+
+- **Review context → Compact history** prepares a new draft from original
+  questions and selected replies. Pin a message to keep it in full, exclude
+  repeats or edit the preview directly. Check for quotations from documents.
+- **Studio → Branches** compares the latest answers on related paths. Review
+  both questions before merging the answers into a draft.
+- During an eligible single-model reply, **Steer reply → Send next** queues a
+  follow-up. **Redirect** stops the reply and resends the edited prompt in a
+  new branch. Both can incur provider charges. **Stop & revise** keeps a note
+  for review. Check the draft before retrying if the conversation or connection
+  changed in another window.
+
 ### Save and reuse memories
 
 Open **Studio → Memory → New memory** or select a passage and choose
@@ -212,7 +225,9 @@ a labeled, editable copy. Review it and the model destinations before
 sending. Nothing is attached automatically. Edit, pause, resume or delete
 memories from the same panel. Copies already placed in drafts or history
 remain there. If another window changes a memory before insertion, review
-the refreshed list and choose again.
+the refreshed list and choose again. Use **Find related** to search active
+memories on this Mac. Deleting a memory or canvas requires confirmation for
+the displayed version. If it changes, review it and confirm again.
 
 ![A personal travel preference with controls to add, edit or pause it on a narrow screen](images/studio-memory-mobile.png)
 

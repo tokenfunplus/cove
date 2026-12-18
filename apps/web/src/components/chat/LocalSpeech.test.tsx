@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { LocalSpeechProvider, ReadAloudButton } from "./LocalSpeech";
@@ -42,6 +42,20 @@ test("pausing before the job is admitted prevents autoplay until resumed",async(
  await user.click(screen.getByRole("button",{name:"Resume"}));
  await screen.findByText("Reading on this Mac");
  expect(players[0].play).toHaveBeenCalledOnce();
+});
+test("completed speech stops polling while paused and finishes from downloaded audio",async()=>{
+ vi.useFakeTimers();
+ try {
+  render(view());
+  await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Read aloud on this Mac"}));});
+  fireEvent.click(screen.getByRole("button",{name:"Pause"}));
+  await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
+  expect(api.getSpeechJob).toHaveBeenCalledOnce();
+  expect(screen.getByText("Reading paused")).toBeTruthy();
+  await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Resume"}));});
+  await act(async()=>players[0].onended?.());
+  expect(screen.getByText("Reading finished")).toBeTruthy();
+ } finally {vi.useRealTimers();}
 });
 test("changing conversation cancels a late accepted job",async()=>{
  let resolve!:(job:SpeechJob)=>void;vi.mocked(api.readAnswer).mockReturnValue(new Promise(value=>{resolve=value;}));const user=userEvent.setup();const rendered=render(view());await user.click(screen.getByRole("button",{name:"Read aloud on this Mac"}));rendered.rerender(view("other-chat"));

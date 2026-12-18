@@ -47,13 +47,13 @@ function latest(view?: ConversationView) {
     batch.targets.find((t) => t.generation.id === batch.selected_generation_id) ??
     (!batch.selected_generation_id && batch.targets.length === 1 ? batch.targets[0] : undefined);
   if (
-    target?.generation.verification?.status === "failed" &&
-    (!batch.selected_answer || target.generation.id === batch.selected_answer.generation_id)
+    !target ||
+    target.generation.state !== "completed" ||
+    ["failed", "pending"].includes(target.generation.verification?.status ?? "") ||
+    (batch.selected_answer && target.generation.id !== batch.selected_answer.generation_id)
   )
     return "";
-  const id =
-    batch.selected_answer?.assistant_message_id ??
-    (target?.generation.state === "completed" ? target.generation.assistant_message_id : undefined);
+  const id = target.generation.assistant_message_id;
   const body = id && view?.messages.find((m) => m.id === id && m.role === "assistant")?.body;
   return body ? splitReasoning(body).answer.trim() : "";
 }
@@ -103,7 +103,12 @@ export function Branches({ close }: { close: () => void }) {
   const left = latest(view),
     right = latest(other.data);
   const chosen = prompts.find((b) => b.id === turn)?.id ?? prompts.at(-1)?.id;
-  const tooLong = w.draft.length + left.length + right.length > 31000;
+  const merged =
+    "Combine these approaches into a single plan.\n\nCurrent path\n" +
+    left +
+    "\n\nAlternative path\n" +
+    right;
+  const tooLong = Array.from(w.draft ? w.draft + "\n\n" + merged : merged).length > 240000;
   const key = "cove.preferred.";
   return (
     <div className="space-y-3 overflow-y-auto text-sm">
@@ -244,12 +249,7 @@ export function Branches({ close }: { close: () => void }) {
                   !studio.appendDraft || w.isSending || w.isNavigating || view.archived || tooLong
                 }
                 onClick={() => {
-                  studio.appendDraft?.(
-                    "Combine these approaches into a single plan.\n\nCurrent path\n" +
-                      left +
-                      "\n\nAlternative path\n" +
-                      right,
-                  );
+                  studio.appendDraft?.(merged);
                   close();
                 }}
               >
@@ -257,12 +257,12 @@ export function Branches({ close }: { close: () => void }) {
               </Button>
               {tooLong && (
                 <p role="status" className="text-xs text-muted-foreground">
-                  These answers exceed the draft limit. Copy shorter excerpts instead.
+                  The merged draft exceeds the context limit. Copy shorter excerpts instead.
                 </p>
               )}
             </>
           ) : (
-            <p>Choose a completed answer in each path to compare.</p>
+            <p>Select a completed answer from the latest attempts in each path to compare.</p>
           )}
         </>
       )}

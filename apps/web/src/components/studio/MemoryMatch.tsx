@@ -21,7 +21,7 @@ export function preference(draft: string) {
       ),
     )
     ?.trim();
-  return sentence && Array.from(sentence).length <= 2000 ? sentence : undefined;
+  return sentence && sentence.length <= 2000 ? sentence : undefined;
 }
 
 const prefix = "cove.memory-origin.";

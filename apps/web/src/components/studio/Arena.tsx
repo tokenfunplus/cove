@@ -1,6 +1,6 @@
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useState, useContext, createContext, useEffect } from "react";
+import { useState, useContext, createContext, useEffect, useCallback } from "react";
 import { Eye, Shuffle, Square, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MarkdownMessage } from "../chat/MarkdownMessage";
@@ -63,7 +63,10 @@ export function useArenaState() {
     reset,
     sessionOnly,
     salt,
-    hidden: (key: string) => blind && !revealed.has(key) && !choices.has(key),
+    hidden: useCallback(
+      (key: string) => blind && !revealed.has(key) && !choices.has(key),
+      [blind, revealed, choices],
+    ),
   };
 }
 export const ArenaContext = createContext<ReturnType<typeof useArenaState> | undefined>(undefined);

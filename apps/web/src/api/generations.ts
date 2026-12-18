@@ -16,6 +16,7 @@ import {
 } from "@cove/api-contract";
 
 export type GenerationSelection = {
+  steering?: GenerationInput["steering"];
   miniApp?: GenerationInput["mini_app"];
   interactive?: boolean;
   interaction?: import("@cove/api-contract").CardSubmission;
@@ -36,6 +37,7 @@ export function createGenerationBatch(
   selection: GenerationSelection,
 ): Promise<GenerationBatch> {
   const input: GenerationInput = {
+    steering: selection.steering,
     mini_app: selection.miniApp,
     interactive: selection.interactive,
     interaction: selection.interaction,

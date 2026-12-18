@@ -136,6 +136,14 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		return GenerationBatchStart{}, ErrGenerationSelectionChanged
 	}
 
+	var steeringID string
+	if expected := input.Steering; expected != nil {
+		if expected.GenerationID == "" || len(resolved) != 1 || len(input.ExpectedTargets) != 1 ||
+			!expected.ProviderUpdatedAt.Equal(resolved[0].profile.UpdatedAt) {
+			return GenerationBatchStart{}, ErrGenerationSelectionChanged
+		}
+		steeringID = expected.GenerationID
+	}
 	batchTargets := make([]persistence.GenerationTargetInput, 0, len(activeModelSet))
 	hasOrdinaryTarget := false
 	for index, target := range activeModelSet {
@@ -185,8 +193,9 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		return GenerationBatchStart{}, err
 	}
 	batch, err := service.store.BeginGenerationBatch(ctx, persistence.BeginGenerationBatchInput{
-		AllowImages: targetsAllowImages(resolved),
-		MiniApp:     input.MiniApp, Interactive: input.Interactive, Card: input.Card, CardFingerprint: cardFingerprint,
+		SteeringGenerationID: steeringID,
+		AllowImages:          targetsAllowImages(resolved),
+		MiniApp:              input.MiniApp, Interactive: input.Interactive, Card: input.Card, CardFingerprint: cardFingerprint,
 		LocalOnly:               input.LocalOnly,
 		ContinueAfterUnanswered: input.ContinueAfterUnanswered,
 		Phone:                   input.phone != nil,

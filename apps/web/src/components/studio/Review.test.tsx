@@ -1,3 +1,6 @@
+import { createWorkspaceFixture } from "@/test/workspace-fixture";
+import { compactHistory, condense } from "@/lib/chat/context-budget";
+import { conversationTimeline } from "@/lib/chat/timeline";
 import { expect, test } from "vitest";
 import {
   fitBudget,
@@ -13,6 +16,47 @@ import { preference } from "./MemoryMatch";
 import { price } from "./Insights";
 import { harborLight } from "../chat/SkinIllustration";
 
+test("portable drafts use original prompts without staging attachment text or reasoning", () => {
+  const { completedView, completedBatch } = createWorkspaceFixture();
+  completedBatch.selected_generation_id = completedBatch.targets[0].generation.id;
+  completedBatch.input_content = "A test prompt\n\nprivate source text";
+  const preview = [
+    { role: "system", content: "provider instructions" },
+    { role: "user", content: completedBatch.input_content },
+    { role: "assistant", content: "<think>private reasoning</think>Public reply" },
+    { role: "user", content: "Next" },
+  ];
+  const history = compactHistory(completedView, preview);
+  expect(history).toEqual([
+    { role: "user", content: "A test prompt" },
+    { role: "assistant", content: "Public reply" },
+  ]);
+  expect(condense(history, ["pin", "pin"], "Next")).not.toMatch(/private|provider instructions/);
+  const changed = [...preview];
+  changed[1] = { role: "user", content: "A different turn from another tab" };
+  expect(compactHistory(completedView, changed)).toEqual([]);
+  completedBatch.context_skipped = true;
+  expect(compactHistory(completedView, preview)).toEqual([]);
+});
+test("the timeline cannot give away a blind comparison before reveal", () => {
+  const { completedView, completedBatch } = createWorkspaceFixture(2);
+  const hidden = conversationTimeline(
+    completedView,
+    undefined,
+    (key) => key === completedBatch.client_request_id,
+  );
+  expect(hidden[0].excerpt).toBe("Blind comparison");
+  expect(conversationTimeline(completedView, undefined, () => false)[0].excerpt).toContain(
+    "Answer from",
+  );
+  completedBatch.selected_generation_id = completedBatch.targets[1].generation.id;
+  expect(conversationTimeline(completedView, undefined, () => true)[0].excerpt).toContain(
+    "model-two",
+  );
+});
+test("memory candidates respect the editor's UTF-16 length limit", () => {
+  expect(preference("I prefer " + "\u{1f30a}".repeat(1000))).toBeUndefined();
+});
 test("budget reductions preserve the limit down to the last cent", () => {
   expect(fitBudget([1, 1, 1], 1)).toEqual([0.33, 0.34, 0.33]);
   expect(fitBudget([0, 0], 20)).toEqual([0, 0]);

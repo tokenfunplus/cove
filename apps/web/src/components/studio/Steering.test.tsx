@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { WorkspaceActiveContext } from "@/lib/workspace-active";
 import { StrictMode } from "react";
 import { afterEach, test, expect, vi } from "vitest";
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
@@ -28,12 +29,14 @@ function scenario() {
     pendingSubmissionRef: {},
     isSending: true,
   } as unknown as ChatWorkspace;
-  function ui(workspace: ChatWorkspace) {
+  function ui(workspace: ChatWorkspace, visible = true) {
     return (
       <StrictMode>
-        <ActiveChat.Provider value={workspace}>
-          <Steering />
-        </ActiveChat.Provider>
+        <WorkspaceActiveContext.Provider value={visible}>
+          <ActiveChat.Provider value={workspace}>
+            <Steering />
+          </ActiveChat.Provider>
+        </WorkspaceActiveContext.Provider>
       </StrictMode>
     );
   }
@@ -53,7 +56,7 @@ function scenario() {
         ...changes,
       }),
     );
-  return { finish, handleSend, profile };
+  return { finish, handleSend, profile, completedView, hide: () => app.rerender(ui(w, false)) };
 }
 test("a completed matching turn consumes the queued instruction exactly once", () => {
   const { finish, handleSend } = scenario();
@@ -62,7 +65,11 @@ test("a completed matching turn consumes the queued instruction exactly once", (
   finish();
   expect(handleSend).toHaveBeenCalledTimes(1);
   expect(handleSend).toHaveBeenCalledWith(
-    expect.objectContaining({ body: "One more question", conversationId: "conversation-one" }),
+    expect.objectContaining({
+      body: "One more question",
+      conversationId: "conversation-one",
+      steering: { generation_id: "generation-0", provider_updated_at: expect.any(String) },
+    }),
   );
 });
 test("a changed destination leaves the instruction unsent even when changed back", () => {
@@ -81,6 +88,25 @@ test("cancelling a queue prevents delivery on completion", () => {
   finish();
   expect(handleSend).not.toHaveBeenCalled();
 });
+test("a hidden chat workspace cannot dispatch a queued follow-up on return", () => {
+  const { finish, handleSend, hide } = scenario();
+  hide();
+  finish();
+  expect(handleSend).not.toHaveBeenCalled();
+  expect(screen.getByText("Add to draft")).toBeTruthy();
+});
+test.each(["retry", "verification"])(
+  "a changed or unconfirmed attempt holds the instruction (%s)",
+  (reason) => {
+    const { finish, handleSend, completedView } = scenario();
+    const generation = completedView.generation_batches![0].targets[0].generation;
+    if (reason === "retry") generation.id = "other-attempt";
+    else generation.verification = { status: "pending" };
+    finish();
+    expect(handleSend).not.toHaveBeenCalled();
+    expect(screen.getByText("Add to draft")).toBeTruthy();
+  },
+);
 test("a new unsent draft prevents background submission", () => {
   const { finish, handleSend } = scenario();
   finish({ draft: "Changed draft" });

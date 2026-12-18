@@ -4,7 +4,14 @@ import { useState } from "react";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { Button } from "@/components/ui/button";
 import { useActiveChat } from "./StudioContext";
-import { condense, rates, tokens, type Mode, type Part } from "@/lib/chat/context-budget";
+import {
+  compactHistory,
+  condense,
+  rates,
+  tokens,
+  type Mode,
+  type Part,
+} from "@/lib/chat/context-budget";
 import { hasComposerCard } from "@/lib/chat/interactive-context";
 
 export function DraftEstimate({ body }: { body: string }) {
@@ -48,7 +55,7 @@ export function SmartContext({
   const [modes, change] = useState<Mode[]>([]);
   if (!w || !w.activeModelSet?.length || w.conversationView?.id !== id || !messages.length)
     return null;
-  const history = messages.slice(0, -1).filter((m) => m.role === "assistant" || m.role === "user");
+  const history = compactHistory(w.conversationView, messages);
   const seen = new Set<string>();
   const duplicate = history.map((m) => {
     const key = m.role + "\n" + m.content.trim();
@@ -60,6 +67,7 @@ export function SmartContext({
   const total = parts.reduce((a, b) => a + b, 0);
   const next = expanded ? (override ?? condense(history, modes, body)) : "";
   const draft = tokens(next);
+  const excess = Array.from(next).length - 240000;
   const eligible =
     history.length > 0 &&
     messages.at(-1)?.role === "user" &&
@@ -69,7 +77,12 @@ export function SmartContext({
     !hasComposerCard(id) &&
     messages.at(-1)?.content.trim() === body.trim();
   const colors = ["bg-teal-500", "bg-indigo-400", "bg-amber-400"];
-  const breakdown = [tokens(body), history.reduce((n, m) => n + tokens(m.content), 0)];
+  const breakdown = [
+    tokens(body),
+    messages
+      .slice(0, -1)
+      .reduce((n, m, i) => n + (m.role === "user" || m.role === "assistant" ? parts[i] : 0), 0),
+  ];
   breakdown.push(Math.max(0, total - breakdown[0] - breakdown[1]));
   return (
     <section className="shrink-0 space-y-3 rounded-2xl border bg-card p-4 text-xs">
@@ -134,8 +147,9 @@ export function SmartContext({
           {expanded && (
             <>
               <p>
-                Only questions and answers transfer. Shorten keeps the beginning and end. Pin keeps
-                the full message. These settings only affect the new draft.
+                Only questions and answers transfer. Attachment text and system instructions are
+                omitted. Answers can still quote sources. Shorten keeps the beginning and end. Pin
+                keeps the full message in the new draft.
               </p>
               <div className="flex items-center justify-between gap-2">
                 {override !== undefined ? (
@@ -207,10 +221,9 @@ export function SmartContext({
                 value={next}
                 onChange={(e) => setOverride(e.target.value)}
               />
-              {next.length > 32000 && (
+              {excess > 0 && (
                 <p role="alert" className="text-destructive">
-                  Shorten the preview by {(next.length - 32000).toLocaleString()} characters to
-                  start a new draft.
+                  Shorten the preview by {excess.toLocaleString()} characters to start a new draft.
                 </p>
               )}
               <div className="flex justify-end gap-2">
@@ -227,11 +240,7 @@ export function SmartContext({
                 <Button
                   size="sm"
                   disabled={
-                    !next.trim() ||
-                    w.isSending ||
-                    w.isNavigating ||
-                    w.draft !== body ||
-                    next.length > 32000
+                    !next.trim() || w.isSending || w.isNavigating || w.draft !== body || excess > 0
                   }
                   onClick={() => {
                     close();

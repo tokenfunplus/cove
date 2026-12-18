@@ -69,7 +69,9 @@ export function LibraryPanel({
   const draft = useActiveChat()?.draft ?? "";
   const inserted = (item: LibraryItem) => draft.includes(memoryText(item).trim());
   const latestDraft = useRef(draft);
-  useEffect(() => { latestDraft.current = draft; }, [draft]);
+  useEffect(() => {
+    latestDraft.current = draft;
+  }, [draft]);
   const destination = useRef(appendDraft);
   useEffect(() => {
     destination.current = appendDraft;
@@ -78,13 +80,21 @@ export function LibraryPanel({
     };
   }, [appendDraft]);
   const [versions, showVersions] = useState<LibraryItem>();
-  const [confirm, remove] = useState<string>();
+  const [confirm, remove] = useState<Pick<LibraryItem, "id" | "revision">>();
   const list = useQuery({
     queryKey: [...libraryKey, project, kind],
     queryFn: () => getLibrary(project, kind),
     retry: false,
     gcTime: 0,
   });
+  useEffect(() => {
+    if (!confirm || !list.data) return;
+    const latest = list.data.find((item) => item.id === confirm.id);
+    if (latest?.revision !== confirm.revision) {
+      remove(undefined);
+      warn("The saved item changed. Review the latest version before deleting it.");
+    }
+  }, [list.data, confirm]);
   const change = useMutation({
     mutationFn: async ({ item, deleting }: { item: LibraryItem; deleting?: boolean }) => {
       if (deleting) await deleteItem(item);
@@ -145,7 +155,10 @@ export function LibraryPanel({
         return;
       }
       if (!destination.current) return;
-      if (latestDraft.current.includes(memoryText(current).trim())) {warn("This memory is already in the draft.");return;}
+      if (latestDraft.current.includes(memoryText(current).trim())) {
+        warn("This memory is already in the draft.");
+        return;
+      }
       destination.current(memoryText(current));
       close();
     } catch {
@@ -337,7 +350,7 @@ export function LibraryPanel({
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-1">
-                {confirm === item.id ? (
+                {confirm?.id === item.id && confirm.revision === item.revision ? (
                   <>
                     <span className={hint}>
                       Delete this {kind}
@@ -349,7 +362,7 @@ export function LibraryPanel({
                     <Button
                       variant="destructive"
                       size="xs"
-                      disabled={busy}
+                      disabled={busy || list.isFetching}
                       onClick={() => change.mutate({ item, deleting: true })}
                     >
                       Delete
@@ -362,7 +375,9 @@ export function LibraryPanel({
                         <Button
                           size="sm"
                           variant="secondary"
-                          disabled={!appendDraft || item.paused || busy || list.isFetching || inserted(item)}
+                          disabled={
+                            !appendDraft || item.paused || busy || list.isFetching || inserted(item)
+                          }
                           onClick={() => void insert(item)}
                         >
                           {inserted(item) ? "In draft" : "Add to draft"}
@@ -411,7 +426,7 @@ export function LibraryPanel({
                       variant="ghost"
                       aria-label={"Delete " + item.title}
                       disabled={busy}
-                      onClick={() => remove(item.id)}
+                      onClick={() => remove({ id: item.id, revision: item.revision })}
                     >
                       <Trash2 />
                     </Button>

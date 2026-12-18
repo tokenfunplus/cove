@@ -190,6 +190,43 @@ test("project memory can pause, resume and enter a draft only on request", async
   expect(appendDraft).toHaveBeenCalledTimes(1);
 });
 
+test.each(["memory", "canvas"] as const)(
+  "a refreshed %s revision requires new deletion consent",
+  async (kind) => {
+    const user = userEvent.setup();
+    const cache = new QueryClient();
+    const item = {
+      id: "entry",
+      revision: 1,
+      kind,
+      updated_at: 1,
+      project_id: "",
+      title: "Notes",
+      body: "Text",
+      paused: false,
+    };
+    vi.spyOn(api, "getLibrary").mockResolvedValue([item]);
+    const deleted = vi.spyOn(api, "deleteItem").mockResolvedValue({});
+    render(
+      <QueryClientProvider client={cache}>
+        <StudioContext.Provider value={{ project: "", open: vi.fn() }}>
+          <LibraryPanel kind={kind} close={vi.fn()} />
+        </StudioContext.Provider>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Delete Notes" }));
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+    const next = { ...item, revision: 2 };
+    cache.setQueryData([...api.libraryKey, "", kind], [next]);
+    await screen.findByText(/Review the latest version before deleting/);
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(deleted).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Delete Notes" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleted).toHaveBeenCalledWith(next));
+  },
+);
+
 test("temporary dialog owns the transcript and cancels work on close", async () => {
   const user = userEvent.setup();
   vi.spyOn(local, "useLocalModels").mockReturnValue({
