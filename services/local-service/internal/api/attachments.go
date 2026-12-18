@@ -22,6 +22,7 @@ func (server *Server) previewGenerationContext(writer http.ResponseWriter, reque
 	request.Body = http.MaxBytesReader(writer, request.Body, documents.MaxRequestBytes)
 	var input struct {
 		Card            *interactive.Submission `json:"interaction"`
+		VisualReplies   bool                    `json:"visual_replies"`
 		Interactive     bool                    `json:"interactive"`
 		ProjectID       *json.RawMessage        `json:"project_id"`
 		Body            string                  `json:"body"`
@@ -33,7 +34,7 @@ func (server *Server) previewGenerationContext(writer http.ResponseWriter, reque
 		return
 	}
 	session, _ := localsecurity.SessionFromRequest(request)
-	send := chat.SendInput{Card: input.Card, Interactive: input.Interactive, ConversationID: request.PathValue("id"), Body: strings.TrimSpace(input.Body), Attachments: input.Attachments, WebSourceTokens: input.WebSourceTokens, WebSourceOwner: session.ID}
+	send := chat.SendInput{Card: input.Card, Interactive: input.Interactive, VisualReplies: input.VisualReplies, ConversationID: request.PathValue("id"), Body: strings.TrimSpace(input.Body), Attachments: input.Attachments, WebSourceTokens: input.WebSourceTokens, WebSourceOwner: session.ID}
 	if request.URL.Query().Get("format") == "project-v1" {
 		if p, ok := server.chat.(chat.ProjectChat); ok {
 			preview, e := p.PreviewProjectGenerationContext(request.Context(), send)
@@ -41,7 +42,7 @@ func (server *Server) previewGenerationContext(writer http.ResponseWriter, reque
 				writeProjectError(writer, e)
 				return
 			}
-			writeJSON(writer, 200, previewEnvelope(preview.Messages, preview.Project, preview.Expected))
+			writeJSON(writer, 200, previewEnvelope(preview))
 			return
 		}
 	}

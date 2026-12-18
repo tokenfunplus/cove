@@ -1,3 +1,7 @@
+import { useCommittedEvent } from "@/hooks/use-committed-event";
+import { useMemo, type ContextType } from "react";
+import { Studio } from "@/components/studio/Studio";
+import { ArenaContext } from "@/components/studio/Arena";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
@@ -132,7 +136,7 @@ function ChatWorkspacePage({
     }
   }, [active, workspace.selectedId, workspace.projectPage, workspace.showingArchived, workspace.settingsEntry,
       selectionStatus, activeModelSet.length, isNavigating, isSending, handleCreateConversation]);
-  const appendToDraft = conversationView && !conversationView.archived &&
+  const appendAction = conversationView && !conversationView.archived &&
     !conversationView.debate_id && !isNavigating && !isLoadingConversation && !isSending &&
     !workspace.isClearingChatData
     ? (text: string) => {
@@ -147,6 +151,8 @@ function ChatWorkspacePage({
         });
       }
     : undefined;
+  const appendEvent = useCommittedEvent((text: string) => appendAction?.(text));
+  const appendToDraft = appendAction && appendEvent;
   const noConnections = !providerProfiles.some(profile => profile.configured);
   const firstSetup = connection === "ready" && workspace.initialSelectionReady &&
     !activeModelSet.length && !workspace.showingArchived && !workspace.conversationError &&
@@ -167,6 +173,22 @@ function ChatWorkspacePage({
     change: tools.state.setDraft,
     addContext: tools.attachments.addAppContext,
   });
+  const answerBusy = isSending || isNavigating || tools.busy || tools.externalBusy;
+  const ask = useCommittedEvent((...args: Parameters<typeof tools.openAsk>) => {
+    appWorkspace.close();
+    tools.openAsk(...args);
+  });
+  const append = useCommittedEvent((source: Parameters<typeof tools.appendToCanvas>[0], text: string) => {
+    appWorkspace.close();
+    return tools.appendToCanvas({ ...source, saveProjectId: conversationView?.project_id ?? "" }, text);
+  });
+  const edit = useCommittedEvent((source: Parameters<typeof tools.openEditor>[0]) => {
+    appWorkspace.close();
+    tools.openEditor({ ...source, saveProjectId: conversationView?.project_id ?? "" });
+  });
+  const answerActions = useMemo<ContextType<typeof AnswerToolsContext>>(
+    () => ({busy:answerBusy,ask,append,edit}), [answerBusy,ask,append,edit],
+  );
   const routedNewChat = useRef("");
   useEffect(() => {
     if (connection !== "ready" || isNavigating || !workspace.appDraftReady) return;
@@ -235,6 +257,7 @@ function ChatWorkspacePage({
         setSettingsEntry("local-models");
       }}
     >
+      <Studio workspace={workspace} appendDraft={appendToDraft}>
       <main
         className={cn(
           focusMode ? workspaceStyles.focusSurface : workspaceStyles.surface,
@@ -375,19 +398,7 @@ function ChatWorkspacePage({
                     />
                   ) : (
                     <div className={`${answerToolsStyles.layout} relative`}>
-                      <AnswerToolsContext.Provider
-                        value={{
-                          busy: isSending || isNavigating,
-                          ask: (...args) => {
-                            appWorkspace.close();
-                            workspace.answerTools.openAsk(...args);
-                          },
-                          edit: (...args) => {
-                            appWorkspace.close();
-                            workspace.answerTools.openEditor(...args);
-                          },
-                        }}
-                      >
+                      <AnswerToolsContext.Provider value={answerActions}>
                         <div
                           className={answerToolsStyles.main}
                           inert={
@@ -558,7 +569,9 @@ function ChatWorkspacePage({
                       )}
                       {!appWorkspace.panel && workspace.answerTools.open && (
                         <AppDraftScope value={bindSideAppDraft}>
-                          <AnswerToolsPanel tools={workspace.answerTools} />
+                          <ArenaContext.Provider value={undefined}>
+                            <AnswerToolsPanel tools={workspace.answerTools} />
+                          </ArenaContext.Provider>
                         </AppDraftScope>
                       )}
                     </div>
@@ -613,6 +626,7 @@ function ChatWorkspacePage({
           onOpenSettings={() => setSettingsEntry("provider")}
         />
       </main>
+      </Studio>
     </LocalSpeechProvider>
   );
 }

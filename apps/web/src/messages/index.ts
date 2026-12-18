@@ -91,14 +91,14 @@ const messages = {
   createFailed: "Could not create conversation",
   conversations: "Conversations",
   deleteConversation: "Delete",
-  confirmDeleteConversation: "Delete this conversation? This cannot be undone.",
+  confirmDeleteConversation: "Delete this conversation and its saved reply states? This cannot be undone. Separate copies saved in Mini Apps will remain.",
   deleteFailed: "Could not delete conversation",
   chatData: "Chat data",
   clearChatData: "Clear chat data",
   clearChatDataScope:
-    "Deletes all local conversations, messages, Generations, Provider Snapshots, and the local document library. Projects and project materials, downloaded models, Provider Profiles, workspace settings, and saved Provider Keys are kept.",
+    "Deletes all local conversations, messages, Generations, Provider Snapshots, and the local document library. Saved reply states are deleted. Independent Mini App copies, canvases, memories and Arena picks remain. Projects and project materials, downloaded models, Provider Profiles, workspace settings, and saved Provider Keys are kept.",
   confirmClearChatData:
-    "Clear all local chat history and the local document library? This cannot be undone. Projects and project materials, downloaded models, Provider Profiles, workspace settings, and saved Provider Keys will be kept.",
+    "Clear all local chat history and the local document library? This cannot be undone. Saved reply states are deleted. Independent Mini App copies, canvases, memories and Arena picks remain. Projects and project materials, downloaded models, Provider Profiles, workspace settings, and saved Provider Keys will be kept.",
   clearingChatData: "Clearing...",
   chatDataCleared: "Local chat history cleared",
   clearChatDataFailed: "Could not clear local chat history",

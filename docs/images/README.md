@@ -2,6 +2,9 @@
 
 | File | Content and source |
 | --- | --- |
+| [`studio-blind-comparison.png`](studio-blind-comparison.png) | Local macOS preview, 2026-12-17, 1340 × 900. Two scripted replies to a weekend planning question in an isolated Chrome profile. |
+| [`studio-canvas-split.png`](studio-canvas-split.png) | The same fixture at 1340 × 900. The workbench shows passages from both replies alongside a live preview of the draft. |
+| [`studio-memory-mobile.png`](studio-memory-mobile.png) | The same fixture at 390 × 844. Studio shows a synthetic travel preference before the user adds it to a draft. |
 | [`phone-pairing-standard.png`](phone-pairing-standard.png) | Cove for Mac preview, 2026-12-15, 960 × 1240. The native pairing window before requesting a QR code. |
 | [`phone-pairing-local.png`](phone-pairing-local.png) | The same SwiftUI fixture showing Local HTTPS setup with a synthetic certificate and example address. |
 | [`phone-pairing-access.png`](phone-pairing-access.png) | The same fixture with a sample comparison code and a partial Mini App selection. No live invitation or user data is shown. |

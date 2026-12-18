@@ -71,6 +71,7 @@ export function deleteProject(
   revision: number,
   deleteConversations: boolean,
   membershipToken: string,
+  libraryToken?: string,
 ): Promise<void> {
   return request(`/api/projects/${encodeURIComponent(id)}`, {
     method: "DELETE",
@@ -78,6 +79,7 @@ export function deleteProject(
       revision,
       delete_conversations: deleteConversations,
       membership_token: membershipToken,
+      library_token: libraryToken,
     }),
     headers: { "Content-Type": "application/json" },
   });

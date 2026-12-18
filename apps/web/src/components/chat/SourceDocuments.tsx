@@ -49,10 +49,10 @@ export function SourceDocuments({
   const [selected, setSelected] = useState<
     SavedSource & { section?: string }
   >();
-  const sources = [
+  const sources = useMemo(() => [
     ...batches.flatMap(batch => [...(batch.attachments ?? []), ...(batch.project_context?.sources.map(source=>source.snapshot) ?? []), ...batch.targets.flatMap(target => target.generation.web_search?.sources ?? [])].map(document => ({ document, batchId: batch.id }))),
     ...messages.flatMap(message => (message.web_sources ?? []).map(document => ({ document, batchId: message.generation_batch_id }))),
-  ];
+  ], [batches,messages]);
   // Source snapshots are immutable; streaming state changes do not invalidate history rendering.
   const identity = sources
     .map(
@@ -60,11 +60,24 @@ export function SourceDocuments({
         `${source.batchId}:${source.document.id}:${source.document.extraction_version}`,
     )
     .join("|");
+  const byMessage = useMemo(() => {
+    const ids = new Map<string,string>();
+    for (const batch of batches) {
+      for (const target of batch.targets) {
+        const id = target.generation.assistant_message_id;
+        if (id) ids.set(id,batch.id);
+      }
+    }
+    for (const message of messages) {
+      if (message.generation_batch_id) ids.set(message.id,message.generation_batch_id);
+    }
+    return ids;
+  }, [batches,messages]);
   const navigation = useMemo<SourceNavigation>(
     () => ({
       sources,
       forMessage(id: string) {
-        const batchId=messages.find(message=>message.id===id)?.generation_batch_id??batches.find(batch=>batch.targets.some(target=>target.generation.assistant_message_id===id))?.id;
+        const batchId=byMessage.get(id);
         return batchId?sources.filter(source=>source.batchId===batchId):[];
       },
       resolve(url: string) {
@@ -80,7 +93,7 @@ export function SourceDocuments({
           : undefined;
       },
     }),
-    [identity, messages.map(message=>message.id+":"+message.generation_batch_id).join("|")],
+    [identity, byMessage],
   );
   return (
     <Sources.Provider value={navigation}>

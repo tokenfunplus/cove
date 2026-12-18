@@ -1,24 +1,29 @@
+import { historyIndex } from "@/lib/chat/history-index";
+import { useCommittedEvent } from "@/hooks/use-committed-event";
+import { HistoryArticle } from "./HistoryArticle";
+import { ArenaContext } from "../studio/Arena";
+import { ContinueCard } from "../studio/ContinueCard";
 import { suggestionForAnswer } from "@/lib/chat/app-suggestions";
 import {
-  InteractiveAnswer,
   type CardContinue,
 } from "@/components/interactive/InteractiveAnswer";
-import { lazy, Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
+import { SpeechDock } from "./LocalSpeech";
+import { ReplyLight } from "../studio/ReplyLight";
+import { Steering } from "../studio/Steering";
+import { useStudio } from "../studio/StudioContext";
 import { EditPromptDialog } from "./EditPromptDialog";
 import {
   ChatExperienceContext,
   GenerationActivity,
   FailureActions,
 } from "./ChatExperience";
-import { SavedReply } from "./SavedReply";
 import { useChatAppearance } from "@/theme/chat-appearance";
 import { WebSearchTrace } from "./WebSearchTrace";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ConversationTimeline } from "@/components/chat/ConversationTimeline";
 import {
   SourceDocuments,
-  BatchSources,
-  ContextSnapshotButton,
 } from "@/components/chat/SourceDocuments";
 import { type AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 import { chatStyles } from "@/styles/chat";
@@ -51,7 +56,6 @@ import { ProviderStatusNotice } from "@/components/providers/ProviderStatusNotic
 import { type LiveTurn } from "@/lib/chat/live-turn";
 import { conversationTimeline } from "@/lib/chat/timeline";
 import { timelineStyles } from "@/styles/timeline";
-import { formatTime } from "@/lib/format-date";
 import { type ApplicationCopy, englishConversationCopy } from "@/messages";
 import {
   type ConversationView,
@@ -60,13 +64,13 @@ import {
   type ProviderProfile,
   type VerificationEvidence,
 } from "@cove/api-contract";
-import { CornerDownRight, PencilLine } from "lucide-react";
+import { CornerDownRight } from "lucide-react";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { useConversationScroll } from "@/hooks/chat/use-conversation-scroll";
 import type { ConversationNavigation } from "@/lib/workspace-types";
 
 const AppWelcomeDiscovery = lazy(() => import("./AppDiscovery"));
-const AppTurnAnswer = lazy(() => import("./AppTurnAnswer"));
+
 
 export function ConversationPanel({
   interactive,
@@ -174,11 +178,11 @@ export function ConversationPanel({
 }) {
   const { visualReplies, followUpSuggestions } = useChatAppearance();
   const comparisonTabs = useComparisonTabs(view?.id, navigation);
-  const allGenerationBatches =
+  const allGenerationBatches = useMemo(() =>
     generationBatch &&
     !generationBatches.some((batch) => batch.id === generationBatch.id)
       ? [...generationBatches, generationBatch]
-      : generationBatches;
+      : generationBatches,[generationBatches,generationBatch]);
   const lastBatch = allGenerationBatches.at(-1);
   const lastAnswer = view?.messages.at(-1);
   const appSuggestion = useMemo(() => {
@@ -193,6 +197,13 @@ export function ConversationPanel({
     }
     return prompts;
   }, [view?.messages]);
+  const {batchTargetByAssistantMessageID, assistantMessageIDByTargetOrGenerationID, appSourceByBatch, userBatches, cardBatches, comparisonFirstAssistantMessageID} = useMemo(
+    () => historyIndex(allGenerationBatches,view?.messages??[],userPrompts),
+    [allGenerationBatches,view?.messages,userPrompts],
+  );
+  const verify = useCommittedEvent((id:string,kind:"model"|"gateway")=>onVerifyAgain?.(id,kind));
+  const continueCard = useCommittedEvent((...args:Parameters<CardContinue>)=>interactive?.onContinue(...args));
+  const destination = activeModelSet.map(t=>`${profiles.find(p=>p.id===t.providerId)?.name??t.providerId} / ${t.modelId}`).join(", ");
   const retryLocalOnly = Boolean(
     execution?.localOnly || attachmentDraft?.localOnly,
   );
@@ -201,6 +212,28 @@ export function ConversationPanel({
     body: string;
   }>();
   const [editError, setEditError] = useState<string>();
+  const blind = useContext(ArenaContext)?.hidden;
+  const timelineEntries = useMemo(
+    () => conversationTimeline(view, liveTurn, blind),
+    [view, liveTurn, blind],
+  );
+  // A side conversation shares the workspace providers but owns neither
+  // the main chat's steering queue nor its playback destination.
+  const mainComposer = !quickPanel && composerId !== "side-generation-input";
+  const branchEditor=useStudio()?.branchEditor;
+  useEffect(() => {
+    if (!branchEditor || quickPanel || !onEditPrompt || !view || view.archived || isSending ||
+        navigationBusy || draft.trim() || attachmentDraft?.attachments.length) return;
+    branchEditor.current = (conversation, id) => {
+      const batch = allGenerationBatches.find(item => item.id === id);
+      const body = userPrompts.get(batch?.user_message_id ?? "");
+      if (view.id !== conversation || !batch || !isTerminalBatch(batch) || body === undefined) return;
+      setEditError(undefined);
+      setEditing({batch, body});
+    };
+    return () => { branchEditor.current = undefined; };
+  }, [branchEditor, quickPanel, onEditPrompt, view, isSending, navigationBusy, draft,
+      attachmentDraft?.attachments.length, allGenerationBatches, userPrompts]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const {
     messageListRef,
@@ -296,32 +329,6 @@ export function ConversationPanel({
     onSend &&
     onDraftChange;
   const canStopFromComposer = showComposer && isSending && onCancel;
-  const batchTargetByAssistantMessageID = new Map<
-    string,
-    { batch: GenerationBatch; target: GenerationBatch["targets"][number] }
-  >();
-  const assistantMessageIDByTargetOrGenerationID = new Map<string, string>();
-  const appSourceByBatch = new Map<string, string>();
-  for (const batch of allGenerationBatches) {
-    const prompt = userPrompts.get(batch.user_message_id ?? "");
-    if (prompt?.includes("cove://open/")) appSourceByBatch.set(batch.id, prompt);
-    for (const target of batch.targets) {
-      if (target.generation.assistant_message_id) {
-        batchTargetByAssistantMessageID.set(
-          target.generation.assistant_message_id,
-          { batch, target },
-        );
-        assistantMessageIDByTargetOrGenerationID.set(
-          target.id,
-          target.generation.assistant_message_id,
-        );
-        assistantMessageIDByTargetOrGenerationID.set(
-          target.generation.id,
-          target.generation.assistant_message_id,
-        );
-      }
-    }
-  }
   const liveUserAlreadyPersisted = Boolean(
     liveTurn?.userMessageId &&
       view.messages.some((message) => message.id === liveTurn.userMessageId),
@@ -394,20 +401,6 @@ export function ConversationPanel({
       !batch.selected_generation_id &&
       !batch.context_skipped,
   );
-  const comparisonFirstAssistantMessageID = new Map<string, string>();
-  for (const batch of allGenerationBatches) {
-    if (batch.targets.length < 2) continue;
-    const assistantMessageIDs = new Set(
-      batch.targets
-        .map((target) => target.generation.assistant_message_id)
-        .filter((messageID): messageID is string => Boolean(messageID)),
-    );
-    const firstAssistantMessageID = view.messages.find((message) =>
-      assistantMessageIDs.has(message.id),
-    )?.id;
-    if (firstAssistantMessageID)
-      comparisonFirstAssistantMessageID.set(batch.id, firstAssistantMessageID);
-  }
   const terminalFailedTargets = allGenerationBatches.flatMap((batch) =>
     batch.targets
       .filter(
@@ -441,7 +434,6 @@ export function ConversationPanel({
   const welcome = !quickPanel && !hasMessages && !view.archived;
   const showStarters = welcome && !draft && !attachmentDraft?.attachments.length &&
     !navigationBusy && !isSending && onDraftChange;
-  const timelineEntries = conversationTimeline(view, liveTurn);
   const latestButton = showReturnToLatest && (
     <Button
       variant={quickPanel ? "ghost" : "outline"}
@@ -449,16 +441,17 @@ export function ConversationPanel({
       className={
         quickPanel
           ? "mx-3 self-end text-muted-foreground"
-          : chatStyles.conversationPanel_latest
+          : cn(chatStyles.conversationPanel_latest,
+              "max-sm:left-auto max-sm:right-2 max-sm:size-9 max-sm:p-0 max-sm:[transform:none] max-sm:enabled:active:[transform:scale(.98)]")
       }
       style={quickPanel ? undefined : { bottom: footerHeight + 12 }}
       onClick={returnToLatest}
       type="button"
     >
-      ↓ {copy.returnToLatest}
+      ↓ <span className={quickPanel ? "" : "max-sm:sr-only"}>{copy.returnToLatest}
       {updatedReplies > 0
         ? ` · ${updatedReplies} updated ${updatedReplies === 1 ? "answer" : "answers"}`
-        : ""}
+        : ""}</span>
     </Button>
   );
 
@@ -500,6 +493,39 @@ export function ConversationPanel({
           data-workspace-empty={hasMessages ? undefined : "true"}
           data-quick-panel-conversation={quickPanel || undefined}
         >
+          {composerId !== "side-generation-input" &&
+            !isSending &&
+            !focusMode &&
+            !quickPanel &&
+            timelineEntries.length >= 4 && (
+              <ContinueCard
+                key={view.id}
+                id={view.id}
+                updated={view.updated_at}
+                entries={timelineEntries}
+                searching={navigation?.conversationId === view.id}
+                go={scrollToMessage}
+                resume={() => {
+                  returnToLatest();
+                  composerRef.current?.focus({ preventScroll: true });
+                }}
+                branch={
+                  onEditPrompt &&
+                  !view.archived &&
+                  !navigationBusy &&
+                  !draft.trim() &&
+                  !attachmentDraft?.attachments.length &&
+                  lastBatch &&
+                  isTerminalBatch(lastBatch) &&
+                  lastBatch.user_message_id === timelineEntries.at(-1)?.id
+                    ? (id) => {
+                        setEditError(undefined);
+                        setEditing({ batch: lastBatch, body: userPrompts.get(id) ?? "" });
+                      }
+                    : undefined
+                }
+              />
+            )}
           {view.branch && (
             <p
               className="mx-5 my-2 text-xs text-muted-foreground"
@@ -590,16 +616,8 @@ export function ConversationPanel({
                             : undefined;
                         const snapshot =
                           message.provider_snapshot ?? generationTarget?.target.generation.snapshot;
-                        const userBatch = message.role === "user"
-                          ? allGenerationBatches.find((batch) => batch.user_message_id === message.id)
-                          : undefined;
-                        const selectedCardBatch = allGenerationBatches.find(
-                          (b) =>
-                            b.interactive &&
-                            b.targets.length === 1 &&
-                            b.selected_answer?.assistant_message_id ===
-                              message.id,
-                        );
+                        const userBatch = message.role === "user" ? userBatches.get(message.id) : undefined;
+                        const selectedCardBatch = cardBatches.get(message.id);
                         const cardGenerationId =
                           selectedCardBatch?.selected_answer?.generation_id ??
                           (generationTarget?.batch.interactive &&
@@ -642,13 +660,12 @@ export function ConversationPanel({
                             />
                           );
                         }
-                        const historyVerification =
-                          generationTarget?.target.generation.verification;
                         const batch = generationTarget?.batch;
                         const generation = generationTarget?.target.generation;
                         const canEnhance = !focusMode && !quickPanel && message.role === "assistant" &&
                           batch?.state === "completed" && generation?.state === "completed" &&
                           generation.verification?.status !== "failed" &&
+                          generation.verification?.status !== "pending" &&
                           !generation.configuration_snapshot.mini_app && !batch.web_search &&
                           !batch.attachments?.some((source) => source.app_context);
                         const canSuggest = canEnhance && followUpSuggestions &&
@@ -656,186 +673,23 @@ export function ConversationPanel({
                           !batch?.context_skipped && !isSending && !generationActive && !liveTurn &&
                           !contextChangePending && !contextDispositionBatch && !navigationBusy;
                         return (
-                          <article
-                            className={cn(
-                              messagesStyles.message,
-                              `message message--${message.role}`,
-                            )}
-                            data-app-selection-source={view.id}
-                            data-generation-target={generationTarget?.target.id}
-                            data-timeline-anchor={
-                              message.role === "user" ? message.id : undefined
-                            }
-                            data-quick-panel-question={
-                              quickPanel && message.role === "user"
-                                ? ""
-                                : undefined
-                            }
-                            key={message.id}
-                          >
-                            {message.role === "user" ? (
-                              <>
-                                <span className="sr-only" data-message-meta="user">{copy.you}</span>
-                                {userBatch && <BatchSources batch={userBatch} />}
-                              </>
-                            ) : (
-                              <MessageMeta
-                                snapshot={snapshot}
-                                metrics={generationTarget?.target.generation.metrics}
-                                createdAt={message.created_at}
-                                copy={copy}
-                                verification={historyVerification}
-                                onVerifyAgain={
-                                  generationTarget && onVerifyAgain
-                                    ? (kind) =>
-                                        onVerifyAgain(
-                                          generationTarget.target.id,
-                                          kind,
-                                        )
-                                    : undefined
-                                }
-                                mode={inferenceModeForSnapshot(
-                                  generationTarget?.target.generation.snapshot ?? snapshot,
-                                )}
-                              />
-                            )}
-                            {message.role === "assistant" ? (
-                              <SavedReply
-                                prompt={canEnhance
-                                  ? userPrompts.get(batch?.user_message_id ?? "") ?? batch?.submitted_prompt
-                                  : undefined}
-                                visualReplies={canEnhance && visualReplies && !message.reasoning}
-                                onDraft={canSuggest ? onAppendDraft : undefined}
-                                copyMode={
-                                  generationTarget?.target.generation.configuration_snapshot.mini_app
-                                    ? "app"
-                                    : cardGenerationId ? "interactive" : "text"
-                                }
-                                suggestion={message.id === lastAnswer?.id ? appSuggestion : undefined}
-                                source={{
-                                  messageId: message.id,
-                                  conversationId: message.conversation_id,
-                                  body: message.body,
-                                  snapshot,
-                                }}
-                              >
-                                {generationTarget?.target.generation.configuration_snapshot.mini_app ? (
-                                  <Suspense fallback={<p role="status">Opening app response…</p>}>
-                                    <AppTurnAnswer
-                                      key={message.id}
-                                      generationId={generationTarget.target.generation.id}
-                                      reasoning={message.reasoning}
-                                      verifiedGeneration={generationTarget.target.generation.snapshot.provider_kind==="nearai" ? generationTarget.target.generation.id : undefined}
-                                      verification={generationTarget.target.generation.verification?.status}
-                                      scope={generationTarget.target.generation.configuration_snapshot.mini_app}
-                                      body={message.body}
-                                      draft={draft}
-                                      change={onDraftChange}
-                                      localRequired={retryLocalOnly || Boolean(generationTarget.batch.local_only)}
-                                      disabled={!!view.archived || !!isSending || !!navigationBusy}
-                                    />
-                                  </Suspense>
-                                ) : cardGenerationId ? (
-                                  <InteractiveAnswer
-                                    generationId={cardGenerationId}
-                                    content={message.body}
-                                    reasoning={message.reasoning}
-                                    busy={
-                                      isSending ||
-                                      navigationBusy ||
-                                      activeModelSet.length !== 1
-                                    }
-                                    onContinue={
-                                      !view.archived &&
-                                      allGenerationBatches.at(-1)
-                                        ?.selected_answer?.generation_id ===
-                                        cardGenerationId
-                                        ? interactive?.onContinue
-                                        : undefined
-                                    }
-                                    destination={activeModelSet
-                                      .map(
-                                        (t) =>
-                                          `${profiles.find((p) => p.id === t.providerId)?.name ?? t.providerId} / ${t.modelId}`,
-                                      )
-                                      .join(", ")}
-                                  />
-                                ) : (
-                                  <AssistantMessage
-                                    content={message.body}
-                                    reasoning={message.reasoning}
-                                  />
-                                )}
-                              </SavedReply>
-                            ) : (
-                              <p
-                                className={cn(
-                                  messagesStyles.message_bubble,
-                                  messagesStyles.message_body,
-                                )}
-                              >
-                                {message.body}
-                              </p>
-                            )}
-                            <MiniAppSourceLinks
-                              userBody={message.role === "user"
-                                ? message.body.includes("cove://open/") ? message.body : undefined
-                                : appSourceByBatch.get(message.generation_batch_id ?? generationTarget?.batch.id ?? "")}
-                            />
-                            {message.role === "user" && (
-                              <div className={messagesStyles.message_promptTools}>
-                                {message.created_at && (
-                                  <time
-                                    className={messagesStyles.message_timestamp}
-                                    dateTime={message.created_at}
-                                  >
-                                    {formatTime(message.created_at)}
-                                  </time>
-                                )}
-                                {userBatch && (
-                                  <ContextSnapshotButton batch={userBatch} userBody={message.body} />
-                                )}
-                                {onEditPrompt && userBatch && isTerminalBatch(userBatch) && (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    className={messagesStyles.message_promptAction}
-                                    type="button"
-                                    disabled={
-                                      isSending ||
-                                      navigationBusy ||
-                                      !!draft.trim() ||
-                                      !!attachmentDraft?.attachments.length ||
-                                      view.archived
-                                    }
-                                    title={
-                                      draft.trim() ||
-                                      attachmentDraft?.attachments.length
-                                        ? "Send or clear your current draft before editing a saved prompt."
-                                        : "Edit prompt and branch"
-                                    }
-                                    onClick={() => {
-                                      setEditError(undefined);
-                                      setEditing({ batch: userBatch, body: message.body });
-                                    }}
-                                  >
-                                    <PencilLine aria-hidden="true" className="size-3.5" />
-                                    <span className="sr-only">Edit and resend</span>
-                                  </Button>
-                                )}
-                              </div>
-                            )}
-                            {message.role === "assistant" &&
-                              generationTarget?.target.generation
-                                .configuration_snapshot.web_search && (
-                                <WebSearchTrace
-                                  info={
-                                    generationTarget.target.generation
-                                      .web_search
-                                  }
-                                />
-                              )}
-                          </article>
+                          <HistoryArticle key={message.id} message={message} generationTarget={generationTarget}
+                            snapshot={snapshot} userBatch={userBatch} cardGenerationId={cardGenerationId}
+                            viewId={view.id} archived={!!view.archived} quickPanel={quickPanel} copy={copy}
+                            onVerifyAgain={onVerifyAgain ? verify : undefined}
+                            prompt={canEnhance ? userPrompts.get(batch?.user_message_id ?? "") ?? batch?.submitted_prompt : undefined}
+                            visualReplies={!!canEnhance && visualReplies}
+                            onDraft={canSuggest ? onAppendDraft : undefined}
+                            suggestion={message.id === lastAnswer?.id ? appSuggestion : undefined}
+                            appDraft={generation?.configuration_snapshot.mini_app ? draft : ""}
+                            onDraftChange={generation?.configuration_snapshot.mini_app ? onDraftChange : undefined}
+                            retryLocalOnly={retryLocalOnly} busy={isSending || navigationBusy}
+                            singleModel={activeModelSet.length===1} destination={destination}
+                            onContinue={cardGenerationId && !view.archived && lastBatch?.selected_answer?.generation_id===cardGenerationId && interactive?.onContinue ? continueCard : undefined}
+                            appSource={appSourceByBatch.get(message.generation_batch_id ?? batch?.id ?? "")}
+                            editable={!!onEditPrompt && !!userBatch && isTerminalBatch(userBatch)}
+                            hasDraft={!!userBatch && (!!draft.trim() || !!attachmentDraft?.attachments.length)}
+                            setEditError={setEditError} setEditing={setEditing} />
                         );
                       })}
                 {liveTurn && !liveUserAlreadyPersisted ? (
@@ -941,6 +795,7 @@ export function ConversationPanel({
                             content={target.assistantBody}
                             reasoning={target.reasoningBody}
                             streaming={target.phase === "streaming"}
+                            visualReplies={mainComposer && !focusMode && visualReplies}
                             interactive={Boolean(
                               liveBatch?.interactive || interactive?.enabled,
                             )}
@@ -1134,6 +989,12 @@ export function ConversationPanel({
             data-workspace-region="composer"
           >
             {showComposer && !isSending && !navigationBusy && onDraftChange && <SelectedTextToApp key={view.id} conversation={view.id} draft={draft ?? ""} change={onDraftChange} localRequired={retryLocalOnly} surface={quickPanel ? "panel" : "chat"}/>}
+            {showComposer && !quickPanel && (
+              <ReplyLight key={"light-"+view.id} batch={generationBatch?.conversation_id===view.id ? generationBatch : undefined}
+                search={liveTurn?.targets?.some(t=>!t.assistantBody && /search|web|fetch|browse/i.test(t.activity??"") && !/complete|finished|preparing answer|failed|stopped/i.test(t.activity??"")) ?? false}/>
+            )}
+            {mainComposer && <SpeechDock/>}
+            {showComposer && mainComposer && <Steering key={view.id}/>}
             {quickPanel && latestButton}
             {retryContextRefresh ? (
               <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-1 text-xs">
@@ -1188,6 +1049,7 @@ export function ConversationPanel({
             {showComposer ? (
               <ChatComposer
                 interactive={interactive?.enabled}
+                visualReplies={visualReplies && mainComposer && !focusMode && !webSearch?.enabled}
                 execution={execution}
                 webSearch={webSearch}
                 composerId={composerId}
@@ -1223,6 +1085,7 @@ export function ConversationPanel({
                 {showStarters && (
                   <SuggestedPrompts
                     copy={copy}
+                    visualDSL={interactive?.enabled && !webSearch?.enabled}
                     onCompare={onCompare}
                     onExplore={visualReplies && !focusMode && activeModelSet.length === 1
                       ? (prompt, topic) => {

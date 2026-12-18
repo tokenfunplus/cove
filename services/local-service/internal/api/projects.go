@@ -56,12 +56,13 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
 			Revision            int64  `json:"revision"`
 			DeleteConversations bool   `json:"delete_conversations"`
 			MembershipToken     string `json:"membership_token"`
+			LibraryToken        string `json:"library_token"`
 		}
 		if decodeJSON(r, &input) != nil {
 			writeProjectError(w, persistence.ErrInvalidProject)
 			return
 		}
-		err = p.DeleteProject(r.Context(), id, input.Revision, input.DeleteConversations, input.MembershipToken)
+		err = p.DeleteProject(r.Context(), id, input.Revision, input.DeleteConversations, input.MembershipToken, input.LibraryToken)
 		result = map[string]bool{"deleted": true}
 	case r.Method == http.MethodPost || r.Method == http.MethodPatch:
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -134,7 +135,8 @@ type contextUsage struct {
 	Limit        int `json:"limit"`
 }
 
-func previewEnvelope(messages []provider.ProviderMessage, p *persistence.ProjectContext, x persistence.ProjectExpectation) any {
+func previewEnvelope(preview chat.ProjectPreview) any {
+	messages, p := preview.Messages, preview.Project
 	u := contextUsage{Limit: documents.MaxContextCharacters}
 	for i, m := range messages {
 		n := utf8.RuneCountInString(m.Content)
@@ -154,9 +156,10 @@ func previewEnvelope(messages []provider.ProviderMessage, p *persistence.Project
 		u.Question -= u.Sources + u.Background
 	}
 	return struct {
-		Messages []provider.ProviderMessage     `json:"messages"`
-		Project  *persistence.ProjectContext    `json:"project_context"`
-		Expected persistence.ProjectExpectation `json:"expected_project"`
-		Usage    contextUsage                   `json:"usage"`
-	}{messages, p, x, u}
+		SelectedGenerationIDs []string                       `json:"selected_generation_ids"`
+		Messages              []provider.ProviderMessage     `json:"messages"`
+		Project               *persistence.ProjectContext    `json:"project_context"`
+		Expected              persistence.ProjectExpectation `json:"expected_project"`
+		Usage                 contextUsage                   `json:"usage"`
+	}{preview.SelectedGenerationIDs, messages, p, preview.Expected, u}
 }

@@ -195,6 +195,55 @@ Changing use clears that material's vector index and pending retrieval selection
 
 ## Chat and compare models
 
+### Open Studio
+
+Choose **Studio** in the sidebar or press **Command-K**. Search across projects
+and chats in the current active or archived view. Use **Saved** to restrict
+results to chats with highlights in this browser. Search also finds actions
+such as **New chat** and **Focus mode**. Arrow keys move between results.
+Escape returns to the current view.
+
+### Review and steer a conversation
+
+- **Review context → Compact history** prepares a new draft from original
+  questions and selected replies. Pin a message to keep it in full, exclude
+  repeats or edit the preview directly. Cove omits attached source text and
+  web snapshots. Review the answer for quotations before sharing. If the
+  selected answers have changed, reopen the preview.
+- **Studio → Branches** compares the latest answers on related paths. Review
+  both questions before merging the answers into a draft.
+- During an eligible single-model reply, **Steer reply → Send next** queues a
+  follow-up. **Redirect** stops the reply and resends the edited prompt in a
+  new branch. Both can incur provider charges. **Stop & revise** keeps a note
+  for review. Check the draft before retrying if the conversation or connection
+  changed in another window. Choosing **Stay** after a navigation warning
+  keeps the note for review and cancels automatic delivery.
+
+### Save and reuse memories
+
+Open **Studio → Memory → New memory** or select a passage and choose
+**Remember**. Review the text, name it and choose Personal or the current
+project. Each memory holds up to 2,000 text units. **Add to draft** appends
+a labeled, editable copy. Review it and the model destinations before
+sending. Nothing is attached automatically. Edit, pause, resume or delete
+memories from the same panel. Copies already placed in drafts or history
+remain there. If another window changes a memory before insertion, review
+the refreshed list and choose again. Use **Find related** to search active
+memories on this Mac. Deleting a memory or canvas requires confirmation for
+the displayed version. If it changes, review it and confirm again.
+
+![A personal travel preference with controls to add, edit or pause it on a narrow screen](images/studio-memory-mobile.png)
+
+**Studio → Temporary** uses an installed local chat model. The transcript
+stays in this open panel and is sent to the local model on each turn.
+Leaving the Temporary tab or navigating away from the page discards the
+transcript and stops pending work. **Clear chat and restart** also clears
+any unsent message. The chat excludes the workspace prompt, projects, memory
+and ordinary history. The current transcript can
+contain up to 32 questions and 128 KiB of text including earlier answers.
+
+### Compare models
+
 Use **Model & provider** to search configured catalogs together. Check the connection name when the same model appears more than once. The destination below the input opens the picker. **Review context** lists the recipients, selected history and included material. With web search enabled, check the separate search disclosure. If another window changes the search provider or request limit, Cove stops the submission and refreshes the settings. Review the updated destination before sending again. Enabling **Only on this Mac** blocks incompatible targets until you select a managed model. When a single compatible local choice is available you can switch directly from the warning.
 
 Choose a model beside Send, or open **Compare** in the header to select up to four models. When several models are active, the model count beside Send reopens the comparison controls. Each answer retains its Provider Snapshot and available verification evidence. Select the answer you want to include in the next turn's context, or continue without an answer from that turn.
@@ -211,15 +260,47 @@ Provider-supplied reasoning appears in a **Reasoning** section above the answer.
 
 Model selectors include locally bundled brand icons, model names and identifiers, and available Provider catalog details: input/output USD prices per million tokens, context/output limits, and capability labels. Search by model ID, name, publisher, or capability. Missing details remain unavailable. The Provider supplies these labels. Cove accepts text and supports PNG input on compatible connections. Catalog prices are indicative and do not change your manually configured Generation cost estimates.
 
-### Explore ideas and schedules
+### Try Arena
 
-With one model selected in a new browser chat, choose **Explore** below the composer. Choose an example to brainstorm names, plan an agenda or write a welcome letter. Replace the selected topic and review the prompt before sending.
+Turn on **Blind comparison** in Compare or **Studio → Arena**. Choose at
+least two models. Anonymous answers appear in shuffled order until you pick
+one or choose **Reveal models**. You can stop a single reply while the
+others finish. Voting needs two complete answers. A reply with a failed
+verification cannot receive a vote. Model destinations remain visible and a
+reply can identify its author. Picks count toward your personal ranking in
+this browser. Choose **Use for next turn** or skip the turn separately.
+
+![Anonymous weekend plans with separate controls to vote and reveal the models](images/studio-blind-comparison.png)
+
+After revealing replies, **Best of both** lets you add paragraphs from
+multiple answers to the open canvas. **Differences** hides identical
+paragraphs locally. **Draft differences** copies the replies into a question
+for review. **Challenge** drafts a critique request about one reply.
+Choose the recipients before sending any of this text.
+
+### Explore interactive replies
+
+With one model selected in a new browser chat, choose **Explore** below the composer. Choose an example to explore a budget, compare options, scale a recipe, study with flashcards, plan a trip or meeting, brainstorm names, write a letter, or explore a chart, timeline, flow or projectile simulation. Replace the selected topic and review the prompt before sending.
+
+With **Visual replies** on, Cove gives eligible single models instructions for composing a visual answer. A read-only preview may appear while the answer arrives. Wait for the completed view before interacting. Models can also answer in Markdown. Cove still recognizes compatible tables, lists and schedules.
+
+For example, drag a spending limit to compare it with the current plan. **Fit to limit** reduces the categories proportionally. Linked totals and charts update locally. **Text view** shows the original data and **Reset all** restores the starting values. **Copy view** copies the current results. When offered, **Draft follow-up** puts a snapshot in the composer for review and **Add to canvas** opens a working draft. Send or save explicitly to keep the result. Leaving the view discards unsaved adjustments. Avoid entering secrets in generated fields.
+
+Try **Model a price** or **Compare scenarios** in Explore. When the model supplies linked controls, moving a slider can change several totals and filter a chart. Use the chart legend to switch series and **Explore data** to select a row with the keyboard. Some replies group views in tabs, sections, cards or steps.
+
+- **Compare scenarios** lets you name and pin up to three combinations of values. **Apply** brings back the chosen controls. Use **Undo changes** or **Redo changes** to revisit edits.
+- When a follow-up revises the same **Living card**, use the version menu or **Changes** to inspect the update. **Undo update** changes the displayed version. The original message stays in the conversation.
+- **Immersive view** expands the reply. On a narrow screen, open **Conversation** for recent messages. **Review in chat** moves your question to the composer. Press Escape to leave the view.
+- **Save state** keeps this version's values and pinned scenarios on this Mac. Choose **Update saved state** after further edits. **Forget saved state** removes the saved values and leaves your open view intact. Deleting the conversation removes these snapshots. If another window saves a change, you can keep your current work as a separate Mini App or choose **Load latest values** to replace the local edits.
+- **Save as Mini App** keeps a separate copy of the visual and its current values in **Mini Apps → Saved from chat**. Deleting the chat leaves this copy in place. Open the app and choose **Save progress** to keep changes. Use the trash button in Mini Apps to remove it. The copy runs locally without a model or package permissions.
+
+If a layout is incomplete or unsupported, read the surrounding answer and any fallback text. **View original JSON** exposes the source. Turning off **Visual replies** shows saved visual layouts as text and removes their extra instructions from new prompts.
 
 Cove can show a short list of names as illustrated covers. Select one to read its description, save the idea or draft a follow-up about that choice.
 
 ![Three illustrated reading club names with Between Tides selected](images/chat-visual-ideas.png)
 
-On a timed agenda, check off activities as you go. If meeting lengths are available, choose one to recalculate the schedule locally. **Original text** shows what the model wrote. The selection, timing and checkboxes reset when you leave the view.
+On a timed agenda, check off activities as you go. If meeting lengths are available, choose one to recalculate the schedule locally. **Original text** shows what the model wrote. In an ordinary Markdown reply the selection, timing and checkboxes reset when you leave the view.
 
 ![A meeting extended to 90 minutes with the first activity checked in dark mode](images/chat-agenda-dark.png)
 
@@ -277,7 +358,31 @@ Click **Edit in workbench** below a saved answer. Edit the copy directly, switch
 
 Enter a **Revision request** to ask your active models to revise the draft. Select text in the editor to rewrite only that passage, or choose **Use whole draft**. The current draft and editing request are sent using your existing Provider transport. Review the proposed changes and click **Apply revision** to accept a model's result. A proposal cannot replace newer local edits made after its request.
 
-Working drafts and up to 20 undo steps stay in this window's memory, including while the panel is closed. Download to retain a copy across reloads. Cove asks before replacing a changed draft and uses the browser's refresh/close protection where supported. Drafts are limited to 120,000 browser text units; supplementary Unicode characters count as two units. Revision requests and responses are saved as separate local conversations. Use **Answer tools** above the conversation to reopen the panel.
+Working drafts and up to 20 undo steps stay in this window's memory, including while the panel is closed. Save a canvas or download to retain a copy across reloads. Cove asks before replacing a changed draft and uses the browser's refresh/close protection where supported. Drafts are limited to 120,000 browser text units; supplementary Unicode characters count as two units. Revision requests and responses are saved as separate local conversations. Use **Answer tools** above the conversation to reopen the panel.
+
+### Keep a canvas
+
+Open **Studio → Canvas** or use the project home. Start with **New canvas**,
+choose **Edit in workbench** under an answer, or select text and choose
+**Add to canvas**. Adding text from a different chat or project starts
+a new draft and asks before replacing unsaved edits. The original save
+location remains available when you switch chats. **Split** shows the
+editable text and its live preview.
+HTML preview supports basic formatting and tables, omitting scripts, styles
+and external resources.
+
+![The workbench showing a combined weekend plan and its live preview beside the original replies](images/studio-canvas-split.png)
+
+Choose **Save canvas** to name a personal or project copy. **Save version**
+retains the last 12 saves. From **Open & versions**, choose an earlier
+version to compare or restore to a draft. Save again to keep the restoration.
+A reopened canvas starts ungrouped revision requests. Review the active models
+before requesting edits.
+
+Canvases and memories are stored in the local database separately from
+chat history. Clearing history keeps them. Deleting or dissolving a project
+deletes that project's canvases, versions and memories. If another window
+changes these items, refresh the project and confirm removal again.
 
 ### Edit a prompt and branch
 
@@ -296,6 +401,18 @@ Open **Response details** from the answer header to inspect total time, time to 
 Optionally enter your Provider/model's input and output rates in USD per million tokens. Estimated cost uses those current rates and reported counts, excluding Provider-specific cache discounts and other charges. Rates stay in this browser; no pricing lookup or additional inference request is made.
 
 ### Focus and timeline bookmarks
+
+After four turns, open **Outline** above the chat. It opens automatically
+when returning after six hours. Chapters start after an hour away or five
+turns. Mark decisions using the check circles, filter by **Decisions** or
+jump to the original turn. **Continue** focuses the latest message.
+**Edit & branch** starts a review of the latest eligible prompt. Your
+reading position and decisions are references saved in this browser.
+Search navigation takes priority over restoring a position.
+
+The Continuum harbor changes with local time. Dark appearance keeps the
+night scene. Disable **Chat motion** under **Chat appearance** to reduce
+animation. Cove also follows the system reduced motion setting.
 
 Click the four-corner button beside **Compare** to enter Focus. It hides the sidebar, compacts the header and composer, and gives replies more room. Exit Focus or press Escape to restore the previous layout. Escape closes an open preview or dialog first. Drafts, attachments, model selections, and active responses are preserved. Command-K or Control-K leaves Focus and opens conversation search.
 

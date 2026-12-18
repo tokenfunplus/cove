@@ -13,9 +13,10 @@ import (
 )
 
 type ProjectPreview struct {
-	Messages []provider.ProviderMessage
-	Project  *persistence.ProjectContext
-	Expected persistence.ProjectExpectation
+	SelectedGenerationIDs []string
+	Messages              []provider.ProviderMessage
+	Project               *persistence.ProjectContext
+	Expected              persistence.ProjectExpectation
 }
 
 func (s *Service) PreviewProjectGenerationContext(ctx context.Context, input SendInput) (ProjectPreview, error) {
@@ -26,8 +27,9 @@ func (s *Service) PreviewProjectGenerationContext(ctx context.Context, input Sen
 	input.PreviewOnly = true
 	input.previewProject = p
 	input.previewProjectSet = true
-	messages, e := s.PreviewGenerationContext(ctx, input)
-	return ProjectPreview{Messages: messages, Project: p, Expected: x}, e
+	preview, e := s.buildGenerationPreview(ctx, input)
+	preview.Project, preview.Expected = p, x
+	return preview, e
 }
 
 type ProjectChat interface {
@@ -40,7 +42,7 @@ type ProjectChat interface {
 	RemoveProjectSource(context.Context, string, string, int64) (persistence.Project, error)
 	CreateProjectConversation(context.Context, string, string, string) (persistence.Conversation, error)
 	MoveProjectConversation(context.Context, string, string, int64) error
-	DeleteProject(context.Context, string, int64, bool, string) error
+	DeleteProject(context.Context, string, int64, bool, string, string) error
 	PreviewProjectContext(context.Context, string) (*persistence.ProjectContext, persistence.ProjectExpectation, error)
 }
 
@@ -159,7 +161,7 @@ func (s *Service) MoveProjectConversation(ctx context.Context, id, project strin
 	}
 	return p.MoveConversation(ctx, id, project, rev)
 }
-func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, removeConversations bool, membershipToken string) error {
+func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, removeConversations bool, membershipToken, libraryToken string) error {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 	p, e := s.projectStore()
@@ -170,7 +172,7 @@ func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, remov
 	if e != nil {
 		return e
 	}
-	if current.Revision != rev || (removeConversations && current.MembershipToken != membershipToken) {
+	if current.Revision != rev || current.LibraryToken != libraryToken || (removeConversations && current.MembershipToken != membershipToken) {
 		return persistence.ErrProjectChanged
 	}
 	if !removeConversations {
@@ -190,7 +192,7 @@ func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, remov
 			}
 		}
 	}
-	return p.DeleteProject(ctx, id, rev, removeConversations, membershipToken)
+	return p.DeleteProject(ctx, id, rev, removeConversations, membershipToken, libraryToken)
 }
 func projectInstructions(base string, p *persistence.ProjectContext) string {
 	if p == nil || p.Instructions == "" {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { LocalSpeechProvider, ReadAloudButton } from "./LocalSpeech";
@@ -29,6 +29,34 @@ test("read aloud pauses, resumes, and stops local playback and releases audio",a
  await user.click(screen.getByRole("button",{name:"Pause"}));expect(players[0].pause).toHaveBeenCalled();await user.click(screen.getByRole("button",{name:"Resume"}));await screen.findByText("Reading on this Mac");
  await user.click(screen.getByRole("button",{name:"Stop reading"}));expect(api.stopSpeech).toHaveBeenCalledWith("fixture");expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:fixture");expect(screen.queryByRole("region",{name:"Local read aloud"})).toBeNull();
 });
+test("pausing before the job is admitted prevents autoplay until resumed",async()=>{
+ let resolve!:(job:SpeechJob)=>void;
+ vi.mocked(api.readAnswer).mockReturnValueOnce(new Promise(value=>{resolve=value;}));
+ const user=userEvent.setup();
+ render(view());
+ await user.click(screen.getByRole("button",{name:"Read aloud on this Mac"}));
+ await user.click(screen.getByRole("button",{name:"Pause"}));
+ await act(async()=>resolve(job));
+ await waitFor(()=>expect(api.speechAudio).toHaveBeenCalled());
+ expect(players[0].play).not.toHaveBeenCalled();
+ await user.click(screen.getByRole("button",{name:"Resume"}));
+ await screen.findByText("Reading on this Mac");
+ expect(players[0].play).toHaveBeenCalledOnce();
+});
+test("completed speech stops polling while paused and finishes from downloaded audio",async()=>{
+ vi.useFakeTimers();
+ try {
+  render(view());
+  await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Read aloud on this Mac"}));});
+  fireEvent.click(screen.getByRole("button",{name:"Pause"}));
+  await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
+  expect(api.getSpeechJob).toHaveBeenCalledOnce();
+  expect(screen.getByText("Reading paused")).toBeTruthy();
+  await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Resume"}));});
+  await act(async()=>players[0].onended?.());
+  expect(screen.getByText("Reading finished")).toBeTruthy();
+ } finally {vi.useRealTimers();}
+});
 test("changing conversation cancels a late accepted job",async()=>{
  let resolve!:(job:SpeechJob)=>void;vi.mocked(api.readAnswer).mockReturnValue(new Promise(value=>{resolve=value;}));const user=userEvent.setup();const rendered=render(view());await user.click(screen.getByRole("button",{name:"Read aloud on this Mac"}));rendered.rerender(view("other-chat"));
  await act(async()=>resolve(job));await waitFor(()=>expect(api.stopSpeech).toHaveBeenCalledWith("fixture"));expect(players).toHaveLength(0);
@@ -39,7 +67,7 @@ test("changing conversation cancels a late accepted job",async()=>{
   vi.mocked(api.getSpeechJob).mockResolvedValue({...job,ready_chunks:2,total_chunks:2,playback_rate:1.5});
   const user=userEvent.setup();render(view());await user.click(screen.getByRole("button",{name:"Read aloud on this Mac"}));await screen.findByText("Reading on this Mac");
   expect(players[0].defaultPlaybackRate).toBe(1.5);expect(players[0].playbackRate).toBe(1.5);
-  await act(async()=>players[0].onended?.());expect(players[0].play).toHaveBeenCalledTimes(2);expect(players[0].playbackRate).toBe(1.5);
+  await act(async()=>players[0].onended?.());expect(screen.getByText("Passage 2 of 2")).toBeTruthy();expect(players[0].play).toHaveBeenCalledTimes(2);expect(players[0].playbackRate).toBe(1.5);
  });
  test("selected reading replaces a whole-answer reading and bounds the selected action",async()=>{
   const user=userEvent.setup();render(<LocalSpeechProvider conversationId="chat" onDiscover={vi.fn()} onSettings={vi.fn()}><ReadAloudButton source={source}/><ReadAloudButton source={source} selection="New selection"/><ReadAloudButton source={source} selection={"x".repeat(6001)}/></LocalSpeechProvider>);

@@ -22,7 +22,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 34
+const schemaVersion = 36
 
 const defaultConversationTitle = "New conversation"
 
@@ -352,6 +352,7 @@ type GenerationTargetInput struct {
 }
 
 type BeginGenerationBatchInput struct {
+	SteeringGenerationID string
 	Phone                bool
 	AllowImages          bool
 	MiniApp              *MiniAppScope
@@ -390,6 +391,7 @@ type GenerationAttemptFailure struct {
 }
 
 type ContextItem struct {
+	VisualReplies        bool
 	Interactive          bool
 	UserMessageID        string
 	SelectedGenerationID string
@@ -856,6 +858,18 @@ PRAGMA user_version=22;`); err != nil {
 	if version == 33 {
 		if _, err := tx.Exec(conversationKindMigration); err != nil {
 			return fmt.Errorf("apply SQLite migration 34: %w", err)
+		}
+		version = 34
+	}
+	if version == 34 {
+		if _, err := tx.Exec(libraryMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 35: %w", err)
+		}
+		version = 35
+	}
+	if version == 35 {
+		if _, err := tx.Exec(visualMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 36: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

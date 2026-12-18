@@ -1,7 +1,8 @@
+import { useStudio } from "../studio/StudioContext";
 import { TextLink } from "@/components/ui/text-link";
 import { Button } from "@/components/ui/button";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
-import { FolderClosed, LayoutGrid } from "lucide-react";
+import { FolderClosed, LayoutGrid, GalleryVerticalEnd } from "lucide-react";
 import { workspaceStyles } from "@/styles/workspace";
 import { cn } from "@/lib/utils";
 import { CoveMark } from "@/components/ui/CoveMark";
@@ -41,6 +42,7 @@ export function WorkspaceSidebar({ workspace }: Props) {
     setPrivacyStatusOpen,
     isSending,
   } = workspace;
+  const studio = useStudio();
   const projectsActive = Boolean(workspace.projectPage || workspace.conversationView?.project_id);
   const sidebarContents = (
     <>
@@ -83,6 +85,22 @@ export function WorkspaceSidebar({ workspace }: Props) {
               <FolderClosed aria-hidden="true" />
               <span>Projects</span>
             </Button>
+            {studio && (
+              <Button
+                type="button"
+                variant="ghost"
+                title="Cove Studio"
+                aria-label="Cove Studio"
+                className={workspaceStyles.projectNavigation}
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  studio.open("search");
+                }}
+              >
+                <GalleryVerticalEnd aria-hidden="true" />
+                <span>Studio</span>
+              </Button>
+            )}
             <Button asChild variant="ghost" className={workspaceStyles.projectNavigation}>
               <TextLink
                 href="/apps"

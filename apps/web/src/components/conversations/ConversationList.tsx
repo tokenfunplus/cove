@@ -116,7 +116,7 @@ export function ConversationList({
   useEffect(() => {
     if (!active) return;
     function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (!event.isComposing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (!event.defaultPrevented && !event.isComposing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         const dialog = document.querySelector(
           '[aria-modal="true"], [role="dialog"]',
         );

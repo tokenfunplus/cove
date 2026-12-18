@@ -1,3 +1,4 @@
+import { useVisualField } from "../studio/visual-field";
 import { useState, type ReactNode } from "react";
 import {
   AlignLeft, Bookmark, BookmarkCheck, BookOpen, CalendarDays, Check,
@@ -20,6 +21,7 @@ import { MarkdownMessage } from "./MarkdownMessage";
 
 type Props = {
   parsed: RichReplyData;
+  report?: (text: string) => ReactNode;
   conversationId: string;
   messageId: string;
   prompt?: string;
@@ -31,7 +33,7 @@ type Props = {
 
 type Ideas = Extract<RichReplyData, { kind: "ideas" }>;
 type Agenda = Extract<RichReplyData, { kind: "agenda" }>;
-type ViewProps = Pick<Props, "children" | "onDraft"> & { keepSource?: boolean };
+type ViewProps = Pick<Props, "children" | "onDraft" | "report"> & { keepSource?: boolean };
 
 // Only the reading view changes. The source, selections for later turns,
 // export and verification evidence still belong to the original response.
@@ -78,9 +80,9 @@ function ReadingView({ data, children, source, keepSource, suggestions, onDraft 
 
 const covers = [tides, edition, lake];
 
-function IdeaShelf({ data, prompt, onSave, isSaved, onDraft, children, keepSource }:
+function IdeaShelf({ data, prompt, onSave, isSaved, onDraft, children, keepSource, report }:
   ViewProps & Pick<Props, "prompt" | "onSave" | "isSaved"> & { data: Ideas }) {
-  const [choice, setChoice] = useState("0");
+  const [choice, setChoice] = useVisualField("choice", "0");
   const { title, description } = data.ideas[Number(choice)];
   const saved = isSaved?.(title);
   const invitation = /\b(?:club|event|gathering|party|meeting)\b|\u8bfb\u4e66\u4f1a|\u805a\u4f1a|\u6d3b\u52a8/iu.test(prompt ?? "");
@@ -92,6 +94,7 @@ function IdeaShelf({ data, prompt, onSave, isSaved, onDraft, children, keepSourc
   ];
   return (
     <ReadingView data={data} onDraft={onDraft} suggestions={suggestions} source={children} keepSource={keepSource}>
+      {report?.(title + " · " + description)}
       {data.heading && <h3 className={styles.title}>{data.heading}</h3>}
       <RadioGroup
         aria-label="Visual ideas"
@@ -105,7 +108,7 @@ function IdeaShelf({ data, prompt, onSave, isSaved, onDraft, children, keepSourc
           const width = idea.title.replace(/[^\x00-\x7f]/gu, "xx").length;
           return (
             <RadioCard className={styles.cover} key={idea.title} value={String(index)}
-              aria-label={idea.title} title={idea.title}>
+              aria-label={idea.title} title={idea.title} data-visual-idea={report ? idea.title : undefined}>
               <img alt="" width={504} height={644} loading="lazy" draggable={false}
                 className={cn("block size-full rounded-[inherit]", index === 3 && "hue-rotate-60")}
                 src={covers[accent]} />
@@ -145,9 +148,9 @@ function lengthLabel(total?: number) {
   return total + " min";
 }
 
-function LiveAgenda({ data, onDraft, children, keepSource }: ViewProps & { data: Agenda }) {
-  const [length, setLength] = useState<number>();
-  const [done, setDone] = useState<boolean[]>([]);
+function LiveAgenda({ data, onDraft, children, keepSource, report }: ViewProps & { data: Agenda }) {
+  const [length, setLength] = useVisualField<number | undefined>("length", undefined);
+  const [done, setDone] = useVisualField<boolean[]>("done", []);
   const lengths = agendaLengths(data.activities);
   const activities = resizeAgenda(data.activities, length);
   const time = (minutes: number) => timeLabel(minutes, data.meridiem);
@@ -162,6 +165,9 @@ function LiveAgenda({ data, onDraft, children, keepSource }: ViewProps & { data:
   ];
   return (
     <ReadingView data={data} onDraft={onDraft} suggestions={suggestions} source={children} keepSource={keepSource}>
+      {report?.(activities.map(({ start, end, label }, i) =>
+        (done[i] ? "[x] " : "[ ] ") + time(start) + (end === undefined ? "" : " – " + time(end)) + " · " + label,
+      ).join("\n"))}
       <section className={styles.agenda} aria-label="Live agenda">
         <div className={styles.header}>
           <div className={styles.light} aria-hidden="true">

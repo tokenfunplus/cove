@@ -1,3 +1,4 @@
+import { useStudio } from "../studio/StudioContext";
 import { SuggestedAppAction } from "./SuggestedAppAction";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
@@ -13,19 +14,20 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { cardBlock, type ProviderSnapshot } from "@cove/api-contract";
+import type { ProviderSnapshot } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { splitReasoning } from "@/lib/chat/reasoning";
+import { answerProse } from "@/lib/chat/reasoning";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
-import { Check, Copy, Highlighter, MessageSquarePlus, SquarePen } from "lucide-react";
+import { BookOpen, Check, Copy, Highlighter, MessageSquarePlus, SquarePen } from "lucide-react";
 import { ChatHighlightsButton, SaveAnswerButton, useHighlightSource } from "./ChatHighlights";
 import { highlightKey, quoteReference, type HighlightRef } from "@/lib/chat/answer-highlights";
 import { ReadAloudButton, useLocalSpeech } from "./LocalSpeech";
 
 import { useSourceNavigation } from "./SourceDocuments";
+const Reader = lazy(() => import("../studio/Reader"));
 const BrowserAppReplyViews=lazy(()=>import("@/components/browserapps/BrowserAppReplyViews").then(module=>({default:module.BrowserAppReplyViews})));
 
 export interface AnswerSource {
@@ -33,6 +35,9 @@ export interface AnswerSource {
   conversationId: string;
   body: string;
   snapshot?: ProviderSnapshot;
+  canvas?: import("@cove/api-contract").LibraryItem;
+  initialBody?: string;
+  saveProjectId?: string;
 }
 
 export const AnswerToolsContext = createContext<
@@ -40,6 +45,7 @@ export const AnswerToolsContext = createContext<
       busy: boolean;
       ask: (source: AnswerSource, quote: string, question?: string) => void;
       edit: (source: AnswerSource) => void;
+      append?: (source: AnswerSource, text: string) => boolean;
     }
   | undefined
 >(undefined);
@@ -61,13 +67,14 @@ export function AnswerActions({
   const appReferences=(sources.forMessage?.(source.messageId)??[]).flatMap(source=>source.document.app_context?[source.document.app_context]:[]);
   const tools = useContext(AnswerToolsContext);
   const speech = useLocalSpeech();
+  const studio = useStudio();
   const askLabel = source.body.length > 8000 ? toolCopy.askExcerpt : toolCopy.askAnswer;
   const root = useRef<HTMLDivElement>(null);
   const prose = useMemo(() => {
     if (copyMode === "app") return "";
-    const body = source.body;
-    return splitReasoning(copyMode === "interactive" ? cardBlock(body)?.prose ?? body : body).answer;
+    return answerProse(source.body, copyMode === "interactive");
   }, [source.body, copyMode]);
+  const [reading, read] = useState(false);
   const highlights = useHighlightSource(root, source, prose);
   const [selection, setSelection] = useState<{
     text: string;
@@ -136,6 +143,12 @@ export function AnswerActions({
       {(tools || speech || suggestion || actions) && (
         <div className={cn(styles.actions, actions ? styles.comparisonActions : styles.inlineActions)}>
           {tools && prose.trim() && <CopyAnswerButton text={prose} />}
+          {tools && studio && (prose.length >= 450 || /^#{1,3} /m.test(prose)) && (
+            <Tooltip content="Reading room" suppressRestoredFocus>
+              <Button size="icon-sm" variant="ghost" className={styles.action} aria-label="Reading room" onClick={() => read(true)}><BookOpen /></Button>
+            </Tooltip>
+          )}
+          {reading && <Suspense fallback={null}><Reader source={source} prose={prose} close={() => read(false)} /></Suspense>}
           <ReadAloudButton source={source} />
           {tools && prose.trim() && <SaveAnswerButton id={source.messageId} />}
           {tools && (
@@ -178,6 +191,32 @@ export function AnswerActions({
           style={{ left: selection.x, top: selection.y }}
           onPointerDown={(event) => event.preventDefault()}
         >
+          {tools.append && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={tools.busy}
+              onClick={() => {
+                tools.append?.(source, selection.text);
+                setSelection(undefined);
+              }}
+            >
+              Add to canvas
+            </Button>
+          )}
+          {studio && tools.append && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={tools.busy}
+              onClick={() => {
+                studio.open("memory", { selection: selection.text, origin: { conversationId: source.conversationId, messageId: source.messageId } });
+                setSelection(undefined);
+              }}
+            >
+              Remember
+            </Button>
+          )}
           {highlights && quote && (
             <Button type="button" size="sm" variant="ghost" className="text-highlight-quote-foreground"
               aria-pressed={!!saved}

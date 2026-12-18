@@ -1,16 +1,69 @@
+import { useEffect, useState } from "react";
 import type { Skin } from "@/theme/skin";
 import day from "@/assets/lighthouse-day.webp";
 import night from "@/assets/lighthouse-night.webp";
 
+export function harborLight(hour: number) {
+  if (hour < 5 || hour >= 20) return "night";
+  if (hour < 9) return "dawn";
+  if (hour < 17) return "day";
+  return "sunset";
+}
+
+function Harbor() {
+  const [light, setLight] = useState(() => harborLight(new Date().getHours()));
+  useEffect(() => {
+    let timer: number | undefined;
+    const update = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      const now = new Date();
+      const hour = now.getHours();
+      setLight(harborLight(hour));
+      const next = new Date(now);
+      next.setHours([5, 9, 17, 20].find(h => h > hour) ?? 29, 0, 0, 0);
+      timer = window.setTimeout(update, next.getTime() - now.getTime());
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
+  return (
+    <div className="relative mx-auto w-full max-w-[584px]" data-harbor={light} aria-hidden="true">
+      <img
+        className={light === "night" ? "hidden" : "w-full dark:hidden"}
+        src={day}
+        width={1460}
+        height={400}
+        alt=""
+      />
+      <img
+        className={light === "night" ? "w-full" : "hidden w-full dark:block"}
+        src={night}
+        width={1460}
+        height={400}
+        alt=""
+      />
+      <svg viewBox="0 0 1460 400" className="pointer-events-none absolute inset-0 size-full overflow-visible" fill="none">
+        <g className="harbor-stars" fill="#ffdc92">
+          {[[296,102],[381,67],[642,91],[827,69],[708,43],[983,108],[1074,75],[1142,128]].map(([x,y],i) =>
+            <path key={i} transform={`translate(${x} ${y}) scale(${i%2 ? .62:1})`} d="M0 -10 Q1 -1 8 0 Q1 1 0 10 Q-1 1 -8 0 Q-1 -1 0 -10" />)}
+        </g>
+        <g className="harbor-glints" strokeLinecap="round" strokeWidth="4" stroke="white">
+          <path d="M325 314h38m38 18h48m-6-22h8m74 12h52m38 21h12m42-37h75m-58 42h32m220-64h51m42 14h65m-58 38h89m-257 8h33" />
+          <path stroke="#ffcb88" d="M906 275h36m-78 42h58m-7 14h43m-84 26h18" />
+        </g>
+      </svg>
+      <span className="pointer-events-none absolute inset-0" />
+    </div>
+  );
+}
+
 export function SkinIllustration({ skin }: { skin: Exclude<Skin, "grove"> }) {
-  if (skin === "continuum") {
-    return (
-      <div className="mx-auto w-full max-w-[584px]" aria-hidden="true">
-        <img className="w-full dark:hidden" src={day} width={1460} height={400} alt="" />
-        <img className="hidden w-full dark:block" src={night} width={1460} height={400} alt="" />
-      </div>
-    );
-  }
+  if (skin === "continuum") return <Harbor />;
   return (
     <svg
       viewBox="0 0 220 190"

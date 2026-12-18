@@ -1,3 +1,4 @@
+import { removeReadingData } from "./reading";
 import { withStorageLock } from "@/lib/storage-lock";
 
 export const highlightPrefix = "cove.chat.highlights.";
@@ -23,6 +24,7 @@ export function onHighlightsDeleted(listener: (keys?: Set<string>) => void) {
 // Use the same lock as saves, including when a queued write has no key yet.
 // Only remove this feature's references after the service confirms deletion.
 export function removeHighlights(conversationIds?: string[]) {
+  removeReadingData(conversationIds);
   const keys = conversationIds && new Set(conversationIds.map(id => highlightPrefix + id));
   return withStorageLock(highlightPrefix, () => {
     try {

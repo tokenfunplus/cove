@@ -1,3 +1,11 @@
+import { cardBlock } from "@cove/api-contract";
+
+// Only extract the prose a reader sees. Ordinary code examples remain intact.
+export function answerProse(content: string, interactive = false, streaming = false) {
+  const { answer } = splitReasoning(content, streaming);
+  return interactive ? cardBlock(answer)?.prose ?? answer : answer;
+}
+
 const openingTags = ["<think>", "<reasoning>", "<analysis>"];
 
 /** Project leading model reasoning blocks without changing the saved response. */

@@ -11,10 +11,12 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { englishConversationCopy as copy } from "@/messages";
+import { SmartContext } from "../studio/SmartContext";
 import { ListFilter } from "lucide-react";
 
 export function DraftContext({
   interactive,
+  visualReplies,
   conversationId,
   body,
   attachments,
@@ -27,6 +29,7 @@ export function DraftContext({
   renderTools,
 }: {
   interactive?: boolean;
+  visualReplies?: boolean;
   conversationId: string;
   body: string;
   attachments: AttachmentDraft;
@@ -65,6 +68,7 @@ export function DraftContext({
       preview.mutate({
         ...(interaction ? { interaction } : {}),
         ...(interactive ? { interactive: true } : {}),
+        ...(interactive && visualReplies ? { visualReplies: true } : {}),
         conversationId,
         body,
         attachments: attachments.attachments.flatMap((item) =>
@@ -172,12 +176,19 @@ export function DraftContext({
             )}
             {preview.isSuccess && (
               <>
+                <SmartContext
+                  messages={messages}
+                  body={body}
+                  id={conversationId}
+                  selection={projectPreview?.expected_project.project_id ? undefined : projectPreview?.selected_generation_ids}
+                  close={() => setOpen(false)}
+                />
                 <p className="text-sm">
                   {characters.toLocaleString()} / 240,000 {copy.characters} ·{" "}
                   {copy.contextBudgetNotice}
                 </p>
                 <div
-                  className="min-h-0 space-y-4 overflow-auto"
+                  className="min-h-40 space-y-4 overflow-auto"
                   tabIndex={0}
                   aria-label={copy.reviewContext}
                 >

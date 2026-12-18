@@ -18,7 +18,8 @@ const fields = [
 ] as const;
 
 const enhancements = [
-  ["visualReplies", "Visual replies", "Show illustrated ideas and schedules when a reply fits."],
+  ["motion", "Chat motion", "Animate the harbor, attachments and composer when motion is allowed."],
+  ["visualReplies", "Visual replies", "Request interactive layouts from supported models and enhance compatible Markdown replies."],
   ["followUpSuggestions", "Follow-up suggestions", "Offer prompts you can edit before sending."],
 ] as const;
 

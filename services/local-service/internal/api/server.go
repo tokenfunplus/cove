@@ -141,6 +141,14 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("POST /api/chat/app-suggestions", browserSession(http.HandlerFunc(server.suggestChatApps)))
 	mux.Handle("GET /api/conversations", browserSession(http.HandlerFunc(server.listConversations)))
 	mux.Handle("GET /api/conversations/search", browserSession(http.HandlerFunc(server.searchConversations)))
+	mux.Handle("POST /api/chat-library/related", browserSession(http.HandlerFunc(server.relatedMemories)))
+	mux.Handle("GET /api/studio/insights", browserSession(http.HandlerFunc(server.usageReport)))
+	mux.Handle("GET /api/studio/branches", browserSession(http.HandlerFunc(server.branchLinks)))
+	mux.Handle("GET /api/chat-library", browserSession(http.HandlerFunc(server.chatLibrary)))
+	mux.Handle("POST /api/chat-library", browserSession(http.HandlerFunc(server.chatLibrary)))
+	mux.Handle("GET /api/chat-library/{item}/versions", browserSession(http.HandlerFunc(server.chatLibrary)))
+	mux.Handle("DELETE /api/chat-library/{item}", browserSession(http.HandlerFunc(server.chatLibrary)))
+	mux.Handle("POST /api/temporary-chat", browserSession(http.HandlerFunc(server.temporaryChat)))
 	mux.Handle("GET /api/projects", browserSession(http.HandlerFunc(server.projects)))
 	mux.Handle("POST /api/projects", browserSession(http.HandlerFunc(server.projects)))
 	mux.Handle("GET /api/projects/{project}", browserSession(http.HandlerFunc(server.projects)))
@@ -169,6 +177,9 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/conversations/{id}", browserSession(http.HandlerFunc(server.deleteConversation)))
 	mux.Handle("DELETE /api/data", browserSession(http.HandlerFunc(server.clearChatData)))
 	mux.Handle("GET /api/conversations/{id}/messages", browserSession(http.HandlerFunc(server.getConversationMessages)))
+	for _, path := range []string{"GET /api/visual-apps", "POST /api/visual-apps", "GET /api/visual-apps/{item}", "POST /api/visual-apps/{item}", "DELETE /api/visual-apps/{item}", "GET /api/generations/{id}/visual-state", "POST /api/generations/{id}/visual-state", "DELETE /api/generations/{id}/visual-state"} {
+		mux.Handle(path, browserSession(http.HandlerFunc(server.visualRecords)))
+	}
 	mux.Handle("POST /api/generations/{id}/interactive-card", browserSession(http.HandlerFunc(server.interactiveCard)))
 	mux.Handle("PATCH /api/generations/{id}/interactive-card", browserSession(http.HandlerFunc(server.interactiveCard)))
 	mux.Handle("POST /api/conversations/{id}/messages", browserSession(http.HandlerFunc(server.createGeneration)))
@@ -657,6 +668,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 	}
 	var input struct {
 		MiniApp           *persistence.MiniAppScope       `json:"mini_app"`
+		VisualReplies     bool                            `json:"visual_replies"`
 		Interactive       bool                            `json:"interactive"`
 		Card              *interactive.Submission         `json:"interaction"`
 		ExpectedProject   *persistence.ProjectExpectation `json:"expected_project"`
@@ -669,6 +681,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		WebSearchEnabled  bool                            `json:"web_search_enabled"`
 		ExpectedWebSearch *chat.WebSearchExpectation      `json:"expected_web_search"`
 		WebSourceTokens   []string                        `json:"web_source_tokens"`
+		Steering          *chat.SteeringExpectation       `json:"steering"`
 		ExpectedTargets   []chat.ExpectedGenerationTarget `json:"expected_targets"`
 	}
 	request.Body = http.MaxBytesReader(writer, request.Body, documents.MaxRequestBytes)
@@ -678,13 +691,14 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 	}
 	session, _ := localsecurity.SessionFromRequest(request)
 	started, err := server.chat.StartGenerationBatch(request.Context(), chat.SendInput{
-		MiniApp: input.MiniApp, Interactive: input.Interactive, Card: input.Card,
+		MiniApp: input.MiniApp, Interactive: input.Interactive, VisualReplies: input.VisualReplies, Card: input.Card,
 		LocalOnly: input.LocalOnly, ExpectedProject: input.ExpectedProject,
 		EditOfBatchID: input.EditOfBatchID, ConversationID: request.PathValue("id"),
 		ClientRequestID: input.ClientRequestID, Body: input.Body, Attachments: input.Attachments,
 		WebSearchEnabled: input.WebSearchEnabled, ExpectedWebSearch: input.ExpectedWebSearch,
 		WebSourceTokens: input.WebSourceTokens, WebSourceOwner: session.ID,
 		ExpectedTargets: input.ExpectedTargets,
+		Steering:        input.Steering,
 	})
 	if err != nil {
 		if errors.Is(err, persistence.ErrProjectChanged) {

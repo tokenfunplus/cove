@@ -414,8 +414,11 @@ export interface ExpectedGenerationTarget {
 }
 
 export interface GenerationInput {
+  /** Bind a queued follow-up or redirect to the exact turn and provider revision. */
+  steering?: { generation_id: string; provider_updated_at: string };
   mini_app?: MiniAppTurnScope;
   interactive?: boolean;
+  visual_replies?: boolean;
   interaction?: import("./interactive").CardSubmission;
   local_only?: boolean;
   expected_project?: ProjectExpectation;
@@ -668,6 +671,7 @@ export interface Project {
   sources: ProjectSource[];
   conversation_count: number;
   membership_token: string;
+  library_token?: string;
   historical_copies: number;
   created_at: string;
   updated_at: string;
@@ -691,6 +695,8 @@ export interface ContextUsage {
   limit: number;
 }
 export interface ProjectContextPreview {
+  /** Selected generations in the same order as the preview's history pairs. */
+  selected_generation_ids?: string[];
   messages: GenerationPromptMessage[];
   project_context: ProjectContext | null;
   expected_project: ProjectExpectation;
@@ -720,5 +726,37 @@ export interface DownloadNetworkTest {
 
 export * from "./interactive";
 export * from "./interactive-source";
+export * from "./visual";
+export * from "./visual-storage";
 
 export type * from "./mini-apps";
+
+/** Canvas text is omitted from library listings. Load a version to read it. */
+export interface LibraryItem {
+  id: string;
+  project_id: string;
+  kind: "canvas" | "memory";
+  title: string;
+  body: string;
+  paused: boolean;
+  revision: number;
+  updated_at: number;
+}
+
+export type CanvasVersion = Pick<LibraryItem, "body" | "revision" | "updated_at">;
+
+export type BranchLink = { id: string; parent: string; batch: string };
+export type RelatedMemories = { model: string; ids: string[] };
+export type ModelUsage = {
+  provider: string;
+  model: string;
+  replies: number;
+  metered: number;
+  input: number;
+  output: number;
+  first_ms: number;
+  timed: number;
+  streamed_tokens: number;
+  output_ms: number;
+};
+export type UsageReport = { today: string; days: number[]; models: ModelUsage[] };

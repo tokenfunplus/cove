@@ -55,6 +55,21 @@ export async function runProjectsAcceptance({
   await navigation.openProjects();
   await click('button[aria-label="Project actions: Empty project"]');
   await button("Delete project", '[role="menu"] button');
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Confirm deletion')");
+  // Simulate another window saving after the user opened the confirmation.
+  const [emptyProject] = await api("/api/projects");
+  const canvas = await api("/api/chat-library", "POST", {
+    project_id: emptyProject.id,
+    kind: "canvas",
+    title: "Parallel edit",
+    body: "Keep until confirmed",
+  });
+  await button("Confirm deletion", '[role="dialog"] button');
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Refresh project details')");
+  const [version] = await api(`/api/chat-library/${canvas.id}/versions`);
+  assert.equal(version.body, canvas.body, "Stale deletion lost a concurrent edit");
+  await button("Refresh project details", '[role="dialog"] button');
+  await until("!document.querySelector('[role=dialog]').textContent.includes('Refresh project details')");
   await button("Confirm deletion", '[role="dialog"] button');
   await until(
     "!document.querySelector('[role=dialog]') && !document.querySelector('button[aria-label=\"Open project Empty project\"]')",

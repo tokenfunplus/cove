@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
@@ -11,6 +12,33 @@ import (
 // BrowserTool runs a single isolated local request. It shares Chat's model
 // admission and shutdown slot with App tasks, without opening a conversation.
 func (s *Service) BrowserTool(ctx context.Context, model, body string) (string, error) {
+	return s.localExchange(ctx, model, []provider.ProviderMessage{{Role: "user", Content: body}}, true)
+}
+
+// TemporaryChat receives only the transcript in the current dialog. Exclude the workspace prompt.
+func (s *Service) TemporaryChat(ctx context.Context, model string, turns []string) (string, error) {
+	if len(turns) == 0 || len(turns) > 63 || len(turns)%2 == 0 {
+		return "", ErrInvalidTemporaryChat
+	}
+	size := 0
+	messages := make([]provider.ProviderMessage, 0, len(turns))
+	for i, body := range turns {
+		size += len(body)
+		if size > 128<<10 || strings.TrimSpace(body) == "" {
+			return "", ErrInvalidTemporaryChat
+		}
+		role := "user"
+		if i%2 != 0 {
+			role = "assistant"
+		}
+		messages = append(messages, provider.ProviderMessage{Role: role, Content: body})
+	}
+	return s.localExchange(ctx, model, messages, false)
+}
+
+var ErrInvalidTemporaryChat = errors.New("invalid temporary conversation")
+
+func (s *Service) localExchange(ctx context.Context, model string, turns []provider.ProviderMessage, includePrompt bool) (string, error) {
 	if !localmodels.IsChatModel(model) || s.profiles == nil || s.provider == nil {
 		return "", ErrLocalOnly
 	}
@@ -51,10 +79,10 @@ func (s *Service) BrowserTool(ctx context.Context, model, body string) (string, 
 		w.Unlock()
 	}()
 	messages := []provider.ProviderMessage{}
-	if strings.TrimSpace(prompt) != "" {
+	if includePrompt && strings.TrimSpace(prompt) != "" {
 		messages = append(messages, provider.ProviderMessage{Role: "system", Content: prompt})
 	}
-	messages = append(messages, provider.ProviderMessage{Role: "user", Content: body})
+	messages = append(messages, turns...)
 	return s.readAppCompletion(run, provider.CompletionInput{
 		Profile: c.profile, Secret: c.secret, Messages: messages,
 		GenerationParameters: providerGenerationParameters(effectiveGenerationParameters(params, c.profile.Kind)),

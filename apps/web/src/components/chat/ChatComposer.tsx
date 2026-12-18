@@ -6,6 +6,7 @@ import {
 } from "./AppDiscovery";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { DraftActions } from "./DraftActions";
+import { DraftEstimate } from "../studio/SmartContext";
 import { NextContext } from "./NextContext";
 import { deliverySummary } from "@/lib/chat/delivery";
 import { ComposerCardReference } from "@/components/interactive/ComposerCardReference";
@@ -63,6 +64,7 @@ const ComposerAppPicker = lazy(() => import("./ComposerAppPicker"));
 
 type Props = {
   interactive?: boolean;
+  visualReplies?: boolean;
   execution?: {
     localOnly: boolean;
     setLocalOnly: (value: boolean) => void;
@@ -106,6 +108,7 @@ type Props = {
 };
 export function ChatComposer({
   interactive,
+  visualReplies,
   execution,
   webSearch,
   composerId = "generation-input",
@@ -309,6 +312,7 @@ export function ChatComposer({
     const contextAction = attachmentDraft ? (
       <DraftContext
         interactive={interactive}
+        visualReplies={visualReplies}
         compact
         destinations={targets.map(target => target.detail)}
         hasLocal={targets.some(target => target.local)}
@@ -524,6 +528,7 @@ export function ChatComposer({
             {(!compact || quickPanel) && attach?.button}
             {!quickPanel && !groupTools && webpage?.button}
             {contextAction}
+            {!compact && !groupTools && !quickPanel && draft.length > 36 && <DraftEstimate body={draft} />}
             {!quickPanel && webSearch && (
               <Tooltip
                 content={

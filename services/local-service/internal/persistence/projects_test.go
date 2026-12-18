@@ -146,7 +146,7 @@ func TestProjectSourcesDeduplicateAndSurviveMovesBranchesAndDissolution(t *testi
 	if e = s.DeleteConversation(ctx, first.ID); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.DeleteProject(ctx, p.ID, p.Revision, false, ""); e != nil {
+	if e = s.DeleteProject(ctx, p.ID, p.Revision, false, "", ""); e != nil {
 		t.Fatal(e)
 	}
 	view, e := s.LoadConversation(ctx, branch.ConversationID)
@@ -239,7 +239,7 @@ func TestProjectSourceSaveQuotasAndClearHistoryOwnership(t *testing.T) {
 	if e == nil || side.ID != "" {
 		t.Fatal("side conversation accepted missing origin")
 	}
-	if e = s.DeleteProject(ctx, p.ID, p.Revision, true, p.MembershipToken); e != nil {
+	if e = s.DeleteProject(ctx, p.ID, p.Revision, true, p.MembershipToken, ""); e != nil {
 		t.Fatal(e)
 	}
 	s.db.QueryRow(`SELECT COUNT(*) FROM project_source_blobs`).Scan(&n)
@@ -434,7 +434,7 @@ func TestProjectDeletionRejectsChangedMembers(t *testing.T) {
 				t.Fatal("fixture changed project content")
 			}
 			for _, token := range []string{confirmed.MembershipToken, ""} {
-				if err = s.DeleteProject(ctx, p.ID, confirmed.Revision, true, token); !errors.Is(err, ErrProjectChanged) {
+				if err = s.DeleteProject(ctx, p.ID, confirmed.Revision, true, token, ""); !errors.Is(err, ErrProjectChanged) {
 					t.Fatalf("stale deletion accepted: %v", err)
 				}
 				members, e := s.ListProjectConversations(ctx, false, p.ID)
@@ -442,7 +442,7 @@ func TestProjectDeletionRejectsChangedMembers(t *testing.T) {
 					t.Fatal("conflict removed members", e)
 				}
 			}
-			if err = s.DeleteProject(ctx, p.ID, latest.Revision, true, latest.MembershipToken); err != nil {
+			if err = s.DeleteProject(ctx, p.ID, latest.Revision, true, latest.MembershipToken, ""); err != nil {
 				t.Fatal(err)
 			}
 		})

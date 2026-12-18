@@ -12,10 +12,36 @@ import {
   type SourceNavigation,
 } from "@/components/chat/SourceDocuments";
 
+// During streaming, seal plain paragraphs in moderately sized groups.
+// TeX, escapes, code spans and fences can cross line breaks. Keep the first
+// ambiguous block and everything after it together for the full parser.
+export function streamingChunks(text: string) {
+  const special = text.search(/[\x60~$\\\r]/);
+  const stop = special < 0 ? text.length : special;
+  const result: string[] = [];
+  let start = 0;
+  while (start + 512 < stop) {
+    const end = text.indexOf("\n\n", start + 512);
+    if (end < 0 || end >= stop) break;
+    result.push(text.slice(start, end));
+    start = end + 2;
+  }
+  result.push(text.slice(start));
+  return result;
+}
+
+const StreamingBlocks = memo(function StreamingBlocks({
+  text, navigation,
+}: { text:string; navigation: SourceNavigation }) {
+  return <>{renderMarkdownBlocks(text, navigation)}</>;
+});
+
 export const MarkdownMessage = memo(function MarkdownMessage({
   content,
+  streaming = false,
 }: {
   content: string;
+  streaming?: boolean;
 }) {
   const navigation = useSourceNavigation();
   return (
@@ -25,7 +51,11 @@ export const MarkdownMessage = memo(function MarkdownMessage({
         messagesStyles.message_markdown,
       )}
     >
-      {renderMarkdownBlocks(content, navigation)}
+      {streaming && content.length > 512
+        ? streamingChunks(content).map((text,index) => (
+            <StreamingBlocks key={index} text={text} navigation={navigation}/>
+          ))
+        : renderMarkdownBlocks(content, navigation)}
     </div>
   );
 });

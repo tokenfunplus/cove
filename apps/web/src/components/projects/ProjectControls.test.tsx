@@ -428,7 +428,7 @@ test("a changed project must be reviewed and explicitly confirmed again before d
   vi.mocked(api.getProject).mockResolvedValue({
     ...savedProject,
     revision: 2,
-    membership_token: token, conversation_count: 3,
+    membership_token: token, conversation_count: 3, library_token: "library-v2",
   });
   const removed = vi.fn().mockResolvedValue(undefined);
   render(
@@ -462,6 +462,7 @@ test("a changed project must be reviewed and explicitly confirmed again before d
       2,
       true,
       token,
+      "library-v2",
     ),
   );
   await waitFor(() => expect(removed).toHaveBeenCalledWith(true));
