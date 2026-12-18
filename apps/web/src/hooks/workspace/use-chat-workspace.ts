@@ -1,3 +1,4 @@
+import { useChatAppearance } from "@/theme/chat-appearance";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useCreateConversation } from "@/api/hooks/useConversations";
@@ -228,8 +229,10 @@ export function useChatWorkspace({
       workspaceUi.isClearingChatData,
   });
 
+  const { visualReplies } = useChatAppearance();
   const generationCommands = useGenerationCommands({
     interactiveEnabled,
+    visualReplies: visualReplies && !quickPanel && !workspaceUi.focusMode,
     webSearchEnabled: webSearch.enabled && !workspaceUi.localOnly,
     expectedWebSearch: webSearch.expectation,
     invalidateWebSearch: webSearch.invalidate,

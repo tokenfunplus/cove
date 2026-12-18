@@ -665,6 +665,7 @@ export function ConversationPanel({
                         const canEnhance = !focusMode && !quickPanel && message.role === "assistant" &&
                           batch?.state === "completed" && generation?.state === "completed" &&
                           generation.verification?.status !== "failed" &&
+                          generation.verification?.status !== "pending" &&
                           !generation.configuration_snapshot.mini_app && !batch.web_search &&
                           !batch.attachments?.some((source) => source.app_context);
                         const canSuggest = canEnhance && followUpSuggestions &&
@@ -677,7 +678,7 @@ export function ConversationPanel({
                             viewId={view.id} archived={!!view.archived} quickPanel={quickPanel} copy={copy}
                             onVerifyAgain={onVerifyAgain ? verify : undefined}
                             prompt={canEnhance ? userPrompts.get(batch?.user_message_id ?? "") ?? batch?.submitted_prompt : undefined}
-                            visualReplies={!!canEnhance && visualReplies && !message.reasoning}
+                            visualReplies={!!canEnhance && visualReplies}
                             onDraft={canSuggest ? onAppendDraft : undefined}
                             suggestion={message.id === lastAnswer?.id ? appSuggestion : undefined}
                             appDraft={generation?.configuration_snapshot.mini_app ? draft : ""}
@@ -794,6 +795,7 @@ export function ConversationPanel({
                             content={target.assistantBody}
                             reasoning={target.reasoningBody}
                             streaming={target.phase === "streaming"}
+                            visualReplies={mainComposer && !focusMode && visualReplies}
                             interactive={Boolean(
                               liveBatch?.interactive || interactive?.enabled,
                             )}
@@ -1047,6 +1049,7 @@ export function ConversationPanel({
             {showComposer ? (
               <ChatComposer
                 interactive={interactive?.enabled}
+                visualReplies={visualReplies && mainComposer && !focusMode && !webSearch?.enabled}
                 execution={execution}
                 webSearch={webSearch}
                 composerId={composerId}
@@ -1082,6 +1085,7 @@ export function ConversationPanel({
                 {showStarters && (
                   <SuggestedPrompts
                     copy={copy}
+                    visualDSL={interactive?.enabled && !webSearch?.enabled}
                     onCompare={onCompare}
                     onExplore={visualReplies && !focusMode && activeModelSet.length === 1
                       ? (prompt, topic) => {

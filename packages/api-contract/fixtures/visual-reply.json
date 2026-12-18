@@ -1,0 +1,90 @@
+{
+  "cove_ui": 2,
+  "title": "A weekend in Monterey",
+  "children": [
+    {
+      "type": "Slider",
+      "id": "cap",
+      "label": "Spending limit",
+      "min": 250,
+      "max": 1000,
+      "value": 500
+    },
+    {
+      "type": "BudgetPlanner",
+      "id": "trip",
+      "currency": "USD",
+      "limitFrom": "cap",
+      "items": [
+        {
+          "label": "Stay",
+          "amount": 285
+        },
+        {
+          "label": "Food",
+          "amount": 138.5
+        },
+        {
+          "label": "Transit",
+          "amount": 55
+        },
+        {
+          "label": "Kayaking",
+          "amount": 96
+        }
+      ]
+    },
+    {
+      "type": "Columns",
+      "children": [
+        {
+          "type": "Metric",
+          "label": "Planned",
+          "source": "trip",
+          "field": "total",
+          "id": "node2"
+        },
+        {
+          "type": "Metric",
+          "label": "Remaining",
+          "source": "trip",
+          "field": "remaining",
+          "id": "node3"
+        }
+      ],
+      "id": "node1"
+    },
+    {
+      "type": "Action",
+      "action": "set",
+      "target": "cap",
+      "value": 450,
+      "id": "node4"
+    },
+    {
+      "type": "Action",
+      "action": "fit",
+      "target": "trip",
+      "id": "node5"
+    },
+    {
+      "type": "Action",
+      "action": "canvas",
+      "target": "trip",
+      "id": "node6"
+    },
+    {
+      "type": "Action",
+      "action": "followUp",
+      "target": "trip",
+      "id": "node7"
+    },
+    {
+      "type": "Chart",
+      "source": "trip",
+      "id": "node8"
+    }
+  ],
+  "id": "node0",
+  "type": "Stack"
+}

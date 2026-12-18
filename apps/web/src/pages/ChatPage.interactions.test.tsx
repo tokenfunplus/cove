@@ -796,6 +796,7 @@ test("a streamed answer reconciles with saved history without appearing twice", 
     {
       body: "A test prompt",
       interactive: true,
+      visualReplies: true,
       clientRequestId: expect.any(String),
       expectedTargets: [{ provider_id: "provider-one", model_id: "model-one", require_private_tee: false }],
     },

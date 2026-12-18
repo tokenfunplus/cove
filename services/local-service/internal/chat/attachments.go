@@ -67,6 +67,9 @@ func (service *Service) buildGenerationPreview(ctx context.Context, input SendIn
 	}
 	if input.Interactive {
 		systemPrompt += interactive.Prompt()
+		if input.VisualReplies && !input.WebSearchEnabled {
+			systemPrompt += interactive.VisualPrompt()
+		}
 	}
 	body, cardInput, err := service.prepareCardInput(ctx, input)
 	if err != nil {

@@ -64,6 +64,7 @@ const ComposerAppPicker = lazy(() => import("./ComposerAppPicker"));
 
 type Props = {
   interactive?: boolean;
+  visualReplies?: boolean;
   execution?: {
     localOnly: boolean;
     setLocalOnly: (value: boolean) => void;
@@ -107,6 +108,7 @@ type Props = {
 };
 export function ChatComposer({
   interactive,
+  visualReplies,
   execution,
   webSearch,
   composerId = "generation-input",
@@ -310,6 +312,7 @@ export function ChatComposer({
     const contextAction = attachmentDraft ? (
       <DraftContext
         interactive={interactive}
+        visualReplies={visualReplies}
         compact
         destinations={targets.map(target => target.detail)}
         hasLocal={targets.some(target => target.local)}

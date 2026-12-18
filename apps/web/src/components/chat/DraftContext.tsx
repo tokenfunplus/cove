@@ -16,6 +16,7 @@ import { ListFilter } from "lucide-react";
 
 export function DraftContext({
   interactive,
+  visualReplies,
   conversationId,
   body,
   attachments,
@@ -28,6 +29,7 @@ export function DraftContext({
   renderTools,
 }: {
   interactive?: boolean;
+  visualReplies?: boolean;
   conversationId: string;
   body: string;
   attachments: AttachmentDraft;
@@ -66,6 +68,7 @@ export function DraftContext({
       preview.mutate({
         ...(interaction ? { interaction } : {}),
         ...(interactive ? { interactive: true } : {}),
+        ...(interactive && visualReplies ? { visualReplies: true } : {}),
         conversationId,
         body,
         attachments: attachments.attachments.flatMap((item) =>

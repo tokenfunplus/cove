@@ -15,9 +15,19 @@ func boundedText(s string, n int) string {
 
 // Provider history projection only. Original message bodies and evidence stay intact.
 func HistoryText(body string) string {
+	return ProjectHistory(body, false)
+}
+
+// ProjectHistory preserves v2 code examples from turns that predate the guide.
+func ProjectHistory(body string, visualReplies bool) string {
 	block, err := modelBlock(body)
 	if err != nil {
 		return body
+	}
+	if visualReplies {
+		if visual, marked, parseErr := ParseVisual([]byte(block.json)); marked && parseErr == nil {
+			return body[:block.start] + body[block.end:] + "\n\n" + boundedText(visualHistory(visual), 2000)
+		}
 	}
 	d, err := Normalize([]byte(block.json))
 	if err != nil {

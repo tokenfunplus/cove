@@ -25,8 +25,8 @@ var CatalogV2JSON string
 //go:embed catalog-v3.json
 var CatalogV3JSON string
 var ErrInvalid = errors.New("interactive card is invalid or unsupported")
-var unfencedUI = regexp.MustCompile(`^[ \t]*\{[ \t\r\n]*"cove_ui"[ \t\r\n]*:[ \t\r\n]*1(?:[,} \t\r\n]|$)`)
-var partialUIMarker = regexp.MustCompile(`^[ \t\r\n]*\{[ \t\r\n]*"(?:cove_ui"[ \t\r\n]*:[ \t\r\n]*1(?:[,} \t\r\n]|$)|version"[ \t\r\n]*:[ \t\r\n]*"cove-card-v)`)
+var unfencedUI = regexp.MustCompile(`^[ \t]*\{[ \t\r\n]*"cove_ui"[ \t\r\n]*:[ \t\r\n]*[12](?:[,} \t\r\n]|$)`)
+var partialUIMarker = regexp.MustCompile(`^[ \t\r\n]*\{[ \t\r\n]*"(?:cove_ui"[ \t\r\n]*:[ \t\r\n]*[12](?:[,} \t\r\n]|$)|version"[ \t\r\n]*:[ \t\r\n]*"cove-card-v)`)
 var openingFence = regexp.MustCompile("^(`{3,}|~{3,})(.*)$")
 var identifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 var fieldIdentifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
@@ -72,6 +72,7 @@ type Submission struct {
 	Checks       map[string]string `json:"checks"`
 }
 type Run struct {
+	Visual           Visual            `json:"visual,omitempty"`
 	GenerationID     string            `json:"generation_id"`
 	Definition       Definition        `json:"definition"`
 	Values           map[string]any    `json:"values"`
@@ -83,6 +84,10 @@ type Run struct {
 
 // Decode rejects duplicate keys, excess nesting, trailing data, and invalid Unicode.
 func Decode(raw []byte) (any, error) {
+	return decodeData(raw, false)
+}
+
+func decodeData(raw []byte, visual bool) (any, error) {
 	if len(raw) > 32768 || !utf8.Valid(raw) {
 		return nil, ErrInvalid
 	}
@@ -149,6 +154,9 @@ func Decode(raw []byte) (any, error) {
 			}
 			return x, nil
 		case json.Number:
+			if visual && decimal.MatchString(string(x)) {
+				return x, nil
+			}
 			if _, e := strconv.ParseInt(string(x), 10, 64); e != nil {
 				return nil, ErrInvalid
 			}

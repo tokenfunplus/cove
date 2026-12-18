@@ -74,6 +74,14 @@ func (s *SQLiteStore) MaterializeCard(ctx context.Context, id string) (interacti
 	if e = s.db.QueryRowContext(ctx, `SELECT body FROM messages WHERE id=?`, g.AssistantMessageID).Scan(&body); e != nil {
 		return interactive.Run{}, e
 	}
+	if visual, marked, err := interactive.ExtractVisual(body); marked {
+		if err != nil || !interactive.AdvertisedVisual(g.ConfigurationSnapshot.SystemPrompt) || g.ConfigurationSnapshot.MiniApp != nil {
+			return interactive.Run{}, interactive.ErrInvalid
+		}
+		// The definition is reproduced from this saved answer. Gestures have
+		// no server state, revision, or continuation to persist.
+		return interactive.Run{GenerationID: id, Visual: visual}, nil
+	}
 	d, e := interactive.Extract(body)
 	if e != nil {
 		return interactive.Run{}, e

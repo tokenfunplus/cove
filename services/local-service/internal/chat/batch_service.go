@@ -183,6 +183,9 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	}
 	if input.Interactive {
 		systemPrompt += interactive.Prompt()
+		if input.VisualReplies && !input.WebSearchEnabled {
+			systemPrompt += interactive.VisualPrompt()
+		}
 	}
 	attachments, inputContent, err := service.prepareAttachments(ctx, input)
 	if err != nil {
@@ -466,6 +469,9 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	}
 	if batch.Interactive && service.settings != nil && interactiveResolvedTargets(resolved) {
 		configuration.SystemPrompt += interactive.Prompt()
+		if interactive.AdvertisedVisual(batch.SystemPrompt) {
+			configuration.SystemPrompt += interactive.VisualPrompt()
+		}
 	}
 	userBody, err := service.batchUserBody(ctx, batch)
 	configuration.MiniApp = target.Generation.ConfigurationSnapshot.MiniApp
@@ -664,7 +670,7 @@ func (service *Service) messagesForBatch(ctx context.Context, batch persistence.
 func historyMessages(item persistence.ContextItem) []provider.ProviderMessage {
 	user, assistant := item.UserBody, item.AssistantBody
 	if item.Interactive {
-		user, assistant = interactive.CompactReference(user), interactive.HistoryText(assistant)
+		user, assistant = interactive.CompactReference(user), interactive.ProjectHistory(assistant, item.VisualReplies)
 	}
 	return []provider.ProviderMessage{{Role: "user", Content: modelAppReferences(user)}, {Role: "assistant", Content: assistant}}
 }

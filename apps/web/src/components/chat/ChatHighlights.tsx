@@ -178,7 +178,7 @@ export function useHighlightSource(
   const entries = highlights?.entries;
   useLayoutEffect(() => {
     const root = ref.current;
-    if (!root || !roots || !prose) return;
+    if (!root || !roots) return;
     roots.set(id, { root, prose, body });
     return () => { roots.delete(id); };
   }, [id, roots, ref, prose, body]);
@@ -230,7 +230,11 @@ function excerpt(source: RegisteredAnswer | undefined, item: HighlightRef) {
   if (item.kind === "answer") return source.prose;
   // Idea offsets are in the original reply. Only offer visible text to the draft.
   const idea = source.body.slice(item.from, item.to);
-  return source.prose.includes(idea) ? idea : undefined;
+  if (source.prose.includes(idea)) return idea;
+  // Only titles rendered from a validated visual reply can resolve outside prose.
+  const titles = source.root.querySelectorAll("[data-visual-reply] [data-visual-idea]");
+  return Array.from(titles).some(node => node.getAttribute("data-visual-idea") === idea)
+    ? idea : undefined;
 }
 
 function markdownQuote(text: string) {

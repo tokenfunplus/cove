@@ -1,3 +1,4 @@
+import { VisualStream } from "../studio/VisualStream";
 import { cardBlock } from "@cove/api-contract";
 import {
   Disclosure,
@@ -17,11 +18,13 @@ export const AssistantMessage = memo(function AssistantMessage({
   reasoning: structuredReasoning,
   streaming = false,
   interactive = false,
+  visualReplies = false,
 }: {
   content: string;
   reasoning?: string;
   streaming?: boolean;
   interactive?: boolean;
+  visualReplies?: boolean;
 }) {
   const parsed = splitReasoning(content, streaming);
   const reasoning = structuredReasoning || parsed.reasoning;
@@ -37,7 +40,10 @@ export const AssistantMessage = memo(function AssistantMessage({
           streaming={streaming}
         />
       ) : null}
-      {pendingCard && (
+      {answer ? <MarkdownMessage content={answer} streaming={streaming} /> : null}
+      {pendingCard && streaming && visualReplies ? (
+        <VisualStream json={pendingCard.json} />
+      ) : pendingCard && (
         <p role="status" className="my-3 text-sm text-muted-foreground">
           {streaming
             ? "Preparing an interactive reply…"
@@ -46,7 +52,6 @@ export const AssistantMessage = memo(function AssistantMessage({
               : "This interactive reply did not finish. You can ask to try again."}
         </p>
       )}
-      {answer ? <MarkdownMessage content={answer} streaming={streaming} /> : null}
       {!streaming && answer && <SourceReferences content={answer} />}
     </div>
   );

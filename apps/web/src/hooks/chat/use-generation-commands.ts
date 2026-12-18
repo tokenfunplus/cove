@@ -74,6 +74,7 @@ type Dependencies = Pick<
     copy: ApplicationCopy;
     attachmentDraft: AttachmentDraft;
     interactiveEnabled?: boolean;
+    visualReplies?: boolean;
     webSearchEnabled?: boolean;
     expectedWebSearch?: GenerationInput["expected_web_search"];
     invalidateWebSearch?: () => void;
@@ -84,6 +85,7 @@ type Dependencies = Pick<
 export function useGenerationCommands({
   localOnly = false,
   interactiveEnabled,
+  visualReplies,
   webSearchEnabled,
   expectedWebSearch,
   invalidateWebSearch,
@@ -274,6 +276,7 @@ export function useGenerationCommands({
         ...(override?.steering ? { steering: override.steering } : {}),
         ...(override?.miniApp ? { miniApp:override.miniApp } : {}),
         ...(interactive ? { interactive: true } : {}),
+        ...(interactive && visualReplies && !webSearchEnabled ? { visualReplies: true } : {}),
         ...(interaction ? { interaction } : {}),
         ...(localOnly ? { localOnly: true } : {}),
         ...(override?.expectedProject

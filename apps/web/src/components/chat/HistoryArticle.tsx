@@ -81,6 +81,12 @@ export const HistoryArticle = memo(function HistoryArticle({
   setEditError,
   setEditing,
 }: Props) {
+  const source = {
+    messageId: message.id,
+    conversationId: message.conversation_id,
+    body: message.body,
+    snapshot,
+  };
   const historyVerification = generationTarget?.target.generation.verification;
   return (
     <article
@@ -116,7 +122,7 @@ export const HistoryArticle = memo(function HistoryArticle({
       {message.role === "assistant" ? (
         <SavedReply
           prompt={prompt}
-          visualReplies={visualReplies}
+          visualReplies={visualReplies && !message.reasoning}
           onDraft={onDraft}
           copyMode={
             generationTarget?.target.generation.configuration_snapshot.mini_app
@@ -126,12 +132,7 @@ export const HistoryArticle = memo(function HistoryArticle({
                 : "text"
           }
           suggestion={suggestion}
-          source={{
-            messageId: message.id,
-            conversationId: message.conversation_id,
-            body: message.body,
-            snapshot,
-          }}
+          source={source}
         >
           {generationTarget?.target.generation.configuration_snapshot.mini_app ? (
             <Suspense fallback={<p role="status">Opening app response…</p>}>
@@ -156,6 +157,7 @@ export const HistoryArticle = memo(function HistoryArticle({
           ) : cardGenerationId ? (
             <InteractiveAnswer
               generationId={cardGenerationId}
+              visual={{ source, enabled: visualReplies, onDraft }}
               content={message.body}
               reasoning={message.reasoning}
               busy={busy || !singleModel}

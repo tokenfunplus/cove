@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { sumAmounts, validCap } from "@/lib/chat/visual-runtime";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
 import { useState, useContext, type ReactNode } from "react";
@@ -10,13 +11,25 @@ import { useStudio } from "./StudioContext";
 import { TableWorkshop } from "./TableWorkshop";
 import { fitBudget, markdownTable, type VisualTable } from "@/lib/chat/visual-table";
 
-const palette = ["#268a8b", "#5686d1", "#d59b42", "#996fbf", "#d97864", "#68a653"];
+export const palette = ["#268a8b", "#5686d1", "#d59b42", "#996fbf", "#d97864", "#68a653"];
 const format = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 export function InteractiveTable({
   data,
   children,
   source,
+  budget,
+  report,
+  custom,
 }: {
+  custom?: ReadonlySet<string>;
+  report?: (text: string) => ReactNode;
+  budget?: {
+    edits: Record<number, number>;
+    limit: string;
+    linked: boolean;
+    change: (edits: Record<number, number>) => void;
+    setLimit: (limit?: string) => void;
+  };
   data: VisualTable;
   children: ReactNode;
   source: AnswerSource;
@@ -24,24 +37,24 @@ export function InteractiveTable({
   const [original, toggle] = useState(false);
   const [metric, select] = useState(0);
   const [focus, setFocus] = useState(0);
-  const [edits, change] = useState<Record<number, number>>({});
-  const [limit, setLimit] = useState<string>();
+  const [localEdits, editLocal] = useState<Record<number, number>>({});
+  const [localLimit, limitLocal] = useState<string>();
+  const { edits, change, limit, setLimit } = budget ?? {
+    edits: localEdits,
+    change: editLocal,
+    limit: localLimit,
+    setLimit: limitLocal,
+  };
   const studio = useStudio();
   const tools = useContext(AnswerToolsContext);
   const series = data.series[metric];
   const values = series?.values.map((v, i) => edits[i] ?? v) ?? [];
-  const sum = (items: number[]) => items.reduce((s, v) => s + Math.round(v * 100), 0) / 100;
-  const total = sum(values);
+  const total = sumAmounts(values);
   const ceiling = series
     ? Math.max(100, Math.ceil((Math.max(...series.values) * 1.35) / 10) * 10)
     : 100;
-  const originalLimit = series ? sum(series.values) : 0;
-  const validLimit =
-    limit === undefined ||
-    (Number.isFinite(Number(limit)) &&
-      Number(limit) >= 0 &&
-      Number(limit) <= 99999999999 &&
-      /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(limit));
+  const originalLimit = series ? sumAmounts(series.values) : 0;
+  const validLimit = validCap(limit);
   const target = limit && validLimit ? Number(limit) : originalLimit;
   const label = (n: number) =>
     series?.unit === "%" ? format(n) + "%" : (series?.unit ?? "") + format(n);
@@ -71,7 +84,8 @@ export function InteractiveTable({
   function actions(content: string, question: string, detail = content) {
     return (
       <>
-        {tools?.append && (
+        {report?.(content)}
+        {tools?.append && !custom?.has("canvas") && (
           <Button
             size="sm"
             variant="ghost"
@@ -83,7 +97,7 @@ export function InteractiveTable({
             Add to canvas
           </Button>
         )}
-        {studio?.appendDraft && (
+        {studio?.appendDraft && !custom?.has("followUp") && (
           <Button
             size="sm"
             variant="outline"
@@ -127,19 +141,23 @@ export function InteractiveTable({
                   </p>
                 </div>
                 <div className="text-right">
-                  <label className="flex gap-2 items-center text-xs text-muted-foreground">
-                    Limit
-                    <Input
-                      aria-label="Budget limit"
-                      type="text"
-                      inputMode="decimal"
-                      className="w-24 h-8 rounded-lg px-2 py-1 border text-sm bg-background text-foreground"
-                      value={limit ?? String(originalLimit)}
-                      placeholder={String(originalLimit)}
-                      aria-invalid={!validLimit}
-                      onChange={(e) => setLimit(e.currentTarget.value)}
-                    />
-                  </label>
+                  {budget?.linked ? (
+                    <p className="text-xs text-muted-foreground">Limit · {label(target)}</p>
+                  ) : (
+                    <label className="flex gap-2 items-center text-xs text-muted-foreground">
+                      Limit
+                      <Input
+                        aria-label="Budget limit"
+                        type="text"
+                        inputMode="decimal"
+                        className="w-24 h-8 rounded-lg px-2 py-1 border text-sm bg-background text-foreground"
+                        value={limit ?? String(originalLimit)}
+                        placeholder={String(originalLimit)}
+                        aria-invalid={!validLimit}
+                        onChange={(e) => setLimit(e.currentTarget.value)}
+                      />
+                    </label>
+                  )}
                   <p
                     role="status"
                     className={
@@ -256,8 +274,8 @@ export function InteractiveTable({
                 </p>
               )}
             </div>
-            <footer className="border-t flex items-center flex-wrap px-3 py-2 gap-1">
-              {data.budget && (
+            <footer className="border-t flex items-center flex-wrap px-3 py-2 gap-1 empty:hidden">
+              {data.budget && !report && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -270,7 +288,7 @@ export function InteractiveTable({
                   Reset
                 </Button>
               )}
-              {data.budget && validLimit && gap < 0 && (
+              {data.budget && !custom?.has("fit") && validLimit && gap < 0 && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -293,10 +311,12 @@ export function InteractiveTable({
         )}
         {data.outro && <MarkdownMessage content={data.outro} />}
       </div>
-      <Button size="xs" variant="ghost" onClick={() => toggle(!original)}>
-        <Table2 />
-        {original ? "Show interactive view" : "Original text"}
-      </Button>
+      {!report && (
+        <Button size="xs" variant="ghost" onClick={() => toggle(!original)}>
+          <Table2 />
+          {original ? "Show interactive view" : "Original text"}
+        </Button>
+      )}
     </div>
   );
 }

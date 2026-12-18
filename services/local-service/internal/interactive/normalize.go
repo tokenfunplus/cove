@@ -67,6 +67,11 @@ func Normalize(raw []byte) (Definition, error) {
 	if !ok {
 		return Definition{}, invalidAt("/", "expected an object")
 	}
+	// The legacy repair path must never turn a damaged visual document
+	// with an extra version field into a stateful card.
+	if m["cove_ui"] == json.Number("2") {
+		return Definition{}, invalidAt("/cove_ui", "visual replies require separate validation")
+	}
 	n := normalizer{extras: map[string][]string{}, elements: map[string]Element{}, schema: map[string]Field{}, state: map[string]any{}, optionIDs: map[string]map[string]string{}, aliases: map[string]string{}, fields: map[string]string{}, elementFields: map[string]string{}, reserved: map[string]bool{}, visited: map[string]bool{}}
 	var root string
 	var title string
@@ -585,13 +590,18 @@ func (d Definition) HasContinuation() bool {
 func markedUI(raw []byte) bool {
 	v, err := decodeModelJSON(raw)
 	if err != nil {
+		if v, err := decodeData(raw, true); err == nil {
+			if m, ok := v.(map[string]any); ok && m["cove_ui"] == json.Number("2") {
+				return true
+			}
+		}
 		return partialUIMarker.Match(raw)
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
 		return false
 	}
-	if n, ok := boundedInteger(m["cove_ui"]); ok && n == 1 {
+	if n, ok := boundedInteger(m["cove_ui"]); ok && (n == 1 || n == 2) {
 		return true
 	}
 	return strings.HasPrefix(stringValue(m["version"]), "cove-card-v")

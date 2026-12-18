@@ -391,6 +391,7 @@ type GenerationAttemptFailure struct {
 }
 
 type ContextItem struct {
+	VisualReplies        bool
 	Interactive          bool
 	UserMessageID        string
 	SelectedGenerationID string

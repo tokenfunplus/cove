@@ -1,5 +1,6 @@
 import { Slider } from "@/components/ui/slider";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { trajectory } from "@/lib/chat/visual-runtime";
 import { useStudio } from "./StudioContext";
 import { Button } from "@/components/ui/button";
 import { ArrowRight } from "lucide-react";
@@ -24,14 +25,31 @@ export function diagramFor(prompt: string, body: string) {
     return paths;
 }
 
-export function InteractiveDiagram({ spec }: { spec: NonNullable<ReturnType<typeof diagramFor>> }) {
-  const [speed, setSpeed] = useState(22);
-  const [angle, setAngle] = useState(40);
+export function InteractiveDiagram({
+  spec,
+  flight,
+  report,
+}: {
+  spec: NonNullable<ReturnType<typeof diagramFor>>;
+  flight?: {
+    speed: number;
+    angle: number;
+    setSpeed: (n: number) => void;
+    setAngle: (n: number) => void;
+  };
+  report?: (value: string) => ReactNode;
+}) {
+  const [localSpeed, changeSpeed] = useState(22);
+  const [localAngle, changeAngle] = useState(40);
+  const { speed, angle, setSpeed, setAngle } = flight ?? {
+    speed: localSpeed,
+    angle: localAngle,
+    setSpeed: changeSpeed,
+    setAngle: changeAngle,
+  };
   const [chosen, choose] = useState("");
   const studio = useStudio();
-  const rad = (angle * Math.PI) / 180;
-  const range = (speed ** 2 * Math.sin(rad * 2)) / 9.81;
-  const peak = (speed * Math.sin(rad)) ** 2 / 19.62;
+  const { range, peak } = trajectory(speed, angle);
   const scale = Math.min(3, 124 / peak);
   const center = 10 + (range * scale) / 2;
   return (
@@ -39,6 +57,20 @@ export function InteractiveDiagram({ spec }: { spec: NonNullable<ReturnType<type
       data-visual-content
       className="mt-3 space-y-3 rounded-2xl border bg-gradient-to-b from-primary/5 to-card p-4 text-sm"
     >
+      {report?.(
+        spec === "trajectory"
+          ? "Projectile motion · " +
+              speed +
+              " m/s · " +
+              angle +
+              "°\nRange " +
+              range.toFixed(1) +
+              " m · Peak " +
+              peak.toFixed(1) +
+              " m"
+          : spec.map((path) => path.join(" → ")).join("\n") +
+              (chosen ? "\nSelected step · " + chosen : ""),
+      )}
       {spec === "trajectory" ? (
         <>
           <div className="flex flex-wrap justify-between gap-2">
@@ -110,7 +142,7 @@ export function InteractiveDiagram({ spec }: { spec: NonNullable<ReturnType<type
                     variant="plain"
                     size="none"
                     type="button"
-                    className="border bg-card rounded-lg px-3 py-1.5 break-words aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                    className="border bg-card rounded-lg min-w-0 whitespace-normal px-3 py-1.5 break-words aria-pressed:bg-primary aria-pressed:text-primary-foreground"
                     aria-pressed={chosen === node}
                     onClick={() => choose(node)}
                   >

@@ -10,8 +10,9 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import { useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useId, useRef, useState, type ReactNode } from "react";
 import {
+  isVisualJSON,
   cardField,
   cardBlock,
   cardInputSummary,
@@ -47,6 +48,9 @@ import {
   TextEditorControl,
 } from "./RichCardControls";
 
+import type { AnswerSource } from "../chat/AnswerActions";
+const VisualReply = lazy(()=>import("../studio/VisualReply"));
+
 export type CardContinue = (
   input: CardSubmission,
   question: string,
@@ -58,6 +62,7 @@ export type CardContinue = (
 ) => void;
 export function InteractiveAnswer({
   generationId,
+  visual,
   content,
   reasoning,
   onContinue,
@@ -65,6 +70,7 @@ export function InteractiveAnswer({
   destination,
 }: {
   generationId: string;
+  visual?: { source: AnswerSource; enabled: boolean; onDraft?: (text: string) => void };
   content: string;
   reasoning?: string;
   onContinue?: CardContinue;
@@ -79,7 +85,17 @@ export function InteractiveAnswer({
         content={block?.prose ?? content}
         reasoning={reasoning}
       />
-      {block && (
+      {block && isVisualJSON(block.json) && visual ? (
+        <Suspense fallback={<p role="status">Preparing visual reply…</p>}>
+          <VisualReply
+            key={generationId}
+            id={generationId}
+            raw={block.source}
+            {...visual}
+            fallback={cardFallback(block.json)}
+          />
+        </Suspense>
+      ) : block && (
         <InteractiveCard
           key={generationId}
           id={generationId}

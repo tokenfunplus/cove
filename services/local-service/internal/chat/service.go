@@ -62,6 +62,7 @@ type SendInput struct {
 	phone                *PhoneThread
 	MiniApp              *persistence.MiniAppScope
 	Interactive          bool
+	VisualReplies        bool
 	Card                 *interactive.Submission
 	LocalOnly            bool
 	LocalModelID         string

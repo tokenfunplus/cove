@@ -5,6 +5,10 @@ import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
 import {
   MapPinned,
+  ChartColumn,
+  Workflow,
+  Orbit,
+  History,
   ChefHat,
   BookOpen,
   Scale,
@@ -44,7 +48,9 @@ export function SuggestedPrompts({
   onSelect,
   onCompare,
   onExplore,
+  visualDSL,
 }: {
+  visualDSL?: boolean;
   copy: ApplicationCopy;
   onSelect: (value: "summarize" | "polish") => void;
   onCompare?: () => void;
@@ -84,7 +90,7 @@ export function SuggestedPrompts({
           {copy.suggest03Title}
         </Button>
       )}
-      {onExplore && <VisualStarters onExplore={onExplore} />}
+      {onExplore && <VisualStarters onExplore={onExplore} visualDSL={visualDSL} />}
     </section>
   );
 }
@@ -106,6 +112,8 @@ const starters = [
       </span>
     ),
     label: "Brainstorm names",
+    visualPrompt:
+      "Suggest three names for our seaside reading club. Let me explore the ideas and pick a favorite.",
     topic: "our seaside reading club",
     prompt:
       "Suggest three names for our seaside reading club. Use a numbered Markdown list with a short bold name, a dash and one sentence per idea.",
@@ -118,6 +126,8 @@ const starters = [
       </span>
     ),
     label: "Plan an agenda",
+    visualPrompt:
+      "Plan a one-hour meeting for a team workshop starting at 9 AM. Create an adjustable agenda with three activities.",
     topic: "a team workshop",
     prompt:
       "Plan a one-hour meeting for a team workshop starting at 9 AM. Use a short heading and a Markdown list of three activities, each starting with a time range like 9:00–9:10.",
@@ -129,6 +139,8 @@ const starters = [
       </span>
     ),
     label: "Write a welcome letter",
+    visualPrompt:
+      "Write a warm letter welcoming volunteers to the neighborhood garden. Use a letter card.",
     topic: "the neighborhood garden",
     prompt:
       "Write a short welcome letter to new volunteers at the neighborhood garden. Make it warm, with a vivid detail and a simple invitation.",
@@ -136,6 +148,8 @@ const starters = [
   {
     preview: <ChartPie className="h-9 w-14 shrink-0 text-primary" />,
     label: "Explore a budget",
+    visualPrompt:
+      "Create an interactive budget for a weekend on the coast. Use four categories in USD. Link a spending limit slider to the budget and show the remaining amount, a chart and a way to fit the plan to the limit.",
     topic: "a weekend on the coast",
     prompt:
       "Create a budget for a weekend on the coast. Give a short introduction and a Markdown table with Category and Cost. Use four rows with whole dollar amounts and omit the total row.",
@@ -143,6 +157,8 @@ const starters = [
   {
     preview: <MapPinned className="h-8 w-14 shrink-0 text-teal-600" />,
     label: "Build an itinerary",
+    visualPrompt:
+      "Plan two days in Kyoto with three stops each day. Let me rearrange or remove stops in an interactive itinerary.",
     topic: "two days in Kyoto",
     prompt:
       "Build an itinerary for two days in Kyoto. Give one Markdown table with Day, Time, Activity and Area. Use three stops each day, one row per stop, and repeat the day on every row.",
@@ -150,6 +166,8 @@ const starters = [
   {
     preview: <Scale className="h-8 w-14 shrink-0 text-primary" />,
     label: "Weigh options",
+    visualPrompt:
+      "Compare three weekend getaways in an interactive decision matrix with adjustable weights for cost, travel time and variety. Use illustrative numbers.",
     topic: "three weekend getaways",
     prompt:
       "Compare three weekend getaways in a decision matrix. Return one Markdown table with Place, Cost ($), Travel time (hours), and Variety (1 to 10). Give illustrative numeric values, using plain numbers only in the last three columns.",
@@ -157,6 +175,8 @@ const starters = [
   {
     preview: <ChefHat className="h-8 w-14 shrink-0 text-amber-600" />,
     label: "Scale a recipe",
+    visualPrompt:
+      "Make a recipe for lemon pancakes with an interactive ingredient scaler and simple instructions.",
     topic: "lemon pancakes",
     prompt:
       "Give a recipe for lemon pancakes. Put all ingredients in one Markdown table with Ingredient, Amount and Unit. Use plain numbers for Amount. Write the steps below.",
@@ -164,13 +184,55 @@ const starters = [
   {
     preview: <BookOpen className="h-8 w-14 shrink-0 text-indigo-500" />,
     label: "Make study cards",
+    visualPrompt:
+      "Create an interactive deck of five flashcards about the night sky. Keep each answer under 120 characters.",
     topic: "the night sky",
     prompt:
       "Create five flashcards about the night sky in one Markdown table with Question and Answer. Keep each answer under 120 characters.",
   },
+  {
+    preview: <ChartColumn className="text-primary" />,
+    label: "Chart the data",
+    topic: "sunshine hours",
+    visualPrompt:
+      "Make an interactive chart comparing sunshine hours for four cities in winter and summer. Use sample data.",
+    prompt:
+      "Compare sunshine hours for four cities in winter and summer using one Markdown table with numeric sample data.",
+  },
+  {
+    preview: <History className="text-teal-600" />,
+    label: "Explore a timeline",
+    topic: "space exploration",
+    visualPrompt: "Build an interactive timeline of six milestones in space exploration.",
+    prompt:
+      "Give a timeline of six milestones in space exploration using a Markdown table with Year and Event.",
+  },
+  {
+    preview: <Workflow className="text-indigo-500" />,
+    label: "Trace a flow",
+    topic: "a search engine",
+    visualPrompt:
+      "Draw an interactive flow diagram of a search engine. Show how indexing connects to search.",
+    prompt:
+      "Show the flow of data in a search engine with short lines of steps separated by arrows like Source → Index → Search.",
+  },
+  {
+    preview: <Orbit className="text-amber-600" />,
+    label: "Run a simulation",
+    topic: "projectile motion",
+    visualPrompt:
+      "Teach me projectile motion with an interactive simulation. Link the speed and angle to the range and peak height.",
+    prompt: "Explain projectile motion on level ground with no air resistance.",
+  },
 ];
 
-function VisualStarters({ onExplore }: { onExplore: (prompt: string, topic: string) => void }) {
+function VisualStarters({
+  onExplore,
+  visualDSL,
+}: {
+  visualDSL?: boolean;
+  onExplore: (prompt: string, topic: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -189,7 +251,7 @@ function VisualStarters({ onExplore }: { onExplore: (prompt: string, topic: stri
           Pick an example to edit before sending.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2">
-          {starters.map(({ preview, label, topic, prompt }) => (
+          {starters.map(({ preview, label, topic, prompt, visualPrompt }) => (
             <Button
               key={label}
               type="button"
@@ -198,7 +260,7 @@ function VisualStarters({ onExplore }: { onExplore: (prompt: string, topic: stri
               className={welcomeStyles.example}
               onClick={() => {
                 setOpen(false);
-                onExplore(prompt, topic);
+                onExplore(visualDSL ? visualPrompt : prompt, topic);
               }}
             >
               <span className="grid h-10 w-14 shrink-0 place-items-center rounded-lg [&>svg.lucide]:size-6 [&:has(>svg.lucide)]:bg-primary/5">

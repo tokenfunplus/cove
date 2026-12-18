@@ -35,5 +35,12 @@ func (s *Server) interactiveCard(w http.ResponseWriter, r *http.Request) {
 		writeGenerationError(w, err)
 		return
 	}
+	if run.Visual != nil {
+		writeJSON(w, 200, struct {
+			GenerationID string             `json:"generation_id"`
+			Visual       interactive.Visual `json:"visual"`
+		}{run.GenerationID, run.Visual})
+		return
+	}
 	writeJSON(w, 200, run)
 }

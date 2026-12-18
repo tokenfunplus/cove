@@ -278,9 +278,15 @@ paragraphs locally. **Draft differences** copies the replies into a question
 for review. **Challenge** drafts a critique request about one reply.
 Choose the recipients before sending any of this text.
 
-### Explore ideas and schedules
+### Explore interactive replies
 
-With one model selected in a new browser chat, choose **Explore** below the composer. Choose an example to brainstorm names, plan an agenda or write a welcome letter. Replace the selected topic and review the prompt before sending.
+With one model selected in a new browser chat, choose **Explore** below the composer. Choose an example to explore a budget, compare options, scale a recipe, study with flashcards, plan a trip or meeting, brainstorm names, write a letter, or explore a chart, timeline, flow or projectile simulation. Replace the selected topic and review the prompt before sending.
+
+With **Visual replies** on, Cove gives eligible single models instructions for composing a visual answer. A read-only preview may appear while the answer arrives. Wait for the completed view before interacting. Models can also answer in Markdown. Cove still recognizes compatible tables, lists and schedules.
+
+For example, drag a spending limit to compare it with the current plan. **Fit to limit** reduces the categories proportionally. Linked totals and charts update locally. **Text view** shows the original data and **Reset all** restores the starting values. **Copy view** copies the current results. When offered, **Draft follow-up** puts a snapshot in the composer for review and **Add to canvas** opens a working draft. Send or save explicitly to keep the result. Leaving the view discards unsaved adjustments. Avoid entering secrets in generated fields.
+
+If a layout is incomplete or unsupported, read the surrounding answer and any fallback text. **View original JSON** exposes the source. Turning off **Visual replies** shows saved visual layouts as text and removes their extra instructions from new prompts.
 
 Cove can show a short list of names as illustrated covers. Select one to read its description, save the idea or draft a follow-up about that choice.
 

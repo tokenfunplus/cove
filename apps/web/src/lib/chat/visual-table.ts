@@ -11,6 +11,24 @@ export type VisualTable = {
   tool?: "study" | "recipe" | "decision" | "itinerary";
 };
 
+export function numericSeries(headers: string[], rows: string[][]) {
+  return headers.flatMap((_, column) => {
+    if (!column) return [];
+    const parsed = rows.map((row) =>
+      /^([$€£¥]?)\s*(\d{1,9}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{1,2}))?\s*(%?)$/u.exec(row[column]),
+    );
+    const unit = parsed[0]?.[1] || parsed[0]?.[4] || "";
+    if (!parsed.every((p) => p && p[1] + p[4] === unit)) return [];
+    return [
+      {
+        column,
+        unit,
+        values: parsed.map((p) => Number(p![2].replaceAll(",", "") + "." + (p![3] || "0"))),
+      },
+    ];
+  });
+}
+
 // Accept a single, bounded Markdown table. All labels stay inert.
 export function visualTable(text: string, prompt: string): VisualTable | undefined {
   if (text.length > 16000 || !text.includes("|") || /[\x60<>]|\]\(/.test(text)) return;
@@ -69,21 +87,7 @@ export function visualTable(text: string, prompt: string): VisualTable | undefin
   )
     return;
   const budget = /budget|expenses?|spending|\u9884\u7b97|\u652f\u51fa/iu.test(prompt);
-  const series = headers.flatMap((_, column) => {
-    if (!column) return [];
-    const parsed = rows.map((row) =>
-      /^([$€£¥]?)\s*(\d{1,9}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{1,2}))?\s*(%?)$/u.exec(row[column]),
-    );
-    const unit = parsed[0]?.[1] || parsed[0]?.[4] || "";
-    if (!parsed.every((p) => p && p[1] + p[4] === unit)) return [];
-    return [
-      {
-        column,
-        unit,
-        values: parsed.map((p) => Number(p![2].replaceAll(",", "") + "." + (p![3] || "0"))),
-      },
-    ];
-  });
+  const series = numericSeries(headers, rows);
   if (!series.length && !timeline && !compare && !study && !recipe) return;
   // A count can be the only parseable column when the actual costs use
   // mixed currencies. Never turn that count into an editable spending limit.

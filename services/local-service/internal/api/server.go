@@ -665,6 +665,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 	}
 	var input struct {
 		MiniApp           *persistence.MiniAppScope       `json:"mini_app"`
+		VisualReplies     bool                            `json:"visual_replies"`
 		Interactive       bool                            `json:"interactive"`
 		Card              *interactive.Submission         `json:"interaction"`
 		ExpectedProject   *persistence.ProjectExpectation `json:"expected_project"`
@@ -687,7 +688,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 	}
 	session, _ := localsecurity.SessionFromRequest(request)
 	started, err := server.chat.StartGenerationBatch(request.Context(), chat.SendInput{
-		MiniApp: input.MiniApp, Interactive: input.Interactive, Card: input.Card,
+		MiniApp: input.MiniApp, Interactive: input.Interactive, VisualReplies: input.VisualReplies, Card: input.Card,
 		LocalOnly: input.LocalOnly, ExpectedProject: input.ExpectedProject,
 		EditOfBatchID: input.EditOfBatchID, ConversationID: request.PathValue("id"),
 		ClientRequestID: input.ClientRequestID, Body: input.Body, Attachments: input.Attachments,

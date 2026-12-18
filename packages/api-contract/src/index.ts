@@ -418,6 +418,7 @@ export interface GenerationInput {
   steering?: { generation_id: string; provider_updated_at: string };
   mini_app?: MiniAppTurnScope;
   interactive?: boolean;
+  visual_replies?: boolean;
   interaction?: import("./interactive").CardSubmission;
   local_only?: boolean;
   expected_project?: ProjectExpectation;
@@ -725,6 +726,7 @@ export interface DownloadNetworkTest {
 
 export * from "./interactive";
 export * from "./interactive-source";
+export * from "./visual";
 
 export type * from "./mini-apps";
 
