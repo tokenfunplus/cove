@@ -217,6 +217,9 @@ export function ConversationPanel({
     () => conversationTimeline(view, liveTurn, blind),
     [view, liveTurn, blind],
   );
+  // A side conversation shares the workspace providers but owns neither
+  // the main chat's steering queue nor its playback destination.
+  const mainComposer = !quickPanel && composerId !== "side-generation-input";
   const branchEditor=useStudio()?.branchEditor;
   useEffect(() => {
     if (!branchEditor || quickPanel || !onEditPrompt || !view || view.archived || isSending ||
@@ -988,8 +991,8 @@ export function ConversationPanel({
               <ReplyLight key={"light-"+view.id} batch={generationBatch?.conversation_id===view.id ? generationBatch : undefined}
                 search={liveTurn?.targets?.some(t=>!t.assistantBody && /search|web|fetch|browse/i.test(t.activity??"") && !/complete|finished|preparing answer|failed|stopped/i.test(t.activity??"")) ?? false}/>
             )}
-            {!quickPanel && <SpeechDock/>}
-            {showComposer && !quickPanel && <Steering key={view.id}/>}
+            {mainComposer && <SpeechDock/>}
+            {showComposer && mainComposer && <Steering key={view.id}/>}
             {quickPanel && latestButton}
             {retryContextRefresh ? (
               <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-1 text-xs">

@@ -173,7 +173,13 @@ export function DraftContext({
             )}
             {preview.isSuccess && (
               <>
-                <SmartContext messages={messages} body={body} id={conversationId} close={() => setOpen(false)} />
+                <SmartContext
+                  messages={messages}
+                  body={body}
+                  id={conversationId}
+                  selection={projectPreview?.expected_project.project_id ? undefined : projectPreview?.selected_generation_ids}
+                  close={() => setOpen(false)}
+                />
                 <p className="text-sm">
                   {characters.toLocaleString()} / 240,000 {copy.characters} ·{" "}
                   {copy.contextBudgetNotice}

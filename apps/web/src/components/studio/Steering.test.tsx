@@ -2,11 +2,15 @@
 import { WorkspaceActiveContext } from "@/lib/workspace-active";
 import { StrictMode } from "react";
 import { afterEach, test, expect, vi } from "vitest";
-import { cleanup, render, screen, fireEvent } from "@testing-library/react";
+import { cleanup, render, renderHook, screen, fireEvent, act } from "@testing-library/react";
 import { createWorkspaceFixture } from "@/test/workspace-fixture";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { ActiveChat } from "./StudioContext";
 import { Steering } from "./Steering";
+import {
+  setInteractiveDraftDirty,
+  useInteractiveDraftWarning,
+} from "@/lib/chat/interactive-drafts";
 afterEach(cleanup);
 
 function scenario() {
@@ -107,6 +111,37 @@ test.each(["retry", "verification"])(
     expect(screen.getByText("Add to draft")).toBeTruthy();
   },
 );
+test("navigation protects a cancelled note until dismissal", () => {
+  const { result } = renderHook(() => useInteractiveDraftWarning());
+  const { finish, handleSend } = scenario();
+  expect(result.current).toBe(true);
+  fireEvent.click(screen.getByText("Cancel queue"));
+  finish();
+  expect(result.current).toBe(true);
+  fireEvent.click(screen.getByText("Dismiss"));
+  expect(result.current).toBe(false);
+  expect(handleSend).not.toHaveBeenCalled();
+});
+
+test("a navigation confirmation holds the queue even when dismissed", () => {
+  const { finish, handleSend } = scenario();
+  finish({ confirmation: { kind: "new", stopGeneration: true, discardDraft: true } });
+  finish();
+  expect(handleSend).not.toHaveBeenCalled();
+  expect(screen.getByText("Add to draft")).toBeTruthy();
+});
+
+test("a separate interactive draft still prevents a queued send", () => {
+  const { finish, handleSend } = scenario();
+  try {
+    act(() => setInteractiveDraftDirty("separate", true));
+    finish();
+    expect(handleSend).not.toHaveBeenCalled();
+  } finally {
+    act(() => setInteractiveDraftDirty("separate", false));
+  }
+});
+
 test("a new unsent draft prevents background submission", () => {
   const { finish, handleSend } = scenario();
   finish({ draft: "Changed draft" });

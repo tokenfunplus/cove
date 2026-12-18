@@ -202,14 +202,14 @@ export function useAnswerTools({
     setTab("ask");
   }
   function openEditor(next: AnswerSource, replace = false) {
-    if (busy || externalBusy) return;
+    if (busy || externalBusy) return false;
     setOpen(true);
     switchRuntime("revision");
     setTab("write");
-    if (documentSource?.messageId === next.messageId) return;
+    if (documentSource?.messageId === next.messageId) return true;
     if (!replace && documentSource && (history.content !== documentSource.body || revisionInstruction.trim())) {
       setReplacement({ kind: "write", source: next });
-      return;
+      return false;
     }
     setDocumentSource(next);
     setHistory(workbenchHistory(next.initialBody ?? next.body));
@@ -219,32 +219,39 @@ export function useAnswerTools({
     setRevisionInstruction("");
     setCandidate(undefined);
     setRevisionTask(undefined);
+    return true;
   }
   function appendToCanvas(next: AnswerSource, text: string) {
-    if (busy || externalBusy || !text.trim()) return;
+    if (busy || externalBusy || !text.trim()) return false;
+    if (text.length > 120000) {
+      setOpen(true);
+      showTab("write");
+      setFeedback(toolCopy.draftTooLong);
+      return false;
+    }
     // A draft from another chat must not silently inherit this passage.
     const differentChat =
       documentSource?.conversationId && documentSource.conversationId !== next.conversationId;
     const scope = documentSource?.canvas?.project_id ?? documentSource?.saveProjectId;
     if (!documentSource || differentChat || scope !== next.saveProjectId) {
-      openEditor({
+      return openEditor({
         messageId: crypto.randomUUID(),
         conversationId: next.conversationId,
         saveProjectId: next.saveProjectId,
         body: "",
         initialBody: text,
       });
-      return;
     }
     showTab("write");
     setOpen(true);
     const content = history.content ? history.content + "\n\n" + text : text;
     if (content.length > 120000) {
       setFeedback(toolCopy.draftTooLong);
-      return;
+      return false;
     }
     dispatch({ type: "replace", content });
     setFeedback("Added to canvas.");
+    return true;
   }
   function markSaved(original: AnswerSource, item: import("@cove/api-contract").LibraryItem) {
     setDocumentSource((current) =>
@@ -261,7 +268,7 @@ export function useAnswerTools({
     );
   }
   function confirmReplacement() {
-    if (!replacement) return;
+    if (!replacement || busy || externalBusy) return;
     if (replacement.kind === "write") openEditor(replacement.source, true);
     else {
       switchRuntime("ask");

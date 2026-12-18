@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-// Identifiers only. Values stay in the mounted card controller or SQLite.
+// Identifiers only. Draft content stays with the controller that owns it.
 const dirty = new Set<string>();
 const listeners = new Set<() => void>();
 export function setInteractiveDraftDirty(id: string, value: boolean) {
@@ -8,7 +8,7 @@ export function setInteractiveDraftDirty(id: string, value: boolean) {
   else dirty.delete(id);
   if (before !== value) for (const listener of listeners) listener();
 }
-export function useInteractiveDraftWarning() {
+export function useInteractiveDraftWarning(except?: string) {
   return useSyncExternalStore(
     (callback) => {
       listeners.add(callback);
@@ -16,7 +16,7 @@ export function useInteractiveDraftWarning() {
         listeners.delete(callback);
       };
     },
-    () => dirty.size > 0,
+    () => dirty.size > (except && dirty.has(except) ? 1 : 0),
     () => false,
   );
 }

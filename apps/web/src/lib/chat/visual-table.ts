@@ -85,13 +85,29 @@ export function visualTable(text: string, prompt: string): VisualTable | undefin
     ];
   });
   if (!series.length && !timeline && !compare && !study && !recipe) return;
+  // A count can be the only parseable column when the actual costs use
+  // mixed currencies. Never turn that count into an editable spending limit.
+  const amount = series[0];
+  const monetary =
+    amount &&
+    amount.unit !== "%" &&
+    (!!amount.unit ||
+      /\b(?:amount|costs?|expenses?|spending|budget|price|allocation|usd|eur|gbp|cny|jpy)\b|[$€£¥]|\u91d1\u989d|\u8d39\u7528|\u6210\u672c|\u9884\u7b97|\u652f\u51fa/iu.test(
+        headers[amount.column],
+      ));
+  const mixedUnits = headers.some(
+    (header, i) =>
+      /\b(?:currency|units?)\b|\u5e01\u79cd|\u8d27\u5e01|\u5355\u4f4d/iu.test(header) &&
+      rows.some((row) => row[i].toLowerCase() !== rows[0][i].toLowerCase()),
+  );
   const additive =
     budget &&
     !itinerary &&
     !recipe &&
     !study &&
     series.length === 1 &&
-    series[0].unit !== "%" &&
+    monetary &&
+    !mixedUnits &&
     !rows.some((row) => /total|subtotal|balance|remaining|\u5408\u8ba1|\u603b\u8ba1/i.test(row[0]));
   return {
     headers,

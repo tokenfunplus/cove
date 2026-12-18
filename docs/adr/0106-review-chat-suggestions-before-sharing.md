@@ -21,9 +21,12 @@ separate actions.
   Compaction creates an editable, extractive draft in a separate chat.
   Pinning and excluding messages apply to that preview only. System instructions
   are excluded from the draft. Use the original submitted questions instead of
-  the expanded source text sent to the Provider. Skip compaction if the preview
-  cannot be paired with the saved turns. Projects and pending attachments are
-  ineligible.
+  the expanded source text sent to the Provider. A project-v1 preview includes
+  `selected_generation_ids` in history order from the same context read.
+  Match these IDs to saved answers and copy their prose so cited web snapshots,
+  reasoning and interactive payloads stay out of portable drafts. Skip compaction
+  for older previews without IDs, mismatched selections, projects and pending
+  attachments.
 - Studio shows the visible family of an edited prompt. A preferred path is
   a browser-local marker. Comparing paths loads the other chat on demand.
   Combining answers edits a draft. The current answer selection remains intact.
@@ -32,8 +35,9 @@ separate actions.
   reissues the prompt in a new branch with its saved context. The Provider
   can charge for both requests. Stop and revise keeps available partial text
   in the window. The queue does not persist or retry. A hidden window,
-  hidden Chat Surface, changed destination or uncertain completion prevents
-  automatic submission. For a queued request the client supplies the originating
+  hidden Chat Surface, navigation confirmation, changed destination or
+  uncertain completion prevents automatic submission. Unsent steering notes
+  share the draft navigation warning. For a queued request the client supplies the originating
   Generation ID and Provider Profile update time in the optional `steering`
   field. Chat checks the resolved profile revision. Persistence checks the
   latest attempt and disposition inside the admission transaction before

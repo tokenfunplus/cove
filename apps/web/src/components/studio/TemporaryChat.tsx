@@ -35,17 +35,23 @@ export function TemporaryChat({ discover }: { discover: () => void }) {
   const unavailable = !!turns.length && !chosen;
   const canSend = !!model && !!draft.trim() && !full && !unavailable && remaining >= 0 && !pending;
   function restart() {
-    if (run.current) return;
+    run.current?.abort();
+    run.current = null;
+    setPending(false);
+    change("");
     setTurns([]);
     setError("");
     choose("");
   }
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // A page in the back/forward cache may be restored without remounting.
+    window.addEventListener("pagehide", restart);
+    return () => {
+      window.removeEventListener("pagehide", restart);
       run.current?.abort();
-    },
-    [],
-  );
+      run.current = null;
+    };
+  }, []);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [turns, pending]);
@@ -67,8 +73,10 @@ export function TemporaryChat({ discover }: { discover: () => void }) {
       if (!controller.signal.aborted)
         setError(e instanceof Error ? e.message : "Could not get a local reply.");
     } finally {
-      run.current = null;
-      setPending(false);
+      if (run.current === controller) {
+        run.current = null;
+        setPending(false);
+      }
     }
   }
   return (
@@ -112,20 +120,20 @@ export function TemporaryChat({ discover }: { discover: () => void }) {
             {pending && <p role="status">Thinking on this Mac…</p>}
             <div ref={end} />
           </div>
-          {!pending && (full || unavailable || remaining < 0) && (
+          {!pending && (!!turns.length || remaining < 0) && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <p role="status" className="min-w-40 flex-1">
-                {unavailable
-                  ? "This local model is no longer available."
-                  : full
-                    ? "This temporary chat is full."
-                    : "Shorten your message or start a new temporary chat."}
-              </p>
-              {!!turns.length && (
-                <Button size="sm" variant="outline" onClick={restart}>
-                  Clear chat and restart
-                </Button>
+              {(full || unavailable || remaining < 0) && (
+                <p role="status" className="min-w-40 flex-1">
+                  {unavailable
+                    ? "This local model is no longer available."
+                    : full
+                      ? "This temporary chat is full."
+                      : "Shorten your message or start a new temporary chat."}
+                </p>
               )}
+              <Button size="sm" variant="ghost" className="ml-auto" onClick={restart}>
+                Clear chat and restart
+              </Button>
             </div>
           )}
           {error && (

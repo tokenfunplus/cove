@@ -78,11 +78,14 @@ func TestProjectInputIsFrozenButNeverReplayedAsHistoricalUserInput(t *testing.T)
 	if e = store.UpdateSettings(ctx, settings); e != nil {
 		t.Fatal(e)
 	}
-	_, expect, e := service.PreviewProjectContext(ctx, c.ID)
+	followPreview, e := service.PreviewProjectGenerationContext(ctx, SendInput{ConversationID: c.ID, Body: "Second question"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	follow, e := service.StartGenerationBatch(ctx, SendInput{ConversationID: c.ID, ClientRequestID: "follow", Body: "Second question", ExpectedProject: &expect})
+	if !reflect.DeepEqual(followPreview.SelectedGenerationIDs, []string{first.Batch.Targets[0].Generation.ID}) {
+		t.Fatal("preview did not identify the selected answer")
+	}
+	follow, e := service.StartGenerationBatch(ctx, SendInput{ConversationID: c.ID, ClientRequestID: "follow", Body: "Second question", ExpectedProject: &followPreview.Expected})
 	if e != nil {
 		t.Fatal(e)
 	}

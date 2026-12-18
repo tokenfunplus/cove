@@ -1,11 +1,12 @@
 import { FrontSelect } from "@/components/ui/front-select";
 import { Textarea } from "@/components/ui/textarea";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { Button } from "@/components/ui/button";
 import { useActiveChat } from "./StudioContext";
 import {
   compactHistory,
+  repeatedMessages,
   condense,
   rates,
   tokens,
@@ -40,11 +41,13 @@ export function DraftEstimate({ body }: { body: string }) {
 
 export function SmartContext({
   messages,
+  selection,
   id,
   body,
   close,
 }: {
   messages: Part[];
+  selection?: string[];
   body: string;
   id: string;
   close: () => void;
@@ -53,17 +56,14 @@ export function SmartContext({
   const [expanded, expand] = useState(false);
   const [override, setOverride] = useState<string>();
   const [modes, change] = useState<Mode[]>([]);
-  if (!w || !w.activeModelSet?.length || w.conversationView?.id !== id || !messages.length)
-    return null;
-  const history = compactHistory(w.conversationView, messages);
-  const seen = new Set<string>();
-  const duplicate = history.map((m) => {
-    const key = m.role + "\n" + m.content.trim();
-    const repeat = seen.has(key);
-    seen.add(key);
-    return repeat;
-  });
-  const parts = messages.map((m) => tokens(m.content));
+  const view = w?.conversationView;
+  const history = useMemo(
+    () => (view?.id === id ? compactHistory(view, messages, selection) : []),
+    [view, id, messages, selection],
+  );
+  const duplicate = useMemo(() => repeatedMessages(history, modes), [history, modes]);
+  const parts = useMemo(() => messages.map((m) => tokens(m.content)), [messages]);
+  if (!w || !w.activeModelSet?.length || view?.id !== id || !messages.length) return null;
   const total = parts.reduce((a, b) => a + b, 0);
   const next = expanded ? (override ?? condense(history, modes, body)) : "";
   const draft = tokens(next);
@@ -71,8 +71,8 @@ export function SmartContext({
   const eligible =
     history.length > 0 &&
     messages.at(-1)?.role === "user" &&
-    !w.conversationView.project_id &&
-    !w.conversationView.debate_id &&
+    !view.project_id &&
+    !view.debate_id &&
     !w.attachmentDraft.attachments.length &&
     !hasComposerCard(id) &&
     messages.at(-1)?.content.trim() === body.trim();
@@ -147,7 +147,7 @@ export function SmartContext({
           {expanded && (
             <>
               <p>
-                Only questions and answers transfer. Attachment text and system instructions are
+                Only questions and answers transfer. Source text and system instructions are
                 omitted. Answers can still quote sources. Shorten keeps the beginning and end. Pin
                 keeps the full message in the new draft.
               </p>
@@ -169,11 +169,13 @@ export function SmartContext({
                       <Button
                         size="xs"
                         variant="outline"
-                        onClick={() =>
-                          change(
-                            duplicate.map((repeat, i) => modes[i] ?? (repeat ? "skip" : "short")),
-                          )
-                        }
+                        onClick={() => {
+                          const updated = modes.slice();
+                          duplicate.forEach((repeat, i) => {
+                            if (repeat && !updated[i]) updated[i] = "skip";
+                          });
+                          change(updated);
+                        }}
                       >
                         Exclude repeats
                       </Button>

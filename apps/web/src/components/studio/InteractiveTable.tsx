@@ -38,11 +38,10 @@ export function InteractiveTable({
   const originalLimit = series ? sum(series.values) : 0;
   const validLimit =
     limit === undefined ||
-    limit === "" ||
     (Number.isFinite(Number(limit)) &&
       Number(limit) >= 0 &&
       Number(limit) <= 99999999999 &&
-      /^\d+(?:\.\d{0,2})?$/.test(limit));
+      /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(limit));
   const target = limit && validLimit ? Number(limit) : originalLimit;
   const label = (n: number) =>
     series?.unit === "%" ? format(n) + "%" : (series?.unit ?? "") + format(n);
@@ -132,10 +131,8 @@ export function InteractiveTable({
                     Limit
                     <Input
                       aria-label="Budget limit"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      max="99999999999"
+                      type="text"
+                      inputMode="decimal"
                       className="w-24 h-8 rounded-lg px-2 py-1 border text-sm bg-background text-foreground"
                       value={limit ?? String(originalLimit)}
                       placeholder={String(originalLimit)}
@@ -153,7 +150,7 @@ export function InteractiveTable({
                       ? gap === 0
                         ? "On budget"
                         : label(Math.abs(gap)) + (gap < 0 ? " over budget" : " remaining")
-                      : "Use zero or more with up to two decimals."}
+                      : "Enter 0 to 99,999,999,999 with up to two decimals."}
                   </p>
                 </div>
               </div>

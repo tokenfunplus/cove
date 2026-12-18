@@ -207,14 +207,17 @@ Escape returns to the current view.
 
 - **Review context → Compact history** prepares a new draft from original
   questions and selected replies. Pin a message to keep it in full, exclude
-  repeats or edit the preview directly. Check for quotations from documents.
+  repeats or edit the preview directly. Cove omits attached source text and
+  web snapshots. Review the answer for quotations before sharing. If the
+  selected answers have changed, reopen the preview.
 - **Studio → Branches** compares the latest answers on related paths. Review
   both questions before merging the answers into a draft.
 - During an eligible single-model reply, **Steer reply → Send next** queues a
   follow-up. **Redirect** stops the reply and resends the edited prompt in a
   new branch. Both can incur provider charges. **Stop & revise** keeps a note
   for review. Check the draft before retrying if the conversation or connection
-  changed in another window.
+  changed in another window. Choosing **Stay** after a navigation warning
+  keeps the note for review and cancels automatic delivery.
 
 ### Save and reuse memories
 
@@ -233,8 +236,10 @@ the displayed version. If it changes, review it and confirm again.
 
 **Studio → Temporary** uses an installed local chat model. The transcript
 stays in this open panel and is sent to the local model on each turn.
-Leaving the tab discards it and stops pending work. It excludes the workspace
-prompt, projects, memory and ordinary history. The current transcript can
+Leaving the Temporary tab or navigating away from the page discards the
+transcript and stops pending work. **Clear chat and restart** also clears
+any unsent message. The chat excludes the workspace prompt, projects, memory
+and ordinary history. The current transcript can
 contain up to 32 questions and 128 KiB of text including earlier answers.
 
 ### Compare models

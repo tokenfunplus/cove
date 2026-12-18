@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setupControlTests } from "@/test/control-helpers";
@@ -245,6 +245,58 @@ test("temporary dialog owns the transcript and cancels work on close", async () 
   unmount();
   expect(ask.mock.calls[1][2].aborted).toBe(true);
   expect(localStorage.length).toBe(0);
+});
+
+test("restarting a temporary chat clears the draft and previous transcript", async () => {
+  vi.spyOn(local, "useLocalModels").mockReturnValue({
+    data: [{ role: "chat", state: "installed", runtime_ready: true, id: "managed" }],
+  } as ReturnType<typeof local.useLocalModels>);
+  const ask = vi.spyOn(api, "temporaryChat").mockResolvedValue({ answer: "Reply" });
+  render(<TemporaryChat discover={vi.fn()} />);
+  const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+  const user = userEvent.setup();
+  await user.type(input, "First{Enter}");
+  await screen.findByText("Reply");
+  await user.type(input, "Unsent");
+  await user.click(screen.getByText("Clear chat and restart"));
+  expect(input.value).toBe("");
+  expect(screen.queryByText("Reply")).toBeNull();
+  await user.type(input, "Fresh{Enter}");
+  expect(ask.mock.calls[1][1]).toEqual(["Fresh"]);
+});
+
+test("pagehide discards temporary work and late completion cannot unlock a new request", async () => {
+  vi.spyOn(local, "useLocalModels").mockReturnValue({
+    data: [{ role: "chat", state: "installed", runtime_ready: true, id: "managed" }],
+  } as ReturnType<typeof local.useLocalModels>);
+  let reply!: (result: { answer: string }) => void;
+  const ask = vi
+    .spyOn(api, "temporaryChat")
+    .mockResolvedValueOnce({ answer: "First answer" })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          reply = resolve;
+        }),
+    )
+    .mockImplementation(() => new Promise(() => {}));
+  render(<TemporaryChat discover={vi.fn()} />);
+  const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+  const user = userEvent.setup();
+  await user.type(input, "First{Enter}");
+  await screen.findByText("First answer");
+  await user.type(input, "Second{Enter}");
+  fireEvent(window, new Event("pagehide"));
+  expect(ask.mock.calls[1][2].aborted).toBe(true);
+  expect(input.value).toBe("");
+  expect(screen.queryByText("First answer")).toBeNull();
+  await user.type(input, "New{Enter}");
+  expect(ask.mock.calls[2][1]).toEqual(["New"]);
+  await act(async () => reply({ answer: "Old answer" }));
+  expect(screen.queryByText("Old answer")).toBeNull();
+  expect(input.disabled).toBe(true);
+  await user.click(screen.getByLabelText("Stop temporary chat"));
+  expect(ask.mock.calls[2][2].aborted).toBe(true);
 });
 
 test("outlines use local chapter breaks and reset references on chat deletion", () => {

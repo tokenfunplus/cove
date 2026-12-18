@@ -430,7 +430,7 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
               size="sm"
               disabled={!joined || joined.length > 120000 || tools.busy}
               onClick={() => {
-                tools.append?.(saved[0].source, joined);
+                if (!tools.append?.(saved[0].source, joined)) return;
                 pick(new Set());
                 choose(undefined);
               }}

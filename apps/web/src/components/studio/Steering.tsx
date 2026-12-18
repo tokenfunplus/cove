@@ -1,10 +1,14 @@
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { Textarea } from "@/components/ui/textarea";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  setInteractiveDraftDirty,
+  useInteractiveDraftWarning,
+} from "@/lib/chat/interactive-drafts";
 import { CornerDownRight, ListPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { hasComposerCard } from "@/lib/chat/interactive-context";
-import { splitReasoning } from "@/lib/chat/reasoning";
+import { answerProse } from "@/lib/chat/reasoning";
 import { useActiveChat } from "./StudioContext";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 
@@ -16,7 +20,7 @@ type Task = {
   mode: "next" | "redirect" | "revise";
   waiting: boolean;
 };
-function routeKey(w: ChatWorkspace) {
+function routeKey(w: ChatWorkspace, otherDraft: boolean) {
   const t = w.activeModelSet[0],
     profile = w.providerProfiles.find((p) => p.id === t?.providerId);
   if (
@@ -28,7 +32,8 @@ function routeKey(w: ChatWorkspace) {
     w.conversationView?.project_id ||
     w.conversationView?.debate_id ||
     w.attachmentDraft.attachments.length ||
-    w.interactiveDirty ||
+    otherDraft ||
+    w.confirmation ||
     w.draft ||
     w.projectPage ||
     w.isLoadingConversation ||
@@ -62,7 +67,16 @@ export function Steering() {
   const batch = w?.generationBatch;
   const turn = w?.liveTurn;
   const visible = useWorkspaceActive();
-  const route = visible && w ? routeKey(w) : "";
+  // Protect unsent notes on navigation without blocking their own dispatch.
+  const draftId = useId();
+  const otherDraft = useInteractiveDraftWarning(draftId);
+  const dirty = !!task || !!text.trim();
+  useLayoutEffect(() => {
+    if (!dirty) return;
+    setInteractiveDraftDirty(draftId, true);
+    return () => setInteractiveDraftDirty(draftId, false);
+  }, [draftId, dirty]);
+  const route = visible && w ? routeKey(w, otherDraft) : "";
   const active = !!(
     w?.isSending &&
     batch?.id &&
@@ -174,7 +188,7 @@ export function Steering() {
       route !== editingRoute
     )
       return;
-    const partial = splitReasoning(turn.targets?.[0]?.assistantBody ?? "").answer;
+    const partial = answerProse(turn.targets?.[0]?.assistantBody ?? "", batch.interactive, true);
     const original = turn.userBody;
     const body =
       mode === "next"

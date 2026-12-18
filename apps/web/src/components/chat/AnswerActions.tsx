@@ -14,10 +14,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { cardBlock, type ProviderSnapshot } from "@cove/api-contract";
+import type { ProviderSnapshot } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { splitReasoning } from "@/lib/chat/reasoning";
+import { answerProse } from "@/lib/chat/reasoning";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
@@ -45,7 +45,7 @@ export const AnswerToolsContext = createContext<
       busy: boolean;
       ask: (source: AnswerSource, quote: string, question?: string) => void;
       edit: (source: AnswerSource) => void;
-      append?: (source: AnswerSource, text: string) => void;
+      append?: (source: AnswerSource, text: string) => boolean;
     }
   | undefined
 >(undefined);
@@ -72,8 +72,7 @@ export function AnswerActions({
   const root = useRef<HTMLDivElement>(null);
   const prose = useMemo(() => {
     if (copyMode === "app") return "";
-    const body = source.body;
-    return splitReasoning(copyMode === "interactive" ? cardBlock(body)?.prose ?? body : body).answer;
+    return answerProse(source.body, copyMode === "interactive");
   }, [source.body, copyMode]);
   const [reading, read] = useState(false);
   const highlights = useHighlightSource(root, source, prose);

@@ -2,10 +2,11 @@
 import * as api from "@/api";
 import { AnswerToolsPanel } from "@/components/chat/AnswerToolsPanel";
 import { useAnswerTools } from "@/hooks/chat/use-answer-tools";
+import { setupControlTests } from "@/test/control-helpers";
 import { createWorkspaceFixture } from "@/test/workspace-fixture";
 import { englishConversationCopy } from "@/messages";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { ConversationView, GenerationBatch } from "@cove/api-contract";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -20,6 +21,8 @@ vi.mock("@/api", async (importOriginal) => ({
   getGenerationBatch: vi.fn(),
   cancelGenerationBatch: vi.fn(),
 }));
+
+setupControlTests();
 
 let fixture = createWorkspaceFixture();
 let cache: QueryClient;
@@ -276,6 +279,52 @@ test("a completed revision represented in saved history does not duplicate its l
   await waitFor(() => expect(result.current.sideConversation?.messages).toHaveLength(1));
   const { container } = render(<AnswerToolsPanel tools={result.current} />);
   expect(container.querySelectorAll(".model-answer-card--completed")).toHaveLength(1);
+});
+
+test("only visible prose from an eligible attempt can be reviewed and applied", async () => {
+  const { result } = mount();
+  act(() => result.current.openEditor(source));
+  act(() => result.current.setRevisionInstruction("Simplify"));
+  await act(async () => { await result.current.requestRevision(); });
+  await waitFor(() => expect(result.current.sideConversation?.messages).toHaveLength(1));
+  const side = result.current.sideConversation!;
+  const message = { ...side.messages[0], body: "<think>Hidden notes</think>Shorter text" };
+  const panel = (status?: "pending" | "failed") => {
+    const saved = side.generation_batches![0];
+    const target = saved.targets[0];
+    const updated = {
+      ...target,
+      generation: { ...target.generation, verification: status && { status } },
+    };
+    const sideConversation = {
+      ...side, messages: [message], generation_batches: [{ ...saved, targets: [updated] }],
+    };
+    return <AnswerToolsPanel tools={{ ...result.current, sideConversation }} />;
+  };
+  const ui = render(panel("pending"));
+  const review = () => ui.getByRole("button", { name: "Review changes" }) as HTMLButtonElement;
+  expect(review().disabled).toBe(true);
+  ui.rerender(panel());
+  fireEvent.click(review());
+  expect(result.current.candidate).toBe("Shorter text");
+  ui.rerender(panel("failed"));
+  expect(review().disabled).toBe(true);
+  expect((ui.getByRole("button", { name: "Apply revision" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("a rejected canvas addition leaves the current draft and replacement choice intact", () => {
+  const { result } = mount();
+  act(() => { expect(result.current.appendToCanvas(source, "x".repeat(120001))).toBe(false); });
+  expect(result.current.documentSource).toBeUndefined();
+  act(() => { expect(result.current.appendToCanvas(source, "Original")).toBe(true); });
+  act(() => { expect(result.current.appendToCanvas(source, "x".repeat(120000))).toBe(false); });
+  expect(result.current.history.content).toBe("Original");
+  const another = { ...source, conversationId: "another-chat" };
+  act(() => { expect(result.current.appendToCanvas(another, "Different")).toBe(false); });
+  expect(result.current.history.content).toBe("Original");
+  expect(result.current.replacement?.source.initialBody).toBe("Different");
+  act(() => { result.current.confirmReplacement(); });
+  expect(result.current.history.content).toBe("Different");
 });
 
 test("unchanged draft actions preserve the current selection", () => {

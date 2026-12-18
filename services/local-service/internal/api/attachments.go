@@ -41,7 +41,7 @@ func (server *Server) previewGenerationContext(writer http.ResponseWriter, reque
 				writeProjectError(writer, e)
 				return
 			}
-			writeJSON(writer, 200, previewEnvelope(preview.Messages, preview.Project, preview.Expected))
+			writeJSON(writer, 200, previewEnvelope(preview))
 			return
 		}
 	}

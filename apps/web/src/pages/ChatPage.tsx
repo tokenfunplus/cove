@@ -180,7 +180,7 @@ function ChatWorkspacePage({
   });
   const append = useCommittedEvent((source: Parameters<typeof tools.appendToCanvas>[0], text: string) => {
     appWorkspace.close();
-    tools.appendToCanvas({ ...source, saveProjectId: conversationView?.project_id ?? "" }, text);
+    return tools.appendToCanvas({ ...source, saveProjectId: conversationView?.project_id ?? "" }, text);
   });
   const edit = useCommittedEvent((source: Parameters<typeof tools.openEditor>[0]) => {
     appWorkspace.close();

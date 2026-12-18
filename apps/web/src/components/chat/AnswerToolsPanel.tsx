@@ -1,5 +1,6 @@
+import { answerProse } from "@/lib/chat/reasoning";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { X, Undo2, Redo2, Copy, Download, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -43,7 +44,6 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     revisionReview.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "instant" : "smooth" });
   }, [tools.candidate]);
-  if (!open) return null;
   const disabled = busy || externalBusy;
   const revisionBatch = tools.sideConversation?.generation_batches?.find(
     (batch) => batch.id === state.generationBatch?.id,
@@ -64,6 +64,28 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
     busy || target.phase !== "completed" || !savedRevisionAttempts.has(target.generationId ?? ""),
   ) ?? [];
   const canApply = tools.revisionTask?.base === history.content;
+  const proposals = useMemo(() => {
+    const eligible = new Map<string, string>();
+    if (!revisionBatch || tools.revisionTask?.sideId !== tools.sideConversation?.id)
+      return eligible;
+    for (const { generation } of revisionBatch.targets) {
+      if (
+        generation.state !== "completed" ||
+        ["failed", "pending"].includes(generation.verification?.status ?? "")
+      ) continue;
+      const message = tools.sideConversation?.messages.find(
+        (m) => m.role === "assistant" && m.generation_batch_id === revisionBatch.id &&
+          m.id === generation.assistant_message_id,
+      );
+      if (!message) continue;
+      const prose = answerProse(message.body, revisionBatch.interactive);
+      if (prose.trim()) eligible.set(message.id, prose);
+    }
+    return eligible;
+  }, [revisionBatch, tools.sideConversation, tools.revisionTask?.sideId]);
+  if (!open) return null;
+  const currentProposal = tools.candidate !== undefined &&
+    Array.from(proposals.values()).includes(tools.candidate);
   const candidateRange = tools.revisionTask?.range;
   const candidateDocument =
     tools.candidate === undefined
@@ -371,8 +393,8 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={!canApply}
-                            onClick={() => tools.setCandidate(message.body)}
+                            disabled={!canApply || !proposals.has(message.id)}
+                            onClick={() => tools.setCandidate(proposals.get(message.id))}
                           >
                             {toolCopy.reviewChanges}
                           </Button>
@@ -400,7 +422,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   <div className={styles.actions}>
                     <Button
                       size="sm"
-                      disabled={!canApply}
+                      disabled={!canApply || !currentProposal}
                       onClick={() => {
                         tools.applyCandidate();
                         setView("edit");
@@ -421,6 +443,9 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
               )}
             </div>
             <div className={styles.footer}>
+              {history.content.length > 120000 && (
+                <p role="alert" className={styles.hint}>{toolCopy.draftTooLong}</p>
+              )}
               {tools.revisionRange && (
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span>
@@ -453,6 +478,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   size="sm"
                   disabled={
                     disabled ||
+                    history.content.length > 120000 ||
                     !tools.revisionInstruction.trim() ||
                     !history.content.trim() ||
                     tools.selectionStatus !== "ready"
@@ -505,7 +531,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
             >
               {toolCopy.keepDraft}
             </Button>
-            <Button onClick={tools.confirmReplacement}>
+            <Button disabled={disabled} onClick={tools.confirmReplacement}>
               {toolCopy.replaceDraft}
             </Button>
           </div>

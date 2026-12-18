@@ -1,5 +1,5 @@
 import { createWorkspaceFixture } from "@/test/workspace-fixture";
-import { compactHistory, condense } from "@/lib/chat/context-budget";
+import { compactHistory, condense, repeatedMessages } from "@/lib/chat/context-budget";
 import { conversationTimeline } from "@/lib/chat/timeline";
 import { expect, test } from "vitest";
 import {
@@ -20,13 +20,15 @@ test("portable drafts use original prompts without staging attachment text or re
   const { completedView, completedBatch } = createWorkspaceFixture();
   completedBatch.selected_generation_id = completedBatch.targets[0].generation.id;
   completedBatch.input_content = "A test prompt\n\nprivate source text";
+  const ids = [completedBatch.selected_generation_id];
+  completedView.messages[1].body = "<think>private reasoning</think>Public reply";
   const preview = [
     { role: "system", content: "provider instructions" },
     { role: "user", content: completedBatch.input_content },
-    { role: "assistant", content: "<think>private reasoning</think>Public reply" },
+    { role: "assistant", content: completedView.messages[1].body + "\n\nprivate cited web source" },
     { role: "user", content: "Next" },
   ];
-  const history = compactHistory(completedView, preview);
+  const history = compactHistory(completedView, preview, ids);
   expect(history).toEqual([
     { role: "user", content: "A test prompt" },
     { role: "assistant", content: "Public reply" },
@@ -34,10 +36,43 @@ test("portable drafts use original prompts without staging attachment text or re
   expect(condense(history, ["pin", "pin"], "Next")).not.toMatch(/private|provider instructions/);
   const changed = [...preview];
   changed[1] = { role: "user", content: "A different turn from another tab" };
-  expect(compactHistory(completedView, changed)).toEqual([]);
-  completedBatch.context_skipped = true;
+  expect(compactHistory(completedView, changed, ids)).toEqual([]);
+  expect(compactHistory(completedView, preview, ["different-answer"])).toEqual([]);
   expect(compactHistory(completedView, preview)).toEqual([]);
+  completedBatch.context_skipped = true;
+  expect(compactHistory(completedView, preview, ids)).toEqual([]);
 });
+test("compaction follows a saved selection through retries and excludes card payloads", () => {
+  const { completedView, completedBatch } = createWorkspaceFixture();
+  const reply = completedView.messages[1];
+  const id = "previous-attempt";
+  completedBatch.selected_generation_id = id;
+  completedBatch.selected_answer = {
+    generation_id: id,
+    assistant_message_id: reply.id,
+    model_id: "model",
+    provider_name: "Provider",
+  };
+  completedBatch.interactive = true;
+  reply.body = 'Read this.\n\x60\x60\x60cove-ui\n{"cove_ui":1}\n\x60\x60\x60';
+  const preview = [
+    { role: "user", content: "A test prompt" },
+    { role: "assistant", content: "Interactive card: title" },
+    { role: "user", content: "Next" },
+  ];
+  const history = compactHistory(completedView, preview, [id]);
+  expect(history[1].content.trim()).toBe("Read this.");
+  completedBatch.selected_answer.assistant_message_id = "missing";
+  expect(compactHistory(completedView, preview, [id])).toEqual([]);
+});
+
+test("excluding repeats keeps the first remaining occurrence of each role", () => {
+  const user = { role: "user", content: "Repeat this" };
+  const history = [user, { ...user, role: "assistant" }, user, user];
+  expect(repeatedMessages(history, ["skip"])).toEqual([false, false, false, true]);
+  expect(repeatedMessages(history, ["pin"])).toEqual([false, false, true, true]);
+});
+
 test("the timeline cannot give away a blind comparison before reveal", () => {
   const { completedView, completedBatch } = createWorkspaceFixture(2);
   const hidden = conversationTimeline(
@@ -62,6 +97,15 @@ test("budget reductions preserve the limit down to the last cent", () => {
   expect(fitBudget([0, 0], 20)).toEqual([0, 0]);
   expect(fitBudget([3, 7], 0)).toEqual([0, 0]);
   expect(fitBudget([5, 10], 20)).toEqual([5, 10]);
+});
+test("budgets require one monetary measure and consistent units", () => {
+  const withQuantity = "Item|Quantity|Cost\n---|---|---\nBus|2|$5\nTrain|1|\u20ac10";
+  const byCurrency = "Item|Amount|Currency\n---|---|---\nBus|12|USD\nTrain|24|EUR";
+  expect(visualTable(withQuantity, "budget")?.budget).toBe(false);
+  expect(visualTable(byCurrency, "expenses")?.budget).toBe(false);
+  expect(visualTable(byCurrency.replace("EUR", "USD"), "expenses")?.budget).toBe(true);
+  expect(visualTable("Task|Hours\n---|---\nA|2\nB|5", "budget")?.budget).toBe(false);
+  expect(visualTable("Item|Cost\n---|---\nA|20\nB|50", "budget")?.budget).toBe(true);
 });
 test("time sorting stays inside the date, leaves skipped stops and declines ambiguous times", () => {
   const headers = ["Day", "Time"];

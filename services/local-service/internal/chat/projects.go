@@ -13,9 +13,10 @@ import (
 )
 
 type ProjectPreview struct {
-	Messages []provider.ProviderMessage
-	Project  *persistence.ProjectContext
-	Expected persistence.ProjectExpectation
+	SelectedGenerationIDs []string
+	Messages              []provider.ProviderMessage
+	Project               *persistence.ProjectContext
+	Expected              persistence.ProjectExpectation
 }
 
 func (s *Service) PreviewProjectGenerationContext(ctx context.Context, input SendInput) (ProjectPreview, error) {
@@ -26,8 +27,9 @@ func (s *Service) PreviewProjectGenerationContext(ctx context.Context, input Sen
 	input.PreviewOnly = true
 	input.previewProject = p
 	input.previewProjectSet = true
-	messages, e := s.PreviewGenerationContext(ctx, input)
-	return ProjectPreview{Messages: messages, Project: p, Expected: x}, e
+	preview, e := s.buildGenerationPreview(ctx, input)
+	preview.Project, preview.Expected = p, x
+	return preview, e
 }
 
 type ProjectChat interface {

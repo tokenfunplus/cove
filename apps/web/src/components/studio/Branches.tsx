@@ -2,10 +2,10 @@ import { FrontSelect } from "@/components/ui/front-select";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { GitFork, Star, CornerDownRight, ArrowUpRight } from "lucide-react";
-import type { BranchLink, ConversationView } from "@cove/api-contract";
+import type { BranchLink, ConversationView, GenerationBatch } from "@cove/api-contract";
 import { getBranchLinks } from "@/api/chat-library";
 import { getConversation } from "@/api/conversations";
-import { splitReasoning } from "@/lib/chat/reasoning";
+import { answerProse } from "@/lib/chat/reasoning";
 import { Button } from "@/components/ui/button";
 import { useActiveChat, useStudio } from "./StudioContext";
 import { DraftDiff } from "./DraftDiff";
@@ -48,6 +48,7 @@ function latest(view?: ConversationView) {
     (!batch.selected_generation_id && batch.targets.length === 1 ? batch.targets[0] : undefined);
   if (
     !target ||
+    target.generation.configuration_snapshot.mini_app ||
     target.generation.state !== "completed" ||
     ["failed", "pending"].includes(target.generation.verification?.status ?? "") ||
     (batch.selected_answer && target.generation.id !== batch.selected_answer.generation_id)
@@ -55,7 +56,14 @@ function latest(view?: ConversationView) {
     return "";
   const id = target.generation.assistant_message_id;
   const body = id && view?.messages.find((m) => m.id === id && m.role === "assistant")?.body;
-  return body ? splitReasoning(body).answer.trim() : "";
+  return body ? answerProse(body, batch.interactive).trim() : "";
+}
+function promptText(view: ConversationView, batch?: GenerationBatch) {
+  return (
+    batch?.submitted_prompt ??
+    view.messages.find((m) => m.id === batch?.user_message_id && m.role === "user")?.body ??
+    "Saved prompt"
+  );
 }
 function preferred(id: string) {
   try {
@@ -215,7 +223,7 @@ export function Branches({ close }: { close: () => void }) {
               <div className="grid grid-cols-2 gap-3 text-xs text-muted-foreground">
                 {[view, other.data].map((path, i) => {
                   const last = path?.generation_batches?.at(-1);
-                  const question = last?.submitted_prompt || last?.input_content || "Saved prompt";
+                  const question = promptText(path, last);
                   return (
                     <div key={i} className="min-w-0">
                       <b className="block mb-1 text-primary">{i ? "Compared" : "Current"}</b>
@@ -276,11 +284,7 @@ export function Branches({ close }: { close: () => void }) {
             className="h-9 text-xs"
             options={prompts.map((b, i) => ({
               value: b.id,
-              label:
-                i +
-                1 +
-                " · " +
-                (b.submitted_prompt ?? b.input_content ?? "Saved prompt").slice(0, 90),
+              label: i + 1 + " · " + promptText(view, b).slice(0, 90),
             }))}
           />
           <Button

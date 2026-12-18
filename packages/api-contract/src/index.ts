@@ -694,6 +694,8 @@ export interface ContextUsage {
   limit: number;
 }
 export interface ProjectContextPreview {
+  /** Selected generations in the same order as the preview's history pairs. */
+  selected_generation_ids?: string[];
   messages: GenerationPromptMessage[];
   project_context: ProjectContext | null;
   expected_project: ProjectExpectation;
