@@ -9,7 +9,52 @@ import (
 
 const BrowserSelection = "cove.browser-selection/1"
 
-func SupportedInputTypes() []string { return []string{BrowserSelection} }
+const BrowserTable = "cove.browser-table/1"
+
+const optionalInputsFile = "cove-optional-inputs.json"
+
+// A package can offer a newer input without making it a requirement for older
+// manifest parsers. This is a list of input IDs, never a list of permissions.
+// Unknown future IDs are inert. A malformed list contributes no inputs.
+func optionalInputs(raw []byte) (InputDeclarations, error) {
+	var ids []string
+	if len(raw) > 4096 || json.Unmarshal(raw, &ids) != nil || ids == nil || len(ids) > 16 {
+		return nil, fmt.Errorf("%s: expected up to 16 input IDs in a JSON array (4 KiB maximum)", optionalInputsFile)
+	}
+	var inputs InputDeclarations
+	for i, id := range ids {
+		if id == "" || strings.TrimSpace(id) != id || slices.Contains(ids[:i], id) {
+			return nil, fmt.Errorf("%s: invalid or duplicate input ID at index %d", optionalInputsFile, i)
+		}
+		if id == BrowserTable {
+			inputs = append(inputs, InputDeclaration{Type: id})
+		}
+	}
+	return inputs, nil
+}
+
+// ExtensionInputs resolves the immutable resources of the installed release,
+// including releases installed before this host supported optional inputs.
+// Keep the stored manifest unchanged so the same package works on older hosts.
+func (s *Service) ExtensionInputs(releaseID string, manifest Manifest) InputDeclarations {
+	inputs := append(InputDeclarations{}, manifest.Accepts...)
+	raw, err := s.Resource(releaseID, optionalInputsFile)
+	if err != nil {
+		return inputs
+	}
+	optional, err := optionalInputs(raw)
+	if err != nil {
+		return inputs
+	}
+	for _, input := range optional {
+		if !slices.Contains(inputs, input) {
+			inputs = append(inputs, input)
+		}
+	}
+	return inputs
+}
+
+func SupportedInputTypes() []string { return []string{BrowserSelection, BrowserTable} }
 
 type InputDeclaration struct {
 	Type string `json:"type"`

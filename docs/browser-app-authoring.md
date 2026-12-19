@@ -1040,6 +1040,132 @@ download limit, and a leading excerpt of up to 60,000 characters and 4,000 lines
 It supports static HTML and
 plain text. The website receives a credential-free request from the Mac.
 
+## Pick or receive a reviewed browser table (development SDK 1.21)
+
+On a standalone App page with browser input declared in the manifest, check
+`cove.supports("ui.openChromeSetup")` and call `cove.ui.openChromeSetup()` from
+a user click to open Cove's pairing dialog. This does not create a code or grant
+access. The App receives only an acknowledgement. On older hosts, point users
+to Cove Chat → Settings → General → Chrome extension.
+
+For one package that also runs on Beta 26, keep the base inputs in
+`manifest.json` (for example `"accepts": [{"type": "cove.browser-selection/1"}]`).
+Include this optional resource at the package root as `cove-optional-inputs.json`:
+
+```json
+["cove.browser-table/1"]
+```
+
+Beta 26 treats it as a local resource. The development host resolves it for the
+paired extension, including for an existing installation. Only the table ID is
+recognized here. Other IDs are ignored. Use at most 16 distinct nonempty strings
+and 4 KiB. A malformed list adds no inputs and produces a validation warning.
+This declares a receiver. It grants no website access. A text delivery remains
+a snapshot without page handles.
+
+Apps that require table support can instead declare
+`"accepts": [{"type": "cove.browser-table/1"}]` directly in the manifest.
+The released Beta 26 parser rejects that manifest.
+
+The Page List example uses no SQL or model and has no direct site access.
+Copy its [manifest](../services/local-service/internal/appruntime/testdata/page-list/manifest.json),
+[page](../services/local-service/internal/appruntime/testdata/page-list/index.html) and
+[script](../services/local-service/internal/appruntime/testdata/page-list/list.js) into one folder.
+Open the installed copy in Ask Cove. Test for each SDK feature at runtime.
+
+An extension can deliver a table from its picker to one chosen installed copy.
+Read `context.browserTable` in `cove.ui.onContextChange`. Validate the input
+and acknowledge with `await cove.ui.acceptBrowserTable(table.id)` after handling it.
+Copy the UUID into a unique key for idempotent saves. A retry may repeat it.
+Do not treat a receipt as approval to share with Chat. As with selected text,
+ordinary App launches omit this field.
+
+An installed panel can also ask the user to pick a list directly.
+
+```js
+await cove.ready;
+pickButton.hidden = !cove.supports("browser.requestSession");
+pickButton.onclick = async () => {
+  const session = await cove.browser.requestSession({purpose: "Number results on this page."});
+  if (!session) return;
+  try {
+    const table = await session.pick();
+    if (!table) return;
+    await session.annotate(table.anchors.map((anchor, i) => ({anchor, rank: i + 1})));
+    locateButton.onclick = () => session.locate(table.anchors[0]).catch(report);
+    stopButton.onclick = () => session.close().catch(report);
+  } catch (error) {
+    await session.close().catch(() => {});
+    report(error);
+  }
+};
+```
+
+A user can explicitly include source links during a pick. In that case
+`table.sourceRefs[i]` holds the reviewed page URL, identifying text from a
+reviewed cell (empty for page-only links), capture time in milliseconds and an
+extension proof. A reference can include opaque `scope` and `item` identifiers
+for matching a filtered page and a linked item in the same installed copy.
+Save this object intact with its row. Never combine prices across different
+identifiers by title alone. A new tab may require clicking Ask Cove before
+the extension can verify the source. Older references can open the page. Keep it out of Chat and
+exports unless separately approved. Check `cove.supports("browser.openSource")`
+before calling `await cove.browser.openSource(source)` from a user action.
+Opening requires confirmation and the same installed copy and extension
+profile. The result indicates acceptance only. Text matching can fail if the
+page changes. A source never restores a session or grants access.
+
+Both paths use `format`, `id`, `domain`, `headers` and rectangular `rows` of strings
+or null. Null means unconfirmed or missing. Empty strings are intentional.
+Optional `comparison.rules` describe the displayed ranking using a zero-based
+column, unit, direction, weight and limit. These fields are user content.
+Up to 12 columns and 500 rows fit subject to the 128 KiB picker message budget
+and the delivery size check. Direct picking starts with up to 100 rows.
+When the picker detects more loaded rows, the user can include another batch
+before sharing. Pick again in a fresh session to change fields after review.
+
+While linked, use `session.highlight(anchor)` on hover or focus and
+`session.highlight(null)` on exit if `browser.highlight` is supported.
+This never scrolls. Reserve `locate` for explicit activation. The extension's
+optional **Follow page** control lets users share the currently pointed
+or focused row as `context.browserSession.activeAnchor`. This is off by
+default. The value is absent outside reviewed rows or after disconnect.
+Use the handle only for a visual highlight. Never move keyboard focus.
+
+When `added > 0` and `browser.extend` is supported, offer a button to call
+`await session.extend()` for a longer list in the current document.
+The extension previews the entire expanded batch before sharing. Retire
+old handles on entering review. Replace or reconcile rows rather than
+appending the whole batch. A canceled review ends the link and returns
+`null`. The method does not click, scroll or trigger a network request.
+
+In a linked panel, show a next-page action when both
+`cove.supports("browser.nextPage")` and `context.browserSession?.hasNext` are true.
+Call `await session.nextPage()` from that action. The method takes no URL.
+The extension checks for one visible same-origin numbered next link, shows
+its destination, then checks the page again before navigation. It never
+submits a form. Each approved turn reuses the layout, starts a new review
+and returns a fresh table only after approval. A declined request returns
+`null`. Keep the previous data if the operation is canceled or fails.
+
+The session ID spans an approved turn. Disable old row controls as soon as
+`status` becomes `navigating` or `picking`. Once linked, use only the new
+anchors and read the one-based batch number from `context.browserSession.page`.
+The extension can remember one layout per installed copy and origin if the
+user chooses **Save fields**. It stores structural positions and field types
+locally. The user can reapply or forget these fields after connecting again.
+The App cannot read the layout or silently run a new collection.
+
+The user must grant the active tab and confirm access and the rows in trusted
+extension UI. A session can only locate or mark reviewed rows on the same
+document. Ranks can range from 1 to 500 across batches. Zero is a check mark and null dims
+a row. Omitted rows dim when a nonempty set is applied. An empty set clears
+marks. Never persist the temporary `anchors` or share them in Chat.
+Watch `context.browserSession` for changes to the additional row count and
+clear controls when the ID disappears. Stop, tab changes, navigation, loss of
+the App view, changed matches or the 15-minute timeout invalidate the handles.
+The extension does not accept selectors, scripts, custom HTML or simulated clicks.
+
 ## Receive selected browser text
 
 Ask Cove 0.5.0 or later lets a user choose an installed copy after reviewing

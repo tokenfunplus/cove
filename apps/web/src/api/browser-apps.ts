@@ -37,6 +37,7 @@ export interface Manifest {
     contextAction?: string;
     fields?: { name: string; description: string }[];
   };
+  accepts?: { type: string }[];
   views?: { suggestFor?: string[]; accepts?: string[]; inline?: string; panel?: string; page?: string };
 }
 export interface BrowserModelRole {

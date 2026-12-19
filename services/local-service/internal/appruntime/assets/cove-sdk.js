@@ -2,8 +2,8 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
-  const interactive = new Set(["health.receive", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
-  const hostTools = new Set([...interactive, "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
+  const interactive = new Set(["browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
+  const hostTools = new Set([...interactive, "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
   let contextReceived = false, themeReceived = false, attempts = 0;
@@ -35,6 +35,8 @@
   });
   addEventListener("pageshow", event => { if (event.persisted) announce(); });
   function rpc(method, params = {}) {
+    if ((method.startsWith("browser.") || method === "ui.acceptBrowserTable") && !hostContext.methods?.includes(method))
+      return Promise.reject(new Error("Open a compatible Mini App in the Ask Cove side panel."));
     if ((method === "ai.generate" || method === "speech.read") && params?.role !== undefined && !hostContext.modelRoles?.includes(params.role))
       return Promise.reject(new Error("Unknown model role. Review the roles in App settings."));
     if (method === "ai.generateLocal" && !hostContext.methods?.includes(method))
@@ -53,7 +55,7 @@
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal";
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && method.startsWith("sql.") ? 50000 : 10000);
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && method.startsWith("sql.") ? 50000 : 10000);
       pending.set(id, { resolve, reject, timer, hostTool });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
@@ -64,6 +66,7 @@
     if (data.type === "host-context") {
       if (!data.value || typeof data.value !== "object") return;
       const needsDocument = data.documentId !== undefined ||
+        Object.hasOwn(data.value, "browserTable") || Object.hasOwn(data.value, "browserSession") ||
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
         Object.hasOwn(data.value, "handoff");
       if (needsDocument && data.documentId !== documentId) return;
@@ -84,6 +87,7 @@
       catch(error) { send({type:"action-result",id:data.id,error:error instanceof Error?error.message:"App action failed"}); } return;
     }
     if (data.type !== "response" || typeof data.id !== "string") return;
+    if (data.documentId !== undefined && data.documentId !== documentId) return;
     const request = pending.get(data.id); if (!request) return;
     pending.delete(data.id); clearTimeout(request.timer);
     if (data.error) {const error=new Error(data.error);error.code=data.code;request.reject(error);} else request.resolve(data.value);
@@ -92,7 +96,7 @@
   else addEventListener("message", receive);
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.18.0",
+    sdkVersion: "1.21.0-dev",
     ready,
     supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
     ui: Object.freeze({
@@ -102,9 +106,13 @@
         contextListeners.add(listener); listener(hostContext);
         return () => contextListeners.delete(listener);
       },
+      acceptBrowserTable: id => rpc("ui.acceptBrowserTable", {id}),
       acceptBrowserSelection: id => hostContext.methods?.includes("ui.acceptBrowserSelection")
         ? rpc("ui.acceptBrowserSelection", {id})
         : Promise.reject(new Error("No browser selection is awaiting acceptance.")),
+      openChromeSetup: () => hostContext.methods?.includes("ui.openChromeSetup")
+        ? rpc("ui.openChromeSetup")
+        : Promise.reject(new Error("Open Chrome extension settings in Cove.")),
       requestExpand: () => rpc("ui.requestExpand"),
       openPanel: () => rpc("ui.openPanel"),
       reviewContext: () => rpc("ui.reviewContext"),
@@ -115,6 +123,31 @@
     }),
     health: Object.freeze({receive: () => hostContext.methods?.includes("health.receive")
       ? rpc("health.receive") : Promise.reject(new Error("Open this App on a Mac with phone transfers."))}),
+    browser: Object.freeze({
+      async requestSession(options) {
+        const session = await rpc("browser.requestSession", options);
+        if (!session) return null;
+        const {id, domain} = session;
+        return Object.freeze({
+          id, domain,
+          pick: () => cove.browser.pick(id),
+          extend: () => cove.browser.extend(id),
+          highlight: anchor => cove.browser.highlight(id, anchor),
+          nextPage: () => cove.browser.nextPage(id),
+          annotate: marks => cove.browser.annotate(id, marks),
+          locate: anchor => cove.browser.locate(id, anchor),
+          close: () => cove.browser.close(id),
+        });
+      },
+      pick: id => rpc("browser.pick", {id}),
+      extend: id => rpc("browser.extend", {id}),
+      highlight: (id, anchor) => rpc("browser.highlight", {id, anchor}),
+      nextPage: id => rpc("browser.nextPage", {id}),
+      annotate: (id, marks) => rpc("browser.annotate", {id, marks}),
+      openSource: source => rpc("browser.openSource", {source}),
+      locate: (id, anchor) => rpc("browser.locate", {id, anchor}),
+      close: id => rpc("browser.close", {id}),
+    }),
     web: Object.freeze({readPage: options => rpc("web.readPage", options)}),
     files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
     images: Object.freeze({

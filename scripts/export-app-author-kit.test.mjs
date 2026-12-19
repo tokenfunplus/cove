@@ -120,3 +120,16 @@ test("the preview kit includes every local image in its author guide", async t =
     assert.equal(digest(await readFile(join(output, path))), kit.files[path]);
   }
 });
+
+test("the exported browser table guide links to a complete Page List example", async t => {
+  const output = await mkdtemp(join(tmpdir(), "cove-page-list-"));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  const kit = await exportAuthorKit({ output });
+  const guide = await readFile(join(output, "browser-authoring.md"), "utf8");
+  assert.doesNotMatch(guide, /testdata\/page-list/);
+  for (const file of ["manifest.json", "index.html", "list.js"]) {
+    const path = "examples/page-list/" + file;
+    assert.ok(guide.includes("](" + path + ")"), path);
+    assert.equal(digest(await readFile(join(output, path))), kit.files[path]);
+  }
+});

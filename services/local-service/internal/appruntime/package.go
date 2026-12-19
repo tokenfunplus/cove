@@ -335,6 +335,11 @@ func validatePackage(pkg *Package) (*Package, error) {
 
 func authorWarnings(pkg *Package) []string {
 	var warnings []string
+	if raw, ok := pkg.Files[optionalInputsFile]; ok {
+		if _, err := optionalInputs(raw); err != nil {
+			warnings = append(warnings, err.Error())
+		}
+	}
 	for name, raw := range pkg.Files {
 		if path.Ext(name) != ".html" && path.Ext(name) != ".js" && path.Ext(name) != ".mjs" {
 			continue

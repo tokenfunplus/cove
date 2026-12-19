@@ -13,6 +13,7 @@ export type AppSessionProps = {
   surface: "page" | "panel" | "inline";
   suggestedText?: SuggestedText;
   snapshot?: AppReference;
+  openChromeSetup?: () => void;
   requestExpand?: () => void;
   openPanel?: (text?: string) => void;
   handoff?: { id: number; take: () => AppHandoff | undefined };
@@ -25,11 +26,16 @@ export function canReviewContext({ allowContextReview, surface, app }: AppSessio
     !!app.manifest.assistant?.contextAction && app.grants.includes("chat.attach");
 }
 
+export function chromeSetupFor({ app, surface, openChromeSetup }: AppSessionProps) {
+  return app.enabled && surface === "page" ? openChromeSetup : undefined;
+}
+
 export function appMethods(props: AppSessionProps) {
   return availableMethods(props.surface === "inline", {
     deviceSpeech: typeof window.speechSynthesis !== "undefined",
     managedSpeech: typeof window.AudioContext === "function",
     recording: canRecordMicrophone() && Boolean(navigator.userActivation),
+    chromeSetup: !!chromeSetupFor(props),
     expand: !!props.requestExpand, panel: !!props.openPanel,
     reviewContext: canReviewContext(props),
     inlineHeight: !!props.setInlineHeight, panelDraft: !!props.openPanel && !!props.snapshot,
