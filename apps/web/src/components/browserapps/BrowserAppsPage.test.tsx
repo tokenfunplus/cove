@@ -550,3 +550,21 @@ test("App settings skip disabled AI and retry a denied catalog only on request",
     onlineManager.setOnline(true);
   }
 });
+
+test("A browser receiver opens Chrome setup without leaving the app or issuing a code", async () => {
+  const app = { ...escapedApp, manifest: { ...escapedApp.manifest, accepts: [{ type: "cove.browser-selection/1" }] } };
+  window.history.replaceState(null, "", "/apps/" + app.id);
+  vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps: [app] });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+      <BrowserAppsPage attach={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Connect Chrome" }));
+  expect(screen.getByRole("button", { name: "Create pairing code" })).toBeTruthy();
+  expect(screen.queryByLabelText("Pairing code")).toBeNull();
+  expect(screen.queryByText("Revoke Chrome access")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.getByText("App interface")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

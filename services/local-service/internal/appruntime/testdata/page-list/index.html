@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Page List</title>
+<script src="/cove-sdk.js"></script>
+<style>
+  body { color:var(--cove-text); background:var(--cove-bg); font:14px system-ui; margin:16px }
+  button { border:1px solid var(--cove-border); background:var(--cove-surface); color:inherit; font:inherit;
+    text-align:left; cursor:pointer; padding:8px; border-radius:8px; margin:3px 0; width:100%; overflow-wrap:anywhere }
+  button[data-active] { background:var(--cove-accent); color:var(--cove-bg) }
+  button:hover,button:focus-visible { outline:2px solid var(--cove-accent) }
+  button:disabled { cursor:default; opacity:.65 }
+  #pick { background:var(--cove-accent); color:var(--cove-bg); text-align:center }
+</style>
+<h2>Page List</h2>
+<button id="pick" disabled>Pick a list</button>
+<button id="more" hidden>Review more rows</button>
+<button id="next" hidden>Next page</button>
+<p id="status" role="status">Open this example in Ask Cove.</p>
+<div id="list"></div>
+<script type="module" src="list.js"></script>
+</html>

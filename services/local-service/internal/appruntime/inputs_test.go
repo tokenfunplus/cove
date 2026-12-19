@@ -9,6 +9,33 @@ import (
 	"testing"
 )
 
+func TestOptionalInputs(t *testing.T) {
+	for _, raw := range []string{
+		"", "null", "{}", `["cove.browser-table/1",null]`, `["cove.browser-table/1",3]`,
+		`["cove.browser-table/1","cove.browser-table/1"]`, `["cove.browser-table/1"][]`,
+		`[{"type":"cove.browser-table/1"}]`, `["cove.browser-table/1"," "]`,
+		strings.Repeat(" ", 4096) + `["cove.browser-table/1"]`,
+		`["cove.browser-table/1","a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p"]`,
+	} {
+		d, err := optionalInputs([]byte(raw))
+		if err == nil || len(d) > 0 {
+			t.Errorf("expected an inert malformed input list, got %v, %v", d, err)
+		}
+	}
+	pkg, err := LoadDirectory("testdata/excerpt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := pkg.Digest()
+	pkg.Files[optionalInputsFile] = []byte(`["cove.browser-table/1",false]`)
+	if _, err := validatePackage(pkg); err != nil || !strings.Contains(strings.Join(pkg.Warnings, " "), optionalInputsFile) {
+		t.Fatalf("malformed optional inputs should warn and leave the base package usable: %v", err)
+	}
+	if pkg.Digest() == before {
+		t.Fatal("optional inputs must be covered by the package digest")
+	}
+}
+
 func TestBrowserSelectionDeclaration(t *testing.T) {
 	pkg, err := LoadDirectory("testdata/excerpt")
 	if err != nil || !reflect.DeepEqual(pkg.Manifest.Accepts, InputDeclarations{{BrowserSelection}}) {
@@ -22,6 +49,9 @@ func TestBrowserSelectionDeclaration(t *testing.T) {
 	for _, tt := range []struct{ value, diagnostic string }{
 		{"null", "accepts must be an array"},
 		{"[]", ""},
+		{`[{"type":"cove.browser-table/1"},{"type":"cove.browser-selection/1"}]`, ""},
+		{`[{"type":"cove.browser-table/1","script":"ignored"}]`, "accepts[0].script"},
+		{`[{"type":"cove.browser-table/1"},{"type":"cove.browser-table/1"}]`, "duplicate"},
 		{`["cove.browser-selection/1"]`, "accepts[0]"},
 		{`[{"type":"cove.browser-selection/2"}]`, "accepts[0].type"},
 		{`[{"type":"cove.browser-selecton/1"}]`, "cove.browser-selecton/1"},
