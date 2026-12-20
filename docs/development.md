@@ -115,6 +115,16 @@ Assistant Markdown protects math before emphasis parsing, bundles KaTeX 0.19.1 w
 
 Model brand SVGs are vendored locally with their MIT license. The existing catalog request supplies optional model details; no separate price service is added. Favorite/recent model identifiers, named combinations, and manual cost rates use browser storage. Working drafts remain window-local. Themed Radix Popover/Select controls preserve nested Escape and focus behavior in the workspace and Provider settings. See [catalog presentation](adr/0034-show-provider-model-catalog-details-and-local-brand-icons.md).
 
+### Encrypted data volume
+
+On macOS quit every Cove instance, stop local services and make a verified offline backup of the entire data directory before opting in. Run the same signed Local Service executable that will open the vault. Run `cove-local-service -protect-data -data-dir /absolute/path/to/cove` once. Omit `-data-dir` to use the normal Application Support location. Allow enough room for a second copy. This command never starts the HTTP service.
+
+The command creates an AES-256 APFS sparse bundle (128 GiB logical limit), stores a random key under `io.github.tokenfunplus.cove.data-volume` in the login Keychain, copies the main and Browser App databases and checks their files before and after remounting. Only verified originals are removed. Removal is not secure erasure. The encrypted volume is mounted while the service runs. It does not protect data from a process running as the same logged-in user. Downloads, browser state, test credentials, external exports and backups outside the volume are excluded.
+
+Keep the Keychain entry and an independent protected backup. Losing the key makes the volume inaccessible. Do not open this directory in an older binary. After a crash, with every service stopped, detach any remaining `.cove-volume` mount before restarting. A missing key, invalid marker or incomplete migration blocks startup. If cleanup alone was interrupted, verify your backup and rerun the command. Conflicting copies are never merged. For an incomplete migration, preserve the failed directory and restore the entire stopped-service backup into a separate empty directory. Back up a protected directory only after detaching, including `.cove-vault` and the entire sparse bundle.
+
+Run `COVE_TEST_DISK_IMAGE=1 ../../scripts/go test -count=1 ./internal/vault` from the service directory to exercise the macOS volume lifecycle with temporary files and an in-memory key store.
+
 ## Local code signing
 
 On macOS, `make build-service` signs and verifies the Local Service after compilation, so `make start-local` uses the same signing path. The signing identifier is always `io.github.tokenfunplus.cove.local-service`. With no explicit selection, the build uses a single valid Developer ID Application identity, or a single Apple Development identity if no Developer ID identity exists. Multiple identities of the preferred type require an explicit selection:

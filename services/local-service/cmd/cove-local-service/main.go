@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
+	"github.com/tokenfunplus/cove/services/local-service/internal/vault"
 	"net"
 	"net/http"
 	"os"
@@ -64,7 +65,22 @@ func run() error {
 	flag.StringVar(&controlToken, "control-token", "", "Launcher-only control token")
 	flag.BoolVar(&insecureFileSecretStore, "insecure-file-secret-store", false, "store Provider Keys in an owner-only test file instead of macOS Keychain")
 	flag.StringVar(&dataDirectory, "data-dir", os.Getenv("COVE_DATA_DIR"), "application data directory (defaults to ~/Library/Application Support/cove)")
+	protect := flag.Bool("protect-data", false, "move stopped-service databases to an encrypted macOS volume and exit")
 	flag.Parse()
+	applicationDataDirectory, err := applicationDataDirectoryPath(dataDirectory)
+	if err != nil {
+		return err
+	}
+	if *protect {
+		if insecureFileSecretStore {
+			return errors.New("data protection requires Keychain")
+		}
+		v, e := vault.Open(applicationDataDirectory, true)
+		if e != nil {
+			return e
+		}
+		return v.Close()
+	}
 	if controlToken == "" {
 		return errors.New("--control-token is required")
 	}
@@ -89,11 +105,16 @@ func run() error {
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
-	applicationDataDirectory, err := applicationDataDirectoryPath(dataDirectory)
+	volume, err := vault.Open(applicationDataDirectory, false)
 	if err != nil {
 		return err
 	}
-	storePath := filepath.Join(applicationDataDirectory, "cove.sqlite")
+	defer func() {
+		if e := volume.Close(); e != nil {
+			fmt.Fprintln(os.Stderr, "Cove volume detach failed", e)
+		}
+	}()
+	storePath := filepath.Join(volume.Directory, "cove.sqlite")
 	store, err := persistence.OpenSQLite(storePath)
 	if err != nil {
 		return err
@@ -136,7 +157,7 @@ func run() error {
 	defer localModels.Close()
 	localModels.SetDownloadNetwork(network)
 	providerSetup.SetLocalProvider(localModels)
-	browserStore, runtimeTasks, appStartupErr := openBrowserAppStores(store, applicationDataDirectory)
+	browserStore, runtimeTasks, appStartupErr := openBrowserAppStores(store, volume.Directory)
 	var chatStore persistence.ChatStore = store
 	if appStartupErr != nil {
 		fmt.Fprintln(os.Stderr, "Mini Apps could not start. App files have been preserved; ordinary Chat remains available.")

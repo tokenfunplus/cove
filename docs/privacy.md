@@ -57,7 +57,7 @@ Cove has no account, cloud conversation store, or synchronization service. Remot
 
 ## Local storage
 
-Cove does not encrypt its SQLite database or exports. Filesystem permissions and operating-system protections such as FileVault govern access at rest. Deleting history does not delete provider records, backups, or exports, and is not a secure-erasure guarantee.
+Cove uses an unencrypted SQLite database by default. On macOS, optional [data protection](development.md#encrypted-data-volume) stores the main SQLite database, journals and Browser App data on an AES-256 encrypted sparse bundle. Exports remain unencrypted. Filesystem permissions and operating-system protections such as FileVault govern access at rest. Deleting history does not delete provider records, backups, or exports, and is not a secure-erasure guarantee.
 
 After a successful Keychain authorization, the Local Service reuses that Provider Key in process memory for up to ten idle minutes. Rotation, deletion, screen lock notifications and Clear cached keys in Settings also release cached references. Already running requests can retain their own copy. Concurrent requests share the initial read. A key changed outside that running service may require a restart before ordinary requests use the new value. This avoids repeated system authorization dialogs without changing Keychain access controls or copying keys to browser storage. See [authorized Keychain reads](adr/0026-reuse-authorized-keychain-reads-without-passive-retries.md).
 
