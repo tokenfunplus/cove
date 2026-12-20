@@ -38,7 +38,7 @@ After setup, type in the empty chat or choose **Summarize a document**, **Polish
 
 ## Use a Mini App
 
-Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. Requested access is preselected, including optional permissions. Clear any you do not want. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
+Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. Optional permissions start off. Enable only what this copy needs. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
 
 You can also drop one `.coveapp` file onto **My apps** to open the same review.
 Click a card to open it, or choose **Mac window** or **Use in Chat**.

@@ -176,7 +176,7 @@ export function PackagePreview({
     });
   }
   const [grants, setGrants] = useState(() => grantsFor(firstTarget));
-  const [cloudEnabled, setCloudEnabled] = useState(firstTarget ? !!firstTarget.cloud_enabled : true);
+  const [cloudEnabled, setCloudEnabled] = useState(!!firstTarget?.cloud_enabled);
   const submitting = useRef(false);
   const install = useMutation({
     retry: false,
@@ -225,7 +225,7 @@ export function PackagePreview({
   ) {
     setUpgrade(id);
     setReviewedTarget(snapshotTarget(target));
-    setCloudEnabled(target ? !!target.cloud_enabled : true);
+    setCloudEnabled(!!target?.cloud_enabled);
     setGrants(grantsFor(target));
     install.reset();
   }
@@ -412,7 +412,7 @@ export function PackagePreview({
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {upgrade
                   ? "Your current choices are kept. Review any newly requested access."
-                  : "Requested access is selected. Clear any permissions you prefer to keep off."}
+                  : "Only local record access starts selected. Review optional access before sharing data."}
               </p>
             </div>
             {core.length > 0 && (

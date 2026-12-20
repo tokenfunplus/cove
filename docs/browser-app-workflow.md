@@ -26,9 +26,8 @@ export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
    request the complete folder from the assistant instead.
 4. In Cove, open Mini Apps and choose Import app or Import folder. Review the
    local author identity and optional access, then click Install app. Each copy
-   receives an independent local database. Requested permissions are preselected.
-   For apps declaring `ai.generate`, external AI is also preselected and can
-   be cleared. Each external prompt still requires a destination review. Text
+   receives an independent local database. New permissions and external AI require explicit opt-in.
+   Updates preserve existing choices for capabilities that remain declared. Each external prompt still requires a destination review. Text
    generation follows the first active Chat model unless the copy has a model
    override in App settings.
 5. Use the App and reopen it. Ordinary edits save through its own UI without a

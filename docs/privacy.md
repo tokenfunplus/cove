@@ -132,6 +132,8 @@ Keys. Imported packages may include signatures; these prove content integrity
 and continuity with a previously installed signing key, not real-world publisher
 identity. Unsigned publisher labels can be copied by anyone.
 
+The host container accepts messages from the sandboxed document only. It pauses an App that exceeds a burst of 240 messages with a refill of 60 per second. Reloading creates a fresh document. The limit protects the host message path and cannot enforce a CPU or memory ceiling for the entire tab.
+
 Browser sandboxing and CSP constrain ordinary network and resource access, but
 WebRTC remains a residual egress risk. Arbitrary JavaScript can also affect tab
 availability. SQL validation and quotas are guardrails for trusted code, not a

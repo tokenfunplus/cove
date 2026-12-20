@@ -389,7 +389,7 @@ release retires replies that refer to the earlier revision.
 
 ## Permissions, native selections and history
 
-New copy reviews start with the requested permissions selected. The install preview lists compatible existing instances with the installed and incoming versions. A single matching instance is preselected for upgrade. With multiple matches, choose one explicitly. Creating a separate instance starts with independent data. Upgrades retain existing grant choices and preselect newly requested capabilities for review.
+New declarative copies start with only their own record permissions selected. The install preview lists compatible existing instances with the installed and incoming versions. A single matching instance is preselected for upgrade. With multiple matches, choose one explicitly. Creating a separate instance starts with independent data. Upgrades retain existing grant choices and leave newly requested capabilities off for review.
 
 Use **Services → Send to Cove Mini App** in a Mac application to choose an enabled instance, action and field for selected text. The Launcher deposits the selection over its control channel. The receiving page offers a one-use import into that field before the user runs the action. Selections expire after ten minutes; a permission change invalidates them. **Ask Cove** continues to open the Quick Panel. A pending file request expires after two minutes; the Launcher renews its two-minute lease every thirty seconds while the native picker remains open.
 
@@ -509,7 +509,7 @@ as independent authors' apps.
 
 Installation reviews show the app name and individual read/write choices first.
 **More access** contains optional model, Chat and native capabilities; **Advanced**
-contains package-only installation. The review preselects requested access for a new copy. Updates preserve previously declined permissions and preselect newly declared capabilities. Fields
+contains package-only installation. Only local record access starts selected. Updates preserve existing choices and leave new capabilities off. Fields
 with declared defaults can appear under **More options** in an action form; the
 same typed values and preview/confirmation contract apply. Record cards emphasize
 the collection's `title_field`, then the authored practice front, then the first

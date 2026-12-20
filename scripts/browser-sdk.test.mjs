@@ -258,9 +258,9 @@ for (const [kind, value] of Object.entries({
   const contentWindow = {postMessage: message => received.push(message)};
   const frame = {contentWindow, addEventListener: (_, listener) => { onLoad = listener; }};
   const document = {querySelector: () => frame, documentElement: {dataset: {}}};
-  vm.runInNewContext(source, {document, location: {origin}, parent, addEventListener: (_, listener) => { onMessage = listener; }});
+  vm.runInNewContext(source, {performance, document, location: {origin}, parent, addEventListener: (_, listener) => { onMessage = listener; }});
 
-  const message = (source, data) => onMessage({source, origin, data: {namespace: "cove-spike", ...data}});
+  const message = (source, data) => onMessage({source, origin: source === parent ? origin : "null", data: {namespace: "cove-spike", ...data}});
   const handoff = {type: "host-context", documentId: "recipient", value};
   message(parent, handoff);
   message(contentWindow, {type: "sdk-ready", documentId: "recipient"});
@@ -436,4 +436,21 @@ test("phone SDK preserves the same port and pending host request across cache re
  await f.window.covePhonePort.onmessage({data:{namespace:"cove-spike",type:"response",id:request.id,value:true}});
  assert.equal(await pending,true);
  assert.deepEqual(f.sent.map(x=>x.type),["sdk-ready","request","sdk-ready"]);
+});
+
+test("the host container limits requests and suspends only the noisy document", async () => {
+  const code = await readFile(new URL("../services/local-service/internal/appruntime/assets/container.js", import.meta.url), "utf8");
+  const sent = [];
+  let receive, stopped = 0;
+  const frame = { contentWindow: {}, addEventListener() {}, remove() { stopped++; } };
+  const document = { querySelector: () => frame, documentElement: { dataset: {} } };
+  vm.runInNewContext(code, { performance: { now: () => 0 }, document, location: { origin: "https://host.example" },
+    parent: { postMessage: msg => sent.push(msg.type) }, addEventListener: (_, fn) => { receive = fn; } });
+  const event = { source: frame.contentWindow, origin: "null", data: { namespace: "cove-spike", type: "request" } };
+  receive({ ...event, source: {} });
+  assert.equal(sent.length, 0);
+  for (let i = 0; i < 300; i++) receive(event);
+  assert.equal(stopped, 1);
+  assert.equal(sent.filter(x => x === "request").length, 240);
+  assert.equal(sent.at(-1), "host-suspended");
 });
