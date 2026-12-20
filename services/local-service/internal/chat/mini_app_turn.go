@@ -303,10 +303,7 @@ func (s *Service) BrowserAppTurn(ctx context.Context, id string) (BrowserAppTurn
 	}
 	body := batch.InputContent
 	if body == "" {
-		body, err = s.batchUserBody(ctx, batch)
-		if err != nil {
-			return out, err
-		}
+		body = batch.SubmittedPrompt
 	}
 	out.Message = modelAppReferences(body)
 	if scope != nil {

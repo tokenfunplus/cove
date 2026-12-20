@@ -1,3 +1,5 @@
+import { useHistoryReview } from "@/api/hooks/useHistoryPages";
+import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import { FrontSelect } from "@/components/ui/front-select";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -75,6 +77,7 @@ function preferred(id: string) {
 export function Branches({ close }: { close: () => void }) {
   const w = useActiveChat()!,
     studio = useStudio()!;
+  useHistoryReview(w.history, true);
   const view = w.conversationView;
   const edges = useQuery({
     queryKey: ["studio", "branches"],
@@ -102,8 +105,13 @@ export function Branches({ close }: { close: () => void }) {
     gcTime: 0,
     retry: false,
   });
+  const draft = useDraftText(w.draft);
   if (!view || w.projectPage || view.debate_id)
     return <p className="text-sm">Open a saved chat to explore its branches.</p>;
+  if (view.history_index)
+    return w.history?.failed
+      ? <Button variant="outline" onClick={w.history.retry}>Retry loading saved prompts</Button>
+      : <p role="status">Loading saved prompts…</p>;
   const prompts =
     view.generation_batches?.filter(
       (b) => b.user_message_id && b.state !== "pending" && b.state !== "streaming",
@@ -116,7 +124,7 @@ export function Branches({ close }: { close: () => void }) {
     left +
     "\n\nAlternative path\n" +
     right;
-  const tooLong = Array.from(w.draft ? w.draft + "\n\n" + merged : merged).length > 240000;
+  const tooLong = Array.from(draft ? draft + "\n\n" + merged : merged).length > 240000;
   const key = "cove.preferred.";
   return (
     <div className="space-y-3 overflow-y-auto text-sm">
@@ -294,7 +302,7 @@ export function Branches({ close }: { close: () => void }) {
               !studio.branchEditor?.current ||
               w.isSending ||
               w.isNavigating ||
-              !!w.draft.trim() ||
+              !!draft.trim() ||
               view.archived
             }
             onClick={() => {

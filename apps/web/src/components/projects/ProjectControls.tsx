@@ -1,3 +1,4 @@
+import { readDraft } from "@/hooks/chat/use-composer-draft";
 import { FileInput } from "@/components/ui/file-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
@@ -61,7 +62,7 @@ export function ProjectControls({
     try {
       const preview = await previewContext({
         conversationId: id,
-        body: w.draft,
+        body: readDraft(w.draft),
         attachments: w.attachmentDraft.attachments.flatMap((a) =>
           a.input ? [a.input] : [],
         ),

@@ -60,7 +60,7 @@ test("a quote from the original remains available in the visual view and after r
     </ChatHighlightsProvider>
   );
   const chat = render(content);
-  fireEvent.click(button("Original text"));
+  fireEvent.click(await screen.findByRole("button", { name: "Original text" }));
   const first = screen.getAllByRole("listitem")[0];
   const range = document.createRange();
   range.selectNodeContents(first);

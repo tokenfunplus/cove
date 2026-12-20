@@ -34,6 +34,10 @@ func (service *Service) parseAttachment(ctx context.Context, input documents.Inp
 	return documents.Parse(ctx, input)
 }
 
+func (service *Service) ReadAttachmentSnapshot(ctx context.Context, batchID, documentID string) (documents.Snapshot, error) {
+	return service.store.LoadAttachmentSnapshot(ctx, batchID, documentID)
+}
+
 func (service *Service) ReadAttachment(ctx context.Context, batchID, documentID string) (documents.Input, error) {
 	result, err := service.store.LoadAttachmentData(ctx, batchID, documentID)
 	if errors.Is(err, sql.ErrNoRows) {

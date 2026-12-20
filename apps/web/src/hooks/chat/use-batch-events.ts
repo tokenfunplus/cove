@@ -19,6 +19,7 @@ type Dependencies = Pick<
   GenerationState,
   | "streamingFrameRef"
   | "pendingBatchEventsRef"
+  | "liveStream"
   | "setLiveTurn"
   | "setGenerationBatch"
   | "setIsSending"
@@ -31,6 +32,7 @@ type Dependencies = Pick<
 export function useBatchEvents({
   streamingFrameRef,
   pendingBatchEventsRef,
+  liveStream,
   setLiveTurn,
   selectedIdRef,
   setGenerationBatch,
@@ -55,10 +57,7 @@ export function useBatchEvents({
     }
     const events = pendingBatchEventsRef.current;
     pendingBatchEventsRef.current = [];
-    if (events.length > 0)
-      setLiveTurn((current) =>
-        current ? events.reduce(applyLiveTurnEvent, current) : current,
-      );
+    if (events.length) liveStream.append(events);
   }
 
   function queueBatchDelta(event: GenerationBatchEvent) {
@@ -123,7 +122,7 @@ export function useBatchEvents({
     } finally {
       if (!ownsConversation()) return;
       const [refreshed] = await Promise.all([
-        getConversation(next.conversation_id).catch(() => undefined),
+        getConversation(next.conversation_id, { includeBatch: next.id }).catch(() => undefined),
         getConversations({ archived: showingArchived }).catch(() => undefined),
       ]);
       if (refreshed && selectedIdRef.current === next.conversation_id) {

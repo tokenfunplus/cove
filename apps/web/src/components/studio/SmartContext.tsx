@@ -1,3 +1,5 @@
+import { useHistoryReview } from "@/api/hooks/useHistoryPages";
+import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useMemo, useState } from "react";
@@ -15,30 +17,6 @@ import {
 } from "@/lib/chat/context-budget";
 import { hasComposerCard } from "@/lib/chat/interactive-context";
 
-export function DraftEstimate({ body }: { body: string }) {
-  const w = useActiveChat();
-  if (!w) return null;
-  const count = tokens(body);
-  const estimates = w.activeModelSet.map((target) => {
-    const rate =
-      rates(target.providerId, target.modelId)[0] ??
-      modelMetadataForTarget(w.catalogs, target)?.input_price_per_million;
-    return (
-      target.modelId +
-      " · " +
-      (rate === undefined ? "No price" : "$" + ((rate * count) / 1e6).toFixed(5))
-    );
-  });
-  return (
-    <span
-      className="hidden @min-[580px]:inline text-xs text-muted-foreground tabular-nums"
-      title={["Draft only · estimated input cost", ...estimates].join("\n")}
-    >
-      ~{count.toLocaleString()} tokens
-    </span>
-  );
-}
-
 export function SmartContext({
   messages,
   selection,
@@ -53,9 +31,11 @@ export function SmartContext({
   close: () => void;
 }) {
   const w = useActiveChat();
+  const currentDraft = useDraftText(w?.draft ?? "");
   const [expanded, expand] = useState(false);
   const [override, setOverride] = useState<string>();
   const [modes, change] = useState<Mode[]>([]);
+  useHistoryReview(w?.history, w?.conversationView?.id === id);
   const view = w?.conversationView;
   const history = useMemo(
     () => (view?.id === id ? compactHistory(view, messages, selection) : []),
@@ -242,7 +222,7 @@ export function SmartContext({
                 <Button
                   size="sm"
                   disabled={
-                    !next.trim() || w.isSending || w.isNavigating || w.draft !== body || excess > 0
+                    !next.trim() || w.isSending || w.isNavigating || currentDraft !== body || excess > 0
                   }
                   onClick={() => {
                     close();

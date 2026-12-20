@@ -473,7 +473,6 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 			configuration.SystemPrompt += interactive.VisualPrompt()
 		}
 	}
-	userBody, err := service.batchUserBody(ctx, batch)
 	configuration.MiniApp = target.Generation.ConfigurationSnapshot.MiniApp
 	if configuration.MiniApp != nil {
 		if service.appActions == nil || resolveErr == nil && !resolved[0].allowsAppTurn() {
@@ -484,9 +483,6 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 		}
 	}
 	configuration.WebSearch = batch.WebSearch
-	if err != nil {
-		return GenerationStart{}, err
-	}
 	// Keep the prior snapshot on a failed retry so a Private TEE requirement
 	// also survives subsequent retries of this target.
 	snapshot := target.Generation.Snapshot
@@ -514,7 +510,7 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 		if err != nil {
 			return GenerationStart{}, err
 		}
-		messages, err = service.messagesForBatch(ctx, batch, userBody, configuration)
+		messages, err = service.messagesForBatch(ctx, batch, configuration)
 		if err != nil {
 			return GenerationStart{}, err
 		}
@@ -659,12 +655,14 @@ func (service *Service) activeModelSet(ctx context.Context, fallback SendInput) 
 	return []persistence.ActiveModelTarget{{ProviderID: fallback.ProviderID, ModelID: fallback.ModelID}}, fallback.SystemPrompt, fallback.GenerationParameters, nil
 }
 
-func (service *Service) messagesForBatch(ctx context.Context, batch persistence.GenerationBatch, currentBody string, configuration persistence.GenerationConfigurationSnapshot) ([]provider.ProviderMessage, error) {
+func (service *Service) messagesForBatch(ctx context.Context, batch persistence.GenerationBatch, configuration persistence.GenerationConfigurationSnapshot) ([]provider.ProviderMessage, error) {
 	contextItems, err := service.store.LoadGenerationBatchContext(ctx, batch.ID)
 	if err != nil {
 		return nil, err
 	}
-	return messagesFromBatchContext(batch, currentBody, configuration, contextItems), nil
+	// The saved batch already includes its original prompt. Formatted source
+	// input, when present, still takes precedence in messagesFromBatchContext.
+	return messagesFromBatchContext(batch, batch.SubmittedPrompt, configuration, contextItems), nil
 }
 
 func historyMessages(item persistence.ContextItem) []provider.ProviderMessage {
@@ -690,19 +688,6 @@ func messagesFromBatchContext(batch persistence.GenerationBatch, currentBody str
 	}
 	messages = append(messages, provider.ProviderMessage{Role: "user", Content: projectUserContent(modelAppReferences(currentBody), batch.ProjectContext), PNGImages: batch.InputImages[batch.UserMessageID]})
 	return messages
-}
-
-func (service *Service) batchUserBody(ctx context.Context, batch persistence.GenerationBatch) (string, error) {
-	view, err := service.store.LoadConversation(ctx, batch.ConversationID)
-	if err != nil {
-		return "", err
-	}
-	for _, message := range view.Messages {
-		if message.ID == batch.UserMessageID {
-			return message.Body, nil
-		}
-	}
-	return "", fmt.Errorf("batch user message %q: %w", batch.UserMessageID, sql.ErrNoRows)
 }
 
 type resolvedTarget struct {

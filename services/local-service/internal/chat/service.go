@@ -118,6 +118,7 @@ type Chat interface {
 	PrepareWebSource(ctx context.Context, owner, sourceURL string) (PreparedWebSource, error)
 	ReleaseWebSource(ctx context.Context, owner, token string)
 	PreviewAttachment(ctx context.Context, input documents.Input) (documents.Snapshot, error)
+	ReadAttachmentSnapshot(ctx context.Context, batchID, documentID string) (documents.Snapshot, error)
 	ReadAttachment(ctx context.Context, batchID, documentID string) (documents.Input, error)
 	PreviewGenerationContext(ctx context.Context, input SendInput) ([]provider.ProviderMessage, error)
 	CreateConversation(ctx context.Context, title string) (persistence.Conversation, error)
@@ -125,6 +126,7 @@ type Chat interface {
 	ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error)
 	SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error)
 	ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error)
+	ReadConversationPage(ctx context.Context, conversationID string, page persistence.ConversationPage) (persistence.ConversationView, error)
 	StartGeneration(ctx context.Context, input SendInput) (GenerationStart, error)
 	SubscribeGeneration(ctx context.Context, generationID, afterEventID string) (<-chan GenerationEvent, error)
 	GetGeneration(ctx context.Context, generationID string) (persistence.Generation, error)
@@ -398,6 +400,10 @@ func (service *Service) ListConversations(ctx context.Context, archived bool) ([
 
 func (service *Service) ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error) {
 	return service.store.LoadConversation(ctx, conversationID)
+}
+
+func (service *Service) ReadConversationPage(ctx context.Context, conversationID string, page persistence.ConversationPage) (persistence.ConversationView, error) {
+	return service.store.LoadConversationPage(ctx, conversationID, page)
 }
 
 func (service *Service) SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error) {

@@ -166,7 +166,7 @@ export function useGenerationCommands({
       override?.onFailure?.("Wait for the context change to finish saving.");
       return;
     }
-    const submittedBody = (override?.body ?? draft).trim();
+    const submittedBody = (override?.body ?? draft.get()).trim();
     const requestedTargets = override?.targets ?? activeModelSet;
     const selectedTargets = requestedTargets.filter((target) =>
       providerProfiles.some(

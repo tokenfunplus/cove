@@ -105,7 +105,7 @@ Browser preferences, manual rates, combinations, and bookmarks are not part of a
 
 Quit Cove and confirm all Local Services have exited before [backing up or restoring each data directory](user-guide.md#install-and-upgrade). The database and exported conversations are not encrypted by Cove, and a database backup does not include Keychain credentials or browser bookmarks.
 
-Beta 26 upgrades the database to schema 36 on startup. Existing history is retained. Missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
+Beta 26 upgrades the database to schema 36 on startup. Current source builds advance to schema 37 for segmented history and attachment headers. Back up the database before starting a new build if you plan to return to Beta 26. Existing history is retained. Missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
 
 ## Development environment variables
 

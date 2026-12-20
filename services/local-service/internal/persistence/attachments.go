@@ -3,29 +3,27 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 )
 
 func (store *SQLiteStore) LoadAttachmentData(ctx context.Context, batchID, documentID string) (documents.Input, error) {
-	var snapshotsJSON, dataJSON string
-	if err := store.db.QueryRowContext(ctx, `SELECT attachments, attachment_data FROM generation_batches WHERE id = ?`, batchID).Scan(&snapshotsJSON, &dataJSON); err != nil {
-		return documents.Input{}, err
-	}
-	var snapshots []documents.Snapshot
-	var data [][]byte
-	if err := json.Unmarshal([]byte(snapshotsJSON), &snapshots); err != nil {
-		return documents.Input{}, fmt.Errorf("decode attachment snapshots: %w", err)
-	}
-	if err := json.Unmarshal([]byte(dataJSON), &data); err != nil {
-		return documents.Input{}, fmt.Errorf("decode attachment data: %w", err)
-	}
-	for index, snapshot := range snapshots {
-		if snapshot.ID == documentID && index < len(data) {
-			return documents.Input{Name: snapshot.Name, Data: data[index]}, nil
+	var name string
+	var encoded sql.NullString
+	err := store.db.QueryRowContext(ctx, `SELECT json_extract(j.value,'$.name'),json_extract(b.attachment_data,'$['||j.key||']')`+attachmentLookup, batchID, documentID).Scan(&name, &encoded)
+	if err == nil {
+		data, err := base64.StdEncoding.DecodeString(encoded.String)
+		if err != nil {
+			return documents.Input{}, fmt.Errorf("decode attachment data: %w", err)
 		}
+		return documents.Input{Name: name, Data: data}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return documents.Input{}, err
 	}
 	rows, err := store.db.QueryContext(ctx, `SELECT web_search_run FROM generations WHERE generation_batch_id=?`, batchID)
 	if err != nil {

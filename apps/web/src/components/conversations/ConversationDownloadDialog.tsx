@@ -1,7 +1,7 @@
-import { settingsStyles } from "@/styles/settings";
+import { dialogStyles } from "@/styles/conversation-dialog";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { type ConversationExportFormat } from "@/lib/conversation-export";
+import { downloadConversationExport, type ConversationExportFormat } from "@/lib/conversation-export";
 import { englishConversationCopy, type ApplicationCopy } from "@/messages";
 import { type ConversationView } from "@cove/api-contract";
 import {
@@ -14,28 +14,33 @@ import {
 export function ConversationDownloadDialog({
   conversation,
   onClose,
-  onDownload,
+  onDownload = (format) => {
+    if (conversation) {
+      downloadConversationExport(conversation, format);
+      onClose();
+    }
+  },
   copy = englishConversationCopy,
 }: {
   conversation: ConversationView | undefined;
   onClose: () => void;
-  onDownload: (format: ConversationExportFormat) => void;
+  onDownload?: (format: ConversationExportFormat) => void;
   copy?: ApplicationCopy;
 }) {
   return (
     <Dialog
-      className={settingsStyles.conversationDialog}
+      className={dialogStyles.conversationDialog}
       onClose={onClose}
       open={Boolean(conversation)}
     >
-      <DialogOverlay className={settingsStyles.conversationDialog_backdrop} />
-      <div className={settingsStyles.conversationDialog_viewport}>
-        <DialogContent className={settingsStyles.conversationDialog_panel}>
+      <DialogOverlay className={dialogStyles.conversationDialog_backdrop} />
+      <div className={dialogStyles.conversationDialog_viewport}>
+        <DialogContent className={dialogStyles.conversationDialog_panel}>
           <DialogTitle as="h2">{copy.downloadConversation}</DialogTitle>
           <p>{copy.downloadConversationHint}</p>
           <div
             className={cn(
-              settingsStyles.conversationDialog_actions,
+              dialogStyles.conversationDialog_actions,
               "conversation-dialog__actions--download",
             )}
           >

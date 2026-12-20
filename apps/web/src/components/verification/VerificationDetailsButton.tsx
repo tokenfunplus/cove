@@ -1,8 +1,7 @@
 import { primitivesStyles } from "@/styles/primitives";
 import { verificationStyles } from "@/styles/verification";
 import { Button } from "@/components/ui/button";
-import { SignatureVerificationDialog } from "@/components/verification/SignatureVerificationDialog";
-import { VerificationDialog } from "@/components/verification/VerificationDialog";
+import { VerificationDialog, SignatureVerificationDialog } from "@/components/verification/VerificationPanels";
 import { signatureVerificationAvailable } from "@/lib/inference/verification-record";
 import { type ApplicationCopy } from "@/messages";
 import {

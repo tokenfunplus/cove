@@ -216,6 +216,7 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("POST /api/web-sources/prepare", browserSession(http.HandlerFunc(server.prepareWebSource)))
 	mux.Handle("DELETE /api/web-sources/{token}", browserSession(http.HandlerFunc(server.releaseWebSource)))
 	mux.Handle("POST /api/conversations/{id}/context-preview", browserSession(http.HandlerFunc(server.previewGenerationContext)))
+	mux.Handle("GET /api/generation-batches/{id}/attachments/{document}/snapshot", browserSession(http.HandlerFunc(server.attachmentSnapshot)))
 	mux.Handle("GET /api/generation-batches/{id}/attachments/{document}", browserSession(http.HandlerFunc(server.downloadAttachment)))
 	mux.Handle("GET /api/generation-batches/{id}", browserSession(http.HandlerFunc(server.getGenerationBatch)))
 	mux.Handle("GET /api/generation-batches/{id}/context", browserSession(http.HandlerFunc(server.getGenerationBatchContext)))
@@ -570,8 +571,50 @@ func (server *Server) searchConversations(writer http.ResponseWriter, request *h
 	writeJSON(writer, http.StatusOK, results)
 }
 
+func parseConversationPage(raw string) (*persistence.ConversationPage, error) {
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return nil, err
+	}
+	if !q.Has("turns") && !q.Has("before") && !q.Has("around") && !q.Has("compact") && !q.Has("start") {
+		return nil, nil
+	}
+	turns, err := strconv.ParseUint(q.Get("turns"), 10, 8)
+	if err != nil || len(q["turns"]) != 1 || turns < 1 || turns > persistence.MaxHistoryTurns || (q.Has("before") && q.Has("around")) {
+		return nil, errors.New("invalid history page")
+	}
+	for _, key := range []string{"before", "around"} {
+		if q.Has(key) && (len(q[key]) != 1 || strings.TrimSpace(q.Get(key)) == "" || len(q.Get(key)) > 256) {
+			return nil, errors.New("invalid history cursor")
+		}
+	}
+	page := &persistence.ConversationPage{Turns: int(turns), Before: q.Get("before"), Around: q.Get("around"), Compact: q.Get("compact") == "1"}
+	if q.Has("compact") && (!page.Compact || len(q["compact"]) != 1) {
+		return nil, errors.New("invalid compact option")
+	}
+	if q.Has("start") {
+		offset, err := strconv.ParseUint(q.Get("start"), 10, 31)
+		if err != nil || len(q["start"]) != 1 || !page.Compact || q.Has("before") || q.Has("around") {
+			return nil, errors.New("invalid history start")
+		}
+		start := int(offset)
+		page.Start = &start
+	}
+	return page, nil
+}
+
 func (server *Server) getConversation(writer http.ResponseWriter, request *http.Request) {
-	view, err := server.loadConversation(request)
+	page, err := parseConversationPage(request.URL.RawQuery)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "validation", "Request 1 to 100 turns with at most one history cursor.")
+		return
+	}
+	var view persistence.ConversationView
+	if page != nil && server.chat != nil {
+		view, err = server.chat.ReadConversationPage(request.Context(), request.PathValue("id"), *page)
+	} else {
+		view, err = server.loadConversation(request)
+	}
 	if err != nil {
 		writeConversationError(writer, err)
 		return
@@ -1042,8 +1085,11 @@ type generationTargetAttemptEnvelope struct {
 }
 
 type conversationViewEnvelope struct {
-	ProjectContexts map[string]*persistence.ProjectContext `json:"project_contexts,omitempty"`
-	Branch          *persistence.ConversationBranch        `json:"branch,omitempty"`
+	HistoryTotal      int                                    `json:"history_total,omitempty"`
+	HistoryIndex      []persistence.HistoryEntry             `json:"history_index,omitempty"`
+	HistoryBatchCount *int                                   `json:"history_batch_count,omitempty"`
+	ProjectContexts   map[string]*persistence.ProjectContext `json:"project_contexts,omitempty"`
+	Branch            *persistence.ConversationBranch        `json:"branch,omitempty"`
 	persistence.Conversation
 	Messages              []persistence.Message     `json:"messages"`
 	ActiveGenerationBatch *generationBatchEnvelope  `json:"active_generation_batch,omitempty"`
@@ -1093,7 +1139,7 @@ func generationEnvelopeFor(generation persistence.Generation) generationEnvelope
 }
 
 func conversationViewEnvelopeFor(view persistence.ConversationView) conversationViewEnvelope {
-	result := conversationViewEnvelope{Branch: view.Branch, Conversation: view.Conversation, Messages: view.Messages, GenerationBatches: make([]generationBatchEnvelope, 0, len(view.GenerationBatches))}
+	result := conversationViewEnvelope{HistoryTotal: view.HistoryTotal, HistoryIndex: view.HistoryIndex, HistoryBatchCount: view.HistoryBatchCount, Branch: view.Branch, Conversation: view.Conversation, Messages: view.Messages, GenerationBatches: make([]generationBatchEnvelope, 0, len(view.GenerationBatches))}
 	result.ProjectContexts = make(map[string]*persistence.ProjectContext)
 	reference := func(batch persistence.GenerationBatch) generationBatchEnvelope {
 		envelope := generationBatchEnvelopeFor(batch)

@@ -104,11 +104,21 @@ export function SettingsDialogContent({
   onSectionChange?: (section: SettingsDialogSection) => void;
 }) {
   const heading = title ?? <h2>{copy.settings}</h2>;
-  const [activeSection, setActiveSection] =
-    useState<SettingsDialogSection>(initialSection);
+  // Keep visited forms mounted for the lifetime of this dialog so switching
+  // sections preserves drafts without starting requests for unopened panels.
+  const [{ activeSection, visited }, setNavigation] = useState(() => ({
+    activeSection: initialSection,
+    visited: new Set([initialSection]),
+  }));
+  function setActiveSection(section: SettingsDialogSection) {
+    setNavigation(current => current.activeSection === section ? current : {
+      activeSection: section,
+      visited: current.visited.has(section) ? current.visited : new Set(current.visited).add(section),
+    });
+  }
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const contentRef = useRef<HTMLDivElement>(null);
-  useEffect(()=>setActiveSection(initialSection),[initialSection]);
+  useEffect(() => setActiveSection(initialSection), [initialSection]);
   useLayoutEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [activeSection]);
@@ -172,12 +182,12 @@ export function SettingsDialogContent({
               }}
               tabIndex={activeSection === section.id ? 0 : -1}
               onKeyDown={(event) => {
-                const offset =
-                  event.key === "ArrowDown" || event.key === "ArrowRight"
-                    ? 1
-                    : event.key === "ArrowUp" || event.key === "ArrowLeft"
-                      ? -1
-                      : 0;
+                // The compact tab list has two rows of three buttons.
+                const row = window.matchMedia?.("(width < 48rem)").matches ? 3 : 1;
+                const offset = event.key === "ArrowDown" ? row
+                  : event.key === "ArrowUp" ? -row
+                  : event.key === "ArrowRight" ? 1
+                  : event.key === "ArrowLeft" ? -1 : 0;
                 if (!offset && event.key !== "Home" && event.key !== "End")
                   return;
                 event.preventDefault();
@@ -217,9 +227,20 @@ export function SettingsDialogContent({
             selectSection(section);
             tabRefs.current[sections.findIndex(item => item.id === section)]?.focus();
           }}>{Children.map(children, child => {
-            if (!isValidElement<{ "data-settings-section"?: SettingsDialogSection; hidden?: boolean; inert?: boolean }>(child) || !child.props["data-settings-section"]) return child;
-            const inactive = child.props["data-settings-section"] !== activeSection;
-            return cloneElement(child, { hidden: inactive, inert: inactive });
+            if (!isValidElement<{
+              "data-settings-section"?: SettingsDialogSection;
+              children?: ReactNode;
+              hidden?: boolean;
+              inert?: boolean;
+            }>(child)) return child;
+            const section = child.props["data-settings-section"];
+            if (!section) return child;
+            const inactive = section !== activeSection;
+            return cloneElement(child, {
+              hidden: inactive,
+              inert: inactive,
+              children: visited.has(section) ? child.props.children : null,
+            });
           })}</SettingsNavigation.Provider>
         </div>
       </div>

@@ -1,3 +1,5 @@
+import { useLiveTarget } from "@/hooks/chat/use-live-stream";
+import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useState, useContext, createContext, useEffect, useCallback } from "react";
@@ -163,6 +165,12 @@ function eligible(reply: Reply) {
   );
 }
 
+function BlindText({ card }: { card: Reply["card"] }) {
+  const target = useLiveTarget(card.targetId);
+  const text = splitReasoning(target?.assistantBody ?? card.body, true).answer;
+  return text ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{text}</p> : null;
+}
+
 export function BlindReplies({
   replies,
   round,
@@ -225,11 +233,7 @@ export function BlindReplies({
                 <MarkdownMessage content={text} />
               ) : (
                 <>
-                  {card.phase === "streaming" && !failed && text && (
-                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-                      {text}
-                    </p>
-                  )}
+                  {card.phase === "streaming" && !failed && <BlindText card={card} />}
                   <p
                     role="status"
                     className={
@@ -303,6 +307,7 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
   const [mode, choose] = useState<"combine" | "challenge" | "diff">();
   const [attribute, setAttribute] = useState(false);
   const [parts, pick] = useState(new Set<string>());
+  useRetainedTurn(parts.size > 0);
   if (!studio || !tools?.append || !arena) return null;
   const saved = replies.flatMap((reply) =>
     reply.card.answer && eligible(reply)

@@ -1,3 +1,4 @@
+import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import {
   ArrowUpRight,
   Check,
@@ -134,6 +135,7 @@ function InteractiveCard({
       panel.style.setProperty("--interactive-panel-height", `${height}px`);
   }, []);
   const [submitting, setSubmitting] = useState(false);
+  useRetainedTurn(Boolean(question) || submitting || card.dirty || card.saving || card.preparing);
   const [ask, setAsk] = useState(false);
   const questionFocusRequested = useRef(false);
   const attachQuestionInput = useCallback(

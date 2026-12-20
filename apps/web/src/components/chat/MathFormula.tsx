@@ -1,8 +1,8 @@
-import { memo, useLayoutEffect, useRef } from "react";
-import katex from "katex";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { messagesStyles } from "@/styles/messages";
 import type { MathExpression } from "@/lib/chat/markdown-math";
-import "katex/dist/katex.min.css";
+
+let loadedRenderer: typeof import("./typeset-math") | undefined;
 
 export const MathFormula = memo(function MathFormula({
   source,
@@ -11,29 +11,20 @@ export const MathFormula = memo(function MathFormula({
   complete,
 }: MathExpression) {
   const rendered = useRef<HTMLSpanElement>(null);
-  let html: string | undefined;
-  if (complete && expression.trim() && expression.length <= 16_000) {
-    try {
-      let denied = false;
-      html = katex.renderToString(expression, {
-        displayMode: display,
-        output: "htmlAndMathml",
-        throwOnError: true,
-        strict: "ignore",
-        trust: () => {
-          denied = true;
-          return false;
-        },
-        maxExpand: 1000,
-        maxSize: 20,
-        // Each expression gets fresh macro state, including during streaming.
-        macros: {},
-      });
-      if (denied) html = undefined;
-    } catch {
-      // Render the original source as React text, never an HTML error message.
-    }
-  }
+  const eligible = complete && expression.length <= 16_000 && Boolean(expression.trim());
+  const [renderer, setRenderer] = useState(loadedRenderer);
+  useEffect(() => {
+    if (!eligible || renderer) return;
+    let active = true;
+    import("./typeset-math").then(module => {
+      loadedRenderer = module;
+      if (active) setRenderer(module);
+    }).catch(() => {
+      // Keep the original source readable if the local chunk is unavailable.
+    });
+    return () => { active = false; };
+  }, [eligible, renderer]);
+  const html = eligible ? renderer?.typeset(expression, display) : undefined;
   useLayoutEffect(() => {
     if (!rendered.current || html === undefined) return;
     // Keep Cove's style-src 'self': apply KaTeX's generated positioning through

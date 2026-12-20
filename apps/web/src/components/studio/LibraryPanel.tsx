@@ -1,3 +1,4 @@
+import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import {
   MemoryMatch,
   memoryText,
@@ -66,7 +67,7 @@ export function LibraryPanel({
   const [original, setOriginal] = useState(editing);
   const [checking, check] = useState(false);
   const [notice, warn] = useState("");
-  const draft = useActiveChat()?.draft ?? "";
+  const draft = useDraftText(useActiveChat()?.draft ?? "");
   const inserted = (item: LibraryItem) => draft.includes(memoryText(item).trim());
   const latestDraft = useRef(draft);
   useEffect(() => {

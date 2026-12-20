@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { WorkspaceActiveContext } from "@/lib/workspace-active";
 import { StrictMode } from "react";
+import { createComposerDraft } from "@/hooks/chat/use-composer-draft";
 import { afterEach, test, expect, vi } from "vitest";
 import { cleanup, render, renderHook, screen, fireEvent, act } from "@testing-library/react";
 import { createWorkspaceFixture } from "@/test/workspace-fixture";
@@ -25,7 +26,7 @@ function scenario() {
     generationBatch: { ...pendingBatch, submitted_prompt: "Original" },
     liveTurn: { batchId: pendingBatch.id, userBody: "Original" },
     attachmentDraft: { attachments: [] },
-    draft: "",
+    draft: createComposerDraft(),
     webSearch: { enabled: false },
     selectionStatus: "ready",
     connection: "ready",
@@ -144,6 +145,6 @@ test("a separate interactive draft still prevents a queued send", () => {
 
 test("a new unsent draft prevents background submission", () => {
   const { finish, handleSend } = scenario();
-  finish({ draft: "Changed draft" });
+  finish({ draft: createComposerDraft("Changed draft") });
   expect(handleSend).not.toHaveBeenCalled();
 });

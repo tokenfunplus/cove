@@ -49,7 +49,14 @@ export async function runWebSourcesAcceptance({ api, cdp, evaluate, until, click
   };
   const db = new DatabaseSync(path.join(dataDir, "cove.sqlite"));
   try {
+    // The fixture replaces immutable metadata directly. Mirror the write to
+    // the derived header, preserving the section ranges from ingestion.
+    db.exec("BEGIN");
     db.prepare("UPDATE generation_batches SET attachments = ? WHERE id = ?").run(JSON.stringify([source]), batch.id);
+    db.prepare(`UPDATE generation_attachment_headers SET payload=json_set(payload,
+      '$[0].name', ?, '$[0].media_type', ?, '$[0].extraction_version', ?, '$[0].web', json(?))
+      WHERE batch_id=?`).run(source.name, source.media_type, source.extraction_version, JSON.stringify(source.web), batch.id);
+    db.exec("COMMIT");
   } finally {
     db.close();
   }
@@ -61,7 +68,7 @@ export async function runWebSourcesAcceptance({ api, cdp, evaluate, until, click
   await button("View evidence");
   await until("document.body.textContent.includes('Open original webpage')");
   assert(await evaluate("!![...document.querySelectorAll('[role=dialog] a')].find(e => e.href === 'https://fixture.example/article')"));
-  assert(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Saved synthetic webpage evidence.')"));
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Saved synthetic webpage evidence.')");
   await snapshot("webpage-source-desktop");
   await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   assert(await evaluate("document.documentElement.scrollWidth <= innerWidth"));

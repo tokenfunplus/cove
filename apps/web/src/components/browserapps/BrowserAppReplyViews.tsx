@@ -3,6 +3,7 @@ import { AppReferenceRecord } from "./AppReferenceRecord";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { AppReference } from "@cove/api-contract";
+import { getAttachmentSnapshot } from "@/api/generations";
 import { browserApps } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,21 +15,50 @@ import { BrowserAppFrame } from "./BrowserAppFrame";
 import { useAppDraftScope, useAppWorkspace } from "./AppWorkspaceContext";
 import "./browser-apps.css";
 
+type SavedReference = AppReference & { savedSource?: { batchId: string; documentId: string } };
+
 export function BrowserAppReplyViews({
   references,
 }: {
-  references: AppReference[];
+  references: SavedReference[];
 }) {
   return (
     <div className="my-4 space-y-3" aria-label="Saved App references">
       {references.map((reference, index) => (
-        <ReplyView
+        <SavedReferenceView
           key={reference.instance + ":" + reference.capturedAt + ":" + index}
           reference={reference}
         />
       ))}
     </div>
   );
+}
+
+// Only mounted answers need the local App result and its inline images.
+// A comparison shares one read across all visible copies of the same reference.
+function SavedReferenceView({ reference }: { reference: SavedReference }) {
+  const source = reference.savedSource;
+  const query = useQuery({
+    queryKey: ["app-reference", source?.batchId, source?.documentId],
+    enabled: !!source,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!source) throw new Error("Missing App source");
+      const doc = await getAttachmentSnapshot(source.batchId, source.documentId, signal);
+      const app = doc.app_context;
+      if (!app || app.instance !== reference.instance || app.release !== reference.release)
+        throw new Error("App reference unavailable");
+      return app;
+    },
+  });
+  if (!source) return <ReplyView reference={reference} />;
+  if (query.data) return <ReplyView reference={query.data} />;
+  if (query.isError) return <p role="alert">Saved App view unavailable.{" "}
+    <Button size="xs" variant="outline" onClick={() => void query.refetch()}>Retry</Button>
+  </p>;
+  return <p role="status">Loading saved App view…</p>;
 }
 
 function ReplyView({ reference }: { reference: AppReference }) {

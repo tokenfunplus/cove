@@ -329,11 +329,11 @@ test("staying on a conversation preserves unsent text and attachments; discardin
   await user.click(within(dialog).getByRole("button", { name: "Stay" }));
   expect((composer as HTMLTextAreaElement).value).toContain("An unsent prompt");
   expect(screen.getByRole("button", { name: "Remove attachment: draft.md" })).toBeTruthy();
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.secondConversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.secondConversation.id);
   await selectSecond();
   dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Discard and continue" }));
-  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id));
+  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id, { turns: 40 }, expect.any(AbortSignal)));
   await waitFor(() => expect(document.querySelector(".masthead__title")?.textContent).toBe("Second chat"));
   expect((screen.getByRole("textbox", { name: "Send message" }) as HTMLTextAreaElement).value).toBe("");
   expect(screen.queryByRole("button", { name: "Remove attachment: draft.md" })).toBeNull();
@@ -376,7 +376,7 @@ test.each(["switch", "archive", "launcher"])("failed cancellation keeps the curr
   await waitFor(() => expect((within(dialog).getByRole("button", { name: "Stay" }) as HTMLButtonElement).disabled).toBe(false));
   expect(document.querySelector(".masthead__title")?.textContent).toBe("First chat");
   expect((composer as HTMLTextAreaElement).value).toBe("Keep this next draft");
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.secondConversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.secondConversation.id);
   expect(transport.getConversations).not.toHaveBeenCalledWith({ archived: true });
   expect(transport.createConversation).not.toHaveBeenCalled();
 });
@@ -399,7 +399,7 @@ test("a failed batch cancellation also blocks switching away from a private run"
   await user.click(within(dialog).getByRole("button", { name: "Discard and continue" }));
   await waitFor(() => expect(transport.cancelGenerationBatch).toHaveBeenCalled());
   await waitFor(() => expect((within(dialog).getByRole("button", { name: "Stay" }) as HTMLButtonElement).disabled).toBe(false));
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.secondConversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.secondConversation.id);
   expect(document.querySelector(".masthead__title")?.textContent).toBe("First chat");
   expect((composer as HTMLTextAreaElement).value).toBe("Keep private draft");
 });
@@ -482,7 +482,7 @@ test("history filters compose with local search and preserve the open conversati
   expect(transport.searchConversations).toHaveBeenCalledWith("needle", false, expect.any(AbortSignal), { ...historyQueryFilter({ activity: "7d", kind: "debate" }), projectId: "" });
   expect(JSON.parse(window.localStorage.getItem(historyFiltersStorageKey)!)).toEqual({ activity: "7d", kind: "debate" });
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.secondConversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.secondConversation.id);
 });
 
 test("Browser history filters by source, composes with search and leaves the draft intact", async () => {
@@ -537,7 +537,7 @@ test("an empty draft switches immediately, and body search opens its matching co
   await user.type(screen.getByRole("textbox", { name: "Search conversations" }), "SQLite migration checklist");
   const result = await screen.findByRole("button", { name: /Second chat.*SQLite migration checklist/ });
   await user.click(result);
-  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id));
+  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id, { turns: 40 }, expect.any(AbortSignal)));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(transport.searchConversations).toHaveBeenCalledWith("SQLite migration checklist", false, expect.any(AbortSignal), { projectId: "" });
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
@@ -1229,9 +1229,7 @@ test("switching an active conversation requires confirmation and sends a stop co
     within(confirmation).getByRole("button", { name: "Switch conversation" }),
   );
   await waitFor(() =>
-    expect(transport.getConversation).toHaveBeenCalledWith(
-      fixture.secondConversation.id,
-    ),
+    expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id, { turns: 40 }, expect.any(AbortSignal)),
   );
   expect(transport.cancelGenerationBatch).toHaveBeenCalledWith(
     fixture.pendingBatch.id,
@@ -1412,7 +1410,7 @@ test("clearing history also removes cached conversation content", async () => {
     queryClient.getQueryData(conversationKeys.detail(fixture.conversation.id)),
   ).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: /Chat data/i }));
+  await user.click(await screen.findByRole("tab", { name: /Chat data/i }));
   await user.click(screen.getByRole("button", { name: "Clear chat data" }));
   const confirmation = await screen.findByRole("dialog", {
     name: "Clear chat data",
@@ -1457,7 +1455,7 @@ test("Provider settings test the active chat connection when a similarly named c
 
   const { user } = await openWorkspace();
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: /Provider settings/ }));
+  await user.click(await screen.findByRole("tab", { name: /Provider settings/ }));
   expect(
     (screen.getByRole("textbox", { name: "Endpoint" }) as HTMLInputElement).value,
   ).toBe(production.endpoint);
@@ -1475,10 +1473,10 @@ test("local model discovery is reachable from settings without starting generati
   const { user, composer } = await openWorkspace();
   await user.type(composer, "Keep this draft");
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: "On this Mac" }));
+  await user.click(await screen.findByRole("tab", { name: "On this Mac" }));
   expect(screen.getByRole("tab", { name: "On this Mac" }).getAttribute("aria-selected")).toBe("true");
   const panel = document.getElementById("settings-local-models")!;
-  await user.click(within(panel).getByRole("button",{name:"Discover"}));
+  await user.click(await within(panel).findByRole("button", { name: "Discover" }));
   for (const model of ["SD-Turbo", "LCM DreamShaper v7", "SmolVLM2 500M", "InternVL3 1B"]) {
     expect(within(panel).getByText(model, {exact:true})).toBeTruthy();
   }
@@ -1513,9 +1511,9 @@ test.each(["Installed", "Discover"].flatMap(view => [
   const { user, composer } = await openWorkspace();
   await user.type(composer, "Keep this local trial draft");
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: "On this Mac" }));
+  await user.click(await screen.findByRole("tab", { name: "On this Mac" }));
   const panel = document.getElementById("settings-local-models")!;
-  if (view === "Discover") await user.click(within(panel).getByRole("button", { name: "Discover" }));
+  if (view === "Discover") await user.click(await within(panel).findByRole("button", { name: "Discover" }));
   const heading = await within(panel).findByText(name);
   await user.click(within(heading.closest("article")!).getByRole("button", { name: "Use in this chat" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1529,7 +1527,7 @@ test("settings tabs support arrow keys and restore focus after Escape", async ()
   const user = userEvent.setup();
   const trigger = screen.getByRole("button", { name: "Settings" });
   await user.click(trigger);
-  const general = screen.getByRole("tab", { name: /General/ });
+  const general = await screen.findByRole("tab", { name: /General/ });
   const providers = screen.getByRole("tab", { name: /Provider settings/ });
   const data = screen.getByRole("tab", { name: /Chat data/i });
   general.focus();
@@ -1732,7 +1730,7 @@ test("changing appearance preserves an unsaved settings form and saves only appe
     async (settings) => settings,
   );
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  const prompt = screen.getByRole("textbox", { name: /System Prompt/ });
+  const prompt = await screen.findByRole("textbox", { name: /System Prompt/ });
   await user.type(prompt, "Unsaved prompt");
   await user.click(screen.getByRole("button", { name: /^Dark$/ }));
   await waitFor(() => expect(transport.updateSettings).toHaveBeenCalled());
@@ -1754,7 +1752,7 @@ test("clearing active ordinary history stops the batch before deleting data", as
     vi.mocked(transport.getConversations).mockResolvedValue([]);
   });
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: /Chat data/ }));
+  await user.click(await screen.findByRole("tab", { name: /Chat data/ }));
   await user.click(screen.getByRole("button", { name: "Clear chat data" }));
   await user.click(
     within(
@@ -2454,7 +2452,7 @@ test("Quick Panel prewarms without catalog reads and keeps a pasted draft and dr
   });
   const user = userEvent.setup();
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
-  const panel = screen.getByRole("main", { name: "Cove Quick Panel" });
+  const panel = await screen.findByRole("main", { name: "Cove Quick Panel" });
   const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
   expect(document.activeElement).toBe(composer);
   expect(screen.queryByRole("button", { name: "Continue in Cove" })).toBeNull();
@@ -2515,9 +2513,10 @@ test("Quick Panel groups extra tools, restores menu focus, and shows the local-o
   window.history.replaceState(null, "", "/?surface=quick-panel");
   const user = userEvent.setup();
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event("cove-quick-panel-focus")); });
 
-  const tools = screen.getByRole<HTMLButtonElement>("button", { name: "Tools" });
+  const tools = await screen.findByRole<HTMLButtonElement>("button", { name: "Tools" });
   await waitFor(() => expect(tools.disabled).toBe(false));
   expect(screen.getByRole("button", { name: "Attach files" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Read webpage" })).toBeNull();
@@ -2562,6 +2561,7 @@ test("Quick Panel imports and appends macOS text selections without sending them
   window.history.replaceState(null, "", "/?surface=quick-panel");
   const user = userEvent.setup();
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event(quickPanelFocusEvent)); });
   const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
   await waitFor(() => expect(composer.value).toBe(selection));
@@ -2588,7 +2588,7 @@ test("Quick Panel imports and appends macOS text selections without sending them
 
 const screenPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNo+A8AAgIBgG5WixMAAAAASUVORK5CYII=";
 
-function openCapturePanel() {
+async function openCapturePanel() {
   const postMessage = vi.fn();
   vi.stubGlobal("webkit", { messageHandlers: { coveQuickPanel: { postMessage } } });
   vi.mocked(transport.createConversation).mockResolvedValue(fixture.conversation);
@@ -2598,6 +2598,7 @@ function openCapturePanel() {
   });
   window.history.replaceState(null, "", "/?surface=quick-panel");
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event(quickPanelFocusEvent)); });
   const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
   const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send message" });
@@ -2610,7 +2611,7 @@ function openCapturePanel() {
 }
 
 test("Quick Panel sends an image without text only after the user reviews and submits", async () => {
-  const { deliver, composer, send, user } = openCapturePanel();
+  const { deliver, composer, send, user } = await openCapturePanel();
   deliver("", screenPNG, "No text was recognized.");
   const preview = await screen.findByRole("button", { name: "Preview image" });
   expect(screen.getByText("No text was recognized.")).toBeTruthy();
@@ -2630,7 +2631,7 @@ test("Quick Panel sends an image without text only after the user reviews and su
 });
 
 test("Quick Panel adds captured content to the current question and sends the edited text with the PNG", async () => {
-  const { deliver, composer, send, user } = openCapturePanel();
+  const { deliver, composer, send, user } = await openCapturePanel();
   await user.type(composer, "Explain this");
   deliver("Rec0gnized");
   const review = screen.getByRole("region", { name: "Content from macOS" });
@@ -2647,7 +2648,7 @@ test("Quick Panel adds captured content to the current question and sends the ed
 });
 
 test("Quick Panel starts a new capture draft from a saved conversation and preserves edits on rejection", async () => {
-  const { deliver, composer, send, user } = openCapturePanel();
+  const { deliver, composer, send, user } = await openCapturePanel();
   await user.type(composer, "First question");
   await waitFor(() => expect(send.disabled).toBe(false));
   await user.click(send);
@@ -2685,7 +2686,7 @@ test("Quick Panel starts a new capture draft from a saved conversation and prese
 });
 
 test("Quick Panel rejects malformed screenshot imports without applying their text", async () => {
-  const { deliver, composer, postMessage } = openCapturePanel();
+  const { deliver, composer, postMessage } = await openCapturePanel();
   deliver("Text in a malformed capture", "iVBORw0KGgo!");
   await waitFor(() => expect(postMessage).toHaveBeenCalledWith({
     action: "import-rejected", id: "00000000-0000-0000-0000-000000000001",
@@ -2703,7 +2704,7 @@ test("Quick Panel blocks a PNG for a mixed vision and text-only comparison until
       { id: "model-two", privacy_mode: "incognito", verifiable: false, capabilities: ["text_input", "image_output"] },
     ],
   });
-  const { deliver, composer, send, user } = openCapturePanel();
+  const { deliver, composer, send, user } = await openCapturePanel();
   deliver("Recognized words");
   await screen.findByRole("button", { name: "Preview image" });
   expect(await screen.findByText(/Choose a model that accepts images/)).toBeTruthy();
@@ -2724,6 +2725,7 @@ test("Quick Panel stages macOS selections during generation and can start a sepa
   vi.mocked(transport.createConversation).mockResolvedValue(fixture.conversation);
   const user = userEvent.setup();
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event(quickPanelFocusEvent)); });
   const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
   await user.type(composer, "Original request");
@@ -2787,6 +2789,22 @@ function mountWorkspaceController() {
   });
 }
 
+test("draft edits do not rerender the workspace and an existing navigation command sees the latest value", async () => {
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
+  const workspace = result.current;
+  act(() => workspace.setDraft("First line"));
+  act(() => workspace.setDraft(text => text + "\nPasted content"));
+  expect(result.current).toBe(workspace);
+  expect(workspace.draft.get()).toBe("First line\nPasted content");
+  expect(workspace.answerTools.state.draft.get()).toBe("");
+  await act(async () => {
+    await workspace.handleSelectConversation(fixture.secondConversation.id);
+  });
+  expect(result.current.confirmation?.discardDraft).toBe(true);
+  expect(result.current.selectedId).toBe(fixture.conversation.id);
+});
+
 test.each(["stop", "load failure"] as const)("an accepted private branch remains owned through %s during adoption", async action => {
   configureNearAITarget(0, "incognito");
   const source = fixture.completedView;
@@ -2802,7 +2820,7 @@ test.each(["stop", "load failure"] as const)("an accepted private branch remains
   await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
   let sending!: Promise<void>;
   act(() => { sending = result.current.handleSend({ body: "Edited private question", editOfBatchId: fixture.completedBatch.id }); });
-  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(branch.id));
+  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(branch.id, { turns: 40 }, expect.any(AbortSignal)));
   expect(result.current.generationBatch?.id).toBe(branchBatch.id);
   if (action === "stop") {
     await act(async () => { expect(await result.current.handleCancel()).toBe(true); });
@@ -3065,7 +3083,7 @@ test.each(["delete", "archive"] as const)("%s of the selected project chat keeps
   const {p} = projectNavigationFixture();
   const {result} = mountWorkspaceController();
   await waitFor(() => expect(result.current.selectedId).toBe(fixture.secondConversation.id));
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.conversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.conversation.id);
   await act(async () => { await result.current.handleSelectConversation(fixture.conversation.id); });
   await waitFor(() => expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
   act(() => result.current.setProjectPage({projectId:p.id}));
@@ -3081,7 +3099,7 @@ test.each(["delete", "archive"] as const)("%s of the selected project chat keeps
   }
   await waitFor(() => expect(result.current.selectedId).toBe(fixture.secondConversation.id));
   expect(result.current.projectPage).toEqual({projectId:p.id});
-  expect(transport.getConversation).not.toHaveBeenCalledWith(hidden.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(hidden.id);
   await act(async () => { await result.current.handleSelectConversation(fixture.secondConversation.id); });
   expect(result.current.projectPage).toBeUndefined();
 });
@@ -3106,7 +3124,7 @@ test.each(["startup", "delete", "archive", "archived view"] as const)("%s select
     }
   }
   await waitFor(() => expect(result.current.selectedId).toBeUndefined());
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.conversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.conversation.id);
 });
 
 
@@ -3147,11 +3165,11 @@ test.each(["success", "failure"])("project draft continuation locks edits and pr
  await waitFor(()=>expect(result.current.isNavigating).toBe(true));
  await act(async()=>{await result.current.continueProjectDraft();});
  expect(transport.createConversation).toHaveBeenCalledOnce();
- expect(result.current.draft).toBe("Preserved continuation draft");
+ expect(result.current.draft.get()).toBe("Preserved continuation draft");
  expect(result.current.attachmentDraft.attachments).toHaveLength(1);
  await act(async()=>{if(outcome==="success")settle(created);else reject(new Error("Creation failed"));await continuing;});
  await waitFor(()=>expect(result.current.isNavigating).toBe(false));
- expect(result.current.draft).toBe("Preserved continuation draft");
+ expect(result.current.draft.get()).toBe("Preserved continuation draft");
  expect(result.current.attachmentDraft.attachments).toEqual([attachment]);
  if(outcome==="success")expect(result.current.selectedId).toBe(created.id);
  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
@@ -3399,7 +3417,7 @@ test("Quick Panel new chat and replacement imports protect a card question", asy
     });
     expect(consume).toHaveBeenCalledOnce();
     expect(result.current.selectedId).toBeUndefined();
-    expect(result.current.draft).toBe("Imported text");
+    expect(result.current.draft.get()).toBe("Imported text");
   } finally {
     act(() => setInteractiveDraftDirty("quick-question", false));
   }
@@ -3639,6 +3657,7 @@ test("combined model search distinguishes the same model ID on different provide
 test("Quick Panel writing actions can be changed or removed without sending", async () => {
   window.history.replaceState(null, "", "/?surface=quick-panel");
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event("cove-quick-panel-focus")); });
   const user = userEvent.setup();
   const input = await screen.findByRole<HTMLTextAreaElement>("textbox",{name:"Send message"});
@@ -3828,6 +3847,7 @@ test("Quick Panel restores an editable shortcut after the first send is rejected
     error: { code: "provider_unconfigured", message: "Missing key", details: null, request_id: "synthetic" },
   }));
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event(quickPanelFocusEvent)); });
   const user = userEvent.setup();
   const input = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
@@ -3889,7 +3909,7 @@ test.each(["completed", "archived"])("a standalone selection goes to a fresh dra
   await act(async () => { await handoff("", () => true, reviewedReference); });
   expect(result.current.selectedId).toBe("new-destination");
   await waitFor(() => expect(result.current.attachmentDraft.attachments[0]?.snapshot?.app_context).toEqual(reviewedReference));
-  expect(result.current.draft).toBe("");
+  expect(result.current.draft.get()).toBe("");
 });
 
 test.each(["busy", "edited"])("standalone review stops if Chat becomes %s during preparation", async change => {
@@ -3913,7 +3933,7 @@ test.each(["busy", "edited"])("standalone review stops if Chat becomes %s during
   expect(transport.createConversation).not.toHaveBeenCalled();
   expect(result.current.selectedId).toBe(fixture.conversation.id);
   expect(result.current.attachmentDraft.attachments).toHaveLength(0);
-  if (change === "edited") expect(result.current.draft).toBe("Keep this draft");
+  if (change === "edited") expect(result.current.draft.get()).toBe("Keep this draft");
 });
 
 test("keeps OCR edits when the viewport crosses the narrow breakpoint", async () => {
@@ -3983,7 +4003,7 @@ test("blocks quotes and follow-ups while chat history is being cleared", async (
     await screen.findByRole("button", { name: "Give an example" });
     await user.click(await screen.findByRole("button", { name: "Save answer" }));
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("tab", { name: /Chat data/i }));
+    await user.click(await screen.findByRole("tab", { name: /Chat data/i }));
     await user.click(screen.getByRole("button", { name: "Clear chat data" }));
     const confirmation = await screen.findByRole("dialog", { name: "Clear chat data" });
     await user.click(within(confirmation).getByRole("button", { name: "Clear chat data" }));

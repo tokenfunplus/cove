@@ -11,11 +11,12 @@ const source = {
 const prompt = "Suggest names for our reading club.";
 afterEach(cleanup);
 
-test("the reading view and draft suggestions work independently on an ordinary response", () => {
+test("the reading view and draft suggestions work independently on an ordinary response", async () => {
   const onDraft = vi.fn();
   const base = { source, prompt, copyMode: "interactive" as const, children: "Plain reply" };
   const { rerender } = render(<SavedReply {...base} visualReplies />);
-  expect(screen.getByRole("radiogroup", { name: "Visual ideas" })).toBeTruthy();
+  expect(screen.getByText("Plain reply")).toBeTruthy();
+  expect(await screen.findByRole("radiogroup", { name: "Visual ideas" })).toBeTruthy();
   expect(screen.queryByRole("group", { name: "Suggested follow-ups" })).toBeNull();
   rerender(<SavedReply {...base} visualReplies={false} onDraft={onDraft} />);
   expect(screen.getByText("Plain reply")).toBeTruthy();

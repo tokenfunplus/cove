@@ -1,3 +1,5 @@
+import { LocalFileToolsDialog } from "@/components/settings/LocalTools";
+import { useDraftPresence } from "@/hooks/chat/use-composer-draft";
 import { ArrowUpRight, ChevronDown, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import type { ConversationView } from "@cove/api-contract";
@@ -6,7 +8,6 @@ import { WorkspaceOverlays } from "@/components/layout/WorkspaceOverlays";
 import { WorkspaceToast } from "@/components/layout/WorkspaceToast";
 import { ModelSelector } from "@/components/providers/ModelSelector";
 import { secureInferenceTargetSelected } from "@/components/providers/model-selection";
-import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -63,7 +64,7 @@ export function QuickPanelPage() {
     isNavigating ||
     Boolean(conversationView?.active_generation_batch);
   const hasDraft = Boolean(
-    workspace.draft ||
+    useDraftPresence(workspace.draft) !== "empty" ||
       workspace.attachmentDraft.attachments.length ||
       workspace.interactiveDirty,
   );
@@ -377,8 +378,10 @@ export function QuickPanelPage() {
         onSkipContext={(batchId) => void workspace.handleSkipContext(batchId)}
         onVerifyAgain={workspace.handleVerifyAgain}
         generationBatch={workspace.generationBatch}
+        history={workspace.history}
         generationBatches={conversationView?.generation_batches}
         liveTurn={workspace.liveTurn}
+        liveStream={workspace.liveStream}
         activeModelSet={activeModelSet}
         profiles={providerProfiles}
         providerStatus={

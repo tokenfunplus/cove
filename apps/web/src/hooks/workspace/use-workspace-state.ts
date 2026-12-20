@@ -81,6 +81,7 @@ export function useWorkspaceState(showingArchived: boolean, quickPanel = false) 
     selectedIdRef,
     activeModelSet,
     setActiveModelSet,
+    history: conversation.history,
     conversationView: selectedId ? conversation.data : undefined,
     conversationError: conversation.error,
     isLoadingConversation: Boolean(selectedId && conversation.isPending),

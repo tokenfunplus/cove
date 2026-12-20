@@ -1,3 +1,4 @@
+import { useDraftProtection } from "@/hooks/chat/use-composer-draft";
 import type { ProjectExpectation } from "@cove/api-contract";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import { secureInferenceTargetSelected } from "@/components/providers/model-selection";
@@ -116,6 +117,7 @@ export function useAnswerTools({
   };
   const events = useBatchEvents(shared);
   const privateGeneration = usePrivateGeneration({
+    ...events,
     ...shared,
     providerProfiles,
     refreshCurrentConversation,
@@ -136,21 +138,11 @@ export function useAnswerTools({
     isSending: state.isSending || externalBusy,
   });
   const busy = creating || state.isSending;
-  const hasUnsavedDraft = Boolean(
-    state.draft.trim() ||
-      revisionInstruction.trim() ||
+  useDraftProtection(state.draft, Boolean(
+    revisionInstruction.trim() ||
       (history.content !== (documentSource?.body ?? "") &&
         history.content !== lastExported),
-  );
-  useEffect(() => {
-    if (!hasUnsavedDraft) return;
-    const protect = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
-  }, [hasUnsavedDraft]);
+  ));
   useEffect(
     () => () => {
       cancelledRef.current = true;
@@ -173,7 +165,7 @@ export function useAnswerTools({
     sessions.current[runtimeKind] = {
       id: sideIdRef.current,
       batch: state.generationBatch,
-      turn: state.liveTurn,
+      turn: state.liveStream.get(),
     };
     const saved = sessions.current[next];
     sideIdRef.current = saved?.id;
@@ -190,7 +182,7 @@ export function useAnswerTools({
   function openAsk(next: AnswerSource, passage: string, question = "") {
     if (busy || externalBusy) return;
     setOpen(true);
-    if (state.draft.trim()) {
+    if (state.draft.get().trim()) {
       setReplacement({ kind: "ask", source: next, quote: passage, question });
       return;
     }
@@ -323,7 +315,7 @@ export function useAnswerTools({
           conversationId: id,
           expectedProject,
           preserveDraft: Boolean(revision),
-          draftOnFailure: state.draft,
+          draftOnFailure: state.draft.get(),
         });
       } catch {
         setFeedback(toolCopy.sideStartFailed);
@@ -337,7 +329,7 @@ export function useAnswerTools({
     if (pendingRunRef.current === run) pendingRunRef.current = undefined;
   }
   async function sendQuestion() {
-    const question = state.draft.trim();
+    const question = state.draft.get().trim();
     if (!question && !attachments.hasImage) return;
     const body =
       state.generationBatch || sideConversation.data?.messages.length
@@ -441,6 +433,7 @@ export function useAnswerTools({
     confirmReplacement,
     state,
     attachments,
+    sideHistory: sideConversation.history,
     sideConversation: sideConversation.data,
     commands,
     sendQuestion,

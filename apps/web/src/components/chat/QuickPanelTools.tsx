@@ -1,10 +1,9 @@
-import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
+import { LocalDocumentsDialog, LocalFileToolsDialog } from "@/components/settings/LocalTools";
 import { localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
 import { postQuickPanelMessage } from "@/lib/quick-panel";
 import { AudioLines, ScanText, Scissors, Check, Ellipsis, LayoutGrid, FileSearch, Globe, HardDrive, Link, ListFilter, LockKeyhole } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
-import { LocalDocumentsDialog } from "@/components/settings/LocalDocumentsDialog";
 import { Button } from "@/components/ui/button";
 import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 import { englishConversationCopy as copy } from "@/messages";

@@ -32,9 +32,17 @@ import {
   type StudioPane,
 } from "./StudioContext";
 import { useArenaState, ArenaContext, Ranking } from "./Arena";
-import { TemporaryChat } from "./TemporaryChat";
-import { LibraryPanel, type EditorState, type OpenCanvas } from "./LibraryPanel";
+import { lazyPanel } from "@/components/ui/lazy-panel";
+import type { EditorState, OpenCanvas } from "./LibraryPanel";
 
+const LibraryPanel = lazyPanel(
+  "library",
+  async () => (await import("./LibraryPanel")).LibraryPanel,
+);
+const TemporaryChat = lazyPanel(
+  "temporary chat",
+  async () => (await import("./TemporaryChat")).TemporaryChat,
+);
 const Branches = lazy(() => import("./Branches").then((m) => ({ default: m.Branches })));
 const Insights = lazy(() => import("./Insights").then((m) => ({ default: m.Insights })));
 

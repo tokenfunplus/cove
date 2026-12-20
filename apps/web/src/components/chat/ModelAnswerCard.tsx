@@ -1,5 +1,6 @@
 import { WebSearchTrace } from "./WebSearchTrace";
-import { GenerationActivity, FailureActions } from "./ChatExperience";
+import { LiveBody } from "./LiveBody";
+import { FailureActions } from "./ChatExperience";
 import { AnswerActions, type AnswerSource } from "@/components/chat/AnswerActions";
 import { MessageMeta } from "./MessageMeta";
 import type { GenerationMetrics as Metrics } from "@cove/api-contract";
@@ -94,7 +95,7 @@ export function ModelAnswerCard({
         : phase === "unknown"
           ? copy.generationDeliveryUnknown
           : "";
-  const content = (body || reasoning) && (
+  const content = answer && (body || reasoning) && (
     <AssistantMessage
       content={body}
       reasoning={reasoning}
@@ -135,20 +136,14 @@ export function ModelAnswerCard({
         {waiting && activity && (
           <p role="status" className="text-xs text-muted-foreground">{activity}</p>
         )}
-        {waiting && (
-          <GenerationActivity
-            onStop={onStop}
-            stopWhenStalledOnly
-            phase={phase}
-            body={body}
-            reasoning={reasoning}
-          />
-        )}
         {answer ? (
           <AnswerActions source={answer} actions={actions}>
             {content}
           </AnswerActions>
-        ) : content}
+        ) : (
+          <LiveBody targetId={targetId} waiting={waiting} phase={phase} body={body}
+            reasoning={reasoning} onStop={onStop} stopWhenStalledOnly />
+        )}
         {stateMessage && (
           <p className={cn(messagesStyles.message_body, "message__state")}>
             {stateMessage}

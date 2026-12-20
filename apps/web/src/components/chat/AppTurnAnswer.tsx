@@ -1,3 +1,4 @@
+import { type ComposerDraft, useDraftText } from "@/hooks/chat/use-composer-draft";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { useLayoutEffect, useRef } from "react";
 import { getBrowserAppTurn } from "@/api/generations";
@@ -15,7 +16,7 @@ interface Props {
   verification?: string;
   scope: MiniAppTurnScope;
   body: string;
-  draft?: string;
+  draft?: string | ComposerDraft;
   change?: (text: string) => void;
   localRequired: boolean;
   disabled: boolean;
@@ -28,7 +29,7 @@ export default function AppTurnAnswer({
   verification,
   scope,
   body,
-  draft,
+  draft: draftSource,
   change,
   localRequired,
   disabled,
@@ -45,6 +46,7 @@ export default function AppTurnAnswer({
       candidate = parsed as { action?: string; inputs?: MiniAppFields };
   } catch {}
   const ordinary = !candidate;
+  const draft = useDraftText(ordinary ? "" : draftSource ?? "");
   const item = useQuery({
     queryKey: appKeys.instance(scope.instance),
     queryFn: () => miniApps.get(scope.instance),

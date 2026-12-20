@@ -64,7 +64,12 @@ export function AnswerActions({
   children: ReactNode;
 }) {
   const sources=useSourceNavigation();
-  const appReferences=(sources.forMessage?.(source.messageId)??[]).flatMap(source=>source.document.app_context?[source.document.app_context]:[]);
+  const appReferences = (sources.forMessage?.(source.messageId) ?? []).flatMap(({ document, batchId }) => {
+    if (!document.app_context) return [];
+    return document.deferred && batchId
+      ? [{ ...document.app_context, savedSource: { batchId, documentId: document.id } }]
+      : [document.app_context];
+  });
   const tools = useContext(AnswerToolsContext);
   const speech = useLocalSpeech();
   const studio = useStudio();

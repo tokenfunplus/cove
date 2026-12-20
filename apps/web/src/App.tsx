@@ -8,7 +8,7 @@ import {
 } from "react";
 import { Portal } from "@headlessui/react";
 import { ChatPage } from "@/pages/ChatPage";
-import { QuickPanelPage } from "@/pages/QuickPanelPage";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import {
   type AppDraftBridge,
   type AppDraftTarget,
@@ -16,6 +16,10 @@ import {
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { WorkspaceActiveContext } from "@/lib/workspace-active";
 
+const QuickPanelPage = lazyPanel(
+  "Quick Panel",
+  async () => (await import("@/pages/QuickPanelPage")).QuickPanelPage,
+);
 const MiniAppsPage = lazy(() => import("@/pages/MiniAppsPage"));
 const NativeMiniAppPage = lazy(() => import("@/pages/NativeMiniAppPage"));
 const address = () => window.location.pathname + window.location.search;

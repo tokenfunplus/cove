@@ -23,7 +23,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-test("a cached card cannot continue in archives or after an ordinary batch is accepted", () => {
+test("a cached card cannot continue in archives or after an ordinary batch is accepted", async () => {
   const fixture = createWorkspaceFixture();
   const card = {
     ...fixture.completedBatch,
@@ -64,6 +64,7 @@ test("a cached card cannot continue in archives or after an ordinary batch is ac
     </QueryClientProvider>
   );
   const { rerender } = render(renderPanel());
+  await screen.findByRole("button", { name: "Card continuation" });
   expect(
     screen.getByRole<HTMLButtonElement>("button", { name: "Card continuation" })
       .disabled,

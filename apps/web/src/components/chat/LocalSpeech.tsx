@@ -6,7 +6,7 @@ import * as api from "@/api/speech";
 import { LocalServiceError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
-import { settingsStyles } from "@/styles/settings";
+import { dialogStyles } from "@/styles/conversation-dialog";
 import { answerToolsStyles } from "@/styles/answer-tools";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -160,12 +160,12 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
     </div>;
   return <SpeechContext.Provider value={value}><SpeechDockContext.Provider value={setDock}>{children}</SpeechDockContext.Provider>
     {player && (dock ? createPortal(player,dock) : player)}
-    <Dialog open={missing} onClose={()=>setMissing(false)} className={settingsStyles.conversationDialog}>
-      <DialogOverlay className={settingsStyles.conversationDialog_backdrop}/>
-      <div className={settingsStyles.conversationDialog_viewport}><DialogContent className={settingsStyles.conversationDialog_panel}>
+    <Dialog open={missing} onClose={()=>setMissing(false)} className={dialogStyles.conversationDialog}>
+      <DialogOverlay className={dialogStyles.conversationDialog_backdrop}/>
+      <div className={dialogStyles.conversationDialog_viewport}><DialogContent className={dialogStyles.conversationDialog_panel}>
         <DialogTitle as="h2">Add a local voice</DialogTitle>
         <p>Download a speech model in On this Mac &gt; Discover, or choose an installed voice in Speech settings. Your conversation and unsent draft stay here. Debate read aloud stays off until you enable it again.</p>
-        <div className={settingsStyles.conversationDialog_actions}>
+        <div className={dialogStyles.conversationDialog_actions}>
           <Button variant="ghost" onClick={()=>setMissing(false)}>Cancel</Button>
           <Button variant="outline" onClick={()=>{setMissing(false);stop();callbacks.current.onSettings();}}>Speech settings</Button>
           <Button autoFocus onClick={()=>{setMissing(false);stop();callbacks.current.onDiscover();}}>Open Discover</Button>

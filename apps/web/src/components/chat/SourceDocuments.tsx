@@ -19,12 +19,19 @@ import type {
   GenerationContextMessage,
   Message,
 } from "@cove/api-contract";
+import { getAttachmentSnapshot } from "@/api/generations";
+import { hasSection } from "@/lib/chat/source-sections";
 import { fetchLocalService } from "@/api/client";
 import { useGenerationCache } from "@/api/hooks/useGenerations";
-import { FrontSelect } from "@/components/ui/front-select";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { englishConversationCopy as copy } from "@/messages";
+
+const FrontSelect = lazyPanel(
+  "document options",
+  async () => (await import("@/components/ui/front-select")).FrontSelect,
+);
 
 type SavedSource = { document: AttachmentSnapshot; batchId?: string };
 export type SourceNavigation = {
@@ -57,7 +64,7 @@ export function SourceDocuments({
   const identity = sources
     .map(
       (source) =>
-        `${source.batchId}:${source.document.id}:${source.document.extraction_version}`,
+        `${source.batchId}:${source.document.id}:${source.document.extraction_version}:${!!source.document.deferred}`,
     )
     .join("|");
   const byMessage = useMemo(() => {
@@ -86,7 +93,7 @@ export function SourceDocuments({
         const source = sources.find(
           (item) =>
             item.document.id === match[1] &&
-            item.document.sections.some((section) => section.id === match[2]),
+            hasSection(item.document, match[2]),
         );
         return source
           ? () => setSelected({ ...source, section: match[2] })
@@ -117,6 +124,23 @@ export function DocumentPreview({
   const isImage = document.media_type === "image/png";
   const originalPath = batchId && `/api/generation-batches/${encodeURIComponent(batchId)}/attachments/${encodeURIComponent(document.id)}`;
 
+  const deferred = document.deferred && !isImage;
+  const [snapshot, setSnapshot] = useState<{ path?: string; doc?: AttachmentSnapshot }>();
+  const [attempt, retry] = useState(0);
+  const result = snapshot?.path === originalPath ? snapshot : undefined;
+  const sections = deferred ? result?.doc?.sections : document.sections;
+  useEffect(() => {
+    if (!deferred || !batchId) return;
+    const controller = new AbortController();
+    setSnapshot(undefined);
+    void getAttachmentSnapshot(batchId, document.id, controller.signal).then(doc => {
+      if (!controller.signal.aborted) setSnapshot({ path: originalPath, doc });
+    }).catch(() => {
+      if (!controller.signal.aborted) setSnapshot({ path: originalPath });
+    });
+    return () => controller.abort();
+  }, [batchId, document.id, originalPath, deferred, attempt]);
+
   async function downloadOriginal() {
     if (!originalPath) return;
     setDownloadState("pending");
@@ -137,7 +161,7 @@ export function DocumentPreview({
 
   useEffect(() => {
     highlighted.current?.scrollIntoView?.({ block: "center" });
-  }, [section]);
+  }, [section, sections]);
   return (
     <Dialog
       open
@@ -181,7 +205,12 @@ export function DocumentPreview({
           tabIndex={0}
           aria-label={copy.sourceText}
         >
-          {document.sections.map((item) => (
+          {!sections && (result || !batchId ? (
+            <div className="p-3" role="alert">Source text unavailable.{" "}
+              {batchId && <Button variant="outline" onClick={() => retry(n => n + 1)}>Retry</Button>}
+            </div>
+          ) : <p className="p-3" role="status">Loading source text…</p>)}
+          {sections?.map((item) => (
             <div
               key={item.id}
               ref={item.id === section ? highlighted : undefined}
@@ -346,10 +375,13 @@ function ContextSnapshotDialog({
   const [context, setContext] = useState<GenerationContextMessage[]>();
   const [error, setError] = useState(false);
   const [targetIndex, setTargetIndex] = useState(0);
-  const { loadContext } = useGenerationCache();
+  const { loadContext, loadBatch } = useGenerationCache();
+  const deferred = batch.attachments?.some(doc => doc.deferred);
+  const [savedInput, setSavedInput] = useState<string>();
+  const input = (deferred ? savedInput : batch.input_content) ?? userBody;
   const target = batch.targets[targetIndex] ?? batch.targets[0];
   const prompt = projectSystemPrompt(target?.generation.configuration_snapshot.system_prompt ?? "",batch.project_context);
-  const current = projectUserInput(batch.input_content ?? userBody,batch.project_context);
+  const current = projectUserInput(input,batch.project_context);
   const characters = [
     prompt,
     current,
@@ -359,9 +391,12 @@ function ContextSnapshotDialog({
     let disposed = false;
     setError(false);
     setContext(undefined);
-    void loadContext(batch.id)
-      .then((value) => {
-        if (!disposed) setContext(value);
+    setSavedInput(undefined);
+    void Promise.all([loadContext(batch.id), deferred ? loadBatch(batch.id) : undefined])
+      .then(([value, full]) => {
+        if (disposed) return;
+        setSavedInput(full?.input_content);
+        setContext(value);
       })
       .catch(() => {
         if (!disposed) setError(true);
@@ -369,7 +404,7 @@ function ContextSnapshotDialog({
     return () => {
       disposed = true;
     };
-  }, [batch.id]);
+  }, [batch.id, deferred]);
   return (
     <Dialog
       open
@@ -397,7 +432,7 @@ function ContextSnapshotDialog({
           options={batch.targets.map((item, index) => ({ value: String(index), label: item.model_id }))}
         />
         {batch.local_only && <p className="text-sm font-medium">Execution policy: Only on this Mac</p>}
-        {context && batch.project_context && <ProjectContextUsage project={batch.project_context} base={target?.generation.configuration_snapshot.system_prompt??""} body={batch.input_content??userBody} history={context}/>}
+        {context && batch.project_context && <ProjectContextUsage project={batch.project_context} base={target?.generation.configuration_snapshot.system_prompt??""} body={input} history={context}/>}
         {context ? (
           <p className="text-sm">
             {characters.toLocaleString()} / 240,000 {copy.characters} ·{" "}

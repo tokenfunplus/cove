@@ -8,7 +8,7 @@ import {
 } from "@cove/api-contract";
 
 type PrivacyStatus =
-  "empty" | "confidential" | "gateway" | "partial" | "unverified";
+  "paged" | "empty" | "confidential" | "gateway" | "partial" | "unverified";
 
 export type PrivacyVerifiedMessage = {
   messageId: string;
@@ -91,9 +91,9 @@ export function privacyStatusFromConversation(
     }
   }
   const targets = [...targetsByID.values()];
-  if (targets.length === 0) {
+  if (view?.history_index || targets.length === 0) {
     return {
-      status: "empty",
+      status: view?.history_index ? "paged" : "empty",
       privateModelCount: 0,
       nvidia: { count: 0, available: false },
       intel: { count: 0, available: false },
@@ -185,7 +185,7 @@ export function privacyStatusPresentation(
   copy: ApplicationCopy = englishConversationCopy,
 ) {
   const statusLabel =
-    status === "empty"
+    status === "paged" ? copy.privacyStatus : status === "empty"
       ? copy.privacyNoData
       : status === "confidential"
         ? copy.chatConfidential

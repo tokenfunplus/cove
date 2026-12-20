@@ -34,8 +34,14 @@ export function hydrateConversation(view: ConversationWireView): ConversationVie
   return {...rest, generation_batches:rest.generation_batches?.map(hydrate),
     ...(rest.active_generation_batch ? {active_generation_batch:hydrate(rest.active_generation_batch)} : {})};
 }
-export async function getConversation(id: string): Promise<ConversationView> {
-  return hydrateConversation(await request<ConversationWireView>(`/api/conversations/${encodeURIComponent(id)}`));
+type HistoryCursor = { start: string } | { before: string } | { around: string };
+export type HistoryPage = { turns: number; cursor?: HistoryCursor };
+
+// Unqualified reads are complete snapshots for exports and explicit reviews.
+export async function getConversation(id: string, page?: HistoryPage, signal?: AbortSignal): Promise<ConversationView> {
+  const params = page && new URLSearchParams({ turns: String(page.turns), compact: "1", ...page.cursor });
+  const path = `/api/conversations/${encodeURIComponent(id)}${params ? "?" + params : ""}`;
+  return hydrateConversation(await request<ConversationWireView>(path, { signal }));
 }
 
 // Ask the Local Service directly. A cached view can outlive a deletion in another tab.

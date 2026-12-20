@@ -3,7 +3,7 @@ import {
   prepareComposerCard,
 } from "@/lib/chat/interactive-context";
 import { ProjectContextUsage } from "./ProjectContextUsage";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { usePreviewGenerationContext } from "@/api/hooks/useGenerations";
 import { LocalServiceError } from "@/api";
 import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
@@ -11,8 +11,13 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { englishConversationCopy as copy } from "@/messages";
-import { SmartContext } from "../studio/SmartContext";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { ListFilter } from "lucide-react";
+
+const SmartContext = lazyPanel(
+  "context estimate",
+  async () => (await import("../studio/SmartContext")).SmartContext,
+);
 
 export function DraftContext({
   interactive,
@@ -94,10 +99,14 @@ export function DraftContext({
     : (preview.data?.messages ?? []);
   const projectPreview =
     preview.data && !Array.isArray(preview.data) ? preview.data : undefined;
-  const characters = messages.reduce(
-    (sum, item) => sum + Array.from(item.content).length,
-    0,
-  );
+  const characters = useMemo(() => {
+    if (!open) return 0;
+    let count = 0;
+    for (const item of messages) {
+      for (const _ of item.content) count++;
+    }
+    return count;
+  }, [open, messages]);
   return (
     <>
       {/* Keep local dialogs mounted when the context action moves into Tools. */}

@@ -29,9 +29,11 @@ import {
   type GenerationMetrics,
   type ProviderProfile,
 } from "@cove/api-contract";
+import type { BatchEvents } from "./use-batch-events";
+
 const PRIVATE_GENERATION_TIMEOUT_MS = 2 * 60 * 1000;
 
-type Dependencies = Pick<
+type Dependencies = Pick<BatchEvents, "queueBatchDelta" | "flushPendingBatchEvents"> & Pick<
   GenerationState,
   | "setLiveTurn"
   | "setGenerationBatch"
@@ -46,6 +48,8 @@ type Dependencies = Pick<
   Pick<WorkspaceUi, "showingArchived">;
 
 export function usePrivateGeneration({
+  queueBatchDelta,
+  flushPendingBatchEvents,
   setLiveTurn,
   setGenerationBatch,
   refreshCurrentConversation,
@@ -139,6 +143,7 @@ export function usePrivateGeneration({
       let settled = false;
       const mode = inferenceModeForSnapshot(target.generation.snapshot);
       const updatePhase = (phase: LiveTurnPhase) => {
+        flushPendingBatchEvents();
         setLiveTurn((current) =>
           current
             ? {
@@ -359,57 +364,24 @@ export function usePrivateGeneration({
             await markSecureGenerationStreaming(generationID);
             updatePhase("streaming");
           } else if (event.type === "web_activity") {
+            flushPendingBatchEvents();
             if (event.reset) { assistantBody = ""; reasoningBody = ""; }
             setLiveTurn(current => current ? { ...current, targets: (current.targets ?? []).map(candidate => candidate.targetId === target.id ? { ...candidate, activity: event.activity, ...(event.reset ? { assistantBody: "", reasoningBody: "" } : {}) } : candidate) } : current);
           } else if (event.type === "usage") {
             if (event.inputTokens !== undefined) inputTokens = event.inputTokens;
             if (event.outputTokens !== undefined) outputTokens = event.outputTokens;
-          } else if (event.type === "reasoning") {
-            if (event.delta) {
-              lastDeltaAt = performance.now();
-              firstDeltaAt ??= lastDeltaAt;
-            }
-            reasoningBody += event.delta;
-            setLiveTurn((current) =>
-              current
-                ? {
-                    ...current,
-                    targets: (current.targets ?? []).map((candidate) =>
-                      candidate.targetId === target.id
-                        ? {
-                            ...candidate,
-                            phase: "streaming",
-                            reasoningBody:
-                              (candidate.reasoningBody ?? "") + event.delta,
-                          }
-                        : candidate,
-                    ),
-                  }
-                : current,
-            );
-          } else if (event.type === "delta") {
-            if (event.delta) {
-              lastDeltaAt = performance.now();
-              firstDeltaAt ??= lastDeltaAt;
-            }
-            assistantBody += event.delta;
-            setLiveTurn((current) =>
-              current
-                ? {
-                    ...current,
-                    targets: (current.targets ?? []).map((candidate) =>
-                      candidate.targetId === target.id
-                        ? {
-                            ...candidate,
-                            phase: "streaming",
-                            assistantBody:
-                              candidate.assistantBody + event.delta,
-                          }
-                        : candidate,
-                    ),
-                  }
-                : current,
-            );
+          } else if (event.type === "reasoning" || event.type === "delta") {
+            if (!event.delta) continue;
+            lastDeltaAt = performance.now();
+            firstDeltaAt ??= lastDeltaAt;
+            // Keep settlement independent of browser paint scheduling.
+            if (event.type === "reasoning") reasoningBody += event.delta;
+            else assistantBody += event.delta;
+            queueBatchDelta({
+              type: "delta", batch_id: next.id, target_id: target.id,
+              generation_id: generationID, event_id: "",
+              ...(event.type === "reasoning" ? { reasoning_delta: event.delta } : { delta: event.delta }),
+            });
           } else if (event.type === "response_ready") {
             await markSecureGenerationResponseVerification(generationID);
             verificationPending = true;
@@ -493,6 +465,7 @@ export function usePrivateGeneration({
         releaseReady();
         releaseVerification();
       } finally {
+        flushPendingBatchEvents();
         releaseReady();
         releaseVerification();
         controller.signal.removeEventListener(
@@ -502,7 +475,7 @@ export function usePrivateGeneration({
         interruptContextRead = undefined;
         clearTimeout(timeout);
         const [view] = await Promise.all([
-          getConversation(next.conversation_id).catch(() => undefined),
+          getConversation(next.conversation_id, { includeBatch: next.id }).catch(() => undefined),
           getConversations({ archived: showingArchived }).catch(
             () => undefined,
           ),

@@ -32,6 +32,7 @@ type Highlights = {
   toggle: (messageId: string, text?: string) => void;
   toggleRef: (ref: HighlightRef) => void;
   onDraft?: (text: string) => void;
+  onNavigate?: (id: string) => void;
 };
 
 const Context = createContext<Highlights | undefined>(undefined);
@@ -40,6 +41,7 @@ export const useHighlights = () => useContext(Context);
 type Props = {
   view?: ConversationView;
   onDraft?: (text: string) => void;
+  onNavigate?: (id: string) => void;
   children: ReactNode;
 };
 
@@ -64,7 +66,7 @@ async function checkFirstSave(conversationId: string) {
   }
 }
 
-export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
+export function ChatHighlightsProvider({ view, onDraft, onNavigate, children }: Props) {
   const conversationId = view?.debate_id ? undefined : view?.id;
   const key = conversationId ? highlightPrefix + conversationId : "";
   const temporary = useRef(new Map<string, { entries: HighlightRef[]; edits: HighlightEdits }>());
@@ -101,14 +103,15 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
       .map(m => [m.id, m.body])
   ), [view?.id, view?.messages]);
   const entries = useMemo(() => storage.key === key ?
-    storage.entries.filter(ref => answers.has(ref.id)) : [], [key, storage, answers]);
+    storage.entries.filter(ref => view?.history_index || answers.has(ref.id)) : [], [key, storage, answers, view?.history_index]);
 
   function toggleRef(ref: HighlightRef) {
-    if (!conversationId || !answers.has(ref.id)) return;
+    if (!conversationId) return;
     const id = highlightKey(ref);
     // Take the intent from the visible button, but apply it to the latest list.
     // Another window may already have performed the same action.
     const save = !entries.some(item => highlightKey(item) === id);
+    if (save && !answers.has(ref.id)) return;
     const update = async () => {
       // An absent key can mean either a first save or a chat deleted elsewhere.
       // Check inside the cleanup lock, including when retrying window-only edits.
@@ -149,8 +152,8 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
       return { id, kind: "idea", from, to: from + text.length, length: body.length };
   }
 
-  const value = useMemo<Highlights | undefined>(() => key && answers.size && !(storage.key === key && storage.deleted) ? {
-    entries, roots, sessionOnly: storage.sessionOnly, onDraft, toggleRef,
+  const value = useMemo<Highlights | undefined>(() => key && (answers.size || entries.length) && !(storage.key === key && storage.deleted) ? {
+    entries, roots, sessionOnly: storage.sessionOnly, onDraft, onNavigate, toggleRef,
     isSaved(id, text) {
       const ref = reference(id, text);
       return !!ref && entries.some(item => highlightKey(item) === highlightKey(ref));
@@ -159,7 +162,7 @@ export function ChatHighlightsProvider({ view, onDraft, children }: Props) {
       const ref = reference(id, text);
       if (ref) toggleRef(ref);
     },
-  } : undefined, [key, answers, storage, entries, roots, onDraft]);
+  } : undefined, [key, answers, storage, entries, roots, onDraft, onNavigate]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
@@ -304,6 +307,12 @@ export function ChatHighlightsButton({ answerId }: { answerId?: string }) {
                 </Button>
               </div>
               <p className={styles.passage}>{text || "Open the original answer to view this passage."}</p>
+              {!text && highlights.onNavigate && (
+                <Button type="button" variant="ghost" size="xs" className={styles.quote}
+                  onClick={() => { setOpen(false); highlights.onNavigate?.(item.id); }}>
+                  Open answer
+                </Button>
+              )}
               {onDraft && text && (
                 <Button type="button" variant="ghost" size="xs" className={styles.quote}
                   onClick={() => {

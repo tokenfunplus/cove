@@ -101,6 +101,36 @@ func TestOriginalDownloadIsLocalAttachmentAndDisappearsWithHistory(t *testing.T)
 		t.Fatal("batch did not distinguish the submitted prompt from its provider-formatted attachment input")
 	}
 	route := batchURL + "/attachments/" + source.ID
+	read := func(url, session string, status int) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, url, nil)
+		if session != "" {
+			req.Header.Set("X-Cove-Session-Token", session)
+		}
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, req)
+		if response.Code != status || (status == 200 && strings.HasSuffix(url, "/snapshot") && response.Header().Get("Cache-Control") != "no-store") {
+			t.Fatalf("read %s: %d", url, response.Code)
+		}
+		return response.Body.String()
+	}
+	read(route+"/snapshot", "", 401)
+	read(route+"missing/snapshot", token, 404)
+	read(strings.Replace(route, batch.ID, "other", 1)+"/snapshot", token, 404)
+	page := requestView.URL.String() + "?turns=40&compact=1"
+	if !strings.Contains(read(page, token, 200), "Synthetic original") {
+		t.Fatal("active recovery lost its full input")
+	}
+	if err := store.CompleteGeneration(ctx, persistence.CompleteGenerationInput{GenerationID: batch.Targets[0].Generation.ID, Body: "Done"}); err != nil {
+		t.Fatal(err)
+	}
+	compact := read(page, token, 200)
+	if strings.Contains(compact, "Synthetic original") || strings.Contains(compact, "input_content") || !strings.Contains(compact, `"deferred":true`) || !strings.Contains(compact, `"section_ranges":[["L1","L1"]]`) {
+		t.Fatal("compact page did not isolate the source")
+	}
+	if !strings.Contains(read(route+"/snapshot", token, 200), "Synthetic original") || !strings.Contains(read(requestView.URL.String(), token, 200), "Synthetic original") {
+		t.Fatal("explicit source read or export lost text")
+	}
 	for _, deleted := range []bool{false, true} {
 		if deleted {
 			if err := store.DeleteConversation(ctx, conversation.ID); err != nil {
@@ -115,6 +145,7 @@ func TestOriginalDownloadIsLocalAttachmentAndDisappearsWithHistory(t *testing.T)
 			if response.Code != 404 {
 				t.Fatal("deleted source is still downloadable")
 			}
+			read(route+"/snapshot", token, 404)
 			continue
 		}
 		if response.Code != 200 || response.Body.String() != "Synthetic original" || !strings.HasPrefix(response.Header().Get("Content-Disposition"), "attachment;") || response.Header().Get("Cache-Control") != "no-store" {

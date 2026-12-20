@@ -56,11 +56,7 @@ func (service *Service) ExecuteWebTool(ctx context.Context, id string, input Web
 		if e != nil {
 			return WebToolResult{}, e
 		}
-		body, e := service.batchUserBody(ctx, batch)
-		if e != nil {
-			return WebToolResult{}, e
-		}
-		messages, e := service.messagesForBatch(ctx, batch, body, generation.ConfigurationSnapshot)
+		messages, e := service.messagesForBatch(ctx, batch, generation.ConfigurationSnapshot)
 		if e != nil {
 			return WebToolResult{}, e
 		}

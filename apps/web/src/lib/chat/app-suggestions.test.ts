@@ -13,8 +13,10 @@ test("hand off a single bounded source, leaving ambiguous and oversized input ou
   for (const body of [q + "\n\n" + text, text + "\n\n" + q]) {
     expect(appSuggestionInput(body, "Answer.", [])).toEqual({instruction:q, source:{text,origin:"passage"}});
   }
-  const attachment = {media_type:"text/plain", characters:text.length, sections:[{text}]} as AttachmentSnapshot;
+  const attachment = {id: "a".repeat(64), media_type:"text/plain", characters:text.length, sections:[{text}]} as AttachmentSnapshot;
   expect(appSuggestionInput(q, "Answer.", [attachment])?.source?.text).toBe(text);
+  expect(appSuggestionInput(q, "Answer.", [{...attachment, deferred: true, sections: []}], "batch"))
+    .toEqual({ instruction: q, passage: { batchId: "batch", documentId: attachment.id, origin: "passage" } });
   expect(appSuggestionInput(q, "Answer.", [attachment, attachment])).toEqual({instruction:q});
   expect(appSuggestionInput(q, "Answer.", [{...attachment,retrieval:{}} as AttachmentSnapshot])).toEqual({instruction:q});
   expect(appSuggestionInput(q, "A".repeat(12001), [])).toEqual({instruction:q});

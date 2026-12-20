@@ -1,3 +1,4 @@
+import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import { answerProse } from "@/lib/chat/reasoning";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import { ConversationPanel } from "@/components/chat/ConversationPanel";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { CanvasPreview } from "../studio/CanvasPreview";
 import { CanvasActions } from "../studio/CanvasActions";
+import { LiveStreamContext } from "@/hooks/chat/use-live-stream";
 import { ModelAnswerCard } from "@/components/chat/ModelAnswerCard";
 import { inferenceModeForSnapshot } from "@/components/providers/model-selection";
 import type { AnswerTools } from "@/hooks/chat/use-answer-tools";
@@ -44,6 +46,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     revisionReview.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "instant" : "smooth" });
   }, [tools.candidate]);
+  const question = useDraftText(open && tab === "ask" && !tools.sideConversation ? state.draft : "");
   const disabled = busy || externalBusy;
   const revisionBatch = tools.sideConversation?.generation_batches?.find(
     (batch) => batch.id === state.generationBatch?.id,
@@ -169,6 +172,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                 focusMode
                 composerId="side-generation-input"
                 privateMode={tools.privateMode}
+                history={tools.sideHistory}
                 view={tools.sideConversation}
                 copy={tools.copy}
                 attachmentDraft={tools.attachments}
@@ -180,6 +184,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                 isSending={busy}
                 navigationBusy={externalBusy}
                 liveTurn={state.liveTurn}
+                liveStream={state.liveStream}
                 generationBatch={state.generationBatch}
                 generationBatches={
                   tools.sideConversation.generation_batches ?? []
@@ -207,7 +212,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                 </label>
                 <Textarea
                   id="side-question"
-                  value={state.draft}
+                  value={question}
                   onChange={(event) => state.setDraft(event.target.value)}
                   placeholder={toolCopy.questionPlaceholder}
                   disabled={disabled}
@@ -216,7 +221,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   disabled={
                     disabled ||
                     !tools.quote ||
-                    !state.draft.trim() ||
+                    !question.trim() ||
                     tools.selectionStatus !== "ready"
                   }
                   onClick={() => void tools.sendQuestion()}
@@ -346,19 +351,21 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
               {tools.revisionTask && liveRevisionTargets.length > 0 && (
                 <div className="space-y-2" role="status">
                   {busy && <p className={styles.hint}>{toolCopy.preparingRevision}</p>}
-                  {liveRevisionTargets.map((target) => (
-                    <ModelAnswerCard
-                      key={target.key}
-                      targetId={target.targetId ?? target.key}
-                      modelId={target.modelId}
-                      body={target.assistantBody}
-                      reasoning={target.reasoningBody}
-                      phase={target.phase}
-                      snapshot={target.snapshot}
-                      errorCode={target.errorCode}
-                      copy={tools.copy}
-                    />
-                  ))}
+                  <LiveStreamContext value={state.liveStream}>
+                    {liveRevisionTargets.map((target) => (
+                      <ModelAnswerCard
+                        key={target.key}
+                        targetId={target.targetId ?? target.key}
+                        modelId={target.modelId}
+                        body={target.assistantBody}
+                        reasoning={target.reasoningBody}
+                        phase={target.phase}
+                        snapshot={target.snapshot}
+                        errorCode={target.errorCode}
+                        copy={tools.copy}
+                      />
+                    ))}
+                  </LiveStreamContext>
                 </div>
               )}
               {!busy &&

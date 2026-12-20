@@ -1,3 +1,4 @@
+import { useDraftPresence } from "@/hooks/chat/use-composer-draft";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { Textarea } from "@/components/ui/textarea";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -34,7 +35,6 @@ function routeKey(w: ChatWorkspace, otherDraft: boolean) {
     w.attachmentDraft.attachments.length ||
     otherDraft ||
     w.confirmation ||
-    w.draft ||
     w.projectPage ||
     w.isLoadingConversation ||
     w.contextChangePending ||
@@ -76,7 +76,8 @@ export function Steering() {
     setInteractiveDraftDirty(draftId, true);
     return () => setInteractiveDraftDirty(draftId, false);
   }, [draftId, dirty]);
-  const route = visible && w ? routeKey(w, otherDraft) : "";
+  const hasDraft = useDraftPresence(w?.draft ?? "") !== "empty";
+  const route = visible && w && !hasDraft ? routeKey(w, otherDraft) : "";
   const active = !!(
     w?.isSending &&
     batch?.id &&
@@ -188,7 +189,7 @@ export function Steering() {
       route !== editingRoute
     )
       return;
-    const partial = answerProse(turn.targets?.[0]?.assistantBody ?? "", batch.interactive, true);
+    const partial = answerProse((w.liveStream?.get() ?? turn).targets?.[0]?.assistantBody ?? "", batch.interactive, true);
     const original = turn.userBody;
     const body =
       mode === "next"

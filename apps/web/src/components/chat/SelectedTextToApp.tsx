@@ -1,3 +1,4 @@
+import { type ComposerDraft, useDraftText } from "@/hooks/chat/use-composer-draft";
 import { lazy, Suspense, useContext, useEffect, useState } from "react";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { appKeys, miniApps } from "@/api/mini-apps";
@@ -6,7 +7,7 @@ const Picker = lazy(() => import("./ComposerAppPicker"));
 
 interface Props {
   conversation: string;
-  draft: string;
+  draft: string | ComposerDraft;
   change: (text: string) => void;
   localRequired: boolean;
   surface: "chat" | "panel";
@@ -19,13 +20,14 @@ export function SelectedTextToApp(props: Props) {
 
 function SelectionControls({
   conversation,
-  draft,
+  draft: draftSource,
   change,
   localRequired,
   surface,
 }: Props) {
   const [selected, setSelected] = useState("");
   const [frozen, setFrozen] = useState("");
+  const draft = useDraftText(frozen ? draftSource : "");
   const installed = useQuery({
     queryKey: appKeys.instances,
     queryFn: miniApps.instances,

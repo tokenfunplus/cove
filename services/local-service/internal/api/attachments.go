@@ -104,6 +104,20 @@ func (server *Server) previewAttachment(writer http.ResponseWriter, request *htt
 	writeJSON(writer, http.StatusOK, snapshot)
 }
 
+func (server *Server) attachmentSnapshot(writer http.ResponseWriter, request *http.Request) {
+	writer.Header().Set("Cache-Control", "no-store")
+	if server.chat == nil {
+		writeError(writer, http.StatusServiceUnavailable, "unavailable", "Chat is unavailable.")
+		return
+	}
+	snapshot, err := server.chat.ReadAttachmentSnapshot(request.Context(), request.PathValue("id"), request.PathValue("document"))
+	if err != nil {
+		writeGenerationError(writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, snapshot)
+}
+
 func (server *Server) downloadAttachment(writer http.ResponseWriter, request *http.Request) {
 	if server.chat == nil {
 		writeError(writer, http.StatusServiceUnavailable, "unavailable", "Chat is unavailable.")

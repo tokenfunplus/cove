@@ -1,3 +1,4 @@
+import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import { useMemo } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { LibraryItem } from "@cove/api-contract";
@@ -109,7 +110,7 @@ export function MemoryMatch({
 }) {
   const w = useActiveChat();
   const { project, appendDraft } = useStudio()!;
-  const draft = w?.projectPage ? "" : (w?.draft.trim() ?? "");
+  const draft = useDraftText(w?.projectPage ? "" : w?.draft ?? "").trim();
   const candidate = preference(draft);
   const snapshot = JSON.stringify([project, items.map((i) => [i.id, i.revision, i.paused])]);
   const search = useMutation({

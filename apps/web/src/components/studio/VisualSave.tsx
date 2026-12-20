@@ -1,3 +1,4 @@
+import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppWindow, Bookmark, BookmarkCheck, Trash2 } from "lucide-react";
@@ -38,6 +39,7 @@ export function VisualSave({
   const [name, rename] = useState(title.slice(0, 100));
   const [open, show] = useState(false);
   const [saving, wait] = useState(false);
+  useRetainedTurn(saving || (open && name !== title.slice(0, 100)));
   const [feedback, note] = useState("");
   const [issue, fail] = useState("");
   const { ask, dialog } = useConfirmation();

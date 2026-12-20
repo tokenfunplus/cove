@@ -22,7 +22,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 36
+const schemaVersion = 37
 
 const defaultConversationTitle = "New conversation"
 
@@ -38,6 +38,7 @@ type ChatStore interface {
 	ListArchivedConversations(ctx context.Context) ([]Conversation, error)
 	SearchConversations(ctx context.Context, query string, archived bool) ([]ConversationSearchResult, error)
 	LoadConversation(ctx context.Context, id string) (ConversationView, error)
+	LoadConversationPage(ctx context.Context, id string, page ConversationPage) (ConversationView, error)
 	DeleteConversation(ctx context.Context, id string) error
 	ClearChatData(ctx context.Context) error
 	AddMessage(ctx context.Context, conversationID string, input MessageInput) (Message, error)
@@ -66,6 +67,7 @@ type ChatStore interface {
 	LoadGenerationBatchContext(ctx context.Context, batchID string) ([]ContextItem, error)
 	LoadGenerationBatchImages(ctx context.Context, batchID string, allowImages bool) (map[string][]string, error)
 	LoadBatchAttachments(ctx context.Context, batchID string) ([]documents.Prepared, error)
+	LoadAttachmentSnapshot(ctx context.Context, batchID, documentID string) (documents.Snapshot, error)
 	LoadAttachmentData(ctx context.Context, batchID, documentID string) (documents.Input, error)
 	GetWebSearchRun(context.Context, string) (WebSearchRun, error)
 	MutateWebSearchRun(context.Context, string, func(*WebSearchRun, Generation) error) error
@@ -168,7 +170,10 @@ type ConversationBranch struct {
 }
 
 type ConversationView struct {
-	Branch *ConversationBranch `json:"branch,omitempty"`
+	HistoryTotal      int                 `json:"history_total,omitempty"`
+	HistoryIndex      []HistoryEntry      `json:"history_index,omitempty"`
+	HistoryBatchCount *int                `json:"history_batch_count,omitempty"`
+	Branch            *ConversationBranch `json:"branch,omitempty"`
 	Conversation
 	Messages              []Message         `json:"messages"`
 	ActiveGeneration      *Generation       `json:"active_generation,omitempty"`
@@ -871,6 +876,12 @@ PRAGMA user_version=22;`); err != nil {
 		if _, err := tx.Exec(visualMigration); err != nil {
 			return fmt.Errorf("apply SQLite migration 36: %w", err)
 		}
+		version = 36
+	}
+	if version == 36 {
+		if err := migrateAttachmentHeaders(tx); err != nil {
+			return fmt.Errorf("apply SQLite migration 37: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit SQLite migration: %w", err)
@@ -936,7 +947,18 @@ func (store *SQLiteStore) listConversations(ctx context.Context, archived bool) 
 }
 
 func (store *SQLiteStore) LoadConversation(ctx context.Context, id string) (ConversationView, error) {
-	row := store.db.QueryRowContext(ctx, conversationSelect+` WHERE id = ?`, id)
+	return store.loadConversation(ctx, id, nil)
+}
+
+func (store *SQLiteStore) loadConversation(ctx context.Context, id string, page *ConversationPage) (ConversationView, error) {
+	// Read messages, batches and selected attempts from one SQLite snapshot.
+	// A completion or retry must not change the target between these queries.
+	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ConversationView{}, fmt.Errorf("begin conversation read: %w", err)
+	}
+	defer tx.Rollback()
+	row := tx.QueryRowContext(ctx, conversationSelect+` WHERE id = ?`, id)
 	conversation, err := scanConversation(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConversationView{}, fmt.Errorf("conversation %q: %w", id, sql.ErrNoRows)
@@ -944,29 +966,74 @@ func (store *SQLiteStore) LoadConversation(ctx context.Context, id string) (Conv
 	if err != nil {
 		return ConversationView{}, fmt.Errorf("load conversation: %w", err)
 	}
-	rows, err := store.db.QueryContext(ctx, `SELECT m.id, m.conversation_id, m.role, m.body, m.provider_snapshot, m.created_at, COALESCE(g.generation_batch_id, ''), m.reasoning, m.web_sources
-FROM messages m LEFT JOIN generations g ON g.assistant_message_id = m.id
-WHERE m.conversation_id = ? ORDER BY m.created_at ASC, m.id ASC`, id)
+	view := ConversationView{Conversation: conversation, Messages: []Message{}, GenerationBatches: []GenerationBatch{}}
+	var window *historyWindow
+	if page != nil {
+		window, err = pageWindow(ctx, tx, &view, *page)
+		if err != nil {
+			return ConversationView{}, fmt.Errorf("load conversation page: %w", err)
+		}
+	}
+	if window == nil || len(window.prompts) > 0 {
+		view.GenerationBatches, err = listConversationGenerationBatches(ctx, tx, id, window, page != nil && page.Compact)
+		if err != nil {
+			return ConversationView{}, err
+		}
+		if err := loadConversationMessages(ctx, tx, &view, window); err != nil {
+			return ConversationView{}, err
+		}
+	}
+	if window != nil && page.Compact {
+		if err := indexWindow(ctx, tx, &view, window, *page); err != nil {
+			return ConversationView{}, err
+		}
+	}
+	if window == nil || view.HistoryBatchCount != nil {
+		active, activeErr := scanGeneration(tx.QueryRowContext(ctx, generationQuery+` WHERE conversation_id = ? AND state IN (?, ?) ORDER BY created_at DESC, id DESC LIMIT 1`, id, GenerationPending, GenerationStreaming))
+		if activeErr == nil {
+			view.ActiveGeneration = &active
+		} else if !errors.Is(activeErr, sql.ErrNoRows) {
+			return ConversationView{}, fmt.Errorf("load active generation: %w", activeErr)
+		}
+	}
+	for i := len(view.GenerationBatches) - 1; i >= 0; i-- {
+		batch := &view.GenerationBatches[i]
+		if batch.State == GenerationBatchPending || batch.State == GenerationBatchStreaming {
+			view.ActiveGenerationBatch = batch
+			break
+		}
+	}
+	view.Branch, err = loadConversationBranch(ctx, tx, id)
 	if err != nil {
-		return ConversationView{}, fmt.Errorf("load conversation messages: %w", err)
+		return ConversationView{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ConversationView{}, fmt.Errorf("finish conversation read: %w", err)
+	}
+	return view, nil
+}
+
+func loadConversationMessages(ctx context.Context, tx *sql.Tx, view *ConversationView, window *historyWindow) error {
+	rows, err := conversationMessageRows(ctx, tx, *view, window)
+	if err != nil {
+		return fmt.Errorf("load conversation messages: %w", err)
 	}
 	defer rows.Close()
-	view := ConversationView{Conversation: conversation, Messages: []Message{}, GenerationBatches: []GenerationBatch{}}
 	for rows.Next() {
 		var message Message
 		var snapshot sql.NullString
 		var webSources string
 		var createdAt int64
 		if err := rows.Scan(&message.ID, &message.ConversationID, &message.Role, &message.Body, &snapshot, &createdAt, &message.GenerationBatchID, &message.Reasoning, &webSources); err != nil {
-			return ConversationView{}, fmt.Errorf("scan message: %w", err)
+			return fmt.Errorf("scan message: %w", err)
 		}
 		if err := json.Unmarshal([]byte(webSources), &message.WebSources); err != nil {
-			return ConversationView{}, err
+			return err
 		}
 		if snapshot.Valid {
 			var value ProviderSnapshot
 			if err := json.Unmarshal([]byte(snapshot.String), &value); err != nil {
-				return ConversationView{}, fmt.Errorf("decode message provider snapshot: %w", err)
+				return fmt.Errorf("decode message provider snapshot: %w", err)
 			}
 			message.ProviderSnapshot = &value
 		}
@@ -974,64 +1041,12 @@ WHERE m.conversation_id = ? ORDER BY m.created_at ASC, m.id ASC`, id)
 		view.Messages = append(view.Messages, message)
 	}
 	if err := rows.Err(); err != nil {
-		return ConversationView{}, fmt.Errorf("iterate messages: %w", err)
+		return fmt.Errorf("iterate messages: %w", err)
 	}
-	active, activeErr := scanGeneration(store.db.QueryRowContext(ctx, generationQuery+` WHERE conversation_id = ? AND state IN (?, ?) ORDER BY created_at DESC, id DESC LIMIT 1`, id, GenerationPending, GenerationStreaming))
-	if activeErr == nil {
-		view.ActiveGeneration = &active
-	} else if !errors.Is(activeErr, sql.ErrNoRows) {
-		return ConversationView{}, fmt.Errorf("load active generation: %w", activeErr)
+	if window != nil && len(view.GenerationBatches) > 0 {
+		return groupTurnMessages(view, window)
 	}
-	projectCache := make(map[string]*ProjectContext)
-	var activeBatchID string
-	activeBatchErr := store.db.QueryRowContext(ctx, `SELECT id FROM generation_batches WHERE conversation_id = ? AND state IN (?, ?) ORDER BY created_at DESC, id DESC LIMIT 1`, id, GenerationBatchPending, GenerationBatchStreaming).Scan(&activeBatchID)
-	if activeBatchErr == nil {
-		batch, err := getGenerationBatch(ctx, store.db, activeBatchID, projectCache)
-		if err != nil {
-			return ConversationView{}, fmt.Errorf("load active generation batch: %w", err)
-		}
-		view.ActiveGenerationBatch = &batch
-	} else if !errors.Is(activeBatchErr, sql.ErrNoRows) {
-		return ConversationView{}, fmt.Errorf("find active generation batch: %w", activeBatchErr)
-	}
-	batches, err := store.listConversationGenerationBatches(ctx, id, projectCache)
-	if err != nil {
-		return ConversationView{}, err
-	}
-	view.GenerationBatches = batches
-	view.Branch, err = store.loadConversationBranch(ctx, id)
-	if err != nil {
-		return ConversationView{}, err
-	}
-	return view, nil
-}
-
-func (store *SQLiteStore) listConversationGenerationBatches(ctx context.Context, conversationID string, caches ...map[string]*ProjectContext) ([]GenerationBatch, error) {
-	rows, err := store.db.QueryContext(ctx, `SELECT id FROM generation_batches WHERE conversation_id = ? ORDER BY created_at ASC, id ASC`, conversationID)
-	if err != nil {
-		return nil, fmt.Errorf("list conversation generation batches: %w", err)
-	}
-	defer rows.Close()
-	ids := make([]string, 0)
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan conversation generation batch: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate conversation generation batches: %w", err)
-	}
-	batches := make([]GenerationBatch, 0, len(ids))
-	for _, id := range ids {
-		batch, err := getGenerationBatch(ctx, store.db, id, caches...)
-		if err != nil {
-			return nil, fmt.Errorf("load conversation generation batch: %w", err)
-		}
-		batches = append(batches, batch)
-	}
-	return batches, nil
+	return nil
 }
 
 func (store *SQLiteStore) DeleteConversation(ctx context.Context, id string) error {
@@ -1544,6 +1559,10 @@ func getGenerationTx(ctx context.Context, tx *sql.Tx, clientRequestID string) (G
 }
 
 func scanGeneration(row rowScanner) (Generation, error) {
+	return scanGenerationWithTarget(row, nil)
+}
+
+func scanGenerationWithTarget(row rowScanner, target *GenerationTarget) (Generation, error) {
 	var generation Generation
 	var snapshot string
 	var userMessageID string
@@ -1555,7 +1574,11 @@ func scanGeneration(row rowScanner) (Generation, error) {
 	var maxTokens sql.NullInt64
 	var state string
 	var createdAt, updatedAt int64
-	if err := row.Scan(&generation.ID, &generation.ConversationID, &generation.ClientRequestID, &userMessageID, &state, &snapshot, &generation.ConfigurationSnapshot.SystemPrompt, &temperature, &topP, &maxTokens, &verificationSnapshot, &assistantID, &errorCode, &errorMessage, &createdAt, &updatedAt, &batchID, &targetID, &metrics, &webPolicy, &webInfo, &appScope); err != nil {
+	columns := []any{&generation.ID, &generation.ConversationID, &generation.ClientRequestID, &userMessageID, &state, &snapshot, &generation.ConfigurationSnapshot.SystemPrompt, &temperature, &topP, &maxTokens, &verificationSnapshot, &assistantID, &errorCode, &errorMessage, &createdAt, &updatedAt, &batchID, &targetID, &metrics, &webPolicy, &webInfo, &appScope}
+	if target != nil {
+		columns = append(columns, &target.ID, &target.BatchID, &target.ProviderID, &target.ModelID, &target.Position)
+	}
+	if err := row.Scan(columns...); err != nil {
 		return Generation{}, err
 	}
 	if webPolicy != "" {

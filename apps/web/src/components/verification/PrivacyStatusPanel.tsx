@@ -4,9 +4,8 @@ import { verificationStyles } from "@/styles/verification";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { verificationLabel } from "@/components/chat/generation-status";
-import { SignatureVerificationDialog } from "@/components/verification/SignatureVerificationDialog";
 import { invokeVerificationRefresh } from "@/components/verification/VerificationDetailsButton";
-import { VerificationDialog } from "@/components/verification/VerificationDialog";
+import { VerificationDialog, SignatureVerificationDialog } from "@/components/verification/VerificationPanels";
 import { signatureVerificationAvailable } from "@/lib/inference/verification-record";
 import {
   privacyStatusPresentation,
@@ -33,12 +32,14 @@ import { useState } from "react";
 export function PrivacyStatusPanel({
   open,
   summary,
+  retryHistory,
   copy = englishConversationCopy,
   onClose,
   onVerifyAgain,
 }: {
   open: boolean;
   summary: PrivacyStatusSummary;
+  retryHistory?: () => void;
   copy?: ApplicationCopy;
   onClose: () => void;
   onVerifyAgain?: (
@@ -141,6 +142,13 @@ export function PrivacyStatusPanel({
                 <X aria-hidden="true" size={16} strokeWidth={1.8} />
               </Button>
             </header>
+            {summary.status === "paged" ? (
+              <div className={verificationStyles.privacyStatusPanel_body}>
+                {retryHistory ? (
+                  <Button variant="outline" onClick={retryHistory}>Retry loading conversation history</Button>
+                ) : <p role="status">Checking all saved answers…</p>}
+              </div>
+            ) : (
             <div className={verificationStyles.privacyStatusPanel_body}>
               <div className={verificationStyles.seal} data-attested={attested}>
                 <div className={verificationStyles.seal_row}>
@@ -330,6 +338,7 @@ export function PrivacyStatusPanel({
                 </p>
               )}
             </div>
+            )}
             <footer className={verificationStyles.privacyStatusPanel_foot}>
               {copy.specFooter}
             </footer>

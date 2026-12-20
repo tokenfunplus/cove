@@ -41,7 +41,7 @@ test("a saved answer opens details from its original model and provider byline",
   expect(trigger.textContent).toContain(snapshot.provider_name);
   expect(trigger.querySelector("img")?.getAttribute("src")).toBe("/assets/model-icons/claude-color.svg");
   await userEvent.click(trigger);
-  expect(screen.getByText(snapshot.privacy_notice)).toBeTruthy();
+  expect(await screen.findByText(snapshot.privacy_notice)).toBeTruthy();
   expect(screen.getByText(snapshot.destination)).toBeTruthy();
 });
 
@@ -70,7 +70,7 @@ test("one details entry opens performance, Provider metadata, and verification t
     screen.getByRole("button", { name: /Response details/ }),
   );
   expect(screen.getByRole("dialog", { name: "Response details" })).toBeTruthy();
-  expect(screen.getByText("Provider Snapshot")).toBeTruthy();
+  expect(await screen.findByText("Provider Snapshot")).toBeTruthy();
   expect(screen.getByText("Input tokens")).toBeTruthy();
   expect(
     document.querySelector(
@@ -162,6 +162,7 @@ test.each(["private_tee", "incognito"] as const)(
     await userEvent.click(
       screen.getByRole("button", { name: "Response details" }),
     );
+    await screen.findByRole("heading", { name: "Verification" });
     expect(
       document.querySelector(
         '[data-verification-lane="gateway"][data-status="verified"]',

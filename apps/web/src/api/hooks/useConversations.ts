@@ -1,3 +1,4 @@
+import { historyPageSize, useHistoryPages } from "./useHistoryPages";
 import * as api from "@/api";
 import { removeHighlights } from "@/lib/chat/answer-highlights";
 import { projectKeys } from "@/api/projects";
@@ -63,13 +64,15 @@ export function useConversations(
 }
 
 export function useConversation(id: string | undefined) {
-  return useQuery({
+  const latest = useQuery({
     queryKey: conversationKeys.detail(id),
-    queryFn: () => api.getConversation(id!),
+    queryFn: ({ signal }) => api.getConversation(id!, { turns: historyPageSize }, signal),
     enabled: Boolean(id),
     retry: false,
     refetchOnWindowFocus: false,
   });
+  const { view, history } = useHistoryPages(latest.data);
+  return { data: view, history, isPending: latest.isPending, error: latest.error };
 }
 
 export function useCreateConversation() {
@@ -133,10 +136,7 @@ export function useDeleteConversation() {
     retry: false,
     onSuccess: async (_, id) => {
       await removeHighlights([id]);
-      cache.removeQueries({
-        queryKey: conversationKeys.detail(id),
-        exact: true,
-      });
+      cache.removeQueries({ queryKey: conversationKeys.detail(id) });
       cache.removeQueries({ queryKey: conversationKeys.contextChange(id), exact: true });
       cache.removeQueries({ queryKey: ["interactive-card"] });
       cache.removeQueries({ queryKey: generationKeys.all });
@@ -175,7 +175,7 @@ export function useClearChatData() {
 export function useConversationCache() {
   const cache = useQueryClient();
   return {
-    loadConversation: async (id: string, { requireFresh = false } = {}) => {
+    loadConversation: async (id: string, { requireFresh = false, includeBatch = "" } = {}) => {
       const queryKey = conversationKeys.detail(id);
       if (requireFresh) await cache.cancelQueries({ queryKey, exact: true });
       let readSignal: AbortSignal | undefined;
@@ -183,7 +183,7 @@ export function useConversationCache() {
         queryKey,
         queryFn: (context) => {
           if (requireFresh) readSignal = context.signal;
-          return api.getConversation(id);
+          return api.getConversation(id, { turns: historyPageSize }, context.signal);
         },
         staleTime: 0,
         retry: false,
@@ -193,6 +193,19 @@ export function useConversationCache() {
       if (requireFresh && (!readSignal || readSignal.aborted)) throw new CancelledError();
       // Refresh visible searches alongside authoritative detail reconciliation.
       void cache.invalidateQueries({ queryKey: conversationKeys.searches });
+      // The optional complete view must not mask a completed turn or a
+      // changed selection while a review tool or full history is open.
+      if (view.history_index || view.generation_batches?.some(b => b.attachments?.some(doc => doc.deferred))) {
+        const snapshot = [...queryKey, "history", "complete"];
+        await cache.invalidateQueries({ queryKey: snapshot, exact: true });
+      }
+      // A retry may finish on a turn outside the latest page. Reconcile the
+      // actual assistant message before dropping its live representation.
+      if (includeBatch && view.history_index && !view.generation_batches?.some(b => b.id === includeBatch)) {
+        const full = await api.getConversation(id);
+        if (cache.getQueryData(queryKey) === view) cache.setQueryData(queryKey, full);
+        return full;
+      }
       return view;
     },
     loadConversations: (options: { archived?: boolean } = {}) =>

@@ -1,3 +1,4 @@
+import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { useVisualField, VisualFields } from "./visual-field";
 import { useState, useContext, type ReactNode } from "react";
 import {
@@ -83,9 +84,11 @@ function CopyTable({ text }: { text: string }) {
 }
 
 function Itinerary({ data, actions }: Props) {
+  const fields = useContext(VisualFields);
   const [rows, edit] = useVisualField("rows", data.rows);
   const [order, reorder] = useVisualField("order", () => rows.map((_, i) => i));
   const [skipped, skip] = useVisualField<number[]>("skipped", []);
+  useRetainedTurn(!fields && (rows !== data.rows || skipped.length > 0 || order.some((id, i) => id !== i)));
   const [day, setDay] = useVisualField("day", "");
   const [selected, select] = useVisualField("selected", 0);
   const dayColumn = data.headers.findIndex((h) => /^(day|date|\u65e5\u671f)$/iu.test(h));

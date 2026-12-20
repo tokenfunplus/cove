@@ -3,7 +3,8 @@ import { connectionLabel } from "@/lib/provider-presets";
 import { useState, type ComponentProps } from "react";
 import { Description, Field } from "@headlessui/react";
 import { SlidersHorizontal, Star } from "lucide-react";
-import { FrontSelect } from "@/components/ui/front-select";
+import { lazyPanel } from "@/components/ui/lazy-panel";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -18,8 +19,13 @@ import { browseModels, defaultCatalogFilter } from "@/lib/models/catalog";
 import type { ApplicationCopy } from "@/messages";
 import type { ProviderModelMetadata, ProviderProfile } from "@cove/api-contract";
 
+const FrontSelect = lazyPanel(
+  "filter options",
+  async () => (await import("@/components/ui/front-select")).FrontSelect,
+);
+
 type Props = Omit<
-  ComponentProps<typeof FrontSelect>,
+  ComponentProps<typeof SearchableSelect>,
   "options" | "searchable" | "notice"
 > & {
   compact?: boolean;
@@ -92,7 +98,7 @@ export function ModelPicker({
       {connections && props.value && (
         <Description hidden>Selected connection is {currentSource.name}.</Description>
       )}
-      <FrontSelect
+      <SearchableSelect
         {...props}
         value={valueFor(selected)}
         onValueChange={value => {
@@ -103,7 +109,6 @@ export function ModelPicker({
           if (connections) connections.choose(target);
           else onValueChange(item.id);
         }}
-        searchable
         panelClassName={modelsStyles.modelCatalogPanel}
         notice={modelCatalogCopy.catalogNotice}
         searchPlaceholder={copy.searchModels}
