@@ -30,6 +30,7 @@ import {
 import { removeHighlights } from "@/lib/chat/answer-highlights";
 import { conversationKeys, generationKeys, debateKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
@@ -58,8 +59,8 @@ function ProjectPrivacy({ id, busy }: { id: string; busy: boolean }) {
     finally { setSaving(false); }
   }
   return <label className="inline-flex items-center gap-1">
-    <input type="checkbox" checked={policy.data?.local ?? false} disabled={busy || saving || !policy.data}
-      onChange={e => void update(e.currentTarget.checked)} />
+    <Checkbox checked={policy.data?.local ?? false} disabled={busy || saving || !policy.data}
+      onCheckedChange={checked => void update(checked === true)} />
     Local chat only
     {(error || policy.isError) && <span role="alert">Check project policy</span>}
   </label>;
