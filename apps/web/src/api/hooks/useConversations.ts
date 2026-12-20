@@ -1,3 +1,4 @@
+import { syncConversationSummary } from "./conversation-summary";
 import { historyPageSize, useHistoryPages } from "./useHistoryPages";
 import * as api from "@/api";
 import { removeHighlights } from "@/lib/chat/answer-highlights";
@@ -175,7 +176,9 @@ export function useClearChatData() {
 export function useConversationCache() {
   const cache = useQueryClient();
   return {
-    loadConversation: async (id: string, { requireFresh = false, includeBatch = "" } = {}) => {
+    loadConversation: async (id: string, {
+      requireFresh = false, includeBatch = "", syncList,
+    }: { requireFresh?: boolean; includeBatch?: string; syncList?: boolean } = {}) => {
       const queryKey = conversationKeys.detail(id);
       if (requireFresh) await cache.cancelQueries({ queryKey, exact: true });
       let readSignal: AbortSignal | undefined;
@@ -191,6 +194,7 @@ export function useConversationCache() {
       // A cancelled fetch can resolve with the previous cached view. Only a
       // read started here and completed without cancellation confirms a write.
       if (requireFresh && (!readSignal || readSignal.aborted)) throw new CancelledError();
+      if (syncList !== undefined && cache.getQueryData(queryKey) === view) syncConversationSummary(cache, view, syncList);
       // Refresh visible searches alongside authoritative detail reconciliation.
       void cache.invalidateQueries({ queryKey: conversationKeys.searches });
       // The optional complete view must not mask a completed turn or a

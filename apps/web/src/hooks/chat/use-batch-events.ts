@@ -45,7 +45,6 @@ export function useBatchEvents({
 }: Dependencies) {
   const {
     loadConversation: getConversation,
-    loadConversations: getConversations,
   } = useConversationCache();
   const { loadBatch: getGenerationBatch } = useGenerationCache();
 
@@ -106,10 +105,9 @@ export function useBatchEvents({
       }
     } finally {
       if (!ownsConversation()) return;
-      const [refreshed] = await Promise.all([
-        getConversation(next.conversation_id, { includeBatch: next.id }).catch(() => undefined),
-        getConversations({ archived: showingArchived }).catch(() => undefined),
-      ]);
+      const refreshed = await getConversation(next.conversation_id, {
+        includeBatch: next.id, requireFresh: true, syncList: showingArchived,
+      }).catch(() => undefined);
       if (refreshed && selectedIdRef.current === next.conversation_id) {
         setConversationView(refreshed);
         const authoritativeBatch =

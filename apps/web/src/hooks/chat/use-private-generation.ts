@@ -71,7 +71,6 @@ export function usePrivateGeneration({
   const settleSecureGeneration = useSettleSecureGeneration().mutateAsync;
   const {
     loadConversation: getConversation,
-    loadConversations: getConversations,
   } = useConversationCache();
 
   async function streamSecureGeneration(
@@ -468,12 +467,9 @@ export function usePrivateGeneration({
         );
         interruptContextRead = undefined;
         clearTimeout(timeout);
-        const [view] = await Promise.all([
-          getConversation(next.conversation_id, { includeBatch: next.id }).catch(() => undefined),
-          getConversations({ archived: showingArchived }).catch(
-            () => undefined,
-          ),
-        ]);
+        const view = await getConversation(next.conversation_id, {
+          includeBatch: next.id, requireFresh: true, syncList: showingArchived,
+        }).catch(() => undefined);
         if (view && selectedIdRef.current === next.conversation_id)
           setConversationView(view);
 

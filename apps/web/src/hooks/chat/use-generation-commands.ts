@@ -124,7 +124,6 @@ export function useGenerationCommands({
   });
   const {
     loadConversation: getConversation,
-    loadConversations: getConversations,
   } = useConversationCache();
   const { loadBatch: getGenerationBatch } = useGenerationCache();
   function imageTargetWarning(targets: ActiveModelSet) {
@@ -431,11 +430,8 @@ export function useGenerationCommands({
         await refreshCurrentConversation();
         return;
       }
-      void Promise.all([
-        getConversation(conversationId),
-        getConversations({ archived: showingArchived }),
-      ])
-        .then(([view]) => {
+      void getConversation(conversationId, { syncList: showingArchived })
+        .then((view) => {
           if (selectedIdRef.current === conversationId) {
             setConversationView(view);
           }
