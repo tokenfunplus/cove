@@ -286,7 +286,7 @@ export function useConversationScroll({
     if (updatedRepliesRef.current.size !== count) setUpdatedReplies(updatedRepliesRef.current.size);
   }
   useLayoutEffect(() => recordSizes(savedSizes), [savedSizes]);
-  function onLiveFrame(liveTurn?: LiveTurn) {
+  function onLiveFrame(liveTurn?: LiveTurn, lifecycle = false) {
     if (quickPanel && liveTurn) {
       quickPanelQuestionIdRef.current = liveTurn.userMessageId;
     }
@@ -298,9 +298,13 @@ export function useConversationScroll({
         ]),
       ),
     );
-    preserveReadingPosition();
+    // Following the latest reply depends only on content height. ResizeObserver
+    // reports that after layout, without forcing a layout on every text frame.
+    // Reading anchors can shift even when the total height is unchanged.
+    if (lifecycle || quickPanel || scrollModeRef.current !== "latest" || !contentRef.current)
+      preserveReadingPosition();
   }
-  useLayoutEffect(() => onLiveFrame(liveTurn), [view?.messages, liveTurn, generationBatch?.state, generation?.state]);
+  useLayoutEffect(() => onLiveFrame(liveTurn, true), [view?.messages, liveTurn, generationBatch?.state, generation?.state]);
 
   function storeAnchor() {
     if (quickPanel || !view) return;

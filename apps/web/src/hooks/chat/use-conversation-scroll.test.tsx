@@ -264,3 +264,25 @@ test("the Quick Panel keeps the question in view through expansion and lets the 
   expect(list.scrollTop).toBe(840);
   expect(queryByRole("button", { name: "Latest" })).toBeNull();
 });
+
+test("latest text frames leave layout to the content resize observer", () => {
+  const callbacks: (() => void)[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { callbacks.push(callback); }
+    observe() {} disconnect() {}
+  });
+  const view = createWorkspaceFixture(1).completedView;
+  let frame!: () => void;
+  function Surface() {
+    const scroll = useConversationScroll({ view, isLoading: false });
+    frame = scroll.onLiveFrame;
+    return <div ref={scroll.messageListRef}><div ref={scroll.contentRef} /></div>;
+  }
+  const list = render(<Surface />).container.firstChild as HTMLElement;
+  const height = vi.fn(() => 600);
+  Object.defineProperty(list, "scrollHeight", { get: height });
+  act(() => { frame(); frame(); frame(); });
+  expect(height).not.toHaveBeenCalled();
+  act(() => callbacks.forEach(callback => callback()));
+  expect(list.scrollTop).toBe(600);
+});
