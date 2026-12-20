@@ -17,7 +17,6 @@ import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { type WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import { applyLiveTurnEvent, type LiveTurnPhase } from "@/lib/chat/live-turn";
 import { replaceBatchGeneration } from "@/lib/generation";
-import { generateWithWebSearch } from "@/lib/inference/web-search";
 import { type SecureInferenceVerificationEvent } from "@/lib/inference/secure-inference";
 import {
   failedVerificationForContract,
@@ -344,7 +343,7 @@ export function usePrivateGeneration({
             message: projectUserInput(appInput?.message ?? next.input_content ?? body,projectContext),
           };
         const stream = configuration.web_search
-          ? generateWithWebSearch(transport, inferenceInput, configuration.web_search, generationID, controller.signal)
+          ? (await import("@/lib/inference/web-search")).generateWithWebSearch(transport, inferenceInput, configuration.web_search, generationID, controller.signal)
           : transport.generate(inferenceInput, controller.signal, { onVerification: event => { void settleVerification(event); } });
         for await (const event of stream) {
           if (controller.signal.aborted) break;

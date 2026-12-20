@@ -6,7 +6,7 @@ import { LiveMessages } from "./LiveMessages";
 import { isTerminalBatch } from "@/lib/chat/history-index";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { HistoryArticle } from "./HistoryArticle";
-import { ArenaContext } from "../studio/Arena";
+import { ArenaContext } from "../studio/ArenaState";
 import { ContinueCard } from "../studio/ContinueCard";
 import { useConversationPresentation } from "./use-conversation-presentation";
 import {

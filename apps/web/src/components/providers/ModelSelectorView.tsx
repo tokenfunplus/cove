@@ -1,4 +1,4 @@
-import { BlindToggle } from "../studio/Arena";
+import { BlindToggle } from "../studio/ArenaState";
 import { connectionLabel } from "@/lib/provider-presets";
 import { ModelPresets } from "./ModelPresets";
 import { modelsStyles } from "@/styles/models";

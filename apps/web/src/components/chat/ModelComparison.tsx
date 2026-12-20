@@ -1,5 +1,6 @@
 import { Check, CircleAlert, CircleStop, LoaderCircle } from "lucide-react";
-import { ArenaContext, BlindReplies, ArenaActions } from "../studio/Arena";
+import { ArenaContext } from "../studio/ArenaState";
+import { lazyPanel as deferArena } from "@/components/ui/lazy-panel";
 import { useContext, useId, useState, type ComponentProps } from "react";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
 import { ComparisonSummary } from "@/components/chat/ComparisonSummary";
@@ -20,6 +21,9 @@ import {
   type GenerationTargetAttempt,
   type VerificationEvidence,
 } from "@cove/api-contract";
+const BlindReplies = deferArena("blind replies", async () => (await import("../studio/Arena")).BlindReplies);
+const ArenaActions = deferArena("comparison tools", async () => (await import("../studio/Arena")).ArenaActions);
+
 
 // A live comparison can move into history while another target is streaming.
 // Keep its viewing position separate from the answer chosen for future prompts.

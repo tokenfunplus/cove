@@ -2,7 +2,7 @@ import { useDraftPresence } from "@/hooks/chat/use-composer-draft";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ContextType } from "react";
 import { Studio } from "@/components/studio/Studio";
-import { ArenaContext } from "@/components/studio/Arena";
+import { ArenaContext } from "@/components/studio/ArenaState";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";

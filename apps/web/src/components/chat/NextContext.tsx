@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { chatStyles } from "@/styles/chat";
 import { comparisonStyles as styles } from "@/styles/comparison";
 import { cn } from "@/lib/utils";
-import { ArenaContext } from "../studio/Arena";
+import { ArenaContext } from "../studio/ArenaState";
 import { canUseReply, type useComparisonTabs } from "./ModelComparison";
 
 // The comparison switcher follows the reading column, not the viewport.
