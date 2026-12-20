@@ -31,10 +31,7 @@ export function createLiveStream() {
       if (!turn) return;
       let next = turn;
       for (const event of events) {
-        if (event.type !== "delta" || event.batch_id !== next.batchId) continue;
-        const target = next.targets?.find(t => t.targetId === event.target_id);
-        if (!target || (target.generationId && target.generationId !== event.generation_id)) continue;
-        if (target.phase === "failed" || target.phase === "stopped" || target.phase === "completed") continue;
+        if (event.type !== "delta") continue;
         next = applyLiveTurnEvent(next, event);
       }
       // First text enables details and stop actions. Subsequent chunks are

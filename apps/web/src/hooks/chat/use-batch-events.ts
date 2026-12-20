@@ -6,6 +6,7 @@ import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { type WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import {
   applyLiveTurnEvent,
+  interruptLiveTurn,
   hydrateLiveTurnBatch,
   reconcileLiveTurn,
 } from "@/lib/chat/live-turn";
@@ -101,23 +102,7 @@ export function useBatchEvents({
       flushPendingBatchEvents();
       if (ownsConversation()) {
         setFeedback(copy.generationUnavailable);
-        setLiveTurn((current) =>
-          current
-            ? {
-                ...current,
-                targets: (current.targets ?? []).map((target) => ({
-                  ...target,
-                  phase:
-                    target.phase === "pending" ||
-                    target.phase === "verifying_environment" ||
-                    target.phase === "streaming" ||
-                    target.phase === "verifying_response"
-                      ? "unknown"
-                      : target.phase,
-                })),
-              }
-            : current,
-        );
+        setLiveTurn(current => current && interruptLiveTurn(current, next.id));
       }
     } finally {
       if (!ownsConversation()) return;

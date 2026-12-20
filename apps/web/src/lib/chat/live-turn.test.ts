@@ -63,6 +63,13 @@ test("a Batch event updates only the addressed Generation Target", () => {
   };
 
   const next = applyLiveTurnEvent(turn, event);
+  expect(applyLiveTurnEvent(next, { ...event, batch_id: "old" })).toBe(next);
+  const phase = { ...event, type: "phase" as const, phase: "stopped" as const };
+  expect(applyLiveTurnEvent(next, { ...phase, generation_id: "old" })).toBe(next);
+  const stopped = applyLiveTurnEvent(next, phase);
+  expect(stopped.targets?.[1].phase).toBe("stopped");
+  expect(applyLiveTurnEvent(stopped, { ...event, event_id: "2" })).toBe(stopped);
+  expect(applyLiveTurnEvent(stopped, { ...phase, phase: "completed" })).toBe(stopped);
 
   expect(next.targets?.[0]).toMatchObject({
     assistantBody: "",

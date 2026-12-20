@@ -15,7 +15,7 @@ import { type GenerationState } from "@/hooks/chat/use-generation-state";
 import { type ConversationActions } from "@/hooks/conversations/use-conversation-actions";
 import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { type WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
-import { type LiveTurnPhase } from "@/lib/chat/live-turn";
+import { applyLiveTurnEvent, type LiveTurnPhase } from "@/lib/chat/live-turn";
 import { replaceBatchGeneration } from "@/lib/generation";
 import { generateWithWebSearch } from "@/lib/inference/web-search";
 import { type SecureInferenceVerificationEvent } from "@/lib/inference/secure-inference";
@@ -144,18 +144,9 @@ export function usePrivateGeneration({
       const mode = inferenceModeForSnapshot(target.generation.snapshot);
       const updatePhase = (phase: LiveTurnPhase) => {
         flushPendingBatchEvents();
-        setLiveTurn((current) =>
-          current
-            ? {
-                ...current,
-                targets: (current.targets ?? []).map((candidate) =>
-                  candidate.targetId === target.id
-                    ? { ...candidate, phase }
-                    : candidate,
-                ),
-              }
-            : current,
-        );
+        setLiveTurn(current => current && applyLiveTurnEvent(current, {
+          type: "phase", phase, batch_id: next.id, target_id: target.id, generation_id: generationID,
+        }));
       };
       const settleAborted = async () => {
         if (!controller.signal.aborted || settled) return;
@@ -366,7 +357,10 @@ export function usePrivateGeneration({
           } else if (event.type === "web_activity") {
             flushPendingBatchEvents();
             if (event.reset) { assistantBody = ""; reasoningBody = ""; }
-            setLiveTurn(current => current ? { ...current, targets: (current.targets ?? []).map(candidate => candidate.targetId === target.id ? { ...candidate, activity: event.activity, ...(event.reset ? { assistantBody: "", reasoningBody: "" } : {}) } : candidate) } : current);
+            setLiveTurn(current => current && applyLiveTurnEvent(current, {
+              type: "web_activity", web_activity: event.activity, reset: event.reset,
+              batch_id: next.id, target_id: target.id, generation_id: generationID, event_id: "",
+            }));
           } else if (event.type === "usage") {
             if (event.inputTokens !== undefined) inputTokens = event.inputTokens;
             if (event.outputTokens !== undefined) outputTokens = event.outputTokens;
