@@ -162,10 +162,17 @@ export function HistoryWindow({
   const visible = virtual.range;
   const items = virtual.getVirtualItems();
   const show = history?.show;
-  useEffect(() => {
-    if (windowed && show) show(items.map(item => item.index));
-  }, [windowed, show, items]);
   const ready = target !== undefined && !!turns[target]?.messages.length;
+  useEffect(() => {
+    if (!windowed || !show) return;
+    // When a jump lands on a page boundary, request its containing page
+    // before the previous page used only by the overscan rows.
+    if (target !== undefined && !ready) {
+      show([target]);
+      return;
+    }
+    show(items.map(item => item.index));
+  }, [windowed, show, items, target, ready]);
   useLayoutEffect(() => {
     if (ready && requested) requested.ready(requested.ordinal === undefined ? undefined : turns[requested.ordinal]?.id);
   }, [requested, ready, turns]);

@@ -246,11 +246,13 @@ export async function runLongHistoryAcceptance({
     }
   };
   assertPaged(history.responses.slice(1), "Direct jump");
+  console.log("Jump responses", history.responses.slice(1).map(r => r.query.get("start")));
   const targetPage = await history.read(1);
   assert(targetPage.messages.some(message => message.id === middle), "First page missed target");
   assert.equal(targetPage.messages.length, pageTurns * 2);
   assert.equal(targetPage.indexSize, pageTurns, "Older pages should return only their own segment");
   console.log("Direct jump", JSON.stringify({
+    starts: history.responses.slice(1).map(r => r.query.get("start")),
     requests: history.responses.length - 1, firstPageBytes: targetPage.bytes, messages: targetPage.messages.length,
   }));
   if (single || process.env.COVE_HISTORY_MEASURE_ONLY === "1") {
@@ -269,6 +271,14 @@ export async function runLongHistoryAcceptance({
     })`);
     assert.notEqual(picker, null, "First use of comparison controls did not finish");
     console.log("Comparison ready ms", picker);
+    if (turns >= 50000) {
+      await cdp("HeapProfiler.collectGarbage");
+      const heap = await cdp("Runtime.getHeapUsage");
+      const articles = await evaluate(mounted);
+      console.log("Stress result", JSON.stringify({ messages: turns * 2, articles, heapBytes: heap.usedSize }));
+      assert(articles < 120, "A deep jump mounted too many messages");
+      assert(heap.usedSize < 128 * 1024 * 1024, "History retained over 128 MiB of JavaScript heap");
+    }
     return history.stop();
   }
   await snapshot("long-history-timeline");

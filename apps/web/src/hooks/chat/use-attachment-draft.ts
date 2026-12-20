@@ -250,15 +250,17 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
   }
 
   async function addAttachments(files: File[]) {
+    // Match the service before FileReader allocates a base64 copy.
+    const invalid = files.some(file => !file.size || file.size > 4 * 1024 * 1024);
     setSelectionError(
-      files.length + count.current > 4
+      invalid ? "Each file must contain between 1 byte and 4 MiB." : files.length + count.current > 4
         ? "Only the first four files can be attached. Add remaining files in another message."
         : undefined,
     );
     const currentEpoch = epoch.current;
     for (const file of files) {
       if (count.current >= 4 || epoch.current !== currentEpoch) break;
-      await prepareFile(file);
+      if (file.size && file.size <= 4 * 1024 * 1024) await prepareFile(file);
     }
   }
   const totalCharacters = attachments.reduce(

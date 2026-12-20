@@ -143,3 +143,32 @@ test("removing a pending App source cannot revive it after preparation", async (
   await act(async()=>{finish(snapshot);await rejected;});
   expect(result.current.attachments).toEqual([]);
 });
+
+test("repeated oversized PDFs and PNGs never allocate a data URL or enter the draft", async () => {
+  const read = vi.spyOn(FileReader.prototype, "readAsDataURL");
+  try {
+    const { result } = renderHook(() => useAttachmentDraft("chat"));
+    const big = new Uint8Array(4 * 1024 * 1024 + 1);
+    const files = [new File([big], "source.pdf"), new File([big], "source.png")];
+    for (let i = 0; i < 40; i++) await act(() => result.current.addAttachments(files));
+    expect(result.current.attachments).toEqual([]);
+    expect(result.current.selectionError).toContain("4 MiB");
+    expect(read).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); }
+});
+
+test("switching chats drops four MiB PDF and PNG input buffers", async () => {
+  const draft = renderHook(({ id }) => useAttachmentDraft(id), { initialProps: { id: "first" } });
+  preview.mockImplementation(async ({ name }) => ({ ...snapshot, id: name, name }));
+  const block = new Uint8Array(4 * 1024 * 1024);
+  const files = [new File([block], "source.pdf"), new File([block], "source.png")];
+  for (let i = 0; i < 3; i++) {
+    await act(() => draft.result.current.addAttachments(files));
+    expect(draft.result.current.attachments).toHaveLength(2);
+    for (const file of draft.result.current.attachments) expect(file.input?.data.length).toBe(5592408);
+    draft.rerender({ id: String(i) });
+    expect(draft.result.current.attachments).toHaveLength(0);
+    preview.mockClear();
+  }
+});

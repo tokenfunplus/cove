@@ -90,7 +90,7 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
       if(version!==epoch.current){void api.stopSpeech(job.id).catch(()=>{});return "stopped";}
       jobId.current=job.id;const abort=new AbortController();controller.current=abort;
       const player=new Audio();audio.current=player;player.volume=job.volume??0.9;player.defaultPlaybackRate=job.playback_rate;player.playbackRate=job.playback_rate;
-      let downloaded=0;
+      let downloaded=0, audioBytes=0;
       setPlayback({phase:paused.current?"paused":"preparing",kind,sourceId,label,job});
       while(version===epoch.current){
         if(audioFailure.current)throw new Error(audioFailure.current);
@@ -101,6 +101,8 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
         for(;downloaded<status.ready_chunks;downloaded++){
           const blob=await api.speechAudio(job.id,downloaded,abort.signal);
           if(version!==epoch.current)return "stopped";
+          audioBytes+=blob.size;
+          if(audioBytes>32*1024*1024)throw new Error("This reading exceeds the audio limit. Select a shorter passage.");
           const url=URL.createObjectURL(blob);urls.current.add(url);queue.current.push(url);playNext.current();
         }
         if(status.state==="completed"){
