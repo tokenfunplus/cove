@@ -14,6 +14,7 @@ export interface SuggestedText {
 export interface AppSuggestionInput {
   instruction: string;
   source?: SuggestedText;
+  passage?: { batchId: string; documentId: string; origin: "passage" };
 }
 
 // Identify which end of a pasted passage contains the user's instruction.
@@ -31,6 +32,7 @@ export function appSuggestionInput(
   userBody: string,
   answer: string,
   attachments: AttachmentSnapshot[],
+  batchId?: string,
 ): AppSuggestionInput | undefined {
   if (attachments.some((doc) => doc.app_context)) return;
   const body = userBody.trim();
@@ -70,6 +72,10 @@ export function appSuggestionInput(
       doc.characters > 12000
     )
       return input;
+    if (doc.deferred && batchId) {
+      input.passage = { batchId, documentId: doc.id, origin: "passage" };
+      return input;
+    }
     passage = doc.sections.map((section) => section.text).join("\n");
     origin = "passage";
   } else if (pasted !== undefined) {
@@ -104,7 +110,7 @@ export function suggestionForAnswer(
   )
     return;
   if (batch.submitted_prompt) {
-    return appSuggestionInput(batch.submitted_prompt, answer.body, batch.attachments ?? []);
+    return appSuggestionInput(batch.submitted_prompt, answer.body, batch.attachments ?? [], batch.id);
   }
 }
 

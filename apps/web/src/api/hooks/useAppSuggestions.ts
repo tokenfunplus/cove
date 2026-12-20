@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { getAttachmentSnapshot } from "@/api/generations";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { requestedAppName, suggestedPanels, type AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { answerToolsCopy as copy } from "@/messages/answer-tools";
@@ -32,7 +33,7 @@ export function useAppSuggestions(
     : matches.isSuccess ? matches.data.flatMap(index => groups[index]?.apps ?? []) : [];
   const choices = apps.map(app => ({
     app,
-    source: !name && app.manifest.views?.accepts?.includes("text/plain") ? input.source : undefined,
+    source: !name && app.manifest.views?.accepts?.includes("text/plain") ? input.source ?? input.passage : undefined,
   }));
   const [notice, setNotice] = useState("");
   const selection = useRef(0);
@@ -51,6 +52,21 @@ export function useAppSuggestions(
     if (!fresh || !fresh.enabled || !fresh.manifest.views?.panel || fresh.releaseId !== app.releaseId ||
         (source && !fresh.manifest.views.accepts?.includes("text/plain"))) {
       setNotice(copy.appUnavailable(app.name));
+      return;
+    }
+    if (source && "documentId" in source) {
+      try {
+        const doc = await getAttachmentSnapshot(source.batchId, source.documentId);
+        if (selection.current !== requestId) return;
+        const text = doc.sections.map(s => s.text).join("\n");
+        if (!text.trim() || Array.from(text).length > 12000 || doc.retrieval || doc.media_type !== "text/plain") {
+          setNotice(copy.appUnavailable(app.name));
+          return;
+        }
+        open(fresh, { origin: "passage", text });
+      } catch {
+        if (selection.current === requestId) setNotice(copy.checkAppFailed);
+      }
       return;
     }
     open(fresh, source);

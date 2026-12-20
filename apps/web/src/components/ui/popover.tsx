@@ -23,7 +23,7 @@ export function PopoverContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          "z-[110] max-h-(--radix-popover-content-available-height) w-[min(320px,calc(100vw-28px))] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-popover outline-none",
+          "z-[110] max-h-(--radix-popover-content-available-height) w-[min(320px,calc(100vw-28px))] overflow-y-auto rounded-[var(--control-radius)] border border-border bg-popover p-3 text-popover-foreground shadow-popover outline-none",
           className,
         )}
         {...props}

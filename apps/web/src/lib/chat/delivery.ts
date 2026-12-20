@@ -20,6 +20,8 @@ export function deliverySummary(
       : "Unavailable provider";
     const location = server ? name + " (local server)" : name;
     return {
+      name,
+      modelId: target.modelId,
       location,
       local,
       server,

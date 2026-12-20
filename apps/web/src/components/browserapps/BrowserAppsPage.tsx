@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { discardReview, useImportReview } from "./useImportReview";
 import { providerCatalogQueryOptions, useProviders } from "@/api/hooks/useProviders";
 import { ChromeExtensionSettings } from "@/components/settings/ChromeExtensionSettings";
@@ -148,7 +149,7 @@ export function BrowserAppsPage({
     setGrants(installGrants(preview.manifest.capabilities, copy && {
       declared: copy.manifest.capabilities, grants: copy.grants,
     }));
-    setCloudEnabled(copy?.manifest.capabilities.includes("ai.generate") ? copy.cloudEnabled : preview.manifest.capabilities.includes("ai.generate"));
+    setCloudEnabled(Boolean(copy?.grants.includes("ai.generate") && copy.cloudEnabled));
   }
   function dismissImportReview() {
     if (busy) return;
@@ -394,7 +395,7 @@ export function BrowserAppsPage({
           )}
         </>
       ) : (
-        apps.isPending ? <p role="status">Loading apps…</p> : apps.isError ? (
+        apps.isPending ? <LoadingStatus>Loading apps…</LoadingStatus> : apps.isError ? (
           <div className="browser-library-empty">
             <h1>My apps</h1><p role="alert">Could not load installed apps.</p>
             <Button onClick={() => void apps.refetch()}>Try again</Button>
@@ -454,7 +455,7 @@ export function BrowserAppsPage({
             )}
             <h3>Optional access</h3>
             <p>
-              Review the access this copy can use. You can change these choices in App settings.
+              New permissions start off. Turn on only the features this copy needs. You can revoke them in App settings.
             </p>
             {preview.manifest.capabilities.map((grant) => (
               <label key={grant} className="browser-grant">

@@ -2,7 +2,7 @@ import { ChatDataPanel } from "@/components/settings/ChatDataPanel";
 import { SettingsDialogContent } from "@/components/settings/SettingsDialog";
 import { WorkspaceSettingsPanel } from "@/components/settings/WorkspaceSettingsPanel";
 import {
-  isSystemPromptWithinLimit,
+  systemPromptSize,
   modelParameterFormValue,
   parseModelParameters,
 } from "@/components/settings/settings-model";
@@ -137,8 +137,8 @@ test("chat data settings exposes a delete action for each conversation", () => {
 });
 
 test("system prompt limit counts Unicode characters rather than UTF-16 code units", () => {
-  expect(isSystemPromptWithinLimit("😀".repeat(8192))).toBe(true);
-  expect(isSystemPromptWithinLimit("😀".repeat(8193))).toBe(false);
+  expect(systemPromptSize("😀".repeat(8192)).tooLong).toBe(false);
+  expect(systemPromptSize("😀".repeat(8193)).tooLong).toBe(true);
 });
 
 test("settings show the supported English interface without unavailable language controls", () => {

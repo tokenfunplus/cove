@@ -1,16 +1,22 @@
-import { diagramFor, InteractiveDiagram } from "../studio/InteractiveDiagram";
+import { lazyPanel } from "@/components/ui/lazy-panel";
+import { diagramFor } from "@/lib/chat/diagram";
 import { visualTable } from "@/lib/chat/visual-table";
 import { lazy, Suspense, useMemo, type ComponentProps } from "react";
 import { cardBlock } from "@cove/api-contract";
-import { parseRichReply } from "@/lib/chat/rich-reply";
+import { richCandidate } from "@/lib/chat/rich-candidate";
+import { useOptionalRenderer } from "@/hooks/chat/use-optional-renderer";
 import { splitReasoning } from "@/lib/chat/reasoning";
 import { AnswerActions } from "./AnswerActions";
 import { FollowUpChips } from "./FollowUpChips";
 import { useHighlights } from "./ChatHighlights";
 import { Postmark } from "./Postmark";
-import { RichReply } from "./RichReply";
 import { isLetterRequest, suggestFollowUps } from "./reply-suggestions";
 
+const InteractiveDiagram = lazyPanel(
+  "interactive diagram",
+  async () => (await import("../studio/InteractiveDiagram")).InteractiveDiagram,
+);
+const loadRichReply = () => import("./RichReply");
 const InteractiveTable = lazy(() =>
   import("../studio/InteractiveTable").then((m) => ({ default: m.InteractiveTable })),
 );
@@ -25,13 +31,22 @@ export function SavedReply({ prompt, visualReplies, onDraft, children, ...action
   const highlights = useHighlights();
   const { conversationId, messageId, body } = actions.source;
   const canSuggest = !!onDraft;
-  const display = useMemo(() => {
+  const reply = useMemo(() => {
     if (!prompt || (!visualReplies && !canSuggest) || actions.copyMode === "app") return;
     if (actions.copyMode === "interactive" && cardBlock(body)) return;
     const { answer, reasoning } = splitReasoning(body);
     if (!answer.trim()) return;
-    const rich =
-      visualReplies && reasoning === undefined ? parseRichReply(answer, prompt) : undefined;
+    return { answer, reasoning };
+  }, [body, prompt, visualReplies, canSuggest, actions.copyMode]);
+  const renderer = useOptionalRenderer(
+    !!(reply && visualReplies && reply.reasoning === undefined && richCandidate(reply.answer, prompt)),
+    loadRichReply,
+  );
+  const RichReply = renderer?.RichReply;
+  const display = useMemo(() => {
+    if (!reply || !prompt) return;
+    const { answer, reasoning } = reply;
+    const rich = renderer?.parseRichReply(answer, prompt);
     return {
       rich,
       diagram:
@@ -46,7 +61,7 @@ export function SavedReply({ prompt, visualReplies, onDraft, children, ...action
         !answer.includes("\x60\x60\x60"),
       chips: !rich && canSuggest ? suggestFollowUps(prompt, answer) : [],
     };
-  }, [body, prompt, visualReplies, canSuggest, actions.copyMode]);
+  }, [reply, prompt, visualReplies, canSuggest, renderer]);
 
   return (
     <>
@@ -57,7 +72,7 @@ export function SavedReply({ prompt, visualReplies, onDraft, children, ...action
               {children}
             </InteractiveTable>
           </Suspense>
-        ) : display?.rich ? (
+        ) : display?.rich && RichReply ? (
           <RichReply
             parsed={display.rich}
             prompt={prompt}

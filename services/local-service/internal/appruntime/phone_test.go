@@ -139,8 +139,17 @@ func TestPhoneEditsPersistOnMacAndStayInSelectedCopy(t *testing.T) {
 	}
 	ctx := t.Context()
 	insert := `{"method":"sql.execute","statement":{"sql":"INSERT INTO notes VALUES(?)","params":["draft"]}}`
+	if _, err := service.PhoneRPC(ctx, first, []byte(insert)); err == nil {
+		t.Fatal("read-only granted a write")
+	}
+	first.Edit = true
 	if _, err := service.PhoneRPC(ctx, first, []byte(insert)); err != nil {
 		t.Fatal(err)
+	}
+	for _, stmt := range []string{"DELETE FROM notes", "INSERT OR REPLACE INTO notes VALUES('other')"} {
+		if _, err := service.PhoneRPC(ctx, first, []byte(`{"method":"sql.execute","statement":{"sql":"`+stmt+`"}}`)); err == nil {
+			t.Fatal("edit granted removal")
+		}
 	}
 	transaction := `{"method":"sql.transaction","statements":[{"sql":"UPDATE notes SET body=?","params":["saved"]}]}`
 	if _, err := service.PhoneRPC(ctx, first, []byte(transaction)); err != nil {
@@ -301,6 +310,7 @@ func TestPreparedPhoneCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	copy := s.PhoneCopies()[0]
+	copy.Edit = true
 	if _, err = s.PhoneRPC(t.Context(), copy, []byte(phoneTestMigration)); err != nil {
 		t.Fatal(err)
 	}

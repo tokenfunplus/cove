@@ -9,7 +9,7 @@ import {
   type ModelCatalogs,
   type ModelCatalogState,
 } from "@/components/providers/model-selection";
-import { ModelSelector } from "@/components/providers/ModelSelector";
+import { ModelSelector } from "@/components/providers/WorkspaceModelSelector";
 import { type ConnectionState } from "@/lib/workspace-types";
 import { englishConversationCopy, type ApplicationCopy } from "@/messages";
 import { type ProviderProfile, type ThemePreference } from "@cove/api-contract";

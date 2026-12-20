@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
+export { parseRichReply } from "@/lib/chat/rich-reply";
 import { agendaLengths, resizeAgenda, timeLabel, type RichReplyData } from "@/lib/chat/rich-reply";
 import { richReplyStyles as styles } from "@/styles/rich-reply";
 import { FollowUpChips, type FollowUp } from "./FollowUpChips";

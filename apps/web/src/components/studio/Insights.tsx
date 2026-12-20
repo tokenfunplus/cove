@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChartNoAxesCombined } from "lucide-react";
 import { getUsageReport } from "@/api/chat-library";
-import { rates } from "@/lib/chat/context-budget";
+import { modelRates } from "@/lib/chat/context-budget";
 import { useActiveChat } from "./StudioContext";
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
@@ -31,9 +31,7 @@ export function Insights() {
     total = sum(days);
   const rows = models.map((m) => {
     const p = w.catalogs[m.provider]?.metadata?.[m.model];
-    const [a, b] = rates(m.provider, m.model);
-    const input = a ?? p?.input_price_per_million,
-      output = b ?? p?.output_price_per_million;
+    const [input, output] = modelRates(m.provider, m.model, p);
     const local = m.provider === "cove-local";
     const cost =
       input !== undefined && output !== undefined

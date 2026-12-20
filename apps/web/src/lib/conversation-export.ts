@@ -35,28 +35,59 @@ export function downloadConversationExport(
   startLocalDownload(buildConversationExport(view, format));
 }
 
-export async function loadWorkspaceExportViews(
-  listConversations: (archived: boolean) => Promise<Conversation[]>,
-  loadConversation: (id: string) => Promise<ConversationView>,
-): Promise<ConversationView[]> {
-  const [active, archived] = await Promise.all([
-    listConversations(false),
-    listConversations(true),
-  ]);
-  const ids = [
-    ...new Set([...active, ...archived].map((conversation) => conversation.id)),
-  ];
-  const views = new Array<ConversationView>(ids.length);
-  let nextIndex = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(4, ids.length) }, async () => {
-      while (nextIndex < ids.length) {
-        const index = nextIndex++;
-        views[index] = await loadConversation(ids[index]!);
-      }
-    }),
-  );
-  return views;
+export type ExportOptions = {
+  signal: AbortSignal;
+  direct: boolean;
+  progress: (written: number, total: number) => void;
+};
+type FileSink = {
+  write(text: string): Promise<void>;
+  close(): Promise<void>;
+  abort(): Promise<void>;
+};
+type PickFile = (options: { suggestedName: string }) => Promise<{ createWritable(): Promise<FileSink> }>;
+
+// Await each write before reading another conversation. Browser downloads
+// retain encoded Blob parts, never the entire set of decoded transcripts.
+export async function streamWorkspaceExport(
+  format: ConversationExportFormat,
+  list: (archived: boolean) => Promise<Conversation[]>,
+  load: (id: string) => Promise<ConversationView>,
+  { signal, progress, direct }: ExportOptions,
+  pick = (globalThis as { showSaveFilePicker?: PickFile }).showSaveFilePicker,
+) {
+  const json = format === "json";
+  const { filename, mimeType } = buildWorkspaceExport([], format);
+  const chunks: Blob[] = [];
+  signal.throwIfAborted();
+  const sink = direct && pick ? await (await pick({ suggestedName: filename })).createWritable() : undefined;
+  async function write(text: string) {
+    signal.throwIfAborted();
+    if (sink) await sink.write(text);
+    else chunks.push(new Blob([text]));
+  }
+  try {
+    signal.throwIfAborted();
+    const rows = await Promise.all([list(false), list(true)]);
+    const ids = [...new Set(rows.flatMap(group => group.map(c => c.id)))];
+    progress(0, ids.length);
+    if (json) await write('{"exported_at":"' + new Date().toISOString() + '","conversations":[\n');
+    for (const [index, id] of ids.entries()) {
+      signal.throwIfAborted();
+      const view = await load(id);
+      signal.throwIfAborted();
+      const separator = index === 0 ? "" : json ? ",\n" : "\n---\n\n";
+      await write(separator + (json ? JSON.stringify(view) : markdownExport(view)));
+      progress(index + 1, ids.length);
+    }
+    if (json) await write("\n]}\n");
+    signal.throwIfAborted();
+    if (sink) await sink.close();
+    else downloadBlob(new Blob(chunks, { type: mimeType }), filename);
+  } catch (error) {
+    await sink?.abort().catch(() => undefined);
+    throw error;
+  }
 }
 
 export function buildWorkspaceExport(
@@ -77,19 +108,15 @@ export function buildWorkspaceExport(
   };
 }
 
-export function downloadWorkspaceExport(
-  views: ConversationView[],
-  format: ConversationExportFormat,
-): void {
-  startLocalDownload(buildWorkspaceExport(views, format));
+function startLocalDownload(exported: ConversationExport): void {
+  downloadBlob(new Blob([exported.content], { type: exported.mimeType }), exported.filename);
 }
 
-function startLocalDownload(exported: ConversationExport): void {
-  const blob = new Blob([exported.content], { type: exported.mimeType });
+function downloadBlob(blob: Blob, filename: string) {
   const href = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = href;
-  anchor.download = exported.filename;
+  anchor.download = filename;
   anchor.style.display = "none";
   document.body.append(anchor);
   anchor.click();

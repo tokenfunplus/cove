@@ -1,3 +1,4 @@
+import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { useState } from "react";
 import type { VisualNode } from "@cove/api-contract";
 import { Plus, X, RotateCcw } from "lucide-react";
@@ -57,6 +58,7 @@ export function VisualScenarios({
   apply: (s: VisualState) => void;
 }) {
   const [name, rename] = useState("");
+  useRetainedTurn(Boolean(name));
   const current = measure(nodes, fields);
   const columns = saved.length ? saved : [{ title: "Original", fields: {} }];
   const data = columns.map((s) => measure(nodes, s.fields));

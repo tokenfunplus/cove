@@ -226,7 +226,21 @@ export interface Message {
   created_at: string;
 }
 
+/** Compact pages carry their own timeline segment. Only prompt titles are indexed. */
+export interface HistoryIndexEntry {
+  /** Zero-based prompt ordinal within a segmented history. */
+  position?: number;
+  id: string;
+  title: string;
+  /** At least an hour since the preceding question. */
+  gap?: boolean;
+}
+
 export interface ConversationView extends Conversation {
+  /** Present when the workspace has not loaded the whole conversation. */
+  history_total?: number;
+  history_index?: HistoryIndexEntry[];
+  history_batch_count?: number;
   /** Populated by local export loading, rather than the bounded workspace query. */
   debate_export?: DebateView;
   branch?: { source_conversation_id: string; source_batch_id: string; source_title: string };
@@ -462,6 +476,9 @@ export interface AppReference {
  capturedAt: string;
 }
 export interface AttachmentSnapshot {
+  /** The complete sections are available from the batch snapshot endpoint. */
+  deferred?: boolean;
+  section_ranges?: [string, string][];
  app_context?: AppReference;
   retrieval?: { project_id?: string; model_id: string; model_sha256: string; index_version: string };
   /** File content hash, or the identity of an immutable webpage capture. */

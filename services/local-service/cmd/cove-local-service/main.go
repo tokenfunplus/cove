@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
+	"github.com/tokenfunplus/cove/services/local-service/internal/vault"
 	"net"
 	"net/http"
 	"os"
@@ -64,7 +65,22 @@ func run() error {
 	flag.StringVar(&controlToken, "control-token", "", "Launcher-only control token")
 	flag.BoolVar(&insecureFileSecretStore, "insecure-file-secret-store", false, "store Provider Keys in an owner-only test file instead of macOS Keychain")
 	flag.StringVar(&dataDirectory, "data-dir", os.Getenv("COVE_DATA_DIR"), "application data directory (defaults to ~/Library/Application Support/cove)")
+	protect := flag.Bool("protect-data", false, "move stopped-service databases to an encrypted macOS volume and exit")
 	flag.Parse()
+	applicationDataDirectory, err := applicationDataDirectoryPath(dataDirectory)
+	if err != nil {
+		return err
+	}
+	if *protect {
+		if insecureFileSecretStore {
+			return errors.New("data protection requires Keychain")
+		}
+		v, e := vault.Open(applicationDataDirectory, true)
+		if e != nil {
+			return e
+		}
+		return v.Close()
+	}
 	if controlToken == "" {
 		return errors.New("--control-token is required")
 	}
@@ -89,11 +105,16 @@ func run() error {
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
-	applicationDataDirectory, err := applicationDataDirectoryPath(dataDirectory)
+	volume, err := vault.Open(applicationDataDirectory, false)
 	if err != nil {
 		return err
 	}
-	storePath := filepath.Join(applicationDataDirectory, "cove.sqlite")
+	defer func() {
+		if e := volume.Close(); e != nil {
+			fmt.Fprintln(os.Stderr, "Cove volume detach failed", e)
+		}
+	}()
+	storePath := filepath.Join(volume.Directory, "cove.sqlite")
 	store, err := persistence.OpenSQLite(storePath)
 	if err != nil {
 		return err
@@ -108,7 +129,13 @@ func run() error {
 	if err := store.RecoverInterruptedGenerations(context.Background()); err != nil {
 		return err
 	}
-	var secretStore credentials.SecretStore = credentials.NewKeychainStore("io.github.tokenfunplus.cove.provider")
+	keychain := credentials.NewKeychainStore("io.github.tokenfunplus.cove.provider")
+	var secretStore credentials.SecretStore = keychain
+	if !insecureFileSecretStore {
+		stop := keychain.WatchLock()
+		defer stop()
+		defer keychain.ClearCache()
+	}
 	if insecureFileSecretStore {
 		fmt.Fprintln(os.Stderr, "WARNING: insecure test mode stores Provider Keys as plaintext in the application data directory.")
 		secretStore = credentials.NewFileStore(filepath.Join(applicationDataDirectory, "insecure-test-provider-secrets.json"))
@@ -130,7 +157,7 @@ func run() error {
 	defer localModels.Close()
 	localModels.SetDownloadNetwork(network)
 	providerSetup.SetLocalProvider(localModels)
-	browserStore, runtimeTasks, appStartupErr := openBrowserAppStores(store, applicationDataDirectory)
+	browserStore, runtimeTasks, appStartupErr := openBrowserAppStores(store, volume.Directory)
 	var chatStore persistence.ChatStore = store
 	if appStartupErr != nil {
 		fmt.Fprintln(os.Stderr, "Mini Apps could not start. App files have been preserved; ordinary Chat remains available.")
@@ -138,6 +165,10 @@ func run() error {
 		defer browserStore.Close()
 		defer runtimeTasks.CloseTasks()
 		chatStore = runtimeTasks
+	}
+	privacy, err := chat.OpenPrivacy(volume.Directory)
+	if err != nil {
+		return err
 	}
 	chatService := chat.NewServiceWithSettings(chatStore, providerSetup, localmodels.RoutedProvider{Local: localModels, Remote: provider.NewHTTPAdapter(nil)}, store)
 	defer chatService.StopAppTask("", "")
@@ -148,6 +179,7 @@ func run() error {
 		speechDirectory = speech.RuntimeDirectory(executable)
 	}
 	localModels.SetProcessingRuntime(speechDirectory)
+	chatService.SetPrivacy(privacy)
 	localSpeech := speech.New(applicationDataDirectory, speechDirectory, store)
 	defer localSpeech.Close()
 	localSpeech.SetDownloadNetwork(network)
@@ -204,6 +236,8 @@ func run() error {
 		browserRuntime = appruntime.New(browserStore, runtimeTasks, chatService, providerSetup)
 	}
 	localAPI := api.NewServer(api.Config{
+		Privacy:         privacy,
+		ClearKeyCache:   keychain.ClearCache,
 		ExtensionGrants: persistence.ExtensionGrantFile{Root: applicationDataDirectory},
 		ExtensionPort:   listener.Addr().(*net.TCPAddr).Port,
 		BrowserApps:     browserRuntime, BrowserAppsUnavailable: appStartupErr != nil, SearchService: searchService, DownloadNetwork: network,

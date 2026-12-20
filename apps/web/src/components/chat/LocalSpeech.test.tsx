@@ -76,3 +76,16 @@ test("changing conversation cancels a late accepted job",async()=>{
   await user.click(screen.getByRole("button",{name:"Read selected text aloud"}));
   expect(api.readAnswer).toHaveBeenLastCalledWith("chat","answer","New selection");expect(players).toHaveLength(2);
  });
+
+test("switching conversations releases every buffered speech URL", async () => {
+  let n = 0;
+  vi.mocked(URL.createObjectURL).mockImplementation(() => "blob:test-" + ++n);
+  vi.mocked(api.getSpeechJob).mockResolvedValue({ ...job, ready_chunks: 64, total_chunks: 64 });
+  const user = userEvent.setup();
+  const surface = render(view());
+  await user.click(screen.getByRole("button", { name: "Read aloud on this Mac" }));
+  await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(64));
+  surface.rerender(view("another"));
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(64));
+  expect(new Set(vi.mocked(URL.revokeObjectURL).mock.calls.flat()).size).toBe(64);
+});

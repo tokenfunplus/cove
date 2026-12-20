@@ -1,6 +1,8 @@
+import { useLiveTarget } from "@/hooks/chat/use-live-stream";
+import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useState, useContext, createContext, useEffect, useCallback } from "react";
+import { useState, useContext } from "react";
 import { Eye, Shuffle, Square, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MarkdownMessage } from "../chat/MarkdownMessage";
@@ -9,81 +11,9 @@ import { splitReasoning } from "@/lib/chat/reasoning";
 import { useStudio } from "./StudioContext";
 import type { Reply } from "../chat/ModelComparison";
 
-const prefix = "cove.arena.vote.";
-function votes() {
-  const result = new Map<string, string>();
-  try {
-    for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith(prefix)) continue;
-      const value = localStorage.getItem(key);
-      if (value) result.set(key.slice(prefix.length), value);
-    }
-  } catch {
-    /* Voting can still work in memory. */
-  }
-  return result;
-}
-export function useArenaState() {
-  const [blind, setBlind] = useState(false);
-  const [revealed, setRevealed] = useState(new Set<string>());
-  const [choices, setChoices] = useState(votes);
-  const [sessionOnly, limited] = useState(false);
-  const [salt] = useState(() => crypto.getRandomValues(new Uint32Array(1))[0]);
-  useEffect(() => {
-    function sync(e: StorageEvent) {
-      if (!e.key || e.key.startsWith(prefix)) setChoices(votes());
-    }
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, []);
-  function reveal(key: string, winner?: string) {
-    setRevealed((prev) => new Set(prev).add(key));
-    if (!winner) return;
-    setChoices((prev) => new Map(prev).set(key, winner));
-    try {
-      localStorage.setItem(prefix + key, winner);
-    } catch {
-      limited(true);
-    }
-  }
-  function reset() {
-    try {
-      for (const key of choices.keys()) localStorage.removeItem(prefix + key);
-    } catch {
-      limited(true);
-    }
-    setChoices(new Map());
-  }
-  return {
-    blind,
-    setBlind,
-    reveal,
-    revealed,
-    choices,
-    reset,
-    sessionOnly,
-    salt,
-    hidden: useCallback(
-      (key: string) => blind && !revealed.has(key) && !choices.has(key),
-      [blind, revealed, choices],
-    ),
-  };
-}
-export const ArenaContext = createContext<ReturnType<typeof useArenaState> | undefined>(undefined);
-export function BlindToggle() {
-  const arena = useContext(ArenaContext);
-  return arena ? (
-    <label className="mb-3 flex cursor-pointer items-center gap-2 rounded-xl bg-muted/60 px-3 py-2 text-sm">
-      <Shuffle size={15} className="text-primary" />
-      Blind comparison
-      <Checkbox
-        className="ml-auto"
-        checked={arena.blind}
-        onCheckedChange={(value) => arena.setBlind(value === true)}
-      />
-    </label>
-  ) : null;
-}
+import { ArenaContext, BlindToggle } from "./ArenaState";
+export { useArenaState, ArenaContext, BlindToggle } from "./ArenaState";
+
 export function Ranking() {
   const arena = useContext(ArenaContext)!;
   const counts = new Map<string, number>();
@@ -163,6 +93,12 @@ function eligible(reply: Reply) {
   );
 }
 
+function BlindText({ card }: { card: Reply["card"] }) {
+  const target = useLiveTarget(card.targetId);
+  const text = splitReasoning(target?.assistantBody ?? card.body, true).answer;
+  return text ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{text}</p> : null;
+}
+
 export function BlindReplies({
   replies,
   round,
@@ -225,11 +161,7 @@ export function BlindReplies({
                 <MarkdownMessage content={text} />
               ) : (
                 <>
-                  {card.phase === "streaming" && !failed && text && (
-                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-                      {text}
-                    </p>
-                  )}
+                  {card.phase === "streaming" && !failed && <BlindText card={card} />}
                   <p
                     role="status"
                     className={
@@ -303,6 +235,7 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
   const [mode, choose] = useState<"combine" | "challenge" | "diff">();
   const [attribute, setAttribute] = useState(false);
   const [parts, pick] = useState(new Set<string>());
+  useRetainedTurn(parts.size > 0);
   if (!studio || !tools?.append || !arena) return null;
   const saved = replies.flatMap((reply) =>
     reply.card.answer && eligible(reply)
@@ -342,36 +275,43 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
         </div>
       )}
       {winner && <p className="break-all text-xs font-medium text-primary">Your pick · {winner}</p>}
-      <div className="flex flex-wrap gap-1">
-        <Button
-          size="xs"
-          variant="outline"
-          aria-expanded={mode === "combine"}
-          onClick={() => choose(mode === "combine" ? undefined : "combine")}
-        >
-          Best of both
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-expanded={mode === "diff"}
-          onClick={() => choose(mode === "diff" ? undefined : "diff")}
-        >
-          Differences
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-expanded={mode === "challenge"}
-          onClick={() => choose(mode === "challenge" ? undefined : "challenge")}
-        >
-          Challenge
-        </Button>
-        <Button size="xs" variant="ghost" onClick={() => studio.open("arena")}>
-          <Trophy />
-          Picks
-        </Button>
-      </div>
+      <Disclosure>
+        <DisclosureTrigger className="w-fit min-h-8 px-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+          Compare replies
+        </DisclosureTrigger>
+        <DisclosureContent>
+          <div className="flex flex-wrap gap-1">
+            <Button
+              size="xs"
+              variant="outline"
+              aria-expanded={mode === "combine"}
+              onClick={() => choose(mode === "combine" ? undefined : "combine")}
+            >
+              Best of both
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-expanded={mode === "diff"}
+              onClick={() => choose(mode === "diff" ? undefined : "diff")}
+            >
+              Differences
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-expanded={mode === "challenge"}
+              onClick={() => choose(mode === "challenge" ? undefined : "challenge")}
+            >
+              Challenge
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => studio.open("arena")}>
+              <Trophy />
+              Picks
+            </Button>
+          </div>
+        </DisclosureContent>
+      </Disclosure>
       {mode === "diff" && <TextDifferences answers={saved} draft={studio.appendDraft} />}
       {mode === "challenge" && (
         <div className="space-y-2 rounded-xl border p-3 text-xs">

@@ -1,9 +1,11 @@
+import { useHistoryReview } from "@/api/hooks/useHistoryPages";
 import { useChatAppearance } from "@/theme/chat-appearance";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useCreateConversation } from "@/api/hooks/useConversations";
 import { type AppDraftTarget } from "@/lib/app-draft-bridge";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { privacyStatusFromConversation } from "@/lib/verification/privacy-status";
 import { flushSync } from "react-dom";
 import { useAnswerTools } from "@/hooks/chat/use-answer-tools";
 import { useConversationSearch } from "@/api/hooks/useConversationSearch";
@@ -39,6 +41,8 @@ export function useChatWorkspace({
   const workspaceState = useWorkspaceState(
     workspaceUi.showingArchived,
     quickPanel,
+    !!workspaceUi.settingsEntry || workspaceUi.historyFilters.kind !== "all" ||
+      workspaceUi.historyFilters.activity !== "all",
   );
   const conversationSearch = useConversationSearch(
     workspaceUi.conversationSearchQuery,
@@ -56,6 +60,11 @@ export function useChatWorkspace({
   } = workspaceState;
   const { setFeedback, setMobileSidebarOpen } = workspaceUi;
   const generationState = useGenerationState();
+  useHistoryReview(workspaceState.history, workspaceUi.privacyStatusOpen);
+  const privacySummary = useMemo(
+    () => privacyStatusFromConversation(conversationView, generationState.generationBatch, providerProfiles),
+    [conversationView, generationState.generationBatch, providerProfiles],
+  );
   const attachmentDraft = useAttachmentDraft(
     quickPanel ? undefined : selectedId,
     workspaceUi.localOnly,
@@ -210,6 +219,7 @@ export function useChatWorkspace({
   });
 
   const privateGeneration = usePrivateGeneration({
+    ...batchEvents,
     ...workspaceState,
     ...workspaceUi,
     ...generationState,
@@ -305,7 +315,7 @@ export function useChatWorkspace({
       workspaceState.connection !== "ready"
     )
       return;
-    const body = generationState.draft;
+    const body = generationState.draft.get();
     if (selectedId) {
       await generationCommands.handleSend({ body, draftOnFailure: body });
       return;
@@ -357,7 +367,7 @@ export function useChatWorkspace({
       onReset?.();
     };
     if (
-      generationState.draft.trim() ||
+      generationState.draft.get().trim() ||
       attachmentDraft.attachments.length ||
       interactiveDirty
     ) {
@@ -381,7 +391,7 @@ export function useChatWorkspace({
       return;
     continuingProjectDraft.current = true;
     workspaceUi.setIsNavigating(true);
-    const body = generationState.draft;
+    const body = generationState.draft.get();
     const items = [...attachmentDraft.attachments];
     try {
       const next = await createConversation({
@@ -477,7 +487,7 @@ export function useChatWorkspace({
       }
       if (current.interactiveDirty)
         throw new Error("Your current answer has unsaved changes. Save it before adding this App reference.");
-      if (current.draft.trim() || current.attachments.length)
+      if (current.draft.get().trim() || current.attachments.length)
         throw new Error(
           "Your current chat has an unsent draft. Open the app from that composer's Tools menu to append without discarding it.",
         );
@@ -487,7 +497,7 @@ export function useChatWorkspace({
       // This handoff owns the navigation flag while preparing the new draft.
       function checkDestination() {
         const live = appDraftState.current;
-        if (!sameDestination() || live.busy || live.interactiveDirty || live.draft.trim() || live.attachments.length)
+        if (!sameDestination() || live.busy || live.interactiveDirty || live.draft.get().trim() || live.attachments.length)
           throw new Error("The destination changed. Reopen the app to add this reference.");
       }
       workspaceUi.setIsNavigating(true);
@@ -511,6 +521,7 @@ export function useChatWorkspace({
   }
   return {
     bindStandaloneAppDraft,
+    privacySummary,
     appDraftReady:
       workspaceState.initialSelectionReady &&
       workspaceState.connection === "ready" &&

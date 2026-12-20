@@ -10,6 +10,9 @@ export function generationErrorMessage(
     if (error.envelope.error.code === "task_save_pending")
       return "An app result is waiting to be saved. Open Activity to retry saving or discard its unsaved output before starting another app task.";
     if (
+      error.envelope.error.code === "private_project" ||
+      error.envelope.error.code === "review_cancelled" ||
+      error.envelope.error.code === "review_required" ||
       error.envelope.error.code === "author_preview_only" ||
       error.envelope.error.code === "app_scope_changed" ||
       error.envelope.error.code === "app_proposal_invalid" ||

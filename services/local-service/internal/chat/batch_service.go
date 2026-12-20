@@ -75,6 +75,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 			return GenerationBatchStart{}, ErrWebSearchChanged
 		}
 		searchPolicy = &policy
+		input.reviewWeb = searchPolicy
 	}
 	activeModelSet, systemPrompt, parameters, err := service.activeModelSet(ctx, input)
 	if err != nil {
@@ -148,6 +149,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	hasOrdinaryTarget := false
 	for index, target := range activeModelSet {
 		connection := resolved[index]
+		input.reviewModels = append(input.reviewModels, connection.profile)
 		if input.LocalOnly && connection.profile.Kind != provider.KindLocal {
 			return GenerationBatchStart{}, ErrLocalOnly
 		}
@@ -242,7 +244,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		}
 		runContext, cancel := context.WithTimeout(context.Background(), service.timeout)
 		service.active[target.Generation.ID] = &activeGeneration{cancel: cancel, done: make(chan struct{})}
-		runs = append(runs, batchRun{toolCapable: slices.Contains(resolvedTarget.metadata.Capabilities, "tools"), context: runContext, batchID: batch.ID, targetID: target.ID, generation: target.Generation, profile: resolvedTarget.profile, secret: resolvedTarget.secret, messages: messages, configuration: target.Generation.ConfigurationSnapshot})
+		runs = append(runs, batchRun{toolCapable: resolvedTarget.capabilities().Tools, context: runContext, batchID: batch.ID, targetID: target.ID, generation: target.Generation, profile: resolvedTarget.profile, secret: resolvedTarget.secret, messages: messages, configuration: target.Generation.ConfigurationSnapshot})
 	}
 	service.activeMu.Unlock()
 	for _, run := range runs {
@@ -473,7 +475,6 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 			configuration.SystemPrompt += interactive.VisualPrompt()
 		}
 	}
-	userBody, err := service.batchUserBody(ctx, batch)
 	configuration.MiniApp = target.Generation.ConfigurationSnapshot.MiniApp
 	if configuration.MiniApp != nil {
 		if service.appActions == nil || resolveErr == nil && !resolved[0].allowsAppTurn() {
@@ -484,9 +485,6 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 		}
 	}
 	configuration.WebSearch = batch.WebSearch
-	if err != nil {
-		return GenerationStart{}, err
-	}
 	// Keep the prior snapshot on a failed retry so a Private TEE requirement
 	// also survives subsequent retries of this target.
 	snapshot := target.Generation.Snapshot
@@ -514,7 +512,7 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 		if err != nil {
 			return GenerationStart{}, err
 		}
-		messages, err = service.messagesForBatch(ctx, batch, userBody, configuration)
+		messages, err = service.messagesForBatch(ctx, batch, configuration)
 		if err != nil {
 			return GenerationStart{}, err
 		}
@@ -524,6 +522,11 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 		}
 		if characters > documents.MaxContextCharacters {
 			return GenerationStart{}, documents.ErrContextLimit
+		}
+	}
+	if resolveErr == nil {
+		if err := service.privacy.check(ctx, clientRequestID, batch.ProjectContext, []provider.Profile{connection.profile}, messages, batch.WebSearch); err != nil {
+			return GenerationStart{}, err
 		}
 	}
 	attempt := persistence.BeginGenerationAttemptInput{
@@ -560,7 +563,7 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	service.activeMu.Lock()
 	service.active[generation.ID] = &activeGeneration{cancel: cancel, done: make(chan struct{})}
 	service.activeMu.Unlock()
-	go service.runBatchGeneration(runContext, batch.ID, target.ID, generation, connection.profile, connection.secret, messages, generation.ConfigurationSnapshot, slices.Contains(connection.metadata.Capabilities, "tools"))
+	go service.runBatchGeneration(runContext, batch.ID, target.ID, generation, connection.profile, connection.secret, messages, generation.ConfigurationSnapshot, connection.capabilities().Tools)
 	return GenerationStart{Generation: generation}, nil
 }
 
@@ -659,12 +662,14 @@ func (service *Service) activeModelSet(ctx context.Context, fallback SendInput) 
 	return []persistence.ActiveModelTarget{{ProviderID: fallback.ProviderID, ModelID: fallback.ModelID}}, fallback.SystemPrompt, fallback.GenerationParameters, nil
 }
 
-func (service *Service) messagesForBatch(ctx context.Context, batch persistence.GenerationBatch, currentBody string, configuration persistence.GenerationConfigurationSnapshot) ([]provider.ProviderMessage, error) {
+func (service *Service) messagesForBatch(ctx context.Context, batch persistence.GenerationBatch, configuration persistence.GenerationConfigurationSnapshot) ([]provider.ProviderMessage, error) {
 	contextItems, err := service.store.LoadGenerationBatchContext(ctx, batch.ID)
 	if err != nil {
 		return nil, err
 	}
-	return messagesFromBatchContext(batch, currentBody, configuration, contextItems), nil
+	// The saved batch already includes its original prompt. Formatted source
+	// input, when present, still takes precedence in messagesFromBatchContext.
+	return messagesFromBatchContext(batch, batch.SubmittedPrompt, configuration, contextItems), nil
 }
 
 func historyMessages(item persistence.ContextItem) []provider.ProviderMessage {
@@ -692,19 +697,6 @@ func messagesFromBatchContext(batch persistence.GenerationBatch, currentBody str
 	return messages
 }
 
-func (service *Service) batchUserBody(ctx context.Context, batch persistence.GenerationBatch) (string, error) {
-	view, err := service.store.LoadConversation(ctx, batch.ConversationID)
-	if err != nil {
-		return "", err
-	}
-	for _, message := range view.Messages {
-		if message.ID == batch.UserMessageID {
-			return message.Body, nil
-		}
-	}
-	return "", fmt.Errorf("batch user message %q: %w", batch.UserMessageID, sql.ErrNoRows)
-}
-
 type resolvedTarget struct {
 	profile  provider.Profile
 	secret   credentials.Secret
@@ -712,31 +704,15 @@ type resolvedTarget struct {
 }
 
 func targetsAllowImages(targets []resolvedTarget) bool {
-	for _, target := range targets {
-		if target.profile.Kind == provider.KindLocal && slices.Contains(target.metadata.Capabilities, "image_input") {
-			continue
-		}
-		if target.profile.Kind != provider.KindOpenAICompatible {
-			return false
-		}
-		// Some compatible catalogs omit modalities, including for vision models.
-		advertisesInput := slices.ContainsFunc(target.metadata.Capabilities, func(capability string) bool {
-			return strings.HasSuffix(capability, "_input")
-		})
-		if advertisesInput && !slices.Contains(target.metadata.Capabilities, "image_input") {
-			return false
-		}
-	}
-	return len(targets) > 0
+	return len(targets) > 0 && !slices.ContainsFunc(targets, func(t resolvedTarget) bool { return !t.capabilities().Images })
 }
 
-func (target resolvedTarget) isPrivateTEE() bool {
-	return target.profile.Kind == provider.KindNearAIPreset && target.metadata.PrivacyMode == provider.PrivacyModePrivateTEE && target.metadata.Verifiable
+func (target resolvedTarget) capabilities() provider.Capabilities {
+	return target.metadata.ForProvider(target.profile.Kind)
 }
 
-func (target resolvedTarget) isSecure() bool {
-	return target.profile.Kind == provider.KindNearAIPreset && isNearAIVerifiedTransport(target.metadata.PrivacyMode)
-}
+func (target resolvedTarget) isPrivateTEE() bool { return target.capabilities().PrivateTEE }
+func (target resolvedTarget) isSecure() bool     { return target.capabilities().VerifiedTransport }
 
 func snapshotFor(profile provider.Profile, privacyMode string) persistence.ProviderSnapshot {
 	if profile.Kind == provider.KindLocal {
@@ -792,7 +768,7 @@ func (service *Service) runBatchGeneration(ctx context.Context, batchID, targetI
 			if configuration.WebSearch != nil {
 				message = "The Provider could not start a Web search response. Check tool calling support or turn Web search off."
 			}
-			code := providerErrorCode(err)
+			code := provider.StreamErrorCode(err)
 			if configuration.WebSearch != nil && code == "provider_error" {
 				code = "web_research_failed"
 			}
@@ -1048,15 +1024,8 @@ func (hub *batchEventHub) removeSubscriber(ctx context.Context, stream *batchEve
 	}
 }
 
-func isNearAIVerifiedTransport(privacyMode string) bool {
-	return privacyMode == provider.PrivacyModePrivateTEE || privacyMode == provider.PrivacyModeIncognito || privacyMode == provider.PrivacyModeChutes
-}
-
 // Save each attempt's effective limits without changing workspace preferences or other comparison targets.
 func effectiveGenerationParameters(parameters persistence.GenerationParameters, kind string) persistence.GenerationParameters {
-	if kind == provider.KindLocal && (parameters.MaxTokens == nil || *parameters.MaxTokens > localmodels.MaxOutputTokens) {
-		limit := localmodels.MaxOutputTokens
-		parameters.MaxTokens = &limit
-	}
+	parameters.MaxTokens = provider.EffectiveMaxTokens(kind, parameters.MaxTokens, localmodels.MaxOutputTokens)
 	return parameters
 }

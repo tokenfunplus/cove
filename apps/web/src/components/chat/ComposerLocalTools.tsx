@@ -1,11 +1,10 @@
+import { LocalDocumentsDialog, LocalFileToolsDialog } from "@/components/settings/LocalTools";
 import { writingActions } from "./DraftActions";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { englishConversationCopy as copy } from "@/messages";
 import { Link, ListFilter, Paperclip, AudioLines, Languages, PenLine, MessageSquareText, Volume2, ImagePlus, FileSearch, FolderSearch, HardDrive, LayoutGrid, ScanText, Scissors, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { LocalDocumentsDialog } from "@/components/settings/LocalDocumentsDialog";
-import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
 import { localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
 import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 

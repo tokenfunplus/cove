@@ -69,6 +69,8 @@ func (c *connection) grantApps(approval Control, msg *response) bool {
 	for _, copy := range c.copies {
 		if models, ok := selected[copy.ID]; ok {
 			id := uuid.NewString()
+			copy.Edit = slices.Contains(approval.EditApps, copy.ID)
+			copy.Delete = copy.Edit && slices.Contains(approval.DeleteApps, copy.ID)
 			health := copy.CanReceive && slices.Contains(approval.HealthApps, copy.ID)
 			c.grants[id] = appGrant{health, copy, models}
 			msg.Apps = append(msg.Apps, appChoice{Protocol: 2, Health: health, StepsShortcut: health && stepsDigest != "", ID: id, Name: copy.Name, View: "interactive", Attach: c.model != "" && copy.CanAttach,

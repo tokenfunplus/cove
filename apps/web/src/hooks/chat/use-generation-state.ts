@@ -1,17 +1,19 @@
-import { type LiveTurn } from "@/lib/chat/live-turn";
+import { createComposerDraft } from "@/hooks/chat/use-composer-draft";
+import { createLiveStream } from "./use-live-stream";
 import {
   type GenerationBatch,
   type GenerationBatchEvent,
 } from "@cove/api-contract";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 export function useGenerationState() {
   const ownedBatchRef = useRef<string | undefined>(undefined);
   const [generationBatch, setGenerationBatch] = useState<GenerationBatch>();
 
-  const [draft, setDraft] = useState("");
+  const [draft] = useState(createComposerDraft);
 
-  const [liveTurn, setLiveTurn] = useState<LiveTurn>();
+  const [liveStream] = useState(createLiveStream);
+  const liveTurn = useSyncExternalStore(liveStream.subscribe, liveStream.getStatus, liveStream.getStatus);
 
   const [isSending, setIsSending] = useState(false);
   const pendingSubmissionRef = useRef<{ cancelRequested: boolean; batchId?: string } | undefined>(
@@ -45,9 +47,10 @@ export function useGenerationState() {
     generationBatch,
     setGenerationBatch,
     draft,
-    setDraft,
+    setDraft: draft.set,
     liveTurn,
-    setLiveTurn,
+    liveStream,
+    setLiveTurn: liveStream.set,
     isSending,
     pendingSubmissionRef,
     setIsSending,

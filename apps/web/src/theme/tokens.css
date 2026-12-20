@@ -76,6 +76,14 @@
   --secondary-foreground: var(--foreground);
   --input: var(--border);
   --radius: 1rem;
+  --control-radius: calc(var(--radius) * 1.25);
+  --panel-radius: calc(var(--radius) * 1.75);
+  --panel-inset: 1.75rem;
+  --panel-title: 1.25rem;
+  --label-size: 0.8125rem;
+  --focus-ink: var(--foreground);
+  --overlay-tint: color-mix(in srgb, var(--foreground) 40%, transparent);
+  --panel-motion: 210ms;
   --cover-tides-ink: #fff4d6;
   --cover-edition-ink: #83271e;
   --cover-lake-ink: #0f4b40;
@@ -91,6 +99,14 @@
   --chat-mist:
     radial-gradient(ellipse at 0% 0%, color-mix(in srgb, var(--ambient) 34%, transparent), transparent 62%),
     radial-gradient(ellipse at 100% 65%, color-mix(in srgb, var(--chat-accent) 5%, transparent), transparent 55%);
+}
+
+@media (width < 48rem) {
+  :root {
+    --panel-radius: calc(var(--radius) * 1.375);
+    --panel-inset: 1.25rem;
+    --panel-title: 1.125rem;
+  }
 }
 
 :root[data-theme="dark"] {

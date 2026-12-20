@@ -120,14 +120,10 @@ test("multiple copies require a choice and changing target resets permission sel
   expect(model.getAttribute("aria-checked")).toBe("false");
   await chooseOption(user, select, "Create a separate copy");
   expect(screen.getByRole("textbox", { name: "App name" })).toBeTruthy();
-  expect(
-    screen
-      .getAllByRole("checkbox")
-      .every((box) => box.getAttribute("aria-checked") === "true"),
-  ).toBe(true);
+  expect(model.getAttribute("aria-checked")).toBe("false");
 });
 
-test("new installs preselect declared and optional access and honor deselection", async () => {
+test("new installs preselect only local records and require opt-in for cloud and AI", async () => {
   vi.spyOn(miniApps, "localPackage").mockResolvedValue({
     id: "new",
     digest: "fixture",
@@ -152,14 +148,14 @@ test("new installs preselect declared and optional access and honor deselection"
   await user.click(screen.getByText("More access"));
   expect(
     (screen.getByRole("checkbox", { name: "Use AI tools" })).getAttribute("aria-checked"),
-  ).toBe("true");
+  ).toBe("false");
   const cloud = screen.getByRole("checkbox", {
     name: "Allow cloud models",
   }) as HTMLInputElement;
-  expect(cloud.getAttribute("aria-checked")).toBe("true");
+  expect(cloud.getAttribute("aria-checked")).toBe("false");
   await user.click(screen.getByRole("checkbox", { name: "Use AI tools" }));
-  expect(cloud.getAttribute("aria-checked")).toBe("true");
-  await user.click(cloud);
+  expect(cloud.getAttribute("aria-checked")).toBe("false");
+  await user.click(screen.getByRole("checkbox", { name: "Use AI tools" }));
   await user.click(screen.getByRole("button", { name: "Install app" }));
   await waitFor(() =>
     expect(create).toHaveBeenCalledWith(
@@ -180,7 +176,7 @@ test("switching from an updated copy to a new copy resets cloud permission", asy
   }) as HTMLInputElement;
   expect(cloud.getAttribute("aria-checked")).toBe("false");
   await chooseOption(user, screen.getByRole("combobox"), "Create a separate copy");
-  expect(cloud.getAttribute("aria-checked")).toBe("true");
+  expect(cloud.getAttribute("aria-checked")).toBe("false");
   expect(
     (
       screen.getByRole("checkbox", {
@@ -264,7 +260,7 @@ test("removing the reviewed target blocks an update and a separate copy resets a
   await chooseOption(user, screen.getByRole("combobox"), "Create a separate copy");
   await user.click(screen.getByRole("button", { name: "Install app" }));
   await waitFor(() =>
-    expect(create).toHaveBeenCalledWith("new", pkg.name, pkg.capabilities, true),
+    expect(create).toHaveBeenCalledWith("new", pkg.name, ["records.query"], false),
   );
   expect(update).not.toHaveBeenCalled();
 });

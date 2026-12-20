@@ -2,9 +2,15 @@
 
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { renderToStaticMarkup } from "react-dom/server";
-import { render, cleanup } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { render, cleanup, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, expect, test } from "vitest";
 
+// Exercise the first local module load before the synchronous stream fixtures.
+beforeAll(async () => {
+  const { container, unmount } = render(<MarkdownMessage content="$x$" />);
+  await waitFor(() => expect(container.querySelector(".katex")).toBeTruthy());
+  unmount();
+});
 afterEach(cleanup);
 
 test("assistant messages render basic Markdown without raw HTML or remote images", () => {

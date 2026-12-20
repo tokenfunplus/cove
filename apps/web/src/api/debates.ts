@@ -78,13 +78,13 @@ export const addDebateIntervention = (
 ) =>
   request<DebateIntervention>(`${path(id)}/interventions`, json("POST", input));
 
-export async function getDebateExport(id: string): Promise<DebateView> {
-  const current = await getDebate(id);
+export async function getDebateExport(id: string, signal?: AbortSignal): Promise<DebateView> {
+  const current = await getDebate(id, 0, signal);
   let page = current;
   const pages = [current.turns];
   while (page.has_more && page.turns[0]) {
     const cursor = page.turns[0].sequence;
-    page = await getDebate(id, cursor);
+    page = await getDebate(id, cursor, signal);
     if (page.turns[0] && page.turns[0].sequence >= cursor)
       throw new Error("Invalid debate pagination");
     pages.unshift(page.turns);
@@ -97,10 +97,10 @@ export async function getDebateExport(id: string): Promise<DebateView> {
 }
 
 export async function loadDebateForExport(
-  view: ConversationView,
+  view: ConversationView, signal?: AbortSignal,
 ): Promise<ConversationView> {
   return view.debate_id
-    ? { ...view, debate_export: await getDebateExport(view.debate_id) }
+    ? { ...view, debate_export: await getDebateExport(view.debate_id, signal) }
     : view;
 }
 

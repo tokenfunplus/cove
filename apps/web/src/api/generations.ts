@@ -15,6 +15,14 @@ import {
   type PreparedWebSource,
 } from "@cove/api-contract";
 
+export async function getAttachmentSnapshot(batchId: string, documentId: string, signal?: AbortSignal) {
+  const path = `/api/generation-batches/${encodeURIComponent(batchId)}/attachments/${encodeURIComponent(documentId)}/snapshot`;
+  const doc = await request<AttachmentSnapshot>(path, { signal });
+  if (doc.id !== documentId || doc.deferred || !Array.isArray(doc.sections))
+    throw new Error("The saved attachment is unavailable.");
+  return doc;
+}
+
 export type GenerationSelection = {
   steering?: GenerationInput["steering"];
   miniApp?: GenerationInput["mini_app"];

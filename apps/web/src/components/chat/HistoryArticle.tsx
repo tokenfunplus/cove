@@ -1,3 +1,5 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
+import { type ComposerDraft } from "@/hooks/chat/use-composer-draft";
 import { memo, lazy, Suspense, type ComponentProps } from "react";
 import {
   type ConversationView,
@@ -12,7 +14,8 @@ import { cn } from "@/lib/utils";
 import { messagesStyles } from "@/styles/messages";
 import { Button } from "@/components/ui/button";
 import { inferenceModeForSnapshot } from "@/components/providers/model-selection";
-import { InteractiveAnswer, type CardContinue } from "@/components/interactive/InteractiveAnswer";
+import { lazyPanel } from "@/components/ui/lazy-panel";
+import type { CardContinue } from "@/components/interactive/InteractiveAnswer";
 import { BatchSources, ContextSnapshotButton } from "./SourceDocuments";
 import { AssistantMessage } from "./AssistantMessage";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
@@ -20,6 +23,10 @@ import { MessageMeta } from "./MessageMeta";
 import { SavedReply } from "./SavedReply";
 import { WebSearchTrace } from "./WebSearchTrace";
 
+const InteractiveAnswer = lazyPanel(
+  "interactive reply",
+  async () => (await import("@/components/interactive/InteractiveAnswer")).InteractiveAnswer,
+);
 const AppTurnAnswer = lazy(() => import("./AppTurnAnswer"));
 
 type Props = {
@@ -40,7 +47,7 @@ type Props = {
   visualReplies: boolean;
   onDraft?: (v: string) => void;
   suggestion?: ComponentProps<typeof SavedReply>["suggestion"];
-  appDraft: string;
+  appDraft: string | ComposerDraft;
   onDraftChange?: (v: string) => void;
   retryLocalOnly: boolean;
   busy: boolean;
@@ -92,6 +99,7 @@ export const HistoryArticle = memo(function HistoryArticle({
     <article
       className={cn(messagesStyles.message, `message message--${message.role}`)}
       data-app-selection-source={viewId}
+      data-saved-message={message.id}
       data-generation-target={generationTarget?.target.id}
       data-timeline-anchor={message.role === "user" ? message.id : undefined}
       data-quick-panel-question={quickPanel && message.role === "user" ? "" : undefined}
@@ -135,7 +143,7 @@ export const HistoryArticle = memo(function HistoryArticle({
           source={source}
         >
           {generationTarget?.target.generation.configuration_snapshot.mini_app ? (
-            <Suspense fallback={<p role="status">Opening app response…</p>}>
+            <Suspense fallback={<LoadingStatus>Opening app response…</LoadingStatus>}>
               <AppTurnAnswer
                 key={message.id}
                 generationId={generationTarget.target.generation.id}

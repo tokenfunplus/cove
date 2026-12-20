@@ -483,7 +483,7 @@ export async function runBrowserAppsAcceptance({
   );
   await click('button[aria-label="Send message"]');
   await until(
-    "!!document.querySelector('[aria-label=\"Saved App references\"]') && !document.querySelector('button[aria-label=\"Stop generation\"]')",
+    "!!document.querySelector('[aria-label=\"Saved App references\"] figure img') && !document.querySelector('button[aria-label=\"Stop generation\"]')",
   );
   for (const [label, src, width] of [
     ["Day", previews.png, 2],

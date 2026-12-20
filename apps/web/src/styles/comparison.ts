@@ -64,9 +64,12 @@ export const comparisonStyles = {
     text-muted-foreground [&_b]:font-medium [&_b]:tabular-nums
   `),
   context: cn(String.raw`
-    mb-2 flex min-w-0 items-center gap-2 px-1 text-[13px] text-foreground
-    max-[580px]:text-xs [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-primary
-    [&_strong]:font-semibold
+    flex min-w-0 items-center gap-1.5
+    [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-primary
+    [&_strong]:font-medium [&_strong]:text-foreground
   `),
-  skip: "shrink-0 rounded-lg text-xs font-medium text-primary hover:text-primary pointer-coarse:min-h-10",
+  contextStack: "flex-wrap gap-x-1 gap-y-1",
+  viewing: "min-w-0 flex-1 text-xs text-muted-foreground [&>span:first-child]:text-[11px]",
+  useViewed: "rounded-lg border-primary/30 bg-accent px-2 text-xs font-medium text-primary hover:text-primary pointer-coarse:min-h-10",
+  skip: "conversation-panel__skip-context hover:text-primary pointer-coarse:min-h-10",
 } as const;

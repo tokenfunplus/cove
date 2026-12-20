@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { useStudio } from "../studio/StudioContext";
 import { SuggestedAppAction } from "./SuggestedAppAction";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
@@ -64,7 +65,12 @@ export function AnswerActions({
   children: ReactNode;
 }) {
   const sources=useSourceNavigation();
-  const appReferences=(sources.forMessage?.(source.messageId)??[]).flatMap(source=>source.document.app_context?[source.document.app_context]:[]);
+  const appReferences = (sources.forMessage?.(source.messageId) ?? []).flatMap(({ document, batchId }) => {
+    if (!document.app_context) return [];
+    return document.deferred && batchId
+      ? [{ ...document.app_context, savedSource: { batchId, documentId: document.id } }]
+      : [document.app_context];
+  });
   const tools = useContext(AnswerToolsContext);
   const speech = useLocalSpeech();
   const studio = useStudio();
@@ -137,7 +143,7 @@ export function AnswerActions({
         onKeyUp={captureSelection}
       >
         {children}
-        {!!appReferences.length && <Suspense fallback={<p role="status">Loading App references…</p>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
+        {!!appReferences.length && <Suspense fallback={<LoadingStatus>Loading App references…</LoadingStatus>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
       </div>
       {!actions && highlights && <ChatHighlightsButton answerId={source.messageId} />}
       {(tools || speech || suggestion || actions) && (

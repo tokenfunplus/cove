@@ -136,4 +136,19 @@ export async function runHistoryAcceptance({ api, cdp, evaluate, until, click, s
   await escape();
   await until(`!document.querySelector('[data-slot="popover-content"]')`);
   assert(await evaluate(`!document.querySelector('button[aria-label="Clear type filter"]') && [...document.querySelectorAll('.conversation')].some(e=>e.title==='History older pinned chat')`), "Reset must restore older pinned history");
+
+  // Exercise a second page and DOM window on the same production sidebar.
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
+  for (let i = 0; i < 145; i++) {
+    await api("/api/conversations", "POST", { title: "Paged chat " + i });
+  }
+  await reloadPage();
+  const nav = "document.querySelector('nav.conversation-list')";
+  await until(`${nav}?.textContent.includes("Load more chats") && !!document.querySelector('[title="Paged chat 144"]')`);
+  assert(await evaluate(`${nav}.querySelectorAll('.conversation').length < 95`), "The sidebar must window a long group");
+  await evaluate(`${nav}.scrollTop = ${nav}.scrollHeight`);
+  await button("Load more chats", "nav.conversation-list button");
+  await until(`!${nav}.textContent.includes("Load more chats")`);
+  await until(`(() => { const n = ${nav}; n.scrollTop = n.scrollHeight; return !!n.querySelector('[title="Paged chat 0"]'); })()`);
+  assert(await evaluate(`${nav}.querySelectorAll('.conversation').length < 100`), "Old pages stayed mounted");
 }

@@ -311,3 +311,19 @@ func TestBackgroundRecoveryIsIndependentOfTransfer(t *testing.T) {
 		t.Fatal("transfer renewed idle lease")
 	}
 }
+
+func TestPerCopyDatabaseApproval(t *testing.T) {
+	choices := []Choice{{ID: "a"}, {ID: "b"}}
+	a := Control{Apps: []string{"a"}, DeleteApps: []string{"a"}}
+	if validSelection(choices, a) {
+		t.Fatal("delete without edit")
+	}
+	a.EditApps = []string{"b"}
+	if validSelection(choices, a) {
+		t.Fatal("unselected copy")
+	}
+	a.EditApps = []string{"a"}
+	if !validSelection(choices, a) {
+		t.Fatal("expected opt-in delete")
+	}
+}

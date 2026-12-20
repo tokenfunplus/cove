@@ -86,7 +86,14 @@ export async function runVisualReplies({
   await click('[aria-label="Explore visual replies"] button');
   await until(input + ".value.slice(" + input + ".selectionStart," + input + ".selectionEnd) === 'our seaside reading club'");
   assert.equal(requests.length, 0);
+  const richScripts = () => evaluate(`performance.getEntriesByType("resource")
+    .filter(e => /\\/chunk-(RichReply|index)\\.js$/.test(new URL(e.name).pathname))
+    .map(e => ({ name: new URL(e.name).pathname, bytes: e.decodedBodySize, ms: Math.round(e.duration) }))`);
+  assert.deepEqual(await richScripts(), [], "Reading tools loaded before the first eligible answer");
   await send("Suggest three names for our seaside reading club.", "[data-rich-reply=ideas]");
+  const scripts = await richScripts();
+  assert(scripts.some(script => script.name.endsWith("chunk-RichReply.js")));
+  console.log("First visual reply scripts", JSON.stringify(scripts));
   await snapshot("ideas");
   await audit("[data-rich-reply=ideas]");
   await click('[role="radio"][aria-label="The Early Edition"]');

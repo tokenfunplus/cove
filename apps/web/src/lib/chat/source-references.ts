@@ -1,4 +1,5 @@
 import type { AttachmentSnapshot } from "@cove/api-contract";
+import { hasSection } from "./source-sections";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { protectMarkdownMath } from "./markdown-math";
 
@@ -17,7 +18,7 @@ export function citedSources(content: string, sources: AttachmentSnapshot[]) {
     if (node.type === "link" && markdown[node.position?.start.offset ?? -1] === "[") {
       const match = /^cove:([a-f0-9]{64}):([LP][1-9]\d*)$/.exec(node.url);
       if (match) {
-        const source = sources.find(item => item.id === match[1] && item.sections.some(section => section.id === match[2]));
+        const source = sources.find(item => item.id === match[1] && hasSection(item, match[2]));
         if (source && !found.has(source.id)) {
           found.add(source.id);
           references.push({ source, section: match[2] });

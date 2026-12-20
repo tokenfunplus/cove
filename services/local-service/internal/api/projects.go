@@ -163,3 +163,26 @@ func previewEnvelope(preview chat.ProjectPreview) any {
 		Usage                 contextUsage                   `json:"usage"`
 	}{preview.SelectedGenerationIDs, messages, p, preview.Expected, u}
 }
+
+func (s *Server) projectPrivacy(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("project")
+	if s.privacy == nil || len(id) > 128 {
+		writeError(w, 404, "not_found", "Project policy unavailable.")
+		return
+	}
+	if r.Method == "PUT" {
+		var in struct {
+			Local *bool `json:"local"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 256)
+		if decodeJSON(r, &in) != nil || in.Local == nil {
+			writeError(w, 400, "invalid_policy", "Select a privacy mode.")
+			return
+		}
+		if s.privacy.SetLocal(id, *in.Local) != nil {
+			writeError(w, 500, "policy_failed", "Could not save this policy.")
+			return
+		}
+	}
+	writeJSON(w, 200, map[string]bool{"local": s.privacy.Local(id)})
+}

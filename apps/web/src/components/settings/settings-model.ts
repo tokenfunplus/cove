@@ -10,8 +10,13 @@ export const defaultWorkspaceSettings: WorkspaceSettings = {
   active_model_set: [],
 };
 
-export function isSystemPromptWithinLimit(value: string): boolean {
-  return Array.from(value).length <= 8192;
+export const systemPromptLimit = 8192;
+
+export function systemPromptSize(value: string) {
+  // Count Unicode code points without allocating an array for a large paste.
+  let length = 0;
+  for (const _ of value) length++;
+  return { length, tooLong: length > systemPromptLimit };
 }
 
 type ModelParameterFormValues = {

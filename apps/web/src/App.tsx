@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import {
   lazy,
   Suspense,
@@ -8,7 +9,7 @@ import {
 } from "react";
 import { Portal } from "@headlessui/react";
 import { ChatPage } from "@/pages/ChatPage";
-import { QuickPanelPage } from "@/pages/QuickPanelPage";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import {
   type AppDraftBridge,
   type AppDraftTarget,
@@ -16,6 +17,10 @@ import {
 import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { WorkspaceActiveContext } from "@/lib/workspace-active";
 
+const QuickPanelPage = lazyPanel(
+  "Quick Panel",
+  async () => (await import("@/pages/QuickPanelPage")).QuickPanelPage,
+);
 const MiniAppsPage = lazy(() => import("@/pages/MiniAppsPage"));
 const NativeMiniAppPage = lazy(() => import("@/pages/NativeMiniAppPage"));
 const address = () => window.location.pathname + window.location.search;
@@ -69,7 +74,7 @@ export function App() {
 
   if (isQuickPanel(location)) return <QuickPanelPage />;
   if (apps && new URLSearchParams(location.split("?")[1]).get("surface") === "app-window") {
-    return <Suspense fallback={<p role="status">Opening Mini App…</p>}><NativeMiniAppPage /></Suspense>;
+    return <Suspense fallback={<LoadingStatus>Opening Mini App…</LoadingStatus>}><NativeMiniAppPage /></Suspense>;
   }
   return (
     <>
@@ -88,7 +93,7 @@ export function App() {
         </div>
       </WorkspaceActiveContext>
       {apps && (
-        <Suspense fallback={<p role="status">Opening apps…</p>}>
+        <Suspense fallback={<LoadingStatus>Opening apps…</LoadingStatus>}>
           <MiniAppsPage
             standalone={!chatOpened}
             attach={async (body, reference) => {

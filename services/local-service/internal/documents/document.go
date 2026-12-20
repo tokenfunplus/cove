@@ -43,6 +43,8 @@ type Section struct {
 }
 
 type Snapshot struct {
+	Deferred          bool               `json:"deferred,omitempty"`
+	SectionRanges     [][2]string        `json:"section_ranges,omitempty"`
 	Image             *ImageDimensions   `json:"image,omitempty"`
 	AppContext        *apprefs.Reference `json:"app_context,omitempty"`
 	Retrieval         *Retrieval         `json:"retrieval,omitempty"`

@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { useStudio } from "../studio/StudioContext";
 import { Textarea } from "@/components/ui/textarea";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
@@ -262,7 +263,7 @@ function ProjectHome({
         </Button>
       </div>
       {project.isPending ? (
-        <p role="status">Loading project…</p>
+        <LoadingStatus>Loading project…</LoadingStatus>
       ) : !p ? (
         <div role="alert">
           <h1 className="text-xl font-semibold">This project is unavailable</h1>

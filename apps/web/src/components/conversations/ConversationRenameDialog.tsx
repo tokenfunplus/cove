@@ -1,4 +1,4 @@
-import { settingsStyles } from "@/styles/settings";
+import { dialogStyles } from "@/styles/conversation-dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { englishConversationCopy, type ApplicationCopy } from "@/messages";
@@ -32,13 +32,13 @@ export function ConversationRenameDialog({
 
   return (
     <Dialog
-      className={settingsStyles.conversationDialog}
+      className={dialogStyles.conversationDialog}
       onClose={onClose}
       open={Boolean(conversation)}
     >
-      <DialogOverlay className={settingsStyles.conversationDialog_backdrop} />
-      <div className={settingsStyles.conversationDialog_viewport}>
-        <DialogContent className={settingsStyles.conversationDialog_panel}>
+      <DialogOverlay className={dialogStyles.conversationDialog_backdrop} />
+      <div className={dialogStyles.conversationDialog_viewport}>
+        <DialogContent className={dialogStyles.conversationDialog_panel}>
           <DialogTitle as="h2">{copy.renameConversation}</DialogTitle>
           <form
             onSubmit={(event) => {
@@ -54,7 +54,7 @@ export function ConversationRenameDialog({
               onChange={(event) => setTitle(event.target.value)}
               value={title}
             />
-            <div className={settingsStyles.conversationDialog_actions}>
+            <div className={dialogStyles.conversationDialog_actions}>
               <Button
                 variant="outline"
                 disabled={isSaving}

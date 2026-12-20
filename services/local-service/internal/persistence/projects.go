@@ -508,32 +508,34 @@ func saveProjectContext(ctx context.Context, tx *sql.Tx, batchID string, p *Proj
 	}
 	return nil
 }
-func loadProjectContext(ctx context.Context, db projectReader, id string, caches ...map[string]*ProjectContext) (*ProjectContext, error) {
+func loadProjectContext(ctx context.Context, db projectReader, id string) (*ProjectContext, error) {
 	var raw string
 	var required bool
 	err := db.QueryRowContext(ctx, `SELECT COALESCE(p.payload,''),b.project_context_required FROM generation_batches b LEFT JOIN generation_project_contexts p ON p.batch_id=b.id WHERE b.id=?`, id).Scan(&raw, &required)
 	if err != nil {
 		return nil, err
 	}
+	return decodeProjectContext(raw, required, nil)
+}
+
+func decodeProjectContext(raw string, required bool, cache map[string]*ProjectContext) (*ProjectContext, error) {
 	if raw == "" {
 		if required {
 			return nil, errors.New("the saved project context is unavailable")
 		}
 		return nil, nil
 	}
-	if len(caches) > 0 {
-		if p := caches[0][raw]; p != nil {
-			return p, nil
-		}
+	if p := cache[raw]; p != nil {
+		return p, nil
 	}
 	var p ProjectContext
-	if err = json.Unmarshal([]byte(raw), &p); err != nil {
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return nil, err
 	}
 	hash := sha256.Sum256([]byte(raw))
 	p.Hash = hex.EncodeToString(hash[:])
-	if len(caches) > 0 {
-		caches[0][raw] = &p
+	if cache != nil {
+		cache[raw] = &p
 	}
 	return &p, nil
 }

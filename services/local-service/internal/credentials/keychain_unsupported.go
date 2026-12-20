@@ -27,3 +27,5 @@ func (unsupportedKeychainBackend) Replace(string, string, []byte) error {
 func (unsupportedKeychainBackend) Delete(string, string) error {
 	return errKeychainUnavailable
 }
+
+func (store *KeychainStore) WatchLock() func() { return func() {} }

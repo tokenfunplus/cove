@@ -2,24 +2,11 @@ import { verificationStyles } from "@/styles/verification";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { type ApplicationCopy } from "@/messages";
-import { type VerificationEvidence } from "@cove/api-contract";
-
-export type PrivateConnectionProgressPhase =
-  "environment" | "encrypted_path" | "response" | "complete" | "failed";
-
-type ActivePrivateConnectionProgressPhase = Exclude<
-  PrivateConnectionProgressPhase,
-  "complete" | "failed"
->;
-
-export type PrivateConnectionProgressState = {
-  phase: PrivateConnectionProgressPhase;
-  failedAt?: ActivePrivateConnectionProgressPhase;
-  providerName: string;
-  modelIds: string[];
-  message?: string;
-  verification?: { kind: "model" | "gateway"; evidence: VerificationEvidence };
-};
+import {
+  activePrivateConnectionPhase,
+  type ActivePrivateConnectionProgressPhase,
+  type PrivateConnectionProgressPhase,
+} from "@/lib/verification/connection-progress";
 
 export function PrivateConnectionProgress({
   providerName,
@@ -136,14 +123,4 @@ export function PrivateConnectionProgress({
       </div>
     </section>
   );
-}
-
-export function activePrivateConnectionPhase(
-  phase: PrivateConnectionProgressPhase,
-): ActivePrivateConnectionProgressPhase {
-  return phase === "environment" ||
-    phase === "encrypted_path" ||
-    phase === "response"
-    ? phase
-    : "environment";
 }

@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { browserApps } from "@/api/browser-apps";
@@ -57,7 +58,7 @@ export default function NativeMiniAppPage() {
       <Button type="button" size="sm" onClick={reconnect}>Reconnect</Button>
     </main>;
   }
-  if (session.isPending || (id && apps.isPending)) return <p role="status" className="p-4">Opening Mini App…</p>;
+  if (session.isPending || (id && apps.isPending)) return <LoadingStatus className="p-4">Opening Mini App…</LoadingStatus>;
   if (!app?.enabled) return <p role="status" className="p-4">This Mini App is disabled or has been removed.</p>;
   return (
     <main className="browser-apps-page browser-apps-detail !h-dvh" aria-label={app.name}>

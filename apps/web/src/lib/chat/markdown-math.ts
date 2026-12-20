@@ -12,7 +12,9 @@ export type MathExpression = {
 
 // Protect math before Markdown sees TeX's underscores, asterisks, or line breaks.
 // Placeholders exist only during rendering and cannot collide with message text.
-export function protectMarkdownMath(content: string, { skipQuotes = false } = {}) {
+export function protectMarkdownMath(content: string, {
+  skipQuotes = false, protect,
+}: { skipQuotes?: boolean; protect?: (start: number, end: number) => void } = {}) {
   const text = content.replace(/\r\n?/g, "\n");
   let prefix = "\uE000COVE";
   while (text.includes(prefix)) prefix += ":";
@@ -37,10 +39,13 @@ export function protectMarkdownMath(content: string, { skipQuotes = false } = {}
       close.lastIndex = syntax.lastIndex;
       const end = close.exec(text);
       syntax.lastIndex = end ? close.lastIndex : text.length;
+      protect?.(match.index, end ? close.lastIndex - 1 : Infinity);
       continue;
     }
     if (opener.startsWith("`")) {
-      syntax.lastIndex = codeSpanEnd(text, syntax.lastIndex, opener) ?? text.indexOf("\n", syntax.lastIndex);
+      const close = codeSpanEnd(text, syntax.lastIndex, opener);
+      protect?.(match.index, close ?? Infinity);
+      syntax.lastIndex = close ?? text.indexOf("\n", syntax.lastIndex);
       if (syntax.lastIndex < 0) syntax.lastIndex = text.length;
       continue;
     }
@@ -58,6 +63,7 @@ export function protectMarkdownMath(content: string, { skipQuotes = false } = {}
     const complete = end !== undefined;
     const expressionEnd = end ?? fallbackEnd;
     const sourceEnd = complete ? expressionEnd + closer.length : expressionEnd;
+    if (display) protect?.(match.index, complete ? sourceEnd : Infinity);
     const token = `${prefix}${expressions.size}\uE001`;
     expressions.set(token, {
       source: text.slice(match.index, sourceEnd),

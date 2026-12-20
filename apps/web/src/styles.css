@@ -9,6 +9,7 @@
 
 @theme inline {
   --font-sans: var(--workspace-font);
+  --color-overlay: var(--overlay-tint);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -107,5 +108,20 @@
   ::highlight(cove-chat-quote) {
     background-color: var(--highlight-quote);
     color: var(--foreground);
+  }
+}
+
+/* An outline survives high contrast mode and stays visible without shadows. */
+:where(button, a[href], summary, [role="tab"], [role="menuitem"], [role="option"]):focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 2px;
+}
+:where([role="option"], [role="menuitem"]):focus-visible {
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px;
   }
 }

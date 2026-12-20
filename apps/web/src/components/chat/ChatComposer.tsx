@@ -1,13 +1,14 @@
+import { useComposerApps } from "./use-composer-apps";
+import { type ComposerDraft, useDraftText } from "@/hooks/chat/use-composer-draft";
 import {
   AppStarters,
   appDiscoveryIntent,
   ChatDiscoveryBridge,
-  type chatApps,
 } from "./AppDiscovery";
 import { useNarrowLayout } from "@/hooks/use-media-query";
+import { DeliveryTarget } from "./DeliveryTarget";
 import { DraftActions } from "./DraftActions";
-import { DraftEstimate } from "../studio/SmartContext";
-import { NextContext } from "./NextContext";
+import { DraftEstimate } from "../studio/DraftEstimate";
 import { deliverySummary } from "@/lib/chat/delivery";
 import { ComposerCardReference } from "@/components/interactive/ComposerCardReference";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,10 +16,6 @@ import { ComposerLocalTools } from "./ComposerLocalTools";
 import { ProjectInputSummary } from "@/components/projects/ProjectInputSummary";
 import {
   ArrowUp,
-  Cloud,
-  Laptop,
-  Server,
-  ChevronDown,
   Globe,
   LoaderCircle,
   LockKeyhole,
@@ -28,24 +25,18 @@ import {
   lazy,
   Suspense,
   useEffect,
-  useState,
-  useRef,
-  type KeyboardEvent,
+  useMemo,
   type ReactNode,
   type RefObject,
 } from "react";
-import { useAppWorkspace, useAppDraftScope } from "@/components/browserapps/AppWorkspaceContext";
 import { AppMentionMenu } from "@/components/browserapps/AppMentionMenu";
-import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
-import { mentionAt } from "@/lib/browser-app-workspace";
 import {
   type ConversationView,
-  type GenerationBatch,
   type MiniAppTurnScope,
   type ProviderProfile,
 } from "@cove/api-contract";
 import { type ActiveModelSet } from "@/components/providers/model-selection";
-import { shouldSubmitComposerKey } from "@/components/chat/composer-keyboard";
+import { composerShortcut, shouldSubmitComposerKey } from "@/components/chat/composer-keyboard";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Textarea } from "@/components/ui/textarea";
@@ -57,12 +48,16 @@ import {
   type AttachmentAction,
 } from "@/components/chat/AttachmentDraft";
 import { DraftContext } from "@/components/chat/DraftContext";
-import { QuickPanelTools } from "@/components/chat/QuickPanelTools";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { type AttachmentDraft as AttachmentDraftState } from "@/hooks/chat/use-attachment-draft";
 
+const QuickPanelTools = lazyPanel(
+  "Quick Panel tools",
+  async () => (await import("./QuickPanelTools")).QuickPanelTools,
+);
 const ComposerAppPicker = lazy(() => import("./ComposerAppPicker"));
 
-type Props = {
+export type ComposerProps = {
   interactive?: boolean;
   visualReplies?: boolean;
   execution?: {
@@ -92,7 +87,7 @@ type Props = {
   copy: ApplicationCopy;
   activeModelSet: ActiveModelSet;
   profiles: ProviderProfile[];
-  draft: string;
+  draft: string | ComposerDraft;
   onDraftChange: (value: string) => void;
   onSend: (scope?: MiniAppTurnScope, accepted?: () => void) => void;
   onCancel?: () => void;
@@ -101,8 +96,6 @@ type Props = {
   catalogLoading: boolean;
   privateMode: boolean;
   onChooseModel?: () => void;
-  latestComparison?: GenerationBatch;
-  onSkipComparison?: () => void;
   requiresContextChoice: boolean;
   composerRef: RefObject<HTMLTextAreaElement | null>;
 };
@@ -124,7 +117,7 @@ export function ChatComposer({
   copy,
   activeModelSet,
   profiles,
-  draft,
+  draft: draftSource,
   onDraftChange,
   onSend,
   onCancel,
@@ -135,78 +128,16 @@ export function ChatComposer({
   composerRef,
   requiresContextChoice,
   onChooseModel,
-  latestComparison,
-  onSkipComparison,
-}: Props) {
-  const appWorkspace = useAppWorkspace();
+}: ComposerProps) {
+  const draft = useDraftText(draftSource);
   const narrow = useNarrowLayout("(width < 490px)");
-  const scope = useAppDraftScope();
-  const bindLocalAppDraft = useAppDraftTarget({
-    id: view.id,
-    draft,
-    busy: isSending || navigationBusy,
-    change: onDraftChange,
-    addContext: attachmentDraft?.addAppContext,
+  const {
+    appWorkspace, bindAppDraft, mention, mentionVisible, mentionKeyboard, setCaret,
+    setDismissedMention, selectedApp, setAppTurn, appTargetAllowed, appsOpen,
+    openApps, closeApps, discoveryPrompt, initialApp, availableApps, setAvailableApps, submit,
+  } = useComposerApps({
+    view, quickPanel, draft, isSending, navigationBusy, attachmentDraft, onDraftChange, activeModelSet, webSearch, profiles, onSend,
   });
-  const bindAppDraft=scope??bindLocalAppDraft;
-  const [caret, setCaret] = useState(-1);
-  const [dismissedMention, setDismissedMention] = useState("");
-  const mentionKeyboard = useRef<
-    ((event: KeyboardEvent<HTMLTextAreaElement>) => boolean) | null
-  >(null);
-  const mention =
-    !quickPanel && appWorkspace && !isSending && !navigationBusy && caret >= 0
-      ? mentionAt(draft, caret)
-      : undefined;
-  const mentionVisible =
-    mention && dismissedMention !== `${mention.start}:${mention.query}`;
-  const [appsOpen, setAppsOpen] = useState(false);
-  const [discoveryPrompt, setDiscoveryPrompt] = useState(false);
-  const [initialApp, setInitialApp] = useState<string>();
-  const [availableApps, setAvailableApps] = useState<
-    ReturnType<typeof chatApps>
-  >([]);
-  function openApps(instance?: string) {
-    if (!quickPanel && appWorkspace) {
-      appWorkspace.open(bindAppDraft(), instance);
-      return;
-    }
-    setInitialApp(instance);
-    setAppsOpen(true);
-  }
-  function closeApps() {
-    setAppsOpen(false);
-    setInitialApp(undefined);
-    setDiscoveryPrompt(false);
-  }
-
-  const [appTurn, setAppTurn] = useState<{
-    conversation: string;
-    name: string;
-    scope: MiniAppTurnScope;
-  }>();
-  const selectedApp = appTurn?.conversation === view.id ? appTurn : undefined;
-  const appTargetAllowed =
-    activeModelSet.length === 1 &&
-    !webSearch?.enabled &&
-    profiles.some((profile) => profile.id === activeModelSet[0].providerId);
-  function submit() {
-    if (selectedApp) {
-      onSend(selectedApp.scope, () =>
-        setAppTurn((current) =>
-          current === selectedApp ? undefined : current,
-        ),
-      );
-    } else {
-      const { matches, discover } = appDiscoveryIntent(draft, availableApps);
-      if (!quickPanel && discover) {
-        setDiscoveryPrompt(true);
-        openApps(matches.length === 1 ? matches[0].instance.id : undefined);
-        return;
-      }
-      onSend();
-    }
-  }
   useEffect(() => {
     const textarea = composerRef.current;
     if (!compact || !textarea) return;
@@ -233,13 +164,11 @@ export function ChatComposer({
   const retrieved = attachmentDraft?.attachments.some(
     (item) => item.snapshot?.retrieval,
   );
-  const { recipients: targets, destinations, summary: modelSummary, mixed, allLocal } =
-    deliverySummary(activeModelSet, profiles);
-  const DestinationIcon = allLocal ? Laptop : targets.length && targets.every(target => target.server) ? Server : Cloud;
-  const destinationLabel = mixed
-    ? mixed + " · " + modelSummary
-    : compact ? modelSummary
-    : allLocal ? "Runs on this Mac" : "Send to " + (targets.length > 1 ? modelSummary : destinations.join(" + "));
+  const delivery = useMemo(
+    () => deliverySummary(activeModelSet, profiles),
+    [activeModelSet, profiles],
+  );
+  const { recipients: targets, destinations, mixed, allLocal } = delivery;
   const searchNotice = webSearch?.enabled
     ? "Search queries may go to " + (webSearch.searchProvider ?? "your search provider") + ". Opening pages contacts their websites."
     : undefined;
@@ -456,7 +385,7 @@ export function ChatComposer({
           />
         )}
         <label htmlFor={composerId}>{copy.sendMessage}</label>
-        {mentionVisible && (
+        {mentionVisible && mention && (
           <AppMentionMenu
             key={mention.query}
             query={mention.query}
@@ -501,11 +430,25 @@ export function ChatComposer({
             setCaret(event.target.selectionStart);
             setDismissedMention("");
           }}
+          aria-keyshortcuts={quickPanel ? undefined : "Control+/ Meta+/ Control+Shift+U Meta+Shift+U"}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onBlur={() => setCaret(-1)}
           ref={composerRef}
           onKeyDown={(event) => {
             if (mentionVisible && mentionKeyboard.current?.(event)) return;
+            if (!quickPanel && !event.nativeEvent.isComposing && !toolsDisabled) {
+              const shortcut = composerShortcut(event);
+              if (shortcut === "models" && onChooseModel) {
+                event.preventDefault();
+                onChooseModel();
+                return;
+              }
+              if (shortcut === "files" && attach && !attach.disabled) {
+                event.preventDefault();
+                attach.open();
+                return;
+              }
+            }
             if (
               !isSending &&
               shouldSubmitComposerKey({
@@ -646,7 +589,6 @@ export function ChatComposer({
         if (event.target === event.currentTarget && canSubmit) submit();
       }}
     >
-      {latestComparison && !isSending && <NextContext batch={latestComparison} skip={onSkipComparison} />}
       {/* Quick Panel assigns a conversation ID before the first send is accepted.
           Keep the shortcut with the pending draft so a rejection restores both. */}
       {((quickPanel && (isSending || draft.trim())) || Boolean(attachmentDraft?.attachments.length)) && (
@@ -755,19 +697,16 @@ export function ChatComposer({
           >
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <div className="min-w-0 flex-1">
-                {onChooseModel ? (
-                  <Tooltip content={modelSummary ? <><span className="block font-medium">{modelSummary}</span>{executionNotice}</> : "Choose a model"}>
-                    <Button type="button" variant="ghost" size="xs"
-                      className={cn("max-w-full justify-start gap-1.5 px-1 text-left text-xs font-normal", compact ? "h-4 text-[11px]" : "h-auto py-1")}
-                      onClick={onChooseModel} disabled={toolsDisabled} aria-label={"Change answer models · " + (mixed ? destinationLabel : modelSummary)}>
-                      {targets.length > 0 && !compact && <DestinationIcon className="size-3.5 shrink-0" aria-hidden="true" />}
-                      <span className={compact ? "truncate" : "min-w-0 whitespace-normal [overflow-wrap:anywhere]"}>
-                        {retrieved && !mixed && "Local search → "}{targets.length ? destinationLabel : "Choose a model"}
-                      </span>
-                      <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
-                    </Button>
-                  </Tooltip>
-                ) : <span className="block truncate">{modelSummary || "Choose a model"}</span>}
+                <DeliveryTarget
+                  key={view.id}
+                  delivery={delivery}
+                  notice={executionNotice}
+                  retrieved={!!retrieved}
+                  compact={compact}
+                  narrow={narrow}
+                  disabled={toolsDisabled}
+                  onChooseModel={onChooseModel}
+                />
               </div>
               <label className="flex shrink-0 items-center gap-2 whitespace-nowrap">
                 <span className="max-sm:sr-only">Only on this Mac</span>

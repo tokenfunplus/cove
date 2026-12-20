@@ -1,3 +1,4 @@
+import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { useVisualField } from "./visual-field";
 import type { CSSProperties } from "react";
 import { sumAmounts, validCap } from "@/lib/chat/visual-runtime";
@@ -40,6 +41,7 @@ export function InteractiveTable({
   const [focus, setFocus] = useVisualField("focus", 0);
   const [localEdits, editLocal] = useState<Record<number, number>>({});
   const [localLimit, limitLocal] = useState<string>();
+  useRetainedTurn(localLimit !== undefined || Object.keys(localEdits).length > 0);
   const { edits, change, limit, setLimit } = budget ?? {
     edits: localEdits,
     change: editLocal,

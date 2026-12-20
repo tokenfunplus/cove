@@ -1,11 +1,19 @@
 import { TextLink } from "@/components/ui/text-link";
 import { Button } from "@/components/ui/button";
 import { useSourceNavigation } from "./SourceDocuments";
-import { citedSources } from "@/lib/chat/source-references";
+import { useOptionalRenderer } from "@/hooks/chat/use-optional-renderer";
+
+const loadReferences = () => import("@/lib/chat/source-references");
 
 export function SourceReferences({ content }: { content: string }) {
   const navigation = useSourceNavigation();
-  const references = citedSources(content, (navigation.sources ?? []).map(item => item.document));
+  const renderer = useOptionalRenderer(
+    !!navigation.sources?.length && content.includes("](") &&
+      (content.includes("cove:") || content.includes("&") || content.includes("\\")),
+    loadReferences,
+  );
+  if (!renderer) return null;
+  const references = renderer.citedSources(content, (navigation.sources ?? []).map(item => item.document));
   if (!references.length) return null;
   return <section aria-label="References" className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">
     <p className="mb-2 font-medium">References</p>

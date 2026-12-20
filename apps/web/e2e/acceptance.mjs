@@ -29,6 +29,8 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { runDebateFocusAcceptance } from "./debate-focus.mjs";
 import { runHistoryAcceptance } from "./history.mjs";
+import { runStreamRender, streamFixtures, streamDelta, streamPrompt } from "./stream-render.mjs";
+import { runLongHistoryAcceptance } from "./long-history.mjs";
 import { runDebateControlsAcceptance } from "./debate-controls.mjs";
 import { runWebSearchAcceptance } from "./web-search.mjs";
 import { runWebSourcesAcceptance } from "./web-sources.mjs";
@@ -76,6 +78,8 @@ const mathAnswer = [
   "$$" + Array.from({length: 16}, (_, i) => `\\frac{a_{${i}}+b_{${i}}}{1+c_{${i}}^2}`).join(" + ") + "$$",
   "Code `$x_i$`, escaped \\$5, ordinary $5 and $10.",
 ].join("\n\n");
+const renderSingle = process.env.COVE_BROWSER_SCENARIO === "stream-render-single";
+const renderProbe = renderSingle || process.env.COVE_BROWSER_SCENARIO === "stream-render";
 const visualReplies = process.env.COVE_BROWSER_SCENARIO === "visual-replies";
 const provider = http.createServer(async (request, response) => {
   if (request.headers["x-api-key"]) sawApiKeyHeader = true;
@@ -129,6 +133,11 @@ const provider = http.createServer(async (request, response) => {
   }
 
   response.writeHead(200, { "Content-Type": "text/event-stream" });
+  if (renderProbe && prompt === streamPrompt) {
+    streamFixtures.set(input.model, response);
+    streamDelta(response, input.model === "model-one" ? "Source one ready" : "Source two ready");
+    return;
+  }
   if (prompt === "Make study questions for this app turn.") {
     const content = JSON.stringify({action:"choice_1",inputs:{passage:"Mini App study fixture",count:1}});
     response.end("data: " + JSON.stringify({choices:[{delta:{content}}]}) + "\n\ndata: [DONE]\n\n");
@@ -411,7 +420,7 @@ try {
   const settings = await api("/api/settings");
   await api("/api/settings", "PATCH", {
     ...settings,
-    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : ["model-one", "model-two"]).map((model_id) => ({
+    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (renderSingle || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
       provider_id: profile.id,
       model_id,
     })),
@@ -512,6 +521,11 @@ try {
       data.error
         ? task.reject(new Error(data.error.message))
         : task.resolve(data.result);
+    }
+    if (data.method === "Page.javascriptDialogOpening" && data.params.type === "confirm" &&
+        ["projects", "web-search"].includes(process.env.COVE_BROWSER_SCENARIO) && data.params.message.startsWith("Send to ")) {
+      console.log("Reviewed outbound recipients");
+      void rawCdp("Page.handleJavaScriptDialog", { accept: true });
     }
     if (data.method === "Runtime.exceptionThrown")
       exceptions.push(data.params.exceptionDetails.text);
@@ -815,6 +829,19 @@ try {
     await runDebateControlsAcceptance({api,cdp,evaluate,until,click,snapshot,reloadPage,profile,axeSource,requestCount:()=>requests.length});
     assert.equal(exceptions.length,0);
     socket.close();
+  } else if (renderProbe) {
+    await runStreamRender({ dataDir: temp, id: conversation.id, single: renderSingle, cdp, reloadPage, until, evaluate, fill, click, api });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+  } else if (["long-history", "long-history-single", "long-history-baseline"].includes(process.env.COVE_BROWSER_SCENARIO)) {
+    await runLongHistoryAcceptance({
+      socket, cdp, evaluate, until, click, fill, snapshot, reloadPage, requests, send, api,
+      dataDir: temp, conversationId: conversation.id,
+      baseline: process.env.COVE_BROWSER_SCENARIO === "long-history-baseline",
+    });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Long history browser scenario completed.");
   } else if (process.env.COVE_BROWSER_SCENARIO === "history") {
     await runHistoryAcceptance({ api, cdp, evaluate, until, click, snapshot, reloadPage, profile, dataDir: temp });
     assert.equal(exceptions.length, 0);
@@ -857,6 +884,14 @@ try {
     assert(welcome.bottom <= composer.top + 1 && composer.bottom <= starters.top + 1 && starters.bottom <= height,
       "Welcome, composer and starters must remain in view at width " + width);
     await snapshot("empty-light-" + width);
+    if (width === 320) {
+      await click('button[aria-label^="View recipients"]');
+      await until(`document.querySelector('[role="dialog"][aria-label="Message recipients"]')?.textContent.includes('model-two')`);
+      assert(await evaluate(`document.querySelector('[aria-label="Message recipients"]').getBoundingClientRect().right <= innerWidth`));
+      await snapshot("delivery-details-320");
+      await click('button[aria-label^="View recipients"]');
+      await until(`!document.querySelector('[role="dialog"][aria-label="Message recipients"]')`);
+    }
     if (width === 390) {
       await click('button[aria-label="More chat actions"]');
       await until(`document.querySelector('[role="menu"]')?.textContent.includes("New debate") && document.querySelector('[role="menu"]').textContent.includes("Answer tools")`);
@@ -880,6 +915,7 @@ try {
   await snapshot("collapsed-sidebar");
   await click('button[aria-label="Settings"]');
   await click('button[aria-label="Close settings"]');
+  await until(`!document.querySelector('[role="dialog"]')`);
   await cdp("Input.dispatchKeyEvent", {
     type: "keyDown",
     key: "k",
@@ -1199,13 +1235,24 @@ try {
     const composerHeight = await evaluate(`document.querySelector('.generation-composer').getBoundingClientRect().height`);
     if (composerHeight > 90) await snapshot("focus-composer-overflow-" + width);
     assert(composerHeight <= 90, `Focus input must stay compact at ${width}px (height: ${composerHeight}px)`);
+    if (width === 320) await snapshot("context-selected-320");
+    if (width >= 768) assert.equal(await evaluate("!!document.querySelector('[data-use-viewed]')"), false);
     if (width === 390) {
       await snapshot("focus-comparison-light-390");
       await click('.model-comparison-grid__switcher [role="radio"]:last-child');
       await until(`document.querySelectorAll('.model-comparison-grid__page')[1].dataset.viewed === 'true'`);
       assert.equal(await evaluate(`document.querySelectorAll('.model-answer-card .pick[aria-pressed="true"]').length`), 0,
         "Reading another response must not choose it for context");
+      await until(`document.querySelector('[data-next-context="choice"] [data-use-viewed]')?.getAttribute('aria-label').includes('model-two')`);
+      await snapshot("context-viewing-390");
+      await click('[data-use-viewed]');
+      await until(`document.querySelector('[data-next-context="selected"]')?.textContent.includes('model-two')`);
       await click('.model-comparison-grid__switcher [role="radio"]:first-child');
+      await until(`document.querySelector('[data-use-viewed]')?.getAttribute('aria-label').includes('model-one')`);
+      assert.equal(await evaluate("document.querySelector('#generation-input').value"), "Keep this Focus draft");
+      const chosen = (await api("/api/conversations/" + conversation.id)).generation_batches.at(-1);
+      assert.equal(chosen.selected_generation_id, chosen.targets[1].generation.id, "Viewing another reply changed the saved choice");
+      await snapshot("context-selected-390");
     }
   }
   await click('.generation-composer button[aria-label="Tools"]');
@@ -1341,6 +1388,17 @@ try {
   );
   await until(`!!document.querySelector('.settings-dialog__panel')`);
   await snapshot("settings-general-dark-390");
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  }
+  assert(await evaluate(`(() => {
+    const target = document.activeElement;
+    return target.closest('[role="dialog"]') && target.matches(':focus-visible') &&
+      parseFloat(getComputedStyle(target).outlineWidth) >= 2;
+  })()`), "Tab should have a visible focus indicator inside Settings");
+  await cdp("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+  assert.equal(await evaluate("getComputedStyle(document.activeElement).outlineStyle"), "solid");
+  await cdp("Emulation.setEmulatedMedia", { features: [] });
   await evaluate(`document.querySelector('#settings-tab-provider').click()`);
   await snapshot("settings-provider-dark-390");
   await evaluate(`document.querySelector('#settings-tab-chat-data').click()`);
@@ -1701,10 +1759,18 @@ try {
   await until(
     `globalThis.__coveSourceReloadPending !== true && document.querySelector('.model-selector')?.dataset.catalogStatus === 'ready' && document.querySelectorAll('.model-answer-card').length === 4 && !![...document.querySelectorAll('button')].find(b=>b.textContent==='source.pdf, P1' && b.getBoundingClientRect().width > 0)`,
   );
+  const snapshotReads = () => evaluate(`performance.getEntriesByType("resource")
+    .filter(e => e.name.includes("/attachments/") && e.name.endsWith("/snapshot"))
+    .map(e => ({path: new URL(e.name).pathname, bytes: e.decodedBodySize, ms: Math.round(e.duration)}))`);
+  assert.deepEqual(await snapshotReads(), [], "Reload fetched source text before opening it");
   await clickText("source.pdf, P1");
   await until(
     `document.querySelector('[role=dialog]')?.textContent.includes('Synthetic PDF source')`,
   );
+  const reads = await snapshotReads();
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].path, "/api/generation-batches/" + fileBatch.id + "/attachments/" + fileBatch.attachments[1].id + "/snapshot");
+  console.log("Source snapshot", JSON.stringify({ bytes: reads[0].bytes, ms: reads[0].ms }));
   await clickText("Download original file", "[role=dialog]");
   let downloadedSource;
   for (let attempt = 0; attempt < 50 && !downloadedSource; attempt++) {
@@ -1958,6 +2024,9 @@ try {
     "Browser system prompt",
   );
   await click("#settings-tab-chat-data");
+  // Cover the regular download fallback. File sink tests use an isolated writer.
+  const direct = '[aria-label="Write directly to file"][aria-checked="true"]';
+  if (await evaluate(`!!document.querySelector('${direct}')`)) await click(direct);
   const beforeExport = (await readdir(downloads)).length;
   await clickText("JSON", ".chat-data__export");
   for (

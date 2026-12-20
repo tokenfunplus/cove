@@ -1,11 +1,12 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
+import { useDraftPresence } from "@/hooks/chat/use-composer-draft";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
-import { useMemo, type ContextType } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ContextType } from "react";
 import { Studio } from "@/components/studio/Studio";
-import { ArenaContext } from "@/components/studio/Arena";
+import { ArenaContext } from "@/components/studio/ArenaState";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
-import { AnswerToolsPanel } from "@/components/chat/AnswerToolsPanel";
 import { answerToolsStyles } from "@/styles/answer-tools";
 import { ChatHighlightsProvider, ChatHighlightsButton } from "@/components/chat/ChatHighlights";
 import { ChatHeaderActions } from "@/components/layout/ChatHeaderActions";
@@ -15,37 +16,64 @@ import { ConversationPanel } from "@/components/chat/ConversationPanel";
 import { WorkspaceToast } from "@/components/layout/WorkspaceToast";
 import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
 import { WorkspaceOverlays } from "@/components/layout/WorkspaceOverlays";
-import { ProjectsPage } from "@/components/projects/ProjectsPage";
-import {
-  ProjectControls,
-  ProjectDialogs,
-} from "@/components/projects/ProjectControls";
 import { WorkspaceSidebar } from "@/components/layout/WorkspaceSidebar";
 import { secureInferenceTargetSelected } from "@/components/providers/model-selection";
-import { PrivateConnectionProgress } from "@/components/verification/PrivateConnectionProgress";
-import { privacyStatusFromConversation } from "@/lib/verification/privacy-status";
 
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { useChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { useDebateTopic } from "@/api/hooks/useDebates";
-import { lazy, Suspense, useState } from "react";
 import {
   AppWorkspaceProvider,
   useAppWorkspace,
   AppDraftScope,
 } from "@/components/browserapps/AppWorkspaceContext";
+import { type AppDraftBridge } from "@/lib/app-draft-bridge";
+import { useAppRoute } from "@/hooks/workspace/use-app-route";
+import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
+import { lazyPanel } from "@/components/ui/lazy-panel";
+
 const AppSidePanel = lazy(() =>
   import("@/components/browserapps/AppSidePanel").then((module) => ({
     default: module.AppSidePanel,
   })),
 );
-import { DebateSetupDialog } from "@/components/debate/DebateSetupDialog";
-import { DebateWorkspace } from "@/components/debate/DebateWorkspace";
-import { type AppDraftBridge } from "@/lib/app-draft-bridge";
-import { isConversationId } from "@/lib/launcher-intent";
-import { navigateWorkspace } from "@/lib/workspace-navigation";
-import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
-import { useEffect, useRef, useLayoutEffect } from "react";
+const PrivateConnectionProgress = lazyPanel(
+  "connection progress",
+  async () => (await import("@/components/verification/PrivateConnectionProgress")).PrivateConnectionProgress,
+);
+const ProjectControls = lazyPanel(
+  "project controls",
+  async () => (await import("@/components/projects/ProjectControls")).ProjectControls,
+);
+const ProjectDialogs = lazyPanel(
+  "project tools",
+  async () => (await import("@/components/projects/ProjectControls")).ProjectDialogs,
+  ({ workspace }) => {
+    workspace.setProjectMoveTarget(undefined);
+    workspace.setProjectEditor(undefined);
+    workspace.setProjectRemoval(undefined);
+    workspace.setProjectContextPreview(undefined);
+  },
+);
+const ProjectsPage = lazyPanel(
+  "projects",
+  async () => (await import("@/components/projects/ProjectsPage")).ProjectsPage,
+  ({ workspace }) => workspace.setProjectPage(undefined),
+);
+const DebateWorkspace = lazyPanel(
+  "debate",
+  async () => (await import("@/components/debate/DebateWorkspace")).DebateWorkspace,
+);
+const DebateSetupDialog = lazyPanel(
+  "debate setup",
+  async () => (await import("@/components/debate/DebateSetupDialog")).DebateSetupDialog,
+  props => props.onClose(),
+);
+const AnswerToolsPanel = lazyPanel(
+  "workbench",
+  async () => (await import("@/components/chat/AnswerToolsPanel")).AnswerToolsPanel,
+  ({ tools }) => tools.setOpen(false),
+);
 
 function ChatWorkspacePage({
   registerAppDraftBridge,
@@ -56,6 +84,9 @@ function ChatWorkspacePage({
   const [modelPickerHost, setModelPickerHost] = useState<HTMLDivElement | null>(null);
   const [debateSetupOpen, setDebateSetupOpen] = useState(false);
   const workspace = useChatWorkspace();
+  const openSavedAnswer = useCommittedEvent((messageId: string) => {
+    if (workspace.selectedId) void workspace.handleSelectConversation(workspace.selectedId, messageId);
+  });
   useLayoutEffect(() => {
     registerAppDraftBridge?.(
       workspace.appDraftReady
@@ -91,9 +122,11 @@ function ChatWorkspacePage({
     exitFocusMode,
     setMobileSidebarOpen,
     generationBatch,
+    privacySummary,
     draft,
     setDraft,
     liveTurn,
+    liveStream,
     isSending,
     isNavigating,
     secureInferenceAbortRef,
@@ -154,10 +187,12 @@ function ChatWorkspacePage({
   const appendEvent = useCommittedEvent((text: string) => appendAction?.(text));
   const appendToDraft = appendAction && appendEvent;
   const noConnections = !providerProfiles.some(profile => profile.configured);
-  const firstSetup = connection === "ready" && workspace.initialSelectionReady &&
+  const setupEligible = connection === "ready" && workspace.initialSelectionReady &&
     !activeModelSet.length && !workspace.showingArchived && !workspace.conversationError &&
-    !conversationView?.archived && !conversationView?.messages.length && !draft &&
+    !conversationView?.archived && !conversationView?.messages.length &&
     !workspace.attachmentDraft.attachments.length && !isSending;
+  const setupDraft = useDraftPresence(setupEligible ? draft : "");
+  const firstSetup = setupEligible && setupDraft === "empty";
   const bindMainAppDraft = useAppDraftTarget({
     id: conversationView?.id ?? "new",
     draft,
@@ -189,58 +224,8 @@ function ChatWorkspacePage({
   const answerActions = useMemo<ContextType<typeof AnswerToolsContext>>(
     () => ({busy:answerBusy,ask,append,edit}), [answerBusy,ask,append,edit],
   );
-  const routedNewChat = useRef("");
-  useEffect(() => {
-    if (connection !== "ready" || isNavigating || !workspace.appDraftReady) return;
-    function openFromAddress() {
-      const address = new URL(window.location.href);
-      const id = address.searchParams.get("app");
-      if (!isConversationId(id)) return;
-      // Bind explicit Use in Chat requests to a real destination before model
-      // setup. Never retarget a pending attachment when the user navigates.
-      if (conversationView?.debate_id || (!conversationView && firstSetup)) {
-        if (routedNewChat.current !== id) {
-          routedNewChat.current = id;
-          void handleCreateConversation().then(created => {
-            if (created !== false || routedNewChat.current !== id) return;
-            // Consume this failed intent before allowing another explicit
-            // request. Rerenders must not retry it or replace a newer route.
-            const current = new URL(window.location.href);
-            if (current.href === address.href) {
-              current.searchParams.delete("app");
-              navigateWorkspace(current.pathname + current.search + current.hash, true);
-            }
-            routedNewChat.current = "";
-          });
-        }
-        return;
-      }
-      routedNewChat.current = "";
-      workspace.setProjectPage(undefined);
-      appWorkspace.open(bindMainAppDraft(), id);
-      address.searchParams.delete("app");
-      navigateWorkspace(address.pathname + address.search + address.hash, true);
-    }
-    openFromAddress();
-    window.addEventListener("popstate", openFromAddress);
-    return () => window.removeEventListener("popstate", openFromAddress);
-  }, [
-    connection,
-    workspace.appDraftReady,
-    firstSetup,
-    isNavigating,
-    conversationView?.id,
-    conversationView?.debate_id,
-    appWorkspace.open,
-    bindMainAppDraft,
-  ]);
+  useAppRoute(workspace, firstSetup, bindMainAppDraft);
   const debateTopic = useDebateTopic(conversationView?.debate_id);
-
-  const privacySummary = privacyStatusFromConversation(
-    conversationView,
-    generationBatch,
-    providerProfiles,
-  );
 
   return (
     <LocalSpeechProvider
@@ -290,7 +275,8 @@ function ChatWorkspacePage({
               {workspace.projectPage ? (
                 <ProjectsPage workspace={workspace} />
               ) : (
-                <ChatHighlightsProvider view={conversationView} onDraft={appendToDraft}>
+                <ChatHighlightsProvider view={conversationView} onDraft={appendToDraft}
+                  onNavigate={openSavedAnswer}>
                   <WorkspaceHeader
                     actions={!conversationView?.debate_id && !firstSetup && (
                       <>
@@ -328,7 +314,7 @@ function ChatWorkspacePage({
                     onToggleTheme={narrowLayout || sidebarCollapsed || focusMode
                       ? () => void handleToggleTheme() : undefined}
                     privacyLabel={
-                      privacySummary.status === "confidential"
+                      privacySummary.status === "paged" ? copy.privacyStatus : privacySummary.status === "confidential"
                         ? copy.chatConfidential
                         : privacySummary.status === "gateway"
                           ? copy.verificationGateway
@@ -377,7 +363,9 @@ function ChatWorkspacePage({
                     }
                     copy={copy}
                   />
-                  <ProjectControls workspace={workspace} />
+                  {(conversationView?.project_id || feedback?.message.includes("240,000")) && (
+                    <ProjectControls workspace={workspace} />
+                  )}
                   <div className="relative shrink-0">
                     {feedback ? (
                       <WorkspaceToast
@@ -456,7 +444,7 @@ function ChatWorkspacePage({
                                 void handleSend(
                                   miniApp
                                     ? {
-                                        body: draft,
+                                        body: draft.get(),
                                         miniApp,
                                         interactive: false,
                                         onAccepted,
@@ -504,11 +492,13 @@ function ChatWorkspacePage({
                                 setSettingsEntry("provider")
                               }
                               generationBatch={generationBatch}
+                              history={workspace.history}
                               navigation={conversationNavigation}
                               generationBatches={
                                 conversationView?.generation_batches ?? []
                               }
                               liveTurn={liveTurn}
+                              liveStream={liveStream}
                               draft={draft}
                               onAppendDraft={appendToDraft}
                               onDraftChange={(value) => {
@@ -562,7 +552,7 @@ function ChatWorkspacePage({
                       </AnswerToolsContext.Provider>
                       {appWorkspace.panel && (
                         <Suspense
-                          fallback={<p role="status">Opening app panel…</p>}
+                          fallback={<LoadingStatus>Opening app panel…</LoadingStatus>}
                         >
                           <AppSidePanel />
                         </Suspense>
@@ -611,7 +601,10 @@ function ChatWorkspacePage({
           </div>
         </section>
         <WorkspaceOverlays workspace={workspace} />
-        <ProjectDialogs workspace={workspace} />
+        {(workspace.projectEditor !== undefined || workspace.projectMoveTarget ||
+          workspace.projectRemoval || workspace.projectContextPreview) && (
+          <ProjectDialogs workspace={workspace} />
+        )}
         <DebateSetupDialog
           open={debateSetupOpen}
           onClose={() => setDebateSetupOpen(false)}

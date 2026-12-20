@@ -1,10 +1,13 @@
+import { useHistoryReview } from "@/api/hooks/useHistoryPages";
+import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import { FrontSelect } from "@/components/ui/front-select";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { GitFork, Star, CornerDownRight, ArrowUpRight } from "lucide-react";
 import type { BranchLink, ConversationView, GenerationBatch } from "@cove/api-contract";
 import { getBranchLinks } from "@/api/chat-library";
-import { getConversation } from "@/api/conversations";
+import { conversationKeys } from "@/api/queryKeys";
+import { getConversation, getConversations } from "@/api/conversations";
 import { answerProse } from "@/lib/chat/reasoning";
 import { Button } from "@/components/ui/button";
 import { useActiveChat, useStudio } from "./StudioContext";
@@ -75,6 +78,7 @@ function preferred(id: string) {
 export function Branches({ close }: { close: () => void }) {
   const w = useActiveChat()!,
     studio = useStudio()!;
+  useHistoryReview(w.history, true);
   const view = w.conversationView;
   const edges = useQuery({
     queryKey: ["studio", "branches"],
@@ -87,7 +91,12 @@ export function Branches({ close }: { close: () => void }) {
   const [turn, setTurn] = useState("");
   const [diff, showDiff] = useState(false);
   const [error, setError] = useState("");
-  const chats = new Map(w.conversations.map((c) => [c.id, c]));
+  const full = useQuery({
+    queryKey: conversationKeys.completeList(w.showingArchived),
+    queryFn: () => getConversations({ archived: w.showingArchived }),
+    retry: false,
+  });
+  const chats = new Map((full.data ?? w.conversations).map((c) => [c.id, c]));
   const rows = view ? treeRows([...chats.keys()], edges.data ?? [], view.id) : [];
   const best = mark ?? rows.find((r) => preferred(r.id))?.id;
   const otherId =
@@ -102,8 +111,13 @@ export function Branches({ close }: { close: () => void }) {
     gcTime: 0,
     retry: false,
   });
+  const draft = useDraftText(w.draft);
   if (!view || w.projectPage || view.debate_id)
     return <p className="text-sm">Open a saved chat to explore its branches.</p>;
+  if (view.history_index)
+    return w.history?.failed
+      ? <Button variant="outline" onClick={w.history.retry}>Retry loading saved prompts</Button>
+      : <p role="status">Loading saved prompts…</p>;
   const prompts =
     view.generation_batches?.filter(
       (b) => b.user_message_id && b.state !== "pending" && b.state !== "streaming",
@@ -116,7 +130,7 @@ export function Branches({ close }: { close: () => void }) {
     left +
     "\n\nAlternative path\n" +
     right;
-  const tooLong = Array.from(w.draft ? w.draft + "\n\n" + merged : merged).length > 240000;
+  const tooLong = Array.from(draft ? draft + "\n\n" + merged : merged).length > 240000;
   const key = "cove.preferred.";
   return (
     <div className="space-y-3 overflow-y-auto text-sm">
@@ -294,7 +308,7 @@ export function Branches({ close }: { close: () => void }) {
               !studio.branchEditor?.current ||
               w.isSending ||
               w.isNavigating ||
-              !!w.draft.trim() ||
+              !!draft.trim() ||
               view.archived
             }
             onClick={() => {

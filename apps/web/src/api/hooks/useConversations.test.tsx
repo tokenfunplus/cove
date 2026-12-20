@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 
-import { clearChatData, getConversations } from "@/api";
-import { useClearChatData, useConversations } from "@/api/hooks/useConversations";
+import { clearChatData, getConversation, getConversations } from "@/api";
+import { useClearChatData, useConversationCache, useConversations } from "@/api/hooks/useConversations";
 import { conversationKeys } from "@/api/queryKeys";
 import { localDocumentsKey, localModelKey } from "@/api/hooks/useLocalModels";
 import { createLocalServiceQueryClient } from "@/api/queryClient";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { CancelledError, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("@/api", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/api")>(), clearChatData: vi.fn(), getConversations: vi.fn(),
+  ...await importOriginal<typeof import("@/api")>(), clearChatData: vi.fn(), getConversation: vi.fn(), getConversations: vi.fn(),
 }));
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });
 
@@ -51,5 +51,43 @@ test("clearing chat data also removes cached library names and cancels an older 
   await act(async () => finish(oldLibrary));
   expect(client.getQueryData(localDocumentsKey)).toEqual([]);
   expect(client.getQueryData(localModelKey)).toEqual([{id:"qwen-small-chat",state:"installed"}]);
+  client.clear();
+});
+
+test("a structurally shared detail refresh updates the sidebar after generation", async () => {
+  const client = createLocalServiceQueryClient();
+  const row = { id: "a", title: "draft", created_at: "2026-01-01", updated_at: "2026-01-01" };
+  const changed = { ...row, title: "final", updated_at: "2026-01-02" };
+  client.setQueryData(conversationKeys.list(false), [row]);
+  client.setQueryData(conversationKeys.detail(row.id), { ...row, messages: [] });
+  vi.mocked(getConversation).mockResolvedValue({ ...changed, messages: [] });
+  const hook = renderHook(() => useConversationCache(), {
+    wrapper: ({children}) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await act(async () => {
+    await hook.result.current.loadConversation(row.id, { requireFresh: true, syncList: false });
+  });
+  expect(client.getQueryData(conversationKeys.list(false))).toEqual([changed]);
+  client.clear();
+});
+
+test.each(["replaced", "deleted"])("an old retry cannot reapply a %s detail", async (change) => {
+  const client = createLocalServiceQueryClient();
+  const row = { id: "a", title: "old", created_at: "2026-01-01", updated_at: "2026-01-01", messages: [] };
+  const detail = conversationKeys.detail(row.id);
+  const newer = { ...row, title: "newer" };
+  vi.mocked(getConversation)
+    .mockResolvedValueOnce({ ...row, history_index: [{ id: "latest", title: "latest" }] })
+    .mockImplementationOnce(async () => {
+      if (change === "deleted") client.removeQueries({ queryKey: detail });
+      else client.setQueryData(detail, newer);
+      return row;
+    });
+  const hook = renderHook(() => useConversationCache(), {
+    wrapper: ({children}) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await expect(hook.result.current.loadConversation(row.id, { includeBatch: "older" }))
+    .rejects.toBeInstanceOf(CancelledError);
+  expect(client.getQueryData(detail)).toEqual(change === "deleted" ? undefined : newer);
   client.clear();
 });

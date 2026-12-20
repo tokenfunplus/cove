@@ -56,6 +56,10 @@ jobs:
           browser_binary="$(command -v google-chrome || command -v chromium)"
           (cd services/local-service && ../../scripts/go build -o ../../.artifacts/coveapp-preview ./cmd/coveapp)
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" node scripts/test-browser-app-preview.mjs .artifacts/coveapp-preview
+      - name: Check long histories, JavaScript size and stream renders
+        run: |
+          browser_binary="$(command -v google-chrome || command -v chromium)"
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" bash scripts/test-chat-performance.sh
       - name: Upload browser acceptance evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

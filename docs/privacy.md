@@ -6,7 +6,7 @@ Opening **Pair a Phone…** does not contact a pairing site. In **Standard**, ch
 
 **Local HTTPS** serves the bundled page and one-time encrypted signaling on the private Wi-Fi interface. The phone helper starts its listeners only when asked to display the QR code. Nearby devices on that subnet can request the static files. The single-use QR secret and approval on the Mac are still required to access data. Cove stores one TLS identity in the Mac Keychain. The issuer signing key is discarded after issuance. Only a public certificate is exported. Phone certificate trust is separate from pairing permission and remains until removed or expired. See [certificate setup and removal](phone-access.md#local-https).
 
-Trust the site or Mac supplying the phone code. Chat text, answers, names of selected Mini Apps, their interface resources, database requests and results travel on a direct encrypted WebRTC channel. An approved phone can read, edit and delete records in each checked copy. Allow All covers only the copies shown at approval. Optional per-copy text and voice approvals allow the phone to submit prompts or text to local Mac models. Prompts, generated text, packaged music and synthesized audio use the same direct channel. The trusted phone page decodes narration and keeps its audio outside the Mini App frame. Following an answer link opens the destination in a separate tab. No grant carries over to a later pairing. The phone page keeps them in memory. Revoking access cannot erase screenshots or text already delivered. Saved Chat turns remain on the Mac.
+Trust the site or Mac supplying the phone code. Chat text, answers, names of selected Mini Apps, their interface resources, database requests and results travel on a direct encrypted WebRTC channel. An approved phone can read checked copies. Editing and deletion require separate per-copy grants, which expire at disconnect. Allow All covers only the copies shown at approval. Optional per-copy text and voice approvals allow the phone to submit prompts or text to local Mac models. Prompts, generated text, packaged music and synthesized audio use the same direct channel. The trusted phone page decodes narration and keeps its audio outside the Mini App frame. Following an answer link opens the destination in a separate tab. No grant carries over to a later pairing. The phone page keeps them in memory. Revoking access cannot erase screenshots or text already delivered. Saved Chat turns remain on the Mac.
 
 On a paired phone, the Mac user can approve photo recognition, image text extraction and audio transcription separately for each Mini App copy. Images and audio for these tools travel to the Mac for local processing. The trusted phone page controls recording. The Mini App receives the transcript and can save it or a photo it submitted.
 
@@ -57,9 +57,9 @@ Cove has no account, cloud conversation store, or synchronization service. Remot
 
 ## Local storage
 
-Cove does not encrypt its SQLite database or exports. Filesystem permissions and operating-system protections such as FileVault govern access at rest. Deleting history does not delete provider records, backups, or exports, and is not a secure-erasure guarantee.
+Cove uses an unencrypted SQLite database by default. On macOS, optional [data protection](development.md#encrypted-data-volume) stores the main SQLite database, journals and Browser App data on an AES-256 encrypted sparse bundle. Exports remain unencrypted. Filesystem permissions and operating-system protections such as FileVault govern access at rest. Deleting history does not delete provider records, backups, or exports, and is not a secure-erasure guarantee.
 
-After a successful Keychain authorization, the Local Service reuses that Provider Key in process memory until it exits, rotates the key, deletes it, or observes that the Keychain item is absent. Concurrent requests share the initial read. A key changed outside that running service may require a restart before ordinary requests use the new value. This avoids repeated system authorization dialogs without changing Keychain access controls or copying keys to browser storage. See [authorized Keychain reads](adr/0026-reuse-authorized-keychain-reads-without-passive-retries.md).
+After a successful Keychain authorization, the Local Service reuses that Provider Key in process memory for up to ten idle minutes. Rotation, deletion, screen lock notifications and Clear cached keys in Settings also release cached references. Already running requests can retain their own copy. Concurrent requests share the initial read. A key changed outside that running service may require a restart before ordinary requests use the new value. This avoids repeated system authorization dialogs without changing Keychain access controls or copying keys to browser storage. See [authorized Keychain reads](adr/0026-reuse-authorized-keychain-reads-without-passive-retries.md).
 
 Attachment and draft-context previews are parsed locally without contacting a Provider or persisting the draft. Accepted file turns save the original bytes and immutable extracted text; removing their conversation or clearing history removes these records. Markdown and JSON exports include extracted text and source metadata, so handle them like the conversation itself. Draft attachments are lost on navigation or reload. Source citations open saved text; they do not independently verify the document or the answer.
 
@@ -108,11 +108,15 @@ Follow [SECURITY.md](../SECURITY.md). Use synthetic content and remove credentia
 
 ## Automatic Web search
 
-The globe toggle authorizes compatible models to choose search queries and public page URLs during an answer. Queries go to the configured Tavily, Linkup, or Exa service; page requests contact the source website. These requests occur outside NearAI encrypted inference. Excerpts then enter the selected model transport. Model verification does not establish the accuracy of external evidence.
+The globe toggle requests access to web tools. Each turn requires a separate review of the search service and per-model limits before submission. A retry requires another review. The Local Service rejects common credential and email patterns in proposed searches and URLs before logging or dispatch. This heuristic cannot identify all private information. Compatible models choose queries and page URLs within the approved limits. Queries go to the configured Tavily, Linkup, or Exa service; page requests contact the source website. These requests occur outside NearAI encrypted inference. Excerpts then enter the selected model transport. Model verification does not establish the accuracy of external evidence.
 
 Search keys stay in macOS Keychain and are absent from browser responses and exports. Testing a key sends one search request. Per-attempt limits count admitted requests, including failures, and do not cap provider billing credits. Successful duplicate queries reuse local evidence. Queries, source text, timestamps, tool transcripts, and intermediate NearAI proofs remain in local conversation storage; deleting history removes those records. Search settings and keys remain until explicitly changed or removed. The browser remembers per-conversation toggle choices using identifiers and booleans only.
 
 ## Shared project input
+
+Local chat only in the project bar blocks remote chat submission, remote chat retries and Web Search during those turns. It applies to new admissions, not requests already in flight, separate Debate runs or explicit webpage imports. The policy is kept in the protected data directory when enabled. Otherwise the first project send to each Provider endpoint requires confirmation for that browser session and destination, valid for fifteen minutes. Switching endpoints requires a new review.
+
+Cove checks text prepared for remote chat, including earlier context and extracted source text, for common credential patterns and email addresses. A match requires a separate confirmation for that request. The check does not classify images, find every secret or replace manual review. Approval prompts omit detected text. A challenge expires after two minutes and is bound to the session, request, destinations and content.
 
 Project Instructions, Project Background and all current fixed Project Sources are included in each new project turn and sent to every selected model Provider through its existing transport. The composer and context inspector show this input before submission. It consumes context and can increase usage. NearAI verification covers its existing inference evidence, not the truth of project reference data. Explicitly reading a fixed webpage contacts that website outside encrypted inference.
 
@@ -128,8 +132,14 @@ Keys. Imported packages may include signatures; these prove content integrity
 and continuity with a previously installed signing key, not real-world publisher
 identity. Unsigned publisher labels can be copied by anyone.
 
+The host container accepts messages from the sandboxed document only. It pauses an App that exceeds a burst of 240 messages with a refill of 60 per second. Reloading creates a fresh document. The limit protects the host message path and cannot enforce a CPU or memory ceiling for the entire tab.
+
 Browser sandboxing and CSP constrain ordinary network and resource access, but
 WebRTC remains a residual egress risk. Arbitrary JavaScript can also affect tab
 availability. SQL validation and quotas are guardrails for trusted code, not a
 complete hostile-code sandbox. Do not interpret local storage or disabled cloud
 AI as a guarantee that malicious App code cannot disclose data it receives.
+
+## Archive retention
+
+Archive retention is manual. Chat Data remembers a 30, 90 or 365 day preference in this browser. Review selects at most 200 old, inactive archived chats, excluding the current selection, phone thread, pinned chats, projects, debates and browser threads. Confirmation rechecks the selection in a transaction before deleting chats and dependent records. This is logical deletion. Projects, the document library, app data, exported files, backups and remote copies have independent lifetimes. Other open tabs may still display previously loaded content until refreshed.

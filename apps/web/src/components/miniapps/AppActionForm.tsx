@@ -1,3 +1,4 @@
+import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StudyMaterialPicker } from "./StudyMaterialPicker";
@@ -141,6 +142,10 @@ export function AppActionForm({
       update(key, snapshot.text);
     },
   });
+  useRetainedTurn(
+    surface === "chat" && (call.isPending || selection.isPending || !!preview ||
+      Object.keys(inputs).some(key => inputs[key] !== initialInputs[key])),
+  );
   function run() {
     if (action.op === "query") return query(actionId, inputs);
     call.mutate({

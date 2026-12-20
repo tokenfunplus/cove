@@ -60,6 +60,7 @@ export function AttachmentDraft({
       content={
         <>
           <span className="block font-medium">{copy.attachFiles}</span>
+          {!quickPanel && <span className="block text-xs">⌘⇧U or Ctrl+Shift+U</span>}
           <span className="mt-0.5 block text-[11px] text-muted-foreground">
             {copy.attachmentLimits}
           </span>
@@ -251,12 +252,19 @@ export function AttachmentDraft({
             size="icon"
             disabled={disabled}
             aria-label={`${copy.removeAttachment}: ${item.name}`}
+            title={item.error ? "Remove failed attachment" : copy.removeAttachment}
             onClick={() => state.removeAttachment(item.key)}
           >
             <X aria-hidden="true" className="size-4" />
           </Button>
         </div>
       ))}
+      {ordinarySources.some(item => item.error) && (
+        <Button type="button" variant="outline" size="xs" disabled={disabled}
+          onClick={() => ordinarySources.forEach(item => { if (item.error) state.removeAttachment(item.key); })}>
+          Remove failed attachments
+        </Button>
+      )}
       {state.hasImage && (
         <p className={cn("mb-2 text-xs text-muted-foreground", compact && "order-first basis-full px-1")}>
           Images are shared with the selected models when you send.

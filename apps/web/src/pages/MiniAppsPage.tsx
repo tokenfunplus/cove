@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { TextLink } from "@/components/ui/text-link";
 import { BrowserAppsPage } from "@/components/browserapps/BrowserAppsPage";
 import { useQuery } from "@tanstack/react-query";
@@ -227,7 +228,7 @@ export default function MiniAppsPage({ standalone, ...props }: {
     {standalone && <StandaloneTheme />}
     <BrowserAppsPage {...props} />
   </>;
-  if (runtime.isPending) return <p role="status">Opening apps…</p>;
+  if (runtime.isPending) return <LoadingStatus>Opening apps…</LoadingStatus>;
   if (runtime.isError)
     return (
       <main>

@@ -37,6 +37,8 @@ import (
 const maxNvidiaEvidenceBytes = 2 << 20
 
 type Config struct {
+	Privacy                *chat.Privacy
+	ClearKeyCache          func()
 	ExtensionGrants        localsecurity.GrantStorage
 	ExtensionPort          int
 	BrowserAppsUnavailable bool
@@ -58,6 +60,8 @@ type Config struct {
 }
 
 type Server struct {
+	privacy                *chat.Privacy
+	clearKeyCache          func()
 	phones                 *phone.Manager
 	browserAppsUnavailable bool
 	browserAppsRuntime     *appruntime.Service
@@ -125,7 +129,7 @@ func NewServer(config Config) *Server {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
 	phoneChat, _ := chatService.(*chat.Service)
-	return &Server{phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{privacy: config.Privacy, clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {
@@ -135,6 +139,15 @@ func (server *Server) Handler() http.Handler {
 	server.miniAppRoutes(mux, browserSession)
 	server.browserAppRoutes(mux, browserSession)
 	server.extensionAppDocuments(mux)
+	mux.Handle("POST /api/privacy/archives", browserSession(http.HandlerFunc(server.retainArchives)))
+	mux.Handle("POST /api/privacy/clear-keys", browserSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if server.clearKeyCache != nil {
+			server.clearKeyCache()
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"cleared": true})
+	})))
+	mux.Handle("GET /api/privacy/projects/{project}", browserSession(http.HandlerFunc(server.projectPrivacy)))
+	mux.Handle("PUT /api/privacy/projects/{project}", browserSession(http.HandlerFunc(server.projectPrivacy)))
 	mux.HandleFunc("GET /launch", server.launch)
 	mux.Handle("GET /api/session", browserSession(http.HandlerFunc(server.session)))
 	mux.HandleFunc("GET /api/health", server.health)
@@ -216,6 +229,7 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("POST /api/web-sources/prepare", browserSession(http.HandlerFunc(server.prepareWebSource)))
 	mux.Handle("DELETE /api/web-sources/{token}", browserSession(http.HandlerFunc(server.releaseWebSource)))
 	mux.Handle("POST /api/conversations/{id}/context-preview", browserSession(http.HandlerFunc(server.previewGenerationContext)))
+	mux.Handle("GET /api/generation-batches/{id}/attachments/{document}/snapshot", browserSession(http.HandlerFunc(server.attachmentSnapshot)))
 	mux.Handle("GET /api/generation-batches/{id}/attachments/{document}", browserSession(http.HandlerFunc(server.downloadAttachment)))
 	mux.Handle("GET /api/generation-batches/{id}", browserSession(http.HandlerFunc(server.getGenerationBatch)))
 	mux.Handle("GET /api/generation-batches/{id}/context", browserSession(http.HandlerFunc(server.getGenerationBatchContext)))
@@ -448,7 +462,23 @@ func (server *Server) listConversations(writer http.ResponseWriter, request *htt
 	}
 	var conversations []persistence.Conversation
 	var err error
-	if request.URL.Query().Has("project_id") {
+	if query := request.URL.Query(); query.Has("sidebar_limit") {
+		limit, le := strconv.Atoi(query.Get("sidebar_limit"))
+		offset, oe := strconv.Atoi(query.Get("offset"))
+		if le != nil || oe != nil || limit < 1 || limit > 101 || offset < 0 || query.Has("project_id") {
+			writeError(writer, 400, "validation", "Invalid sidebar page.")
+			return
+		}
+		if server.appStore == nil {
+			writeError(writer, 503, "unavailable", "History is unavailable.")
+			return
+		}
+		conversations, err = server.appStore.ListSidebarPage(request.Context(), archived, limit, offset)
+		if err != nil {
+			writeError(writer, 500, "internal_error", "Local history is unavailable.")
+			return
+		}
+	} else if request.URL.Query().Has("project_id") {
 		p, ok := server.chat.(chat.ProjectChat)
 		if !ok {
 			writeError(writer, 503, "unavailable", "Project history is unavailable.")
@@ -570,8 +600,50 @@ func (server *Server) searchConversations(writer http.ResponseWriter, request *h
 	writeJSON(writer, http.StatusOK, results)
 }
 
+func parseConversationPage(raw string) (*persistence.ConversationPage, error) {
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return nil, err
+	}
+	if !q.Has("turns") && !q.Has("before") && !q.Has("around") && !q.Has("compact") && !q.Has("start") {
+		return nil, nil
+	}
+	turns, err := strconv.ParseUint(q.Get("turns"), 10, 8)
+	if err != nil || len(q["turns"]) != 1 || turns < 1 || turns > persistence.MaxHistoryTurns || (q.Has("before") && q.Has("around")) {
+		return nil, errors.New("invalid history page")
+	}
+	for _, key := range []string{"before", "around"} {
+		if q.Has(key) && (len(q[key]) != 1 || strings.TrimSpace(q.Get(key)) == "" || len(q.Get(key)) > 256) {
+			return nil, errors.New("invalid history cursor")
+		}
+	}
+	page := &persistence.ConversationPage{Turns: int(turns), Before: q.Get("before"), Around: q.Get("around"), Compact: q.Get("compact") == "1"}
+	if q.Has("compact") && (!page.Compact || len(q["compact"]) != 1) {
+		return nil, errors.New("invalid compact option")
+	}
+	if q.Has("start") {
+		offset, err := strconv.ParseUint(q.Get("start"), 10, 31)
+		if err != nil || len(q["start"]) != 1 || !page.Compact || q.Has("before") || q.Has("around") {
+			return nil, errors.New("invalid history start")
+		}
+		start := int(offset)
+		page.Start = &start
+	}
+	return page, nil
+}
+
 func (server *Server) getConversation(writer http.ResponseWriter, request *http.Request) {
-	view, err := server.loadConversation(request)
+	page, err := parseConversationPage(request.URL.RawQuery)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "validation", "Request 1 to 100 turns with at most one history cursor.")
+		return
+	}
+	var view persistence.ConversationView
+	if page != nil && server.chat != nil {
+		view, err = server.chat.ReadConversationPage(request.Context(), request.PathValue("id"), *page)
+	} else {
+		view, err = server.loadConversation(request)
+	}
 	if err != nil {
 		writeConversationError(writer, err)
 		return
@@ -690,7 +762,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		return
 	}
 	session, _ := localsecurity.SessionFromRequest(request)
-	started, err := server.chat.StartGenerationBatch(request.Context(), chat.SendInput{
+	started, err := server.chat.StartGenerationBatch(chat.WithApproval(request.Context(), session.ID, request.Header.Get("X-Cove-Review")), chat.SendInput{
 		MiniApp: input.MiniApp, Interactive: input.Interactive, VisualReplies: input.VisualReplies, Card: input.Card,
 		LocalOnly: input.LocalOnly, ExpectedProject: input.ExpectedProject,
 		EditOfBatchID: input.EditOfBatchID, ConversationID: request.PathValue("id"),
@@ -795,7 +867,8 @@ func (server *Server) retryGenerationTarget(writer http.ResponseWriter, request 
 		writeError(writer, http.StatusBadRequest, "validation", "The retry request is invalid.")
 		return
 	}
-	started, err := server.chat.RetryGenerationTarget(request.Context(), request.PathValue("id"), input.ClientRequestID, input.LocalOnly)
+	session, _ := localsecurity.SessionFromRequest(request)
+	started, err := server.chat.RetryGenerationTarget(chat.WithApproval(request.Context(), session.ID, request.Header.Get("X-Cove-Review")), request.PathValue("id"), input.ClientRequestID, input.LocalOnly)
 	if err != nil {
 		writeGenerationError(writer, err)
 		return
@@ -1042,8 +1115,11 @@ type generationTargetAttemptEnvelope struct {
 }
 
 type conversationViewEnvelope struct {
-	ProjectContexts map[string]*persistence.ProjectContext `json:"project_contexts,omitempty"`
-	Branch          *persistence.ConversationBranch        `json:"branch,omitempty"`
+	HistoryTotal      int                                    `json:"history_total,omitempty"`
+	HistoryIndex      []persistence.HistoryEntry             `json:"history_index,omitempty"`
+	HistoryBatchCount *int                                   `json:"history_batch_count,omitempty"`
+	ProjectContexts   map[string]*persistence.ProjectContext `json:"project_contexts,omitempty"`
+	Branch            *persistence.ConversationBranch        `json:"branch,omitempty"`
 	persistence.Conversation
 	Messages              []persistence.Message     `json:"messages"`
 	ActiveGenerationBatch *generationBatchEnvelope  `json:"active_generation_batch,omitempty"`
@@ -1093,7 +1169,7 @@ func generationEnvelopeFor(generation persistence.Generation) generationEnvelope
 }
 
 func conversationViewEnvelopeFor(view persistence.ConversationView) conversationViewEnvelope {
-	result := conversationViewEnvelope{Branch: view.Branch, Conversation: view.Conversation, Messages: view.Messages, GenerationBatches: make([]generationBatchEnvelope, 0, len(view.GenerationBatches))}
+	result := conversationViewEnvelope{HistoryTotal: view.HistoryTotal, HistoryIndex: view.HistoryIndex, HistoryBatchCount: view.HistoryBatchCount, Branch: view.Branch, Conversation: view.Conversation, Messages: view.Messages, GenerationBatches: make([]generationBatchEnvelope, 0, len(view.GenerationBatches))}
 	result.ProjectContexts = make(map[string]*persistence.ProjectContext)
 	reference := func(batch persistence.GenerationBatch) generationBatchEnvelope {
 		envelope := generationBatchEnvelopeFor(batch)
@@ -1312,7 +1388,13 @@ func writeConversationError(writer http.ResponseWriter, err error) {
 }
 
 func writeGenerationError(writer http.ResponseWriter, err error) {
+	var review *chat.ReviewRequired
 	switch {
+	case errors.As(err, &review):
+		writer.Header().Set("X-Cove-Review", review.Token)
+		writeError(writer, 409, "review_required", review.Prompt)
+	case errors.Is(err, chat.ErrPrivateProject):
+		writeError(writer, 403, "private_project", err.Error())
 	case errors.Is(err, interactive.ErrInvalid):
 		var detail *interactive.ValidationError
 		if errors.As(err, &detail) {
@@ -1454,4 +1536,27 @@ func (s *Server) browserAppTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) retainArchives(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.chat.(*chat.Service)
+	if !ok || s.appStore == nil {
+		writeError(w, 503, "unavailable", "Archive cleanup is unavailable.")
+		return
+	}
+	var input struct {
+		Days           int
+		Keep, Revision string
+	}
+	if decodeJSON(r, &input) != nil {
+		writeError(w, 400, "bad_request", "Choose a retention period.")
+		return
+	}
+	plan, err := svc.RetainArchives(r.Context(), s.appStore, input.Days, input.Keep, input.Revision)
+	if err != nil {
+		writeError(w, 409, "review_archives", "Wait for active work to finish and review the archives again.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, plan)
 }

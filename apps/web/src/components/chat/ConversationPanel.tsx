@@ -1,13 +1,19 @@
-import { historyIndex } from "@/lib/chat/history-index";
+import type { HistoryPages } from "@/api/hooks/useHistoryPages";
+import { HistoryModeButton, HistoryWindow } from "./HistoryWindow";
+import { LiveStreamContext, useLiveFrame, type LiveStream } from "@/hooks/chat/use-live-stream";
+import { useLayoutEffect } from "react";
+import { LiveMessages } from "./LiveMessages";
+import { isTerminalBatch } from "@/lib/chat/history-index";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { HistoryArticle } from "./HistoryArticle";
-import { ArenaContext } from "../studio/Arena";
+import { ArenaContext } from "../studio/ArenaState";
 import { ContinueCard } from "../studio/ContinueCard";
-import { suggestionForAnswer } from "@/lib/chat/app-suggestions";
+import { useConversationPresentation } from "./use-conversation-presentation";
 import {
   type CardContinue,
 } from "@/components/interactive/InteractiveAnswer";
-import { lazy, Suspense, useContext, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
+import AppWelcomeDiscovery from "./AppDiscovery";
+import { useContext, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
 import { SpeechDock } from "./LocalSpeech";
 import { ReplyLight } from "../studio/ReplyLight";
 import { Steering } from "../studio/Steering";
@@ -15,7 +21,6 @@ import { useStudio } from "../studio/StudioContext";
 import { EditPromptDialog } from "./EditPromptDialog";
 import {
   ChatExperienceContext,
-  GenerationActivity,
   FailureActions,
 } from "./ChatExperience";
 import { useChatAppearance } from "@/theme/chat-appearance";
@@ -37,24 +42,19 @@ import { CoveMark } from "@/components/ui/CoveMark";
 import { ChatSetup, type ChatSetupActions } from "./ChatSetup";
 import { ConversationWelcome, SuggestedPrompts } from "@/components/chat/ConversationWelcome";
 import { generationFailureMessage } from "@/components/chat/generation-status";
-import { StopGenerationButton } from "@/components/chat/GenerationProgress";
 import { SelectedTextToApp } from "./SelectedTextToApp";
-import { AssistantMessage } from "@/components/chat/AssistantMessage";
-import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
 import { MessageMeta } from "@/components/chat/MessageMeta";
 import {
-  LiveModelComparisonGrid,
   ModelComparisonResultGrid,
   useComparisonTabs,
 } from "@/components/chat/ModelComparison";
 import {
   type ActiveModelSet,
-  inferenceModeForSnapshot,
   type ProviderSelectionStatus,
 } from "@/components/providers/model-selection";
 import { ProviderStatusNotice } from "@/components/providers/ProviderStatusNotice";
 import { type LiveTurn } from "@/lib/chat/live-turn";
-import { conversationTimeline } from "@/lib/chat/timeline";
+import { prepareConversationTimeline } from "@/lib/chat/timeline";
 import { timelineStyles } from "@/styles/timeline";
 import { type ApplicationCopy, englishConversationCopy } from "@/messages";
 import {
@@ -64,15 +64,29 @@ import {
   type ProviderProfile,
   type VerificationEvidence,
 } from "@cove/api-contract";
-import { CornerDownRight } from "lucide-react";
+import { NextContext } from "./NextContext";
+import { type ComposerDraft, useDraftPresence } from "@/hooks/chat/use-composer-draft";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { useConversationScroll } from "@/hooks/chat/use-conversation-scroll";
 import type { ConversationNavigation } from "@/lib/workspace-types";
 
-const AppWelcomeDiscovery = lazy(() => import("./AppDiscovery"));
+const noBatches: GenerationBatch[] = [];
 
+// Measure the committed text in the layout phase without subscribing the
+// entire panel to every token. Lifecycle changes are handled by the panel.
+function StreamPosition({ stream, onFrame }: {
+  stream: LiveStream;
+  onFrame: (turn: LiveTurn) => void;
+}) {
+  const frame = useLiveFrame(stream);
+  useLayoutEffect(() => {
+    if (frame && frame !== stream.getStatus()) onFrame(frame);
+  }, [frame]);
+  return null;
+}
 
 export function ConversationPanel({
+  history,
   interactive,
   execution,
   webSearch,
@@ -100,12 +114,13 @@ export function ConversationPanel({
   onEditPrompt,
   generationBatch,
   navigation,
-  generationBatches = [],
+  generationBatches = noBatches,
   activeModelSet = [],
   profiles = [],
   generation,
   liveAssistantBody = "",
   liveTurn,
+  liveStream,
   draft = "",
   onDraftChange,
   onAppendDraft,
@@ -120,6 +135,7 @@ export function ConversationPanel({
   onSkipContext,
   onVerifyAgain,
 }: {
+  history?: HistoryPages;
   interactive?: { enabled: boolean; onContinue: CardContinue };
   execution?: Parameters<typeof ChatComposer>[0]["execution"];
   webSearch?: Parameters<typeof ChatComposer>[0]["webSearch"];
@@ -157,7 +173,8 @@ export function ConversationPanel({
   generation?: Generation;
   liveAssistantBody?: string;
   liveTurn?: LiveTurn;
-  draft?: string;
+  liveStream?: LiveStream;
+  draft?: string | ComposerDraft;
   onDraftChange?: (value: string) => void;
   onAppendDraft?: (value: string) => void;
   privateMode?: boolean;
@@ -176,31 +193,17 @@ export function ConversationPanel({
   activeModelSet?: ActiveModelSet;
   profiles?: ProviderProfile[];
 }) {
+  const draftPresence = useDraftPresence(draft);
   const { visualReplies, followUpSuggestions } = useChatAppearance();
   const comparisonTabs = useComparisonTabs(view?.id, navigation);
-  const allGenerationBatches = useMemo(() =>
-    generationBatch &&
-    !generationBatches.some((batch) => batch.id === generationBatch.id)
-      ? [...generationBatches, generationBatch]
-      : generationBatches,[generationBatches,generationBatch]);
-  const lastBatch = allGenerationBatches.at(-1);
-  const lastAnswer = view?.messages.at(-1);
-  const appSuggestion = useMemo(() => {
-    if (!view || !lastBatch || !lastAnswer || quickPanel || isSending || navigationBusy ||
-        view.archived || view.debate_id) return;
-    return suggestionForAnswer(lastBatch, lastAnswer);
-  }, [view, lastBatch, lastAnswer, quickPanel, isSending, navigationBusy]);
-  const userPrompts = useMemo(() => {
-    const prompts = new Map<string, string>();
-    for (const message of view?.messages ?? []) {
-      if (message.role === "user") prompts.set(message.id, message.body);
-    }
-    return prompts;
-  }, [view?.messages]);
-  const {batchTargetByAssistantMessageID, assistantMessageIDByTargetOrGenerationID, appSourceByBatch, userBatches, cardBatches, comparisonFirstAssistantMessageID} = useMemo(
-    () => historyIndex(allGenerationBatches,view?.messages??[],userPrompts),
-    [allGenerationBatches,view?.messages,userPrompts],
-  );
+  const {
+    allGenerationBatches, turns, turnByKey, messagesByID, batchesByID, detachedFailures,
+    setShowAllFor, longHistory, windowed, lastBatch, lastAnswer, appSuggestion, userPrompts,
+    batchTargetByAssistantMessageID, assistantMessageIDByTargetOrGenerationID,
+    appSourceByBatch, userBatches, cardBatches, comparisonFirstAssistantMessageID,
+  } = useConversationPresentation({
+    view, generationBatches, generationBatch, history, quickPanel, isSending, navigationBusy,
+  });
   const verify = useCommittedEvent((id:string,kind:"model"|"gateway")=>onVerifyAgain?.(id,kind));
   const continueCard = useCommittedEvent((...args:Parameters<CardContinue>)=>interactive?.onContinue(...args));
   const destination = activeModelSet.map(t=>`${profiles.find(p=>p.id===t.providerId)?.name??t.providerId} / ${t.modelId}`).join(", ");
@@ -213,32 +216,35 @@ export function ConversationPanel({
   }>();
   const [editError, setEditError] = useState<string>();
   const blind = useContext(ArenaContext)?.hidden;
-  const timelineEntries = useMemo(
-    () => conversationTimeline(view, liveTurn, blind),
-    [view, liveTurn, blind],
+  const timeline = useMemo(
+    () => prepareConversationTimeline(quickPanel ? undefined : view, blind),
+    [view, blind, quickPanel],
   );
+  const timelineEntries = useMemo(() => timeline(liveTurn), [timeline, liveTurn]);
   // A side conversation shares the workspace providers but owns neither
   // the main chat's steering queue nor its playback destination.
   const mainComposer = !quickPanel && composerId !== "side-generation-input";
   const branchEditor=useStudio()?.branchEditor;
   useEffect(() => {
     if (!branchEditor || quickPanel || !onEditPrompt || !view || view.archived || isSending ||
-        navigationBusy || draft.trim() || attachmentDraft?.attachments.length) return;
+        navigationBusy || draftPresence === "text" || attachmentDraft?.attachments.length) return;
     branchEditor.current = (conversation, id) => {
-      const batch = allGenerationBatches.find(item => item.id === id);
+      const batch = batchesByID.get(id);
       const body = userPrompts.get(batch?.user_message_id ?? "");
       if (view.id !== conversation || !batch || !isTerminalBatch(batch) || body === undefined) return;
       setEditError(undefined);
       setEditing({batch, body});
     };
     return () => { branchEditor.current = undefined; };
-  }, [branchEditor, quickPanel, onEditPrompt, view, isSending, navigationBusy, draft,
-      attachmentDraft?.attachments.length, allGenerationBatches, userPrompts]);
+  }, [branchEditor, quickPanel, onEditPrompt, view, isSending, navigationBusy, draftPresence,
+      attachmentDraft?.attachments.length, batchesByID, userPrompts]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const {
     messageListRef,
+    historyRef,
     contentRef,
     updatedReplies,
+    onLiveFrame,
     composerRef,
     footerRef,
     footerHeight,
@@ -254,8 +260,10 @@ export function ConversationPanel({
     isLoading,
     navigation,
     quickPanel,
+    windowed,
   });
 
+  const navigateTimeline = useCommittedEvent(scrollToMessage);
   const active = useWorkspaceActive();
   useEffect(() => {
     if (!active || quickPanel || setup || isLoading || !view || view.messages.length || view.archived ||
@@ -298,7 +306,7 @@ export function ConversationPanel({
           <p className={baseStyles.eyebrow}>{copy.chatSurface}</p>
           <h2>{copy.noConversationSelected}</h2>
           <p>{copy.emptyConversationHint}</p>
-          {onCreateConversation && !quickPanel && <Suspense fallback={null}><AppWelcomeDiscovery startDraft={onCreateConversation} /></Suspense>}
+          {onCreateConversation && !quickPanel && <AppWelcomeDiscovery startDraft={onCreateConversation} />}
           {onCreateConversation ? (
             <Button
               variant="default"
@@ -331,7 +339,7 @@ export function ConversationPanel({
   const canStopFromComposer = showComposer && isSending && onCancel;
   const liveUserAlreadyPersisted = Boolean(
     liveTurn?.userMessageId &&
-      view.messages.some((message) => message.id === liveTurn.userMessageId),
+      messagesByID.has(liveTurn.userMessageId),
   );
   const rawLiveTargets = liveTurn?.targets?.length
     ? liveTurn.targets
@@ -375,11 +383,11 @@ export function ConversationPanel({
         : undefined);
     return (
       !assistantMessageID ||
-      !view.messages.some((message) => message.id === assistantMessageID)
+      !messagesByID.has(assistantMessageID)
     );
   });
   const liveBatch = liveTurn?.batchId
-    ? allGenerationBatches.find((batch) => batch.id === liveTurn.batchId)
+    ? batchesByID.get(liveTurn.batchId)
     : generationBatch;
   const liveAppSource = liveTurn?.userBody ?? appSourceByBatch.get(liveBatch?.id ?? "");
   const generationActive =
@@ -389,40 +397,11 @@ export function ConversationPanel({
     generation?.state === "verifying_environment" ||
     generation?.state === "streaming" ||
     generation?.state === "verifying_response";
-  const isTerminalBatch = (batch: GenerationBatch) =>
-    batch.state === "completed" ||
-    batch.state === "completed_with_errors" ||
-    batch.state === "stopped" ||
-    batch.state === "failed";
-  const contextDispositionBatch = allGenerationBatches.find(
-    (batch) =>
-      isTerminalBatch(batch) &&
-      !batch.context_frozen &&
-      !batch.selected_generation_id &&
-      !batch.context_skipped,
-  );
-  const terminalFailedTargets = allGenerationBatches.flatMap((batch) =>
-    batch.targets
-      .filter(
-        (target) =>
-          batch.targets.length === 1 &&
-          (target.generation.state === "failed" ||
-            target.generation.state === "stopped") &&
-          !liveTargets.some((live) => live.targetId === target.id),
-      )
-      .map((target) => ({ batch, target })),
-  );
-  const terminalFailedBatches = allGenerationBatches.filter(
-    (batch) =>
-      batch.targets.length > 1 &&
-      batch.targets.every(
-        (target) =>
-          target.generation.state === "failed" ||
-          target.generation.state === "stopped",
-      ) &&
-      !batch.targets.some((target) =>
-        liveTargets.some((live) => live.targetId === target.id),
-      ),
+  // Recheck the context disposition after a selection or skip, even when
+  // the refreshed view reuses the same history and target identifiers.
+  const contextDispositionBatch = allGenerationBatches.find(batch =>
+    isTerminalBatch(batch) && !batch.context_frozen &&
+    !batch.selected_generation_id && !batch.context_skipped,
   );
   const liveComparison =
     liveTargets.length > 1 ||
@@ -432,7 +411,7 @@ export function ConversationPanel({
   );
   const hasMessages = view.messages.length > 0 || Boolean(liveTurn) || liveTargets.length > 0;
   const welcome = !quickPanel && !hasMessages && !view.archived;
-  const showStarters = welcome && !draft && !attachmentDraft?.attachments.length &&
+  const showStarters = welcome && draftPresence === "empty" && !attachmentDraft?.attachments.length &&
     !navigationBusy && !isSending && onDraftChange;
   const latestButton = showReturnToLatest && (
     <Button
@@ -455,6 +434,159 @@ export function ConversationPanel({
     </Button>
   );
 
+  const renderFailure = (batch: GenerationBatch) => {
+    if (batch.targets.some(target => liveTargets.some(live => live.targetId === target.id))) return null;
+    if (batch.targets.length > 1) return (
+      <ModelComparisonResultGrid
+        tabs={comparisonTabs}
+        localOnly={retryLocalOnly}
+        busy={isSending || contextChangePending}
+        batch={batch}
+        copy={copy}
+        key={batch.id}
+        messages={view.messages}
+        messagesByID={messagesByID}
+        onRetry={onRetry}
+        onSelectAnswer={onSelectAnswer}
+        onVerifyAgain={onVerifyAgain}
+      />
+    );
+    const target = batch.targets[0]!;
+    return (
+      <article
+        className={cn(
+          messagesStyles.message,
+          `message message--assistant message--live-assistant${target.generation.state === "stopped" ? " message--stopped" : ""}`,
+        )}
+        data-generation-target={target.id}
+        key={`${batch.id}:${target.id}`}
+      >
+        <MessageMeta
+          snapshot={target.generation.snapshot}
+          metrics={target.generation.metrics}
+          verification={target.generation.verification}
+          copy={copy}
+        />
+        {target.generation.configuration_snapshot.web_search && (
+          <WebSearchTrace info={target.generation.web_search} />
+        )}
+        <p className={messagesStyles.message_state}>
+          {target.generation.state === "stopped"
+            ? copy.generationStopped
+            : generationFailureMessage(
+                target.generation.error_code,
+                copy,
+                target.generation.error_message,
+              )}
+        </p>
+        <FailureActions
+          targetId={target.id}
+          code={target.generation.error_code}
+          busy={isSending}
+        />
+        {onRetry ? (
+          <Button
+            variant="outline"
+            type="button"
+            disabled={
+              isSending ||
+              (retryLocalOnly &&
+                target.provider_id !== "cove-local")
+            }
+            onClick={() => onRetry(batch.id, target.id)}
+          >
+            {copy.retryGeneration}
+          </Button>
+        ) : null}
+      </article>
+    );
+  };
+
+  const renderMessage = (message: ConversationView["messages"][number]) => {
+    const generationTarget =
+      message.role === "assistant"
+        ? batchTargetByAssistantMessageID.get(message.id)
+        : undefined;
+    const snapshot =
+      message.provider_snapshot ?? generationTarget?.target.generation.snapshot;
+    const userBatch = message.role === "user" ? userBatches.get(message.id) : undefined;
+    const selectedCardBatch = cardBatches.get(message.id);
+    const cardGenerationId =
+      selectedCardBatch?.selected_answer?.generation_id ??
+      (generationTarget?.batch.interactive &&
+      generationTarget.batch.targets.length === 1
+        ? generationTarget.target.generation.id
+        : undefined);
+    if (
+      generationTarget?.batch.targets.length &&
+      generationTarget.batch.targets.length > 1
+    ) {
+      if (
+        comparisonFirstAssistantMessageID.get(
+          generationTarget.batch.id,
+        ) !== message.id
+      )
+        return null;
+      return (
+        <ModelComparisonResultGrid
+          tabs={comparisonTabs}
+          localOnly={retryLocalOnly}
+          busy={isSending || contextChangePending}
+          batch={generationTarget.batch}
+          copy={copy}
+          key={generationTarget.batch.id}
+          liveTargets={
+            generationTarget.batch.id === liveBatch?.id
+              ? liveTargets
+              : undefined
+          }
+          onCancelTarget={
+            generationTarget.batch.id === liveBatch?.id
+              ? onCancelTarget
+              : undefined
+          }
+          appSourcePrompt={appSourceByBatch.get(generationTarget.batch.id)}
+          messages={view.messages}
+          messagesByID={messagesByID}
+          onRetry={onRetry}
+          onSelectAnswer={onSelectAnswer}
+          onVerifyAgain={onVerifyAgain}
+        />
+      );
+    }
+    const batch = generationTarget?.batch;
+    const generation = generationTarget?.target.generation;
+    const canEnhance = !focusMode && !quickPanel && message.role === "assistant" &&
+      batch?.state === "completed" && generation?.state === "completed" &&
+      generation.verification?.status !== "failed" &&
+      generation.verification?.status !== "pending" &&
+      !generation.configuration_snapshot.mini_app && !batch.web_search &&
+      !batch.attachments?.some((source) => source.app_context);
+    const canSuggest = canEnhance && followUpSuggestions &&
+      showComposer && message.id === lastAnswer?.id && batch?.id === lastBatch?.id &&
+      !batch?.context_skipped && !isSending && !generationActive && !liveTurn &&
+      !contextChangePending && !contextDispositionBatch && !navigationBusy;
+    return (
+      <HistoryArticle key={message.id} message={message} generationTarget={generationTarget}
+        snapshot={snapshot} userBatch={userBatch} cardGenerationId={cardGenerationId}
+        viewId={view.id} archived={!!view.archived} quickPanel={quickPanel} copy={copy}
+        onVerifyAgain={onVerifyAgain ? verify : undefined}
+        prompt={canEnhance ? userPrompts.get(batch?.user_message_id ?? "") ?? batch?.submitted_prompt : undefined}
+        visualReplies={!!canEnhance && visualReplies}
+        onDraft={canSuggest ? onAppendDraft : undefined}
+        suggestion={message.id === lastAnswer?.id ? appSuggestion : undefined}
+        appDraft={generation?.configuration_snapshot.mini_app ? draft : ""}
+        onDraftChange={generation?.configuration_snapshot.mini_app ? onDraftChange : undefined}
+        retryLocalOnly={retryLocalOnly} busy={isSending || navigationBusy}
+        singleModel={activeModelSet.length===1} destination={destination}
+        onContinue={cardGenerationId && !view.archived && lastBatch?.selected_answer?.generation_id===cardGenerationId && interactive?.onContinue ? continueCard : undefined}
+        appSource={appSourceByBatch.get(message.generation_batch_id ?? batch?.id ?? "")}
+        editable={!!onEditPrompt && !!userBatch && isTerminalBatch(userBatch)}
+        hasDraft={!!userBatch && (draftPresence === "text" || !!attachmentDraft?.attachments.length)}
+        setEditError={setEditError} setEditing={setEditing} />
+    );
+  };
+
   return (
     <SourceDocuments batches={allGenerationBatches} messages={view.messages}>
       <ChatExperienceContext.Provider
@@ -464,16 +596,14 @@ export function ConversationPanel({
           busy: isSending || navigationBusy,
           editTarget:
             onEditPrompt &&
-            !draft.trim() &&
+            draftPresence !== "text" &&
             !attachmentDraft?.attachments.length &&
             !view.archived
               ? (targetId) => {
                   const batch = allGenerationBatches.find((item) =>
                     item.targets.some((target) => target.id === targetId),
                   );
-                  const message = view.messages.find(
-                    (item) => item.id === batch?.user_message_id,
-                  );
+                  const message = messagesByID.get(batch?.user_message_id ?? "");
                   if (batch && message)
                     setEditing({ batch, body: message.body });
                 }
@@ -493,39 +623,57 @@ export function ConversationPanel({
           data-workspace-empty={hasMessages ? undefined : "true"}
           data-quick-panel-conversation={quickPanel || undefined}
         >
-          {composerId !== "side-generation-input" &&
-            !isSending &&
-            !focusMode &&
-            !quickPanel &&
-            timelineEntries.length >= 4 && (
-              <ContinueCard
-                key={view.id}
-                id={view.id}
-                updated={view.updated_at}
-                entries={timelineEntries}
-                searching={navigation?.conversationId === view.id}
-                go={scrollToMessage}
-                resume={() => {
-                  returnToLatest();
-                  composerRef.current?.focus({ preventScroll: true });
-                }}
-                branch={
-                  onEditPrompt &&
-                  !view.archived &&
-                  !navigationBusy &&
-                  !draft.trim() &&
-                  !attachmentDraft?.attachments.length &&
-                  lastBatch &&
-                  isTerminalBatch(lastBatch) &&
-                  lastBatch.user_message_id === timelineEntries.at(-1)?.id
-                    ? (id) => {
-                        setEditError(undefined);
-                        setEditing({ batch: lastBatch, body: userPrompts.get(id) ?? "" });
-                      }
-                    : undefined
-                }
-              />
+          <div className={longHistory ? "mx-auto flex w-full max-w-[940px] shrink-0 items-center justify-end gap-1 px-2 [&>section]:min-w-0 [&>section]:flex-1" : "contents"}>
+            {composerId !== "side-generation-input" &&
+              !isSending &&
+              !focusMode &&
+              !quickPanel &&
+              timelineEntries.length >= 4 && (
+                <ContinueCard
+                  key={view.id}
+                  id={view.id}
+                  updated={view.updated_at}
+                  entries={timelineEntries}
+                  total={view.history_total}
+                  preview={history?.preview}
+                  searching={navigation?.conversationId === view.id}
+                  go={scrollToMessage}
+                  resume={() => {
+                    returnToLatest();
+                    composerRef.current?.focus({ preventScroll: true });
+                  }}
+                  branch={
+                    onEditPrompt &&
+                    !view.archived &&
+                    !navigationBusy &&
+                    draftPresence !== "text" &&
+                    !attachmentDraft?.attachments.length &&
+                    lastBatch &&
+                    isTerminalBatch(lastBatch) &&
+                    lastBatch.user_message_id === timelineEntries.at(-1)?.id
+                      ? (id) => {
+                          setEditError(undefined);
+                          setEditing({ batch: lastBatch, body: userPrompts.get(id) ?? "" });
+                        }
+                      : undefined
+                  }
+                />
+              )}
+            {longHistory && (
+              <HistoryModeButton windowed={windowed} pending={history?.pending}
+                toggle={() => {
+                  if (!windowed) historyRef.current?.beforeCompact();
+                  if (history) history.toggle();
+                  else setShowAllFor(windowed ? view.id : undefined);
+                }} />
             )}
+          </div>
+          {history?.failed && (
+            <div role="alert" className="flex items-center justify-center gap-2 px-3 py-1 text-xs">
+              Some history could not be loaded.
+              <Button type="button" size="xs" variant="outline" onClick={history.retry}>Retry</Button>
+            </div>
+          )}
           {view.branch && (
             <p
               className="mx-5 my-2 text-xs text-muted-foreground"
@@ -596,8 +744,8 @@ export function ConversationPanel({
                 `message-list${view.messages.length === 0 && liveTargets.length === 0 && !liveTurn ? " message-list--empty" : ""}`,
               )}
               aria-label={copy.conversationMessages}
-              role={quickPanel ? "region" : undefined}
-              tabIndex={quickPanel && hasMessages ? 0 : undefined}
+              role={quickPanel || longHistory ? "region" : undefined}
+              tabIndex={(quickPanel || longHistory) && hasMessages ? 0 : undefined}
               data-workspace-region="messages"
             >
               <div
@@ -605,359 +753,54 @@ export function ConversationPanel({
                 className="flow-root min-w-0"
                 data-message-content
               >
-                {!hasMessages
-                  ? !quickPanel && <ConversationWelcome copy={copy} />
-                  : view.messages.length === 0
-                    ? null
-                    : view.messages.map((message) => {
-                        const generationTarget =
-                          message.role === "assistant"
-                            ? batchTargetByAssistantMessageID.get(message.id)
-                            : undefined;
-                        const snapshot =
-                          message.provider_snapshot ?? generationTarget?.target.generation.snapshot;
-                        const userBatch = message.role === "user" ? userBatches.get(message.id) : undefined;
-                        const selectedCardBatch = cardBatches.get(message.id);
-                        const cardGenerationId =
-                          selectedCardBatch?.selected_answer?.generation_id ??
-                          (generationTarget?.batch.interactive &&
-                          generationTarget.batch.targets.length === 1
-                            ? generationTarget.target.generation.id
-                            : undefined);
-                        if (
-                          generationTarget?.batch.targets.length &&
-                          generationTarget.batch.targets.length > 1
-                        ) {
-                          if (
-                            comparisonFirstAssistantMessageID.get(
-                              generationTarget.batch.id,
-                            ) !== message.id
-                          )
-                            return null;
-                          return (
-                            <ModelComparisonResultGrid
-                              tabs={comparisonTabs}
-                              localOnly={retryLocalOnly}
-                              busy={isSending || contextChangePending}
-                              batch={generationTarget.batch}
-                              copy={copy}
-                              key={generationTarget.batch.id}
-                              liveTargets={
-                                generationTarget.batch.id === liveBatch?.id
-                                  ? liveTargets
-                                  : undefined
-                              }
-                              onCancelTarget={
-                                generationTarget.batch.id === liveBatch?.id
-                                  ? onCancelTarget
-                                  : undefined
-                              }
-                              appSourcePrompt={appSourceByBatch.get(generationTarget.batch.id)}
-                              messages={view.messages}
-                              onRetry={onRetry}
-                              onSelectAnswer={onSelectAnswer}
-                              onVerifyAgain={onVerifyAgain}
-                            />
-                          );
-                        }
-                        const batch = generationTarget?.batch;
-                        const generation = generationTarget?.target.generation;
-                        const canEnhance = !focusMode && !quickPanel && message.role === "assistant" &&
-                          batch?.state === "completed" && generation?.state === "completed" &&
-                          generation.verification?.status !== "failed" &&
-                          generation.verification?.status !== "pending" &&
-                          !generation.configuration_snapshot.mini_app && !batch.web_search &&
-                          !batch.attachments?.some((source) => source.app_context);
-                        const canSuggest = canEnhance && followUpSuggestions &&
-                          showComposer && message.id === lastAnswer?.id && batch?.id === lastBatch?.id &&
-                          !batch?.context_skipped && !isSending && !generationActive && !liveTurn &&
-                          !contextChangePending && !contextDispositionBatch && !navigationBusy;
-                        return (
-                          <HistoryArticle key={message.id} message={message} generationTarget={generationTarget}
-                            snapshot={snapshot} userBatch={userBatch} cardGenerationId={cardGenerationId}
-                            viewId={view.id} archived={!!view.archived} quickPanel={quickPanel} copy={copy}
-                            onVerifyAgain={onVerifyAgain ? verify : undefined}
-                            prompt={canEnhance ? userPrompts.get(batch?.user_message_id ?? "") ?? batch?.submitted_prompt : undefined}
-                            visualReplies={!!canEnhance && visualReplies}
-                            onDraft={canSuggest ? onAppendDraft : undefined}
-                            suggestion={message.id === lastAnswer?.id ? appSuggestion : undefined}
-                            appDraft={generation?.configuration_snapshot.mini_app ? draft : ""}
-                            onDraftChange={generation?.configuration_snapshot.mini_app ? onDraftChange : undefined}
-                            retryLocalOnly={retryLocalOnly} busy={isSending || navigationBusy}
-                            singleModel={activeModelSet.length===1} destination={destination}
-                            onContinue={cardGenerationId && !view.archived && lastBatch?.selected_answer?.generation_id===cardGenerationId && interactive?.onContinue ? continueCard : undefined}
-                            appSource={appSourceByBatch.get(message.generation_batch_id ?? batch?.id ?? "")}
-                            editable={!!onEditPrompt && !!userBatch && isTerminalBatch(userBatch)}
-                            hasDraft={!!userBatch && (!!draft.trim() || !!attachmentDraft?.attachments.length)}
-                            setEditError={setEditError} setEditing={setEditing} />
-                        );
-                      })}
-                {liveTurn && !liveUserAlreadyPersisted ? (
-                  <article
-                    data-timeline-anchor={liveTurn.userMessageId}
-                    data-quick-panel-question={quickPanel ? "" : undefined}
-                    className={cn(
-                      messagesStyles.message,
-                      "message--user message--live",
-                    )}
-                  >
-                    <p
-                      className={cn(
-                        messagesStyles.message_bubble,
-                        messagesStyles.message_body,
+                <LiveStreamContext value={liveStream}>
+                  {!hasMessages
+                    ? !quickPanel && <ConversationWelcome copy={copy} />
+                    : view.messages.length === 0
+                      ? null
+                      : (
+                        <HistoryWindow
+                          key={view.id}
+                          history={history}
+                          turns={turns}
+                          turnByKey={turnByKey}
+                          windowed={windowed}
+                          historyRef={historyRef}
+                        >
+                          {turn => (
+                            <>
+                              {turn.messages.map(renderMessage)}
+                              {turn.failure && renderFailure(turn.failure)}
+                            </>
+                          )}
+                        </HistoryWindow>
                       )}
-                    >
-                      {liveTurn.userBody}
-                    </p>
-                    <MiniAppSourceLinks userBody={liveTurn.userBody} />
-                  </article>
-                ) : null}
-                {liveTargets.length > 0 &&
-                liveComparison &&
-                !liveComparisonAlreadyInHistory ? (
-                  <LiveModelComparisonGrid
-                    tabs={comparisonTabs}
-                    requestId={liveTurn?.clientRequestId}
-                    appSourcePrompt={liveAppSource}
-                    localOnly={retryLocalOnly}
-                    busy={isSending || contextChangePending}
-                    batch={liveBatch}
+                  <LiveMessages
+                    liveTurn={liveTurn}
+                    liveBatch={liveBatch}
+                    liveTargets={liveTargets}
+                    liveUserAlreadyPersisted={liveUserAlreadyPersisted}
+                    liveComparison={liveComparison}
+                    liveComparisonAlreadyInHistory={liveComparisonAlreadyInHistory}
+                    liveAppSource={liveAppSource}
                     copy={copy}
+                    quickPanel={quickPanel}
+                    comparisonTabs={comparisonTabs}
+                    retryLocalOnly={retryLocalOnly}
+                    isSending={isSending}
+                    contextChangePending={contextChangePending}
+                    canStopFromComposer={Boolean(canStopFromComposer)}
+                    visualReplies={mainComposer && !focusMode && visualReplies}
+                    interactive={interactive?.enabled}
                     onCancelTarget={onCancelTarget}
                     onRetry={onRetry}
                     onSelectAnswer={onSelectAnswer}
                     onVerifyAgain={onVerifyAgain}
-                    targets={liveTargets}
+                    onCancel={onCancel}
                   />
-                ) : !liveComparison ? (
-                  liveTargets.map((target) => {
-                    const liveGeneration = liveBatch?.targets.find(
-                      (candidate) => candidate.id === target.targetId,
-                    )?.generation;
-                    const liveVerification = liveGeneration?.verification;
-                    const liveWaiting =
-                      target.phase === "pending" ||
-                      target.phase === "verifying_environment" ||
-                      target.phase === "streaming" ||
-                      target.phase === "verifying_response";
-                    return (
-                      <article
-                        className={cn(
-                          messagesStyles.message,
-                          `message message--assistant message--live-assistant${target.phase === "stopped" ? " message--stopped" : ""}`,
-                        )}
-                        data-generation-target={target.targetId ?? target.key}
-                        key={target.key}
-                      >
-                        <MessageMeta
-                          snapshot={target.snapshot}
-                          modelId={target.snapshot?.model_id ?? target.modelId}
-                          metrics={liveGeneration?.metrics}
-                          showDetails={Boolean(target.assistantBody) || !liveWaiting}
-                          copy={copy}
-                          verification={liveVerification}
-                          onVerifyAgain={
-                            target.targetId && onVerifyAgain
-                              ? (kind) => onVerifyAgain(target.targetId!, kind)
-                              : undefined
-                          }
-                          mode={inferenceModeForSnapshot(target.snapshot)}
-                        />
-                        {liveWaiting && target.activity && (
-                          <p
-                            role="status"
-                            className="my-2 text-xs text-muted-foreground"
-                          >
-                            {target.activity}
-                          </p>
-                        )}
-                        {liveWaiting && (
-                          <GenerationActivity
-                            stopWhenStalledOnly={Boolean(canStopFromComposer)}
-                            phase={target.phase}
-                            body={target.assistantBody}
-                            reasoning={target.reasoningBody}
-                            onStop={
-                              target.generationId && liveBatch && onCancelTarget
-                                ? () =>
-                                    onCancelTarget(
-                                      liveBatch.id,
-                                      target.generationId!,
-                                    )
-                                : onCancel
-                            }
-                          />
-                        )}
-                        {liveGeneration?.configuration_snapshot.mini_app ? (
-                          <p role="status">Reviewing the selected app actions…</p>
-                        ) : target.assistantBody || target.reasoningBody ? (
-                          <AssistantMessage
-                            content={target.assistantBody}
-                            reasoning={target.reasoningBody}
-                            streaming={target.phase === "streaming"}
-                            visualReplies={mainComposer && !focusMode && visualReplies}
-                            interactive={Boolean(
-                              liveBatch?.interactive || interactive?.enabled,
-                            )}
-                          />
-                        ) : null}
-                        <MiniAppSourceLinks userBody={liveAppSource} />
-                        {target.phase === "stopped" ? (
-                          <p className={messagesStyles.message_state}>
-                            {copy.generationStopped}
-                          </p>
-                        ) : null}
-                        {target.phase === "failed" ? (
-                          <p className={messagesStyles.message_state}>
-                            {generationFailureMessage(
-                              target.errorCode ??
-                                liveVerification?.failure_code,
-                              copy,
-                              target.errorMessage ??
-                                liveVerification?.evidence_summary,
-                            )}
-                          </p>
-                        ) : null}
-                        {target.phase === "unknown" ? (
-                          <p className={messagesStyles.message_state}>
-                            {copy.generationDeliveryUnknown}
-                          </p>
-                        ) : null}
-                        {!liveWaiting &&
-                          liveGeneration?.configuration_snapshot.web_search && (
-                            <WebSearchTrace info={liveGeneration.web_search} />
-                          )}
-                        {!canStopFromComposer &&
-                        liveWaiting &&
-                        target.assistantBody &&
-                        liveBatch &&
-                        target.generationId &&
-                        onCancelTarget ? (
-                          <StopGenerationButton
-                            copy={copy}
-                            onClick={() =>
-                              onCancelTarget(liveBatch.id, target.generationId!)
-                            }
-                          />
-                        ) : null}
-                        {(target.phase === "failed" ||
-                          target.phase === "stopped") &&
-                        (target.targetId || target.generationId) &&
-                        onRetry ? (
-                          <Button
-                            disabled={
-                              isSending ||
-                              (retryLocalOnly &&
-                                target.providerId !== "cove-local")
-                            }
-                            variant="outline"
-                            type="button"
-                            onClick={() =>
-                              onRetry(
-                                liveBatch?.id ?? "",
-                                target.targetId ?? target.generationId!,
-                              )
-                            }
-                          >
-                            {copy.retryGeneration}
-                          </Button>
-                        ) : null}
-                        {(target.phase === "failed" ||
-                          target.phase === "stopped") && (
-                          <FailureActions
-                            targetId={target.targetId}
-                            code={target.errorCode}
-                            busy={isSending}
-                          />
-                        )}
-                        {liveBatch &&
-                        liveBatch.targets.length > 1 &&
-                        !liveBatch.context_frozen &&
-                        isTerminalBatch(liveBatch) &&
-                        target.phase === "completed" &&
-                        target.generationId &&
-                        onSelectAnswer ? (
-                          <Button
-                            variant="outline"
-                            disabled={isSending || contextChangePending}
-                            aria-pressed={
-                              liveBatch.selected_generation_id ===
-                              target.generationId
-                            }
-                            type="button"
-                            onClick={() =>
-                              onSelectAnswer(liveBatch.id, target.generationId!)
-                            }
-                          >
-                            {copy.useForNextTurn}
-                          </Button>
-                        ) : null}
-                      </article>
-                    );
-                  })
-                ) : null}
-                {terminalFailedTargets.map(({ batch, target }) => (
-                  <article
-                    className={cn(
-                      messagesStyles.message,
-                      `message message--assistant message--live-assistant${target.generation.state === "stopped" ? " message--stopped" : ""}`,
-                    )}
-                    data-generation-target={target.id}
-                    key={`${batch.id}:${target.id}`}
-                  >
-                    <MessageMeta
-                      snapshot={target.generation.snapshot}
-                      metrics={target.generation.metrics}
-                      verification={target.generation.verification}
-                      copy={copy}
-                    />
-                    {target.generation.configuration_snapshot.web_search && (
-                      <WebSearchTrace info={target.generation.web_search} />
-                    )}
-                    <p className={messagesStyles.message_state}>
-                      {target.generation.state === "stopped"
-                        ? copy.generationStopped
-                        : generationFailureMessage(
-                            target.generation.error_code,
-                            copy,
-                            target.generation.error_message,
-                          )}
-                    </p>
-                    <FailureActions
-                      targetId={target.id}
-                      code={target.generation.error_code}
-                      busy={isSending}
-                    />
-                    {onRetry ? (
-                      <Button
-                        variant="outline"
-                        type="button"
-                        disabled={
-                          isSending ||
-                          (retryLocalOnly &&
-                            target.provider_id !== "cove-local")
-                        }
-                        onClick={() => onRetry(batch.id, target.id)}
-                      >
-                        {copy.retryGeneration}
-                      </Button>
-                    ) : null}
-                  </article>
-                ))}
-                {terminalFailedBatches.map((batch) => (
-                  <ModelComparisonResultGrid
-                    tabs={comparisonTabs}
-                    localOnly={retryLocalOnly}
-                    busy={isSending || contextChangePending}
-                    batch={batch}
-                    copy={copy}
-                    key={batch.id}
-                    messages={view.messages}
-                    onRetry={onRetry}
-                    onSelectAnswer={onSelectAnswer}
-                    onVerifyAgain={onVerifyAgain}
-                  />
-                ))}
+                  {detachedFailures.map(renderFailure)}
+                  {liveStream && liveTurn && <StreamPosition stream={liveStream} onFrame={onLiveFrame} />}
+                </LiveStreamContext>
               </div>
             </div>
             {!quickPanel && (
@@ -965,8 +808,12 @@ export function ConversationPanel({
                 key={view.id}
                 conversationId={view.id}
                 entries={timelineEntries}
+                total={view?.history_total}
+                liveStream={liveStream}
+                timeline={timeline}
                 scrollRef={messageListRef}
-                onNavigate={scrollToMessage}
+                onNavigate={navigateTimeline}
+                onPreview={history?.preview}
                 copy={copy}
               />
             )}
@@ -988,13 +835,13 @@ export function ConversationPanel({
             className={cn("flex shrink-0 flex-col", welcome && "mb-auto")}
             data-workspace-region="composer"
           >
-            {showComposer && !isSending && !navigationBusy && onDraftChange && <SelectedTextToApp key={view.id} conversation={view.id} draft={draft ?? ""} change={onDraftChange} localRequired={retryLocalOnly} surface={quickPanel ? "panel" : "chat"}/>}
+            {showComposer && !isSending && !navigationBusy && onDraftChange && <SelectedTextToApp key={"selection-" + view.id} conversation={view.id} draft={draft ?? ""} change={onDraftChange} localRequired={retryLocalOnly} surface={quickPanel ? "panel" : "chat"}/>}
             {showComposer && !quickPanel && (
               <ReplyLight key={"light-"+view.id} batch={generationBatch?.conversation_id===view.id ? generationBatch : undefined}
                 search={liveTurn?.targets?.some(t=>!t.assistantBody && /search|web|fetch|browse/i.test(t.activity??"") && !/complete|finished|preparing answer|failed|stopped/i.test(t.activity??"")) ?? false}/>
             )}
             {mainComposer && <SpeechDock/>}
-            {showComposer && mainComposer && <Steering key={view.id}/>}
+            {showComposer && mainComposer && <Steering key={"steering-" + view.id} />}
             {quickPanel && latestButton}
             {retryContextRefresh ? (
               <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-1 text-xs">
@@ -1007,45 +854,19 @@ export function ConversationPanel({
               <p role="status" className="px-4 py-1 text-xs text-muted-foreground">
                 Saving context selection…
               </p>
-            ) : contextDispositionBatch && onSkipContext ? (
-              <div
-                className={cn(
-                  chatStyles.noteBand,
-                  focusMode && chatStyles.focusNoteBand,
-                )}
-              >
-                <div
-                  className={cn(
-                    chatStyles.noteBand_inner,
-                    focusMode && chatStyles.focusNoteInner,
-                  )}
-                >
-                  <CornerDownRight aria-hidden="true" className="size-4 shrink-0 text-primary max-sm:hidden" />
-                  <p
-                    className={cn(
-                      chatStyles.noteBand_text,
-                      focusMode && chatStyles.focusNoteText,
-                    )}
-                  >
-                    {focusMode
-                      ? copy.focusContextChoice
-                      : copy.contextDispositionNote}
-                  </p>
-                  <Button
-                    variant="ghost"
-                    className={cn(
-                      chatStyles.noteBand_cta,
-                      "conversation-panel__skip-context",
-                      focusMode && chatStyles.focusNoteAction,
-                    )}
-                    type="button"
-                    onClick={() => onSkipContext(contextDispositionBatch.id)}
-                  >
-                    <span>{copy.continueWithoutAnswer}</span>
-                  </Button>
-                </div>
-              </div>
-            ) : null}
+            ) : (
+              <NextContext
+                batch={contextDispositionBatch ?? (showComposer && !isSending && lastBatch &&
+                  lastBatch.targets.length > 1 && isTerminalBatch(lastBatch) ? lastBatch : undefined)}
+                tabs={comparisonTabs}
+                contentRef={contentRef}
+                focusMode={focusMode}
+                copy={copy}
+                busy={isSending || navigationBusy || generationActive}
+                onSkip={onSkipContext}
+                onSelect={onSelectAnswer}
+              />
+            )}
             {showComposer ? (
               <ChatComposer
                 interactive={interactive?.enabled}
@@ -1073,8 +894,6 @@ export function ConversationPanel({
                 navigationBusy={navigationBusy}
                 catalogLoading={providerStatus !== "ready"}
                 onChooseModel={activeModelSet.length > 1 && onCompare ? onCompare : onChooseModel}
-                onSkipComparison={lastBatch && !navigationBusy && onSkipContext ? () => onSkipContext(lastBatch.id) : undefined}
-                latestComparison={!contextChangePending && lastBatch && lastBatch.targets.length > 1 && isTerminalBatch(lastBatch) ? lastBatch : undefined}
                 privateMode={privateMode}
                 composerRef={composerRef}
                 requiresContextChoice={contextChangePending || Boolean(contextDispositionBatch)}

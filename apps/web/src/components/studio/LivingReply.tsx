@@ -1,3 +1,5 @@
+import { useHistoryReview } from "@/api/hooks/useHistoryPages";
+import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { useId, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { keepPreviousData, useQuery, useQueries } from "@tanstack/react-query";
 import {
@@ -117,7 +119,11 @@ export function LivingReply({
   source: AnswerSource;
   onDraft?: (s: string) => void;
 }) {
-  const view = useActiveChat()?.conversationView;
+  const chat = useActiveChat();
+  const view = chat?.conversationView;
+  const [reviewVersions, setReviewVersions] = useState(false);
+  useHistoryReview(chat?.history, reviewVersions);
+  const partialThread = view?.history_index && doc.thread && view.id === source.conversationId;
   const list =
     view && view.id === source.conversationId && doc.thread
       ? visualThreads(view).get(doc.thread)
@@ -145,6 +151,8 @@ export function LivingReply({
   const [pick, choose] = useState<string>();
   const [diff, show] = useState(false);
   const frames = useRef(new Map<string, VisualDraft>());
+  const [authored, setAuthored] = useState(false);
+  useRetainedTurn(authored);
   const warning = useId();
   useLayoutEffect(() => () => setInteractiveDraftDirty(warning, false), [warning]);
   const latest = versions[versions.length - 1];
@@ -171,7 +179,13 @@ export function LivingReply({
   const other = current === prev ? versions[1] : prev;
   return (
     <>
-      {versions.length > 1 && (
+      {partialThread && (
+        <Button size="xs" variant="ghost" disabled={reviewVersions && !chat?.history?.failed}
+          onClick={() => reviewVersions ? chat?.history?.retry() : setReviewVersions(true)}>
+          <History />{!reviewVersions ? "Load card versions" : chat?.history?.failed ? "Retry loading versions" : "Loading versions…"}
+        </Button>
+      )}
+      {!partialThread && versions.length > 1 && (
         <div className="mb-3 space-y-2 rounded-xl border bg-muted/30 p-2.5" data-visual-versions>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <History className="size-4 text-primary" />
@@ -247,7 +261,9 @@ export function LivingReply({
             else frames.current.delete(current.id);
             // Protect authored text and pinned scenarios even on a different version.
             // Simply exploring a chart or paging through the view stays transient.
-            setInteractiveDraftDirty(warning, [...frames.current.values()].some(needsWarning));
+            const dirty = [...frames.current.values()].some(needsWarning);
+            setInteractiveDraftDirty(warning, dirty);
+            setAuthored(dirty);
             choose(current.id);
           }}
         />

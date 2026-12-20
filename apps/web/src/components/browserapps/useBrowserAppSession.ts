@@ -188,6 +188,13 @@ export function useBrowserAppSession(props: AppSessionProps) {
         data?.namespace !== "cove-spike"
       )
         return;
+      if (data.type === "host-suspended") {
+        clearTimeout(startupTimer);
+        replaceHostDocument();
+        setStartup("failed");
+        setRuntimeIssue("Cove paused this App because it sent too many requests.");
+        return;
+      }
       if (data.type === "sdk-ready") {
         if (typeof data.documentId === "string" && data.documentId) {
           // Pair a late handshake with the load that already happened.

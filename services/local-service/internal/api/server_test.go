@@ -539,6 +539,13 @@ func (fake *fakeChat) ReadConversation(ctx context.Context, conversationID strin
 	return fake.readConversation(ctx, conversationID)
 }
 
+func (fake *fakeChat) ReadConversationPage(ctx context.Context, id string, page persistence.ConversationPage) (persistence.ConversationView, error) {
+	if fake.attachmentStore == nil {
+		return persistence.ConversationView{}, sql.ErrNoRows
+	}
+	return fake.attachmentStore.LoadConversationPage(ctx, id, page)
+}
+
 func (fake *fakeChat) SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error) {
 	if fake.attachmentStore != nil {
 		return fake.attachmentStore.SearchConversations(ctx, query, archived)
@@ -1668,6 +1675,12 @@ func (fake *fakeChat) ReleaseWebSource(context.Context, string, string) {}
 func (fake *fakeChat) PreviewAttachment(ctx context.Context, input documents.Input) (documents.Snapshot, error) {
 	parsed, err := documents.Parse(ctx, input)
 	return parsed.Snapshot, err
+}
+func (fake *fakeChat) ReadAttachmentSnapshot(ctx context.Context, batchID, documentID string) (documents.Snapshot, error) {
+	if fake.attachmentStore == nil {
+		return documents.Snapshot{}, sql.ErrNoRows
+	}
+	return fake.attachmentStore.LoadAttachmentSnapshot(ctx, batchID, documentID)
 }
 func (fake *fakeChat) ReadAttachment(ctx context.Context, batchID, documentID string) (documents.Input, error) {
 	if fake.attachmentStore == nil {

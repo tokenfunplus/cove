@@ -74,6 +74,7 @@ export function hydrateLiveTurnBatch(
   turn: LiveTurn,
   batch: GenerationBatch,
 ): LiveTurn {
+  if (turn.batchId && turn.batchId !== batch.id) return turn;
   return {
     ...turn,
     batchId: batch.id,
@@ -120,43 +121,59 @@ export function liveTurnFromBatch(
   };
 }
 
-export function applyLiveTurnEvent(
-  turn: LiveTurn,
-  event: GenerationBatchEvent,
-): LiveTurn {
-  return {
-    ...turn,
-    targets: (turn.targets ?? []).map((target) => {
-      if (
-        target.targetId !== event.target_id ||
-        (target.generationId && target.generationId !== event.generation_id)
-      )
-        return target;
-      const next: LiveTarget = {
-        ...target,
-        generationId: event.generation_id || target.generationId,
-        lastEventId: event.event_id || target.lastEventId,
-      };
-      if (event.error_code) next.errorCode = event.error_code;
-      if (event.error_message) next.errorMessage = event.error_message;
-      if (event.type === "started") next.phase = "streaming";
-      if (event.type === "delta") {
+type AttemptEvent = GenerationBatchEvent | {
+  type: "phase";
+  batch_id: string;
+  target_id: string;
+  generation_id: string;
+  phase: LiveTurnPhase;
+};
+
+function settled(phase: LiveTurnPhase) {
+  return phase === "failed" || phase === "stopped" || phase === "completed";
+}
+
+// Only an authoritative snapshot or an explicit retry can replace a settled
+// attempt. A late callback must not reset a sibling, a retry or a newer turn.
+export function applyLiveTurnEvent(turn: LiveTurn, event: AttemptEvent): LiveTurn {
+  if (turn.batchId !== event.batch_id || !turn.targets) return turn;
+  const index = turn.targets.findIndex(t => t.targetId === event.target_id);
+  const current = turn.targets[index];
+  if (!current || settled(current.phase) ||
+      (current.generationId && current.generationId !== event.generation_id)) return turn;
+  const next = { ...current, generationId: event.generation_id || current.generationId };
+  if (event.type === "phase") {
+    if (current.phase === event.phase) return turn;
+    next.phase = event.phase;
+  } else {
+    next.lastEventId = event.event_id || current.lastEventId;
+    if (event.error_code) next.errorCode = event.error_code;
+    if (event.error_message) next.errorMessage = event.error_message;
+    switch (event.type) {
+      case "started": next.phase = "streaming"; break;
+      case "delta":
         next.phase = "streaming";
         next.assistantBody += event.delta ?? "";
-        if (event.reasoning_delta)
-          next.reasoningBody =
-            (next.reasoningBody ?? "") + event.reasoning_delta;
-      }
-      if (event.type === "activity") next.activity = event.activity;
-      if (event.type === "web_activity") {
+        if (event.reasoning_delta) next.reasoningBody = (next.reasoningBody ?? "") + event.reasoning_delta;
+        break;
+      case "activity": next.activity = event.activity; break;
+      case "web_activity":
         next.activity = event.web_activity;
         if (event.reset) { next.assistantBody = ""; next.reasoningBody = ""; }
-      }
-      if (event.type === "completed") next.phase = "completed";
-      if (event.type === "stopped") next.phase = "stopped";
-      if (event.type === "failed") next.phase = "failed";
-      return next;
-    }),
+        break;
+      case "completed": case "stopped": case "failed": next.phase = event.type; break;
+    }
+  }
+  const targets = turn.targets.slice();
+  targets[index] = next;
+  return { ...turn, targets };
+}
+
+export function interruptLiveTurn(turn: LiveTurn, batchId: string) {
+  if (turn.batchId !== batchId || !turn.targets?.some(t => !settled(t.phase))) return turn;
+  return {
+    ...turn,
+    targets: turn.targets.map(t => settled(t.phase) ? t : { ...t, phase: "unknown" as const }),
   };
 }
 
@@ -175,6 +192,7 @@ export function replaceLiveTargetAttempt(
             assistantMessageId: generation.assistant_message_id,
             snapshot: generation.snapshot,
             assistantBody: "",
+            activity: undefined,
             reasoningBody: undefined,
             phase: generation.state,
             errorCode: generation.error_code,

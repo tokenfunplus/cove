@@ -1,5 +1,6 @@
 import { Check, CircleAlert, CircleStop, LoaderCircle } from "lucide-react";
-import { ArenaContext, BlindReplies, ArenaActions } from "../studio/Arena";
+import { ArenaContext } from "../studio/ArenaState";
+import { lazyPanel as deferArena } from "@/components/ui/lazy-panel";
 import { useContext, useId, useState, type ComponentProps } from "react";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
 import { ComparisonSummary } from "@/components/chat/ComparisonSummary";
@@ -7,18 +8,22 @@ import { comparisonStyles as styles } from "@/styles/comparison";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
-import { StopGenerationButton } from "@/components/chat/GenerationProgress";
+import { StopGenerationButton } from "@/components/chat/StopGenerationButton";
 import { ModelAnswerCard } from "@/components/chat/ModelAnswerCard";
 import { ModelBrandIcon } from "@/components/providers/ModelBrandIcon";
-import { inferenceModeForSnapshot } from "@/components/providers/model-selection";
+import { inferenceModeForSnapshot, isNearAISnapshot } from "@/components/providers/model-selection";
 import { type LiveTurn } from "@/lib/chat/live-turn";
 import { type ConversationNavigation } from "@/lib/workspace-types";
 import { type ApplicationCopy } from "@/messages";
 import {
   type ConversationView,
   type GenerationBatch,
+  type GenerationTargetAttempt,
   type VerificationEvidence,
 } from "@cove/api-contract";
+const BlindReplies = deferArena("blind replies", async () => (await import("../studio/Arena")).BlindReplies);
+const ArenaActions = deferArena("comparison tools", async () => (await import("../studio/Arena")).ArenaActions);
+
 
 // A live comparison can move into history while another target is streaming.
 // Keep its viewing position separate from the answer chosen for future prompts.
@@ -29,14 +34,20 @@ export function useComparisonTabs(conversationId?: string, navigation?: Conversa
     positions: new Map<string, { position: number; searchId?: string }>(),
   }));
   return {
-    viewed: (requestId: string, replies: Reply[]) => {
+    viewed: (requestId: string, batch?: GenerationBatch) => {
       const tab = tabs.conversationId === conversationId ? tabs.positions.get(requestId) : undefined;
       // Reveal an exact search hit once. The user may then browse other replies.
       if (search && search.requestId !== tab?.searchId) {
-        const hit = replies.find(({ card }) => card.answer?.messageId === search.messageId);
+        const hit = batch?.targets.find(({ generation }) => generation.assistant_message_id === search.messageId);
         if (hit) return hit.position;
       }
-      return tab?.position;
+      // The grid and the composer resolve the same target even when the
+      // history window has unmounted the comparison cards.
+      const targets = batch?.targets ?? [];
+      const current = targets.find(target => target.position === tab?.position);
+      const selected = targets.find(target => target.generation.id === batch?.selected_generation_id);
+      return current?.position ?? selected?.position ??
+        (targets.length ? Math.min(...targets.map(target => target.position)) : tab?.position);
     },
     show: (requestId: string, position: number) => {
       setTabs((previous) => {
@@ -47,6 +58,13 @@ export function useComparisonTabs(conversationId?: string, navigation?: Conversa
       });
     },
   };
+}
+
+// Mirror generationSelectable for the latest attempt. The Local Service
+// rechecks both eligibility and the frozen context before applying a choice.
+export function canUseReply(generation?: GenerationTargetAttempt) {
+  return generation?.state === "completed" && !!generation.assistant_message_id &&
+    (!isNearAISnapshot(generation.snapshot) || generation.verification?.status === "verified_model");
 }
 
 type GridProps = {
@@ -77,14 +95,15 @@ export type Reply = {
 export function ModelComparisonResultGrid({
   batch,
   messages,
+  messagesByID = new Map(messages.map((message) => [message.id, message])),
   liveTargets,
   ...props
 }: GridProps & {
   batch: GenerationBatch;
   messages: ConversationView["messages"];
+  messagesByID?: ReadonlyMap<string, ConversationView["messages"][number]>;
   liveTargets?: NonNullable<LiveTurn["targets"]>;
 }) {
-  const messagesByID = new Map(messages.map((message) => [message.id, message]));
   const replies: Reply[] = [...batch.targets]
     .sort((left, right) => left.position - right.position)
     .map((target) => {
@@ -205,7 +224,7 @@ function ComparisonGrid({
 }) {
   const id = useId();
   const arena = useContext(ArenaContext);
-  const viewed = tabs.viewed(requestId, replies);
+  const viewed = tabs.viewed(requestId, batch);
   const active =
     replies.find((reply) => reply.position === viewed) ??
     replies.find((reply) => reply.card.selected) ??
@@ -295,6 +314,9 @@ function ComparisonGrid({
           const { phase, selected, targetId } = card;
           const canSelect = terminal && !batch.context_frozen && phase === "completed"
             && !!generationId && !!onSelectAnswer;
+          const selectable = canSelect && canUseReply(
+            batch.targets.find(target => target.generation.id === generationId)?.generation,
+          );
           const actions = (
             <>
               {(phase === "pending" ||
@@ -323,11 +345,11 @@ function ComparisonGrid({
                   variant="outline"
                   size="sm"
                   className={styles.pick}
-                  disabled={busy}
+                  disabled={busy || !selectable}
                   aria-pressed={selected}
-                  aria-disabled={selected}
+                  aria-disabled={busy || !selectable || selected}
                   onClick={() => {
-                    if (!selected) onSelectAnswer(batch.id, generationId);
+                    if (selectable && !selected) onSelectAnswer(batch.id, generationId);
                   }}
                   type="button"
                 >

@@ -63,7 +63,7 @@ export function BrowserAppFrame({
       {toolsView}
       {startup === "failed" && (
         <div role="alert" className="p-3 text-sm">
-          This App did not connect to Cove. Reopen it, or check that it loads /cove-sdk.js from this host.
+          {!runtimeIssue && "This App did not connect to Cove. Reopen it, or check that it loads /cove-sdk.js from this host."}
           <Button variant="ghost" size="sm" onClick={() => {
             setReload(value => value + 1);
           }}>Reload App</Button>

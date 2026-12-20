@@ -17,10 +17,15 @@ export function searchConversations(query: string, archived = false, signal?: Ab
 }
 
 export function getConversations(
-  options: { archived?: boolean; projectId?: string } = {},
+  options: { archived?: boolean; projectId?: string; sidebarOffset?: number } = {}, signal?: AbortSignal,
 ): Promise<Conversation[]> {
-  const params = new URLSearchParams(); if(options.archived)params.set("archived","true");if(options.projectId!==undefined)params.set("project_id",options.projectId);const query=params.size?`?${params}`:"";
-  return request<Conversation[]>(`/api/conversations${query}`);
+  const params = new URLSearchParams(); if(options.archived)params.set("archived","true");if(options.projectId!==undefined)params.set("project_id",options.projectId);
+  if (options.sidebarOffset !== undefined) {
+    params.set("sidebar_limit", "101");
+    params.set("offset", String(options.sidebarOffset));
+  }
+  const query=params.size?`?${params}`:"";
+  return request<Conversation[]>(`/api/conversations${query}`, { signal });
 }
 
 export function hydrateConversation(view: ConversationWireView): ConversationView {
@@ -34,8 +39,14 @@ export function hydrateConversation(view: ConversationWireView): ConversationVie
   return {...rest, generation_batches:rest.generation_batches?.map(hydrate),
     ...(rest.active_generation_batch ? {active_generation_batch:hydrate(rest.active_generation_batch)} : {})};
 }
-export async function getConversation(id: string): Promise<ConversationView> {
-  return hydrateConversation(await request<ConversationWireView>(`/api/conversations/${encodeURIComponent(id)}`));
+type HistoryCursor = { start: string } | { before: string } | { around: string };
+export type HistoryPage = { turns: number; cursor?: HistoryCursor };
+
+// Unqualified reads are complete snapshots for exports and explicit reviews.
+export async function getConversation(id: string, page?: HistoryPage, signal?: AbortSignal): Promise<ConversationView> {
+  const params = page && new URLSearchParams({ turns: String(page.turns), compact: "1", ...page.cursor });
+  const path = `/api/conversations/${encodeURIComponent(id)}${params ? "?" + params : ""}`;
+  return hydrateConversation(await request<ConversationWireView>(path, { signal }));
 }
 
 // Ask the Local Service directly. A cached view can outlive a deletion in another tab.

@@ -1,55 +1,42 @@
-import { ConversationDownloadDialog } from "@/components/conversations/ConversationDownloadDialog";
 import { ConversationRenameDialog } from "@/components/conversations/ConversationRenameDialog";
-import { ProviderSettings } from "@/components/providers/ProviderSettings";
-import { NetworkSettingsPanel } from "@/components/settings/NetworkSettingsPanel";
-import { WebSearchSettingsPanel } from "@/components/settings/WebSearchSettingsPanel";
-import { ChatDataPanel } from "@/components/settings/ChatDataPanel";
-import { SettingsDialog } from "@/components/settings/SettingsDialog";
-import { LocalModelsPanel } from "@/components/settings/LocalModelsPanel";
-import { WorkspaceSettingsPanel } from "@/components/settings/WorkspaceSettingsPanel";
+import { lazyPanel } from "@/components/ui/lazy-panel";
+import type { WorkspaceSettingsProps } from "./WorkspaceSettings";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
-import { PrivacyStatusPanel } from "@/components/verification/PrivacyStatusPanel";
-import { VerificationDialog } from "@/components/verification/VerificationDialog";
-import { downloadConversationExport } from "@/lib/conversation-export";
-import { privacyStatusFromConversation } from "@/lib/verification/privacy-status";
 
 import { type ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 
+const VerificationDialog = lazyPanel(
+  "verification",
+  async () => (await import("@/components/verification/VerificationPanels")).VerificationDialog,
+  ({ onClose }) => onClose(),
+);
+const ConversationDownloadDialog = lazyPanel(
+  "download options",
+  async () => (await import("@/components/conversations/ConversationDownloadDialog")).ConversationDownloadDialog,
+  ({ onClose }) => onClose(),
+);
+const WorkspaceSettings = lazyPanel(
+  "settings",
+  async () => (await import("./WorkspaceSettings")).WorkspaceSettings,
+  ({ workspace }) => workspace.setSettingsEntry(undefined),
+);
+const PrivacyStatusPanel = lazyPanel(
+  "privacy status",
+  async () => (await import("@/components/verification/PrivacyStatusPanel")).PrivacyStatusPanel,
+  props => props.onClose(),
+);
+
 type Props = {
-  workspace: Pick<
+  workspace: WorkspaceSettingsProps["workspace"] & Pick<
     ChatWorkspace,
-    | "webSearch"
-    | "handleApplyModelSet"
-    | "localOnly"
-    | "attachmentDraft"
     | "workspaceVerification"
-    | "providerProfiles"
-    | "activeSelection"
-    | "copy"
     | "handleVerifyWorkspaceAgain"
     | "setWorkspaceVerification"
     | "privacyStatusOpen"
-    | "conversationView"
-    | "generationBatch"
+    | "history"
+    | "privacySummary"
     | "setPrivacyStatusOpen"
     | "handleVerifyAgain"
-    | "setupPreset"
-    | "settingsEntry"
-    | "setSettingsEntry"
-    | "localCapabilityEntry"
-    | "settings"
-    | "handleSaveSettings"
-    | "handleSaveProvider"
-    | "handleFinishProviderSetup"
-    | "handleTestProvider"
-    | "handleDeleteProvider"
-    | "handleDeleteProviderKey"
-    | "conversations"
-    | "handleDeleteConversation"
-    | "isSending"
-    | "handleClearChatData"
-    | "handleExportChatData"
-    | "isClearingChatData"
     | "confirmation"
     | "isNavigating"
     | "setConfirmation"
@@ -72,24 +59,10 @@ export function WorkspaceOverlays({ workspace }: Props) {
     handleVerifyWorkspaceAgain,
     setWorkspaceVerification,
     privacyStatusOpen,
-    conversationView,
-    generationBatch,
+    privacySummary,
     setPrivacyStatusOpen,
     handleVerifyAgain,
     settingsEntry,
-    setSettingsEntry,
-    settings,
-    handleSaveSettings,
-    handleSaveProvider,
-    handleTestProvider,
-    handleDeleteProvider,
-    handleDeleteProviderKey,
-    conversations,
-    handleDeleteConversation,
-    isSending,
-    handleClearChatData,
-    handleExportChatData,
-    isClearingChatData,
     confirmation,
     isNavigating,
     setConfirmation,
@@ -118,86 +91,17 @@ export function WorkspaceOverlays({ workspace }: Props) {
           onClose={() => setWorkspaceVerification(undefined)}
         />
       ) : null}
-      <PrivacyStatusPanel
-        open={privacyStatusOpen}
-        summary={privacyStatusFromConversation(
-          conversationView,
-          generationBatch,
-          providerProfiles,
-        )}
-        copy={copy}
-        onClose={() => setPrivacyStatusOpen(false)}
-        onVerifyAgain={(targetID, kind) => handleVerifyAgain(targetID, kind)}
-      />
-      <SettingsDialog
-        open={Boolean(settingsEntry)}
-        initialSection={settingsEntry}
-        onSectionChange={setSettingsEntry}
-        onClose={() => setSettingsEntry(undefined)}
-        copy={copy}
-      >
-        <div
-          aria-labelledby="settings-tab-general"
-          className="settings-dialog__section settings-section"
-          data-settings-section="general"
-          id="settings-general"
-          role="tabpanel"
-        >
-          <WorkspaceSettingsPanel
-            settings={settings}
-            onSave={handleSaveSettings}
-            copy={copy}
-          />
-        </div>
-        <div
-          aria-labelledby="settings-tab-provider"
-          className="settings-dialog__section settings-section"
-          data-settings-section="provider"
-          id="settings-provider"
-          role="tabpanel"
-        >
-          <ProviderSettings
-            id="provider-settings"
-            copy={copy}
-            profiles={providerProfiles}
-            initialPreset={workspace.setupPreset}
-            initialProviderId={activeSelection.providerId}
-            onSave={handleSaveProvider}
-            onFinishSetup={workspace.handleFinishProviderSetup}
-            onTest={handleTestProvider}
-            onDelete={handleDeleteProvider}
-            onDeleteKey={handleDeleteProviderKey}
-            onOpenLocalModels={()=>setSettingsEntry("local-models")}
-          />
-        </div>
-        <div aria-labelledby="settings-tab-local-models" className="settings-dialog__section settings-section" data-settings-section="local-models" id="settings-local-models" role="tabpanel">
-          <LocalModelsPanel entry={workspace.localCapabilityEntry} onUseChat={async(modelId)=>{if(isSending)return false;const changed=await workspace.handleApplyModelSet([{providerId:"cove-local",modelId}]);if(changed)setSettingsEntry(undefined);return changed;}} manage={Boolean(settingsEntry)} onUseSources={conversationView ? sources=>{const added=workspace.attachmentDraft.addRetrievedSources(sources);if(added)setSettingsEntry(undefined);return added;} : undefined}/>
-        </div>
-        <div aria-labelledby="settings-tab-network" className="settings-dialog__section settings-section" data-settings-section="network" id="settings-network" role="tabpanel"><NetworkSettingsPanel /></div>
-        <div aria-labelledby="settings-tab-web-search" className="settings-dialog__section settings-section" data-settings-section="web-search" id="settings-web-search" role="tabpanel">
-          {settingsEntry && <WebSearchSettingsPanel onSaved={workspace.webSearch.configured} />}
-        </div>
-        <div
-          aria-labelledby="settings-tab-chat-data"
-          className="settings-dialog__section settings-section"
-          data-settings-section="chat-data"
-          id="settings-chat-data"
-          role="tabpanel"
-        >
-          <ChatDataPanel
-            conversations={conversations}
-            generationCount={
-              (conversationView?.generation_batches ?? []).length
-            }
-            onDelete={(id) => void handleDeleteConversation(id)}
-            deleteDisabled={isSending}
-            onClear={() => void handleClearChatData()}
-            onExport={(format) => void handleExportChatData(format)}
-            isClearing={isClearingChatData}
-            copy={copy}
-          />
-        </div>
-      </SettingsDialog>
+      {privacyStatusOpen && (
+        <PrivacyStatusPanel
+          open
+          summary={privacySummary}
+          retryHistory={workspace.history?.failed ? workspace.history.retry : undefined}
+          copy={copy}
+          onClose={() => setPrivacyStatusOpen(false)}
+          onVerifyAgain={(targetID, kind) => handleVerifyAgain(targetID, kind)}
+        />
+      )}
+      {settingsEntry && <WorkspaceSettings workspace={workspace} />}
       <ConfirmationDialog
         open={Boolean(confirmation)}
         busy={isNavigating}
@@ -241,17 +145,13 @@ export function WorkspaceOverlays({ workspace }: Props) {
           }
         }}
       />
-      <ConversationDownloadDialog
-        conversation={downloadTarget}
-        copy={copy}
-        onClose={() => setDownloadTarget(undefined)}
-        onDownload={(format) => {
-          if (downloadTarget) {
-            downloadConversationExport(downloadTarget, format);
-            setDownloadTarget(undefined);
-          }
-        }}
-      />
+      {downloadTarget && (
+        <ConversationDownloadDialog
+          conversation={downloadTarget}
+          copy={copy}
+          onClose={() => setDownloadTarget(undefined)}
+        />
+      )}
     </>
   );
 }
