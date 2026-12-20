@@ -5,7 +5,7 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.26 ships SDK 1.18. Mini Apps can receive reviewed browser text
+Cove 0.1.0-beta.27 ships SDK 1.22. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
 with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
@@ -25,6 +25,7 @@ for the page, panel and Chat card workflow. This guide also covers optional
 | beta.23 | Installed App suggestions and text handoff in Chat, plus reviewed browser selection delivery and acknowledgment (SDK 1.14). |
 | beta.25 | Context review, adaptive card height and draft transfer from a card to its panel (SDK 1.15). |
 | beta.26 | Phone connection state, reviewed Shortcut transfers, approved local input tools and database change detection (SDK 1.18). |
+| beta.27 | Reviewed browser tables and foreground sessions in compatible extensions, plus camera sequences, local cues and portrait previews on Mac (SDK 1.22). |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 
@@ -498,10 +499,10 @@ Only show or save the result after checking for `null`. These calls take no
 arguments. They require the installed host and are unavailable in saved inline
 views and standalone author preview.
 
-### Foreground camera (SDK 1.19 through 1.22 development previews)
+### Foreground camera (SDK 1.22)
 
-This feature requires a development host with camera support. Published
-beta.26 and earlier installers reject manifests containing `camera.capture`.
+Set `min_host_version` to `0.1.0-beta.27` or later for camera packages.
+Beta 26 and earlier installers reject manifests containing `camera.capture`.
 Declare it in `capabilities` and ask the user to grant it to this installed
 copy. Check support after `cove.ready` and offer manual photo import for
 unsupported surfaces. Standalone author preview, phones and saved inline
@@ -1140,7 +1141,7 @@ download limit, and a leading excerpt of up to 60,000 characters and 4,000 lines
 It supports static HTML and
 plain text. The website receives a credential-free request from the Mac.
 
-## Pick or receive a reviewed browser table (development SDK 1.21)
+## Pick or receive a reviewed browser table (SDK 1.22)
 
 On a standalone App page with browser input declared in the manifest, check
 `cove.supports("ui.openChromeSetup")` and call `cove.ui.openChromeSetup()` from
@@ -1156,7 +1157,7 @@ Include this optional resource at the package root as `cove-optional-inputs.json
 ["cove.browser-table/1"]
 ```
 
-Beta 26 treats it as a local resource. The development host resolves it for the
+Beta 26 treats it as a local resource. Beta 27 resolves it for the
 paired extension, including for an existing installation. Only the table ID is
 recognized here. Other IDs are ignored. Use at most 16 distinct nonempty strings
 and 4 KiB. A malformed list adds no inputs and produces a validation warning.

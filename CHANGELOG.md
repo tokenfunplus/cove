@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.1.0-beta.27 - 2026-12-20
+
+### Before upgrading
+
+- [Back up each data directory](docs/releases/0.1.0-beta.27.md#before-upgrading) with Cove and all Local Services stopped. First launch upgrades schema 36 to 37. Beta 26 and earlier cannot open the upgraded database.
+
+### Added
+
+- Review a Mini App's request for up to four still photos. Choose optional local voice cues and portrait effects. The App receives original photos including the real background.
+- Share a reviewed table or start a foreground browser session with a compatible Ask Cove extension and Mini App. The author kit ships SDK 1.22.
+- Review archive cleanup and export workspaces with progress and cancellation. On macOS, you can opt into an encrypted data volume for the main and Mini App databases.
+
+### Changed
+
+- Load long conversations and sidebar history in sections. Reuse completed Markdown while answers stream.
+- Paired phone copies start read-only. Grant edits and deletions separately. Review web access for each turn and enforce local-only chat in projects.
+
+### Fixed
+
+- Keep camera sessions tied to the active window and discard interrupted sequences. Respect saved speech volume and current grants when switching voices.
+- Prevent older requests from replacing newer conversation details and preserve project approval deadlines during review.
+
 ## 0.1.0-beta.26 - 2026-12-18
 
 ### Before upgrading
