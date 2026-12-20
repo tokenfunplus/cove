@@ -76,6 +76,7 @@ async function measureOpening({ cdp, evaluate, reloadPage, until, atLatest, hist
     })`,
   });
   try {
+    const durations = [];
     for (let sample = 1; sample <= 5; sample++) {
       history.responses.length = 0;
       await reloadPage();
@@ -104,6 +105,9 @@ async function measureOpening({ cdp, evaluate, reloadPage, until, atLatest, hist
       assert.equal(history.responses.length, 1, "Opening history should need one detail request");
       const { bytes, messages, indexSize } = await history.read(0);
       if (!baseline) {
+        assert(opening.jsDecodedBytes <= (single ? 1_150_000 : 1_100_000), "Initial JavaScript budget exceeded");
+        assert(bytes <= 64 * 1024, "Synthetic first page exceeded its transfer budget");
+        durations.push(opening.latestVisibleMs);
         assert.equal(history.responses[0].query.get("turns"), String(pageTurns));
         assert.equal(history.responses[0].query.get("compact"), "1");
         assert.equal(indexSize, pageTurns);
@@ -118,6 +122,7 @@ async function measureOpening({ cdp, evaluate, reloadPage, until, atLatest, hist
         indexSize, historyDecodedBytes: bytes, messages: messages.length,
       }));
     }
+    if (!baseline) assert(durations.sort((a, b) => a - b)[2] < 500, "Median history opening exceeded 500 ms");
   } finally {
     await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     await cdp("Network.setCacheDisabled", { cacheDisabled: false });
@@ -386,8 +391,9 @@ export async function runLongHistoryAcceptance({
   await reloadPage();
   await until(atLatest);
   assert.equal(history.responses.length, 1);
-  await fill(".conversation-list__search input", "record at stop 251?");
-  await until(`document.querySelector(".conversation-list")?.textContent.includes("stop 251?")`);
+  const stop = Math.floor(turns / 2) + 1;
+  await fill(".conversation-list__search input", `record at stop ${stop}?`);
+  await until(`document.querySelector(".conversation-list")?.textContent.includes("stop ${stop}?")`);
   await click(".conversation-row .conversation");
   await until(atMiddle);
   await checkWindow("Uncached search hit");

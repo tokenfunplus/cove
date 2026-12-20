@@ -184,6 +184,8 @@ After building the web assets and Local Service, run `COVE_BROWSER_SCENARIO=long
 
 For service-only measurements run `../../scripts/go test ./internal/persistence -run '^$' -bench '^Benchmark(ConversationPages|AttachmentPage)$' -benchmem -benchtime=50x -count=3` from `services/local-service`. Both fixtures include saved Batches and Targets. The attachment benchmark compares inline and deferred reads for 40 turns with a 48,000-byte text file each and measures one explicit snapshot read. The browser fixture intentionally isolates message history and uses a synthetic Provider for its final comparison. Use the `library-settings` browser scenario to check the modules requested before and after opening Settings and individual tabs.
 
+After `make build-service`, run `bash scripts/test-chat-performance.sh` to reproduce the CI checks. Both history scenarios use 5,000 synthetic turns. The median of five cold openings must stay under 500 ms on shared runners. The decoded JavaScript limits are 1,100,000 bytes for two models and 1,150,000 bytes for one. The synthetic first page must fit in 64 KiB. The instrumented service checks both model counts for render regressions and verifies saved output. The script restores the normal web assets on exit. Avoid concurrent builds in the same checkout.
+
 Use `COVE_BROWSER_SCENARIO=long-history-single` to measure the same opening with one selected model. This waits for the inline search control and counts its dependencies. Compare total decoded script bytes as well as the entry file. The two-model scenario keeps the full picker closed until the user asks for it.
 
 ### Streaming render checks
