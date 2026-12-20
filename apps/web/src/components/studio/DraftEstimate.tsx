@@ -1,15 +1,13 @@
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useActiveChat } from "./StudioContext";
-import { rates, tokens } from "@/lib/chat/context-budget";
+import { modelRates, tokens } from "@/lib/chat/context-budget";
 
 export function DraftEstimate({ body }: { body: string }) {
   const w = useActiveChat();
   if (!w) return null;
   const count = tokens(body);
   const estimates = w.activeModelSet.map((target) => {
-    const rate =
-      rates(target.providerId, target.modelId)[0] ??
-      modelMetadataForTarget(w.catalogs, target)?.input_price_per_million;
+    const [rate] = modelRates(target.providerId, target.modelId, modelMetadataForTarget(w.catalogs, target));
     return (
       target.modelId +
       " · " +

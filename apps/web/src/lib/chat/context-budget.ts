@@ -1,4 +1,4 @@
-import type { ConversationView } from "@cove/api-contract";
+import type { ConversationView, ProviderModelMetadata } from "@cove/api-contract";
 import { answerProse } from "./reasoning";
 
 export function tokens(text: string) {
@@ -22,6 +22,13 @@ export function rates(providerId: string, modelId: string) {
     /* Storage is optional. */
   }
   return [];
+}
+
+// User-entered rates override only the corresponding catalog direction.
+// A missing rate stays unknown, including when the other rate is zero.
+export function modelRates(provider: string, model: string, metadata?: ProviderModelMetadata) {
+  const [input, output] = rates(provider, model);
+  return [input ?? metadata?.input_price_per_million, output ?? metadata?.output_price_per_million] as const;
 }
 
 export type Part = { role: string; content: string };

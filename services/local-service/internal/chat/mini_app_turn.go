@@ -260,7 +260,7 @@ func (s *Service) BrowserAppTurn(ctx context.Context, id string) (BrowserAppTurn
 	if err != nil {
 		return out, err
 	}
-	if g.Snapshot.ProviderKind != provider.KindNearAIPreset || !isNearAIVerifiedTransport(g.Snapshot.PrivacyMode) {
+	if !provider.VerifiedTransport(g.Snapshot.ProviderKind,g.Snapshot.PrivacyMode) {
 		return out, ErrAppTurnUnavailable
 	}
 	scope := g.ConfigurationSnapshot.MiniApp

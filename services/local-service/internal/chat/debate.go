@@ -751,7 +751,7 @@ func (service *Service) runDebateRequest(run *debateRun, session persistence.Deb
 	}
 	stream, err := service.provider.Stream(ctx, provider.CompletionInput{Profile: connection.profile, Secret: connection.secret, Messages: providerMessages, GenerationParameters: provider.GenerationParameters{MaxTokens: &maxTokens}})
 	if err != nil {
-		service.finishDebateTurn(run, turn, "failed", providerErrorCode(err), "The Provider could not start this turn.", blind)
+		service.finishDebateTurn(run, turn, "failed", provider.StreamErrorCode(err), "The Provider could not start this turn.", blind)
 		return
 	}
 	defer stream.Close()

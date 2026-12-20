@@ -686,7 +686,7 @@ func (service *Service) runGeneration(ctx context.Context, generation persistenc
 			service.terminateForContext(generation.ID, ctx)
 			return
 		}
-		service.terminate(generation.ID, persistence.GenerationFailed, providerErrorCode(err), "Provider could not start the generation.")
+		service.terminate(generation.ID, persistence.GenerationFailed, provider.StreamErrorCode(err), "Provider could not start the generation.")
 		return
 	}
 	defer stream.Close()
@@ -795,21 +795,6 @@ func (service *Service) terminateForContext(id string, ctx context.Context) {
 func (service *Service) publish(event GenerationEvent) {
 	event.EventID = fmt.Sprintf("%d", service.nextID.Add(1))
 	service.hub.publish(event)
-}
-
-func providerErrorCode(err error) string {
-	switch {
-	case errors.Is(err, provider.ErrAuthenticationFailed):
-		return "authentication_failed"
-	case errors.Is(err, provider.ErrRateLimited):
-		return "rate_limited"
-	case errors.Is(err, provider.ErrProviderUnavailable):
-		return "provider_unavailable"
-	case errors.Is(err, provider.ErrProtocol):
-		return "protocol_error"
-	default:
-		return "provider_error"
-	}
 }
 
 type eventHub struct {

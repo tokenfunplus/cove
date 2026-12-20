@@ -10,7 +10,7 @@ import {
   compactHistory,
   repeatedMessages,
   condense,
-  rates,
+  modelRates,
   tokens,
   type Mode,
   type Part,
@@ -88,7 +88,7 @@ export function SmartContext({
       </div>
       {w.activeModelSet.map((t) => {
         const meta = modelMetadataForTarget(w.catalogs, t);
-        const rate = rates(t.providerId, t.modelId)[0] ?? meta?.input_price_per_million;
+        const rate = modelRates(t.providerId, t.modelId, meta)[0];
         const limit = meta?.context_length ?? (t.providerId === "cove-local" ? 4096 : 0);
         return (
           <div

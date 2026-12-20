@@ -113,12 +113,8 @@ export function secureTargetForCatalog(
     (candidate) => candidate.id === target.providerId,
   );
   const metadata = modelMetadataForTarget(catalogs, target);
-  if (profile?.kind !== "nearai" || profile.configured !== true) return false;
-  return (
-    metadata?.privacy_mode === "private_tee" ||
-    metadata?.privacy_mode === "incognito" ||
-    metadata?.privacy_mode === "chutes"
-  );
+  return profile?.kind === "nearai" && profile.configured === true &&
+    inferenceModeForMetadata(metadata) !== undefined;
 }
 
 export function inferenceModeForMetadata(
