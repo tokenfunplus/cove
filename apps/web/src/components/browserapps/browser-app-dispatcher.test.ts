@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import type { AppSessionProps } from "./browser-app-context";
+import { routesTo, sdkMethods } from "@/lib/browser-app-contract";
 import { createAppRpcDispatcher } from "./browser-app-dispatcher";
 
 function setup() {
@@ -17,22 +19,25 @@ function setup() {
   const handleTool = vi.fn();
   const rpc = vi.spyOn(browserApps, "rpc").mockResolvedValue({ state: "running" });
   const task = vi.spyOn(browserApps, "task").mockResolvedValue({ state: "completed", result: "Done" });
+  const props: AppSessionProps = { app, surface: "page", attach };
   const dispatcher = createAppRpcDispatcher({
-    current: () => ({ app, surface: "page", attach }),
+    current: () => props,
     documentId: () => "current",
     ask: vi.fn(), reportError: vi.fn(), requestReview: vi.fn(), handleTool, send,
   });
-  return { app, dispatcher, rpc, task, send, attach, handleTool };
+  return { app, dispatcher, rpc, task, send, attach, handleTool, props };
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 test("internal, extension, SDK-local and malformed operations do not reach the service", async () => {
   const { dispatcher, rpc, send, handleTool } = setup();
-  for (const method of ["health.start", "health.status", "health.finish", "chat.attach", "speech.autoplay", "ui.acceptBrowserSelection", "ui.getContext",
+  const extension = Object.keys(sdkMethods).filter(method => routesTo(method, "extension"));
+  for (const method of ["health.start", "health.status", "health.finish", "chat.attach", "speech.autoplay", ...extension, "ui.getContext",
     "actions.register", "constructor", "toString", new String("ai.generate")]) {
     send.mockClear();
     const id = String(method);
@@ -41,6 +46,37 @@ test("internal, extension, SDK-local and malformed operations do not reach the s
       expect.objectContaining({ type: "response", id, error: "Unsupported app operation" }),
     );
   }
+  expect(rpc).not.toHaveBeenCalled();
+  expect(handleTool).not.toHaveBeenCalled();
+});
+
+test("Chrome setup needs an active user gesture on the current enabled App page", async () => {
+  const { app, props, dispatcher, send, rpc, handleTool } = setup();
+  const activation = { isActive: true };
+  vi.stubGlobal("navigator", { userActivation: activation });
+  const open = vi.fn();
+  const request = { id: "setup", method: "ui.openChromeSetup", documentId: "current" };
+  await dispatcher.dispatch(request);
+  props.openChromeSetup = open;
+  for (const documentId of [undefined, "stale"]) await dispatcher.dispatch({ ...request, documentId });
+  for (const surface of ["inline", "panel"] as const) {
+    props.surface = surface;
+    await dispatcher.dispatch(request);
+  }
+  props.surface = "page";
+  activation.isActive = false;
+  await dispatcher.dispatch(request);
+  activation.isActive = true;
+  await dispatcher.dispatch({ ...request, params: { createCode: true } });
+  await dispatcher.dispatch({ ...request, params: JSON.parse("[]") });
+  app.enabled = false;
+  await dispatcher.dispatch(request);
+  expect(open).not.toHaveBeenCalled();
+  app.enabled = true;
+  send.mockClear();
+  await dispatcher.dispatch({ ...request, params: {} });
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: "response", id: request.id, value: { ok: true } });
   expect(rpc).not.toHaveBeenCalled();
   expect(handleTool).not.toHaveBeenCalled();
 });

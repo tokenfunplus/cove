@@ -24,15 +24,16 @@ import (
 // Service coordinates local installation and admission. Persistence owns files
 // and SQL; Chat continues to own all model execution and settlement.
 type Service struct {
-	transfers healthsync.Manager
-	Store     *persistence.BrowserApps
-	Tasks     *persistence.AppRuntimeTasks
-	Chat      *chat.Service
-	Providers *providerconfig.Service
-	previewMu sync.Mutex
-	previews  map[string]packagePreview
-	activity  libraryActivity
-	catalog   updateCatalog
+	transfers      healthsync.Manager
+	Store          *persistence.BrowserApps
+	Tasks          *persistence.AppRuntimeTasks
+	Chat           *chat.Service
+	Providers      *providerconfig.Service
+	previewMu      sync.Mutex
+	previews       map[string]packagePreview
+	activity       libraryActivity
+	catalog        updateCatalog
+	tablePositions sync.Map // immutable release ID -> index of a direct table declaration, or -1
 }
 type Installed struct {
 	PublisherKey string `json:"publisherKey,omitempty"`
@@ -44,16 +45,19 @@ type Installed struct {
 func New(store *persistence.BrowserApps, tasks *persistence.AppRuntimeTasks, model *chat.Service, providers *providerconfig.Service) *Service {
 	return &Service{Store: store, Tasks: tasks, Chat: model, Providers: providers, previews: map[string]packagePreview{}}
 }
+
+var errUnreadableManifest = errors.New("unreadable installed manifest")
+
 func (s *Service) Describe(row persistence.BrowserInstance) (Installed, error) {
 	release, err := s.Store.Release(row.ReleaseID)
 	if err != nil {
 		return Installed{}, err
 	}
 	var manifest Manifest
-	err = decodeStrict(release.Manifest, &manifest)
-	if err != nil {
-		return Installed{}, err
+	if err := decodeStrict(release.Manifest, &manifest); err != nil {
+		return Installed{}, fmt.Errorf("%w: %w", errUnreadableManifest, err)
 	}
+	manifest.Accepts = s.installedInputs(row.ReleaseID, manifest.Accepts)
 	app := Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest}
 	// Optional presentation data must not block inventory or repair operations.
 	app.AssistantGuide, _ = s.ReadAssistantGuide(app)
@@ -75,6 +79,10 @@ func (s *Service) List() ([]Installed, error) {
 	rows := []Installed{}
 	for _, row := range s.Store.List() {
 		item, err := s.Describe(row)
+		if errors.Is(err, errUnreadableManifest) {
+			// A newer package must not hide unrelated copies or block their updates.
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -172,7 +180,14 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 	if err != nil {
 		return Installed{}, err
 	}
-	raw, _ := json.Marshal(pkg.Manifest)
+	// Beta 26 strictly decodes every registry manifest when listing copies.
+	// Only project the index. The package, digest and signature stay intact.
+	index := pkg.Manifest
+	index.Accepts = registryInputs(index.Accepts)
+	raw, err := json.Marshal(index)
+	if err != nil {
+		return Installed{}, err
+	}
 	release, err := s.Store.SaveRelease(persistence.BrowserRelease{PublisherKey: pkg.PublisherKey, Publisher: pkg.Manifest.Publisher, App: pkg.Manifest.App, Version: pkg.Manifest.Version, Digest: pkg.Digest(), Manifest: raw}, pkg.Files)
 	if err != nil {
 		return Installed{}, err
@@ -517,6 +532,10 @@ func (s *Service) Resource(releaseID, name string) ([]byte, error) {
 	if !safeResource(name) || name == "manifest.json" {
 		return nil, os.ErrNotExist
 	}
+	return s.releaseFile(releaseID, name)
+}
+
+func (s *Service) releaseFile(releaseID, name string) ([]byte, error) {
 	dir, err := s.Store.ReleaseDirectory(releaseID)
 	if err != nil {
 		return nil, err
