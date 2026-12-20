@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { request } from "@/api/client";
 import { settingsStyles } from "@/styles/settings";
 import { primitivesStyles } from "@/styles/primitives";
 import { cn } from "@/lib/utils";
@@ -27,6 +29,16 @@ export function ChatDataPanel({
   isClearing?: boolean;
   copy?: ApplicationCopy;
 }) {
+  const [keyStatus, setKeyStatus] = useState("");
+  async function clearKeys() {
+    setKeyStatus("Clearing…");
+    try {
+      await request("/api/privacy/clear-keys", { method: "POST" });
+      setKeyStatus("Cached keys cleared. Saved keys remain in Keychain.");
+    } catch {
+      setKeyStatus("Could not clear cached keys. Try again.");
+    }
+  }
   return (
     <section className="chat-data" aria-label={copy.chatData}>
       <div className={settingsStyles.chatData_heading}>
@@ -38,6 +50,12 @@ export function ChatDataPanel({
         {copy.settingsChatDataLede}
       </p>
       <p className="mb-4 text-sm text-muted-foreground">Clearing chat data also removes your local document library and its search indexes. Downloaded model weights are kept.</p>
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+        <Button type="button" variant="outline" size="sm" disabled={keyStatus === "Clearing…"} onClick={clearKeys}>
+          Clear cached keys
+        </Button>
+        <span role="status">{keyStatus || "Keys expire after 10 minutes of inactivity."}</span>
+      </div>
       <div className={settingsStyles.dataStats}>
         <div className={settingsStyles.dataStats_cell}>
           <div className={settingsStyles.dataStats_k}>

@@ -108,7 +108,13 @@ func run() error {
 	if err := store.RecoverInterruptedGenerations(context.Background()); err != nil {
 		return err
 	}
-	var secretStore credentials.SecretStore = credentials.NewKeychainStore("io.github.tokenfunplus.cove.provider")
+	keychain := credentials.NewKeychainStore("io.github.tokenfunplus.cove.provider")
+	var secretStore credentials.SecretStore = keychain
+	if !insecureFileSecretStore {
+		stop := keychain.WatchLock()
+		defer stop()
+		defer keychain.ClearCache()
+	}
 	if insecureFileSecretStore {
 		fmt.Fprintln(os.Stderr, "WARNING: insecure test mode stores Provider Keys as plaintext in the application data directory.")
 		secretStore = credentials.NewFileStore(filepath.Join(applicationDataDirectory, "insecure-test-provider-secrets.json"))
@@ -204,6 +210,7 @@ func run() error {
 		browserRuntime = appruntime.New(browserStore, runtimeTasks, chatService, providerSetup)
 	}
 	localAPI := api.NewServer(api.Config{
+		ClearKeyCache:   keychain.ClearCache,
 		ExtensionGrants: persistence.ExtensionGrantFile{Root: applicationDataDirectory},
 		ExtensionPort:   listener.Addr().(*net.TCPAddr).Port,
 		BrowserApps:     browserRuntime, BrowserAppsUnavailable: appStartupErr != nil, SearchService: searchService, DownloadNetwork: network,

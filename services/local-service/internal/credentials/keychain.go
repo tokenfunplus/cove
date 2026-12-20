@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const defaultKeychainService = "io.github.tokenfunplus.cove.provider"
@@ -29,6 +30,9 @@ type KeychainStore struct {
 	mu         sync.Mutex
 	operations sync.Mutex
 	cache      map[string]Secret
+	expires    map[string]time.Time
+	timers     map[string]*time.Timer
+	idle       time.Duration
 	reads      map[string]*keychainRead
 }
 
@@ -64,7 +68,7 @@ func (store *KeychainStore) Get(ctx context.Context, providerID string) (Secret,
 		return Secret{}, err
 	}
 	store.mu.Lock()
-	if secret, ok := store.cache[providerID]; ok {
+	if secret, ok := store.cachedLocked(providerID); ok {
 		store.mu.Unlock()
 		return secret, nil
 	}
@@ -89,7 +93,7 @@ func (store *KeychainStore) Get(ctx context.Context, providerID string) (Secret,
 	store.operations.Lock()
 	defer store.operations.Unlock()
 	store.mu.Lock()
-	secret, cached := store.cache[providerID]
+	secret, cached := store.cachedLocked(providerID)
 	store.mu.Unlock()
 	var err error
 	if !cached {
@@ -103,6 +107,7 @@ func (store *KeychainStore) Get(ctx context.Context, providerID string) (Secret,
 			store.cache = make(map[string]Secret)
 		}
 		store.cache[providerID] = secret
+		store.touchLocked(providerID)
 	}
 	pending.secret, pending.err = secret, err
 	delete(store.reads, providerID)
@@ -166,6 +171,7 @@ func (store *KeychainStore) ReplaceAfterValidation(ctx context.Context, provider
 		store.cache = make(map[string]Secret)
 	}
 	store.cache[providerID] = saved
+	store.touchLocked(providerID)
 	store.mu.Unlock()
 	return nil
 }
@@ -190,8 +196,65 @@ func (store *KeychainStore) Delete(ctx context.Context, providerID string) error
 
 func (store *KeychainStore) forget(providerID string) {
 	store.mu.Lock()
-	delete(store.cache, providerID)
+	store.dropLocked(providerID)
 	store.mu.Unlock()
+}
+
+func (store *KeychainStore) dropLocked(id string) {
+	if timer := store.timers[id]; timer != nil {
+		timer.Stop()
+	}
+	delete(store.timers, id)
+	delete(store.expires, id)
+	delete(store.cache, id)
+}
+
+func (store *KeychainStore) cachedLocked(id string) (Secret, bool) {
+	secret, ok := store.cache[id]
+	if !ok {
+		return Secret{}, false
+	}
+	if !time.Now().Before(store.expires[id]) {
+		store.dropLocked(id)
+		return Secret{}, false
+	}
+	store.touchLocked(id)
+	return secret, true
+}
+
+func (store *KeychainStore) touchLocked(id string) {
+	idle := store.idle
+	if idle <= 0 {
+		idle = 10 * time.Minute
+	}
+	if store.timers == nil {
+		store.timers = make(map[string]*time.Timer)
+		store.expires = make(map[string]time.Time)
+	}
+	if previous := store.timers[id]; previous != nil {
+		previous.Stop()
+	}
+	deadline := time.Now().Add(idle)
+	store.expires[id] = deadline
+	store.timers[id] = time.AfterFunc(idle, func() {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		if store.expires[id] == deadline {
+			store.dropLocked(id)
+		}
+	})
+}
+
+// Serialize eviction with reads and rotation. A pending native read must
+// finish before clearing, so it cannot refill a cleared cache afterwards.
+func (store *KeychainStore) ClearCache() {
+	store.operations.Lock()
+	defer store.operations.Unlock()
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for id := range store.cache {
+		store.dropLocked(id)
+	}
 }
 
 func encodeSecret(secret Secret) string {

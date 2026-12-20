@@ -37,6 +37,7 @@ import (
 const maxNvidiaEvidenceBytes = 2 << 20
 
 type Config struct {
+	ClearKeyCache          func()
 	ExtensionGrants        localsecurity.GrantStorage
 	ExtensionPort          int
 	BrowserAppsUnavailable bool
@@ -58,6 +59,7 @@ type Config struct {
 }
 
 type Server struct {
+	clearKeyCache          func()
 	phones                 *phone.Manager
 	browserAppsUnavailable bool
 	browserAppsRuntime     *appruntime.Service
@@ -125,7 +127,7 @@ func NewServer(config Config) *Server {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
 	phoneChat, _ := chatService.(*chat.Service)
-	return &Server{phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {
@@ -135,6 +137,12 @@ func (server *Server) Handler() http.Handler {
 	server.miniAppRoutes(mux, browserSession)
 	server.browserAppRoutes(mux, browserSession)
 	server.extensionAppDocuments(mux)
+	mux.Handle("POST /api/privacy/clear-keys", browserSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if server.clearKeyCache != nil {
+			server.clearKeyCache()
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"cleared": true})
+	})))
 	mux.HandleFunc("GET /launch", server.launch)
 	mux.Handle("GET /api/session", browserSession(http.HandlerFunc(server.session)))
 	mux.HandleFunc("GET /api/health", server.health)
