@@ -5,7 +5,7 @@ type ServiceRule = {
   revision?: "always" | "role";
 };
 type Feature = "deviceSpeech" | "managedSpeech" | "speech" | "recording" | "expand" | "panel"
-  | "reviewContext" | "inlineHeight" | "panelDraft";
+  | "chromeSetup" | "reviewContext" | "inlineHeight" | "panelDraft";
 type Method = { preview?: boolean; requires?: Feature } & (
   | { route: "context" | "action" | "draft" | "extension" | "transfer" | "navigation" | "review" | "inline" }
   | { route: "service" | "model"; service: ServiceRule }
@@ -55,11 +55,22 @@ export const sdkMethods = {
   "speech.transcribe": { route: "tool", params: [], service: review, grant: "speech.transcribe" },
   "images.extractText": { route: "tool", params: [], service: review, grant: "images.extractText" },
   "images.removeBackground": { route: "tool", params: [], service: review, grant: "images.removeBackground" },
+  "ui.openChromeSetup": { route: "navigation", requires: "chromeSetup" },
   "ui.requestExpand": { route: "navigation", requires: "expand", preview: true },
   "ui.openPanel": { route: "navigation", requires: "panel" },
   "ui.reviewContext": { route: "review", requires: "reviewContext" },
   "ui.setInlineHeight": { route: "inline", requires: "inlineHeight" },
   "ui.openPanelWithDraft": { route: "inline", requires: "panelDraft" },
+  "browser.requestSession": { route: "extension" },
+  "browser.pick": { route: "extension" },
+  "browser.extend": { route: "extension" },
+  "browser.highlight": { route: "extension" },
+  "browser.nextPage": { route: "extension" },
+  "browser.annotate": { route: "extension" },
+  "browser.openSource": { route: "extension" },
+  "browser.locate": { route: "extension" },
+  "browser.close": { route: "extension" },
+  "ui.acceptBrowserTable": { route: "extension" },
   "ui.acceptBrowserSelection": { route: "extension" },
 } as const satisfies Record<string, Method>;
 

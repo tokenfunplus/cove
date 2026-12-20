@@ -249,6 +249,10 @@ test("the SDK only accepts suggested text addressed to its document", async () =
 for (const [kind, value] of Object.entries({
   suggestion: {suggestedText: {origin: "passage", text: "Selected meeting notes"}},
   selection: {handoff: {id: 1, snapshot: {text: "Saved"}, text: "Trial"}},
+  browserSelection: {browserSelection: {id: "excerpt", text: "Selected text"}},
+  browserTable: {browserTable: {id: "table", rows: [["Reviewed"]]}},
+  browserSession: {browserSession: {id: "session", activeAnchor: "reviewed-row"}},
+  browserReply: {rows: [["Picked"]], anchors: ["reviewed-row"]},
 })) test(`the container drops a queued ${kind} when its recipient navigates`, async () => {
   const source = await readFile(new URL("../services/local-service/internal/appruntime/assets/container.js", import.meta.url), "utf8");
   const received = [];
@@ -261,7 +265,7 @@ for (const [kind, value] of Object.entries({
   vm.runInNewContext(source, {performance, document, location: {origin}, parent, addEventListener: (_, listener) => { onMessage = listener; }});
 
   const message = (source, data) => onMessage({source, origin: source === parent ? origin : "null", data: {namespace: "cove-spike", ...data}});
-  const handoff = {type: "host-context", documentId: "recipient", value};
+  const handoff = {type: kind === "browserReply" ? "response" : "host-context", documentId: "recipient", value};
   message(parent, handoff);
   message(contentWindow, {type: "sdk-ready", documentId: "recipient"});
   onLoad();
@@ -371,7 +375,7 @@ test("host SDK functions and author declarations match the method registry", asy
     members && typeof members === "object"
       ? Object.keys(members).filter(key => typeof members[key] === "function").map(key => group + "." + key)
       : []);
-  assert.equal(cove.sdkVersion, "1.18.0");
+  assert.equal(cove.sdkVersion, "1.21.0-dev");
   assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
 
   // Parse the author kit separately so its global `cove` never enters the host's type environment.
@@ -407,7 +411,7 @@ test("each SDK request uses its registered wire name and document binding", asyn
     const message = f.sent.at(-1);
     assert.equal(message.type, "request", name);
     assert.equal(message.method, name);
-    const bound = ["tool", "extension", "review", "inline", "transfer"].includes(entry.route) || name === "ai.generateLocal";
+    const bound = ["tool", "extension", "review", "inline", "transfer"].includes(entry.route) || name === "ai.generateLocal" || name === "ui.openChromeSetup";
     assert.equal(message.documentId, bound ? documentId : undefined, name);
     if (entry.route === "service") {
       assert.deepEqual(Object.keys(message.params), entry.service.fields, name);
@@ -415,6 +419,52 @@ test("each SDK request uses its registered wire name and document binding", asyn
     await f.emit({ type: "response", id: message.id, value: {} });
     await response;
   }
+});
+
+test("browser tools require a live document and bind replies to the requesting frame", async () => {
+  const f = await fixture();
+  const {documentId} = f.sent[0];
+  await assert.rejects(f.cove.browser.requestSession({purpose:"Offers"}), /side panel/);
+  await assert.rejects(f.cove.browser.openSource({}), /side panel/);
+  const value = {surface:"panel", methods:["browser.openSource","browser.requestSession","browser.pick","browser.nextPage","browser.extend","browser.highlight","browser.close"]};
+  await f.emit({type:"host-context", documentId:"wrong", value});
+  assert.equal(f.cove.supports("browser.pick"),false);
+  await f.emit({type:"host-context",documentId,value});
+  const source = {url:"https://books.example/",quote:"A book",captured:1,proof:"test"};
+  const opened = f.cove.browser.openSource(source);
+  const sent = f.sent.at(-1);
+  assert.equal(sent.method,"browser.openSource");
+  assert.equal(sent.documentId,documentId);
+  assert.deepEqual({...sent.params},{source});
+  await f.emit({type:"response",id:sent.id,documentId,value:{ok:true}});
+  assert.equal((await opened).ok,true);
+  const pending = f.cove.browser.requestSession({purpose:"Offers"});
+  const request = f.sent.at(-1);
+  await f.emit({type:"response",id:request.id,documentId:"wrong",value:{id:"wrong"}});
+  await f.emit({type:"response",id:request.id,documentId,value:{id:"test",domain:"example.test"}});
+  const session = await pending;
+  assert.equal(session.id,"test");
+  for (const [method,params] of [["highlight",{id:"test",anchor:"row"}],["highlight",{id:"test",anchor:null}],["extend",{id:"test"}]]) {
+    const task = session[method](params.anchor, "ignored");
+    const msg = f.sent.at(-1);
+    assert.equal(msg.documentId,documentId);
+    assert.equal(msg.method,"browser." + method);
+    assert.deepEqual({...msg.params},params);
+    await f.emit({type:"response",id:msg.id,documentId,value:null});
+    await task;
+  }
+  const navigation = session.nextPage("https://ignored.test/");
+  const next = f.sent.at(-1);
+  assert.equal(next.method, "browser.nextPage");
+  assert.equal(next.documentId,documentId);
+  assert.deepEqual(Object.keys(next.params),["id"]);
+  assert.equal(next.params.id,"test");
+  await f.emit({type:"response",id:next.id,documentId,value:null});
+  assert.equal(await navigation,null);
+  const pick = session.pick();
+  assert.equal(f.sent.at(-1).params.id, "test");
+  f.listeners.get("pagehide")({});
+  await assert.rejects(pick, /cancelled/);
 });
 
 test("database change tokens are read without parameters or a copy identifier", async()=>{

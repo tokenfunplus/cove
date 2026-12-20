@@ -29,6 +29,7 @@ func (s *Server) extensionAppRoutes(mux *http.ServeMux) {
 		s.extensionAccess.CloseApp(grant, r.Header.Get(extensionAppHeader), r.PathValue("copy"))
 		w.WriteHeader(http.StatusNoContent)
 	}))
+	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/browser-session", s.requireExtension(s.checkBrowserSession))
 	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/rpc", s.requireExtension(s.extensionAppRPC))
 	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/actions/{action}", s.requireExtension(s.extensionAppAction))
 	mux.HandleFunc("GET "+extensionPrefix+"apps/{copy}/tasks/{task}", s.requireExtension(s.extensionAppTask))
@@ -75,16 +76,19 @@ func (s *Server) extensionApps(w http.ResponseWriter, _ *http.Request, _ localse
 		if !row.Enabled {
 			continue
 		}
-		item := extensionAppItem{ID: row.ID, Name: row.Name, ReleaseID: row.ReleaseID, Accepts: appruntime.InputDeclarations{}}
-		release, err := rt.Store.Release(row.ReleaseID)
-		var manifest appruntime.Manifest
-		if err == nil && json.Unmarshal(release.Manifest, &manifest) == nil {
-			item.Accepts = append(item.Accepts, manifest.Accepts...)
-			item.Description = manifest.Description
-			item.BrowserClippings = browserClippingAction(manifest) != nil
-			if manifest.Icon != "" {
-				item.IconPath = extensionAppAssets + row.ReleaseID + "/" + appruntime.EncodeResourcePath(manifest.Icon)
-			}
+		app, err := rt.Describe(row)
+		if err != nil {
+			continue
+		}
+		manifest := app.Manifest
+		item := extensionAppItem{
+			ID: row.ID, Name: row.Name, ReleaseID: row.ReleaseID,
+			Accepts:          rt.ExtensionInputs(row.ReleaseID, manifest),
+			Description:      manifest.Description,
+			BrowserClippings: browserClippingAction(manifest) != nil,
+		}
+		if manifest.Icon != "" {
+			item.IconPath = extensionAppAssets + row.ReleaseID + "/" + appruntime.EncodeResourcePath(manifest.Icon)
 		}
 		items = append(items, item)
 	}
@@ -180,12 +184,13 @@ func (s *Server) extensionOpenApp(w http.ResponseWriter, r *http.Request, grant 
 		container = storeExtensionAppContainer
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"view":       token,
-		"releaseId":  row.ReleaseID,
-		"accepts":    append(appruntime.InputDeclarations{}, app.Manifest.Accepts...),
-		"path":       container + app.ReleaseID + "/" + appruntime.EncodeResourcePath(entry),
-		"localAI":    localAI,
-		"modelRoles": roles,
+		"dataVersion": true,
+		"view":        token,
+		"releaseId":   row.ReleaseID,
+		"accepts":     rt.ExtensionInputs(app.ReleaseID, app.Manifest),
+		"path":        container + app.ReleaseID + "/" + appruntime.EncodeResourcePath(entry),
+		"localAI":     localAI,
+		"modelRoles":  roles,
 	})
 }
 
@@ -205,6 +210,25 @@ func (s *Server) requireExtensionAppView(w http.ResponseWriter, r *http.Request,
 		return nil, view
 	}
 	return rt, view
+}
+
+// checkBrowserSession validates a view without opening its SQL database.
+// The extension owns the tab grant, review and ephemeral row handles.
+func (s *Server) checkBrowserSession(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
+	rt, view := s.requireExtensionAppView(w, r, grant)
+	if rt == nil {
+		return
+	}
+	app, err := rt.Check(view.CopyID, view.Generation, "")
+	if err != nil {
+		browserReply(w, nil, err)
+		return
+	}
+	if !slices.Contains(rt.ExtensionInputs(app.ReleaseID, app.Manifest), appruntime.InputDeclaration{Type: appruntime.BrowserTable}) {
+		writeError(w, http.StatusForbidden, "app_operation_unavailable", "This Mini App does not accept page tables.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) extensionAppRPC(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {

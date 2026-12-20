@@ -1,7 +1,7 @@
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { routesTo, type HostToolMethod } from "@/lib/browser-app-contract";
 import type { AppReferenceTarget } from "./AppWorkspaceContext";
-import { canReviewContext, type AppSessionProps } from "./browser-app-context";
+import { canReviewContext, chromeSetupFor, type AppSessionProps } from "./browser-app-context";
 import { generateForApp, type ModelApproval } from "./browser-app-model";
 
 type Host = {
@@ -55,7 +55,7 @@ export function createAppRpcDispatcher(host: Host) {
       host.send({ type: "response", id, error: "App request rate exceeded; wait before retrying" });
       return;
     }
-    const requiresDocument = routesTo(method, "transfer") || method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
+    const requiresDocument = method === "ui.openChromeSetup" || routesTo(method, "transfer") || method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
     const bound = requiresDocument || routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
     // Older SDKs omitted document IDs on some host requests.
     if ((requiresDocument || (bound && documentId !== undefined)) &&
@@ -93,6 +93,13 @@ export function createAppRpcDispatcher(host: Host) {
             throw new Error("Provide a draft up to 4 KiB.");
           openPanel(params.text);
         }
+        value = { ok: true };
+      } else if (method === "ui.openChromeSetup") {
+        const open = chromeSetupFor(props);
+        if (!open || !navigator.userActivation?.isActive || !isCurrent() ||
+            (input !== undefined && (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length)))
+          throw new Error("Choose Connect Chrome from an enabled App page.");
+        open();
         value = { ok: true };
       } else if (routesTo(method, "navigation")) {
         const navigate = method === "ui.openPanel" ? openPanel : requestExpand;

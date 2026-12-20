@@ -2,6 +2,7 @@
 
 | File | Content and source |
 | --- | --- |
+| [`budget-tour.gif`](budget-tour.gif) | Beta 26 interactive budget from the Cove Web preview recording, converted to a 960 px GIF at 9 fps. Scripted sample data. |
 | [`studio-blind-comparison.png`](studio-blind-comparison.png) | Local macOS preview, 2026-12-17, 1340 × 900. Two scripted replies to a weekend planning question in an isolated Chrome profile. |
 | [`studio-canvas-split.png`](studio-canvas-split.png) | The same fixture at 1340 × 900. The workbench shows passages from both replies alongside a live preview of the draft. |
 | [`studio-memory-mobile.png`](studio-memory-mobile.png) | The same fixture at 390 × 844. Studio shows a synthetic travel preference before the user adds it to a draft. |

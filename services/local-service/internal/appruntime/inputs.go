@@ -9,7 +9,83 @@ import (
 
 const BrowserSelection = "cove.browser-selection/1"
 
-func SupportedInputTypes() []string { return []string{BrowserSelection} }
+const BrowserTable = "cove.browser-table/1"
+
+const optionalInputsFile = "cove-optional-inputs.json"
+
+// A package can offer a newer input without making it a requirement for older
+// manifest parsers. This is a list of input IDs, never a list of permissions.
+// Unknown future IDs are inert. A malformed list contributes no inputs.
+func optionalInputs(raw []byte) (InputDeclarations, error) {
+	var ids []string
+	if len(raw) > 4096 || json.Unmarshal(raw, &ids) != nil || ids == nil || len(ids) > 16 {
+		return nil, fmt.Errorf("%s: expected up to 16 input IDs in a JSON array (4 KiB maximum)", optionalInputsFile)
+	}
+	var inputs InputDeclarations
+	for i, id := range ids {
+		if id == "" || strings.TrimSpace(id) != id || slices.Contains(ids[:i], id) {
+			return nil, fmt.Errorf("%s: invalid or duplicate input ID at index %d", optionalInputsFile, i)
+		}
+		if id == BrowserTable {
+			inputs = append(inputs, InputDeclaration{Type: id})
+		}
+	}
+	return inputs, nil
+}
+
+func registryInputs(inputs InputDeclarations) InputDeclarations {
+	return slices.DeleteFunc(slices.Clone(inputs), func(input InputDeclaration) bool {
+		return input.Type == BrowserTable
+	})
+}
+
+// Recover only the direct declaration omitted from the Beta 26 registry.
+// Cache its position since admission can run on every SDK request.
+func (s *Service) installedInputs(releaseID string, indexed InputDeclarations) InputDeclarations {
+	table := InputDeclaration{Type: BrowserTable}
+	if slices.Contains(indexed, table) {
+		return indexed
+	}
+	position, ok := s.tablePositions.Load(releaseID)
+	if !ok {
+		raw, err := s.releaseFile(releaseID, "manifest.json")
+		var declared struct {
+			Accepts InputDeclarations
+		}
+		if err != nil || json.Unmarshal(raw, &declared) != nil || !slices.Equal(registryInputs(declared.Accepts), indexed) {
+			return indexed
+		}
+		position = slices.Index(declared.Accepts, table)
+		s.tablePositions.Store(releaseID, position)
+	}
+	if i := position.(int); i >= 0 && i <= len(indexed) {
+		return slices.Insert(indexed, i, table)
+	}
+	return indexed
+}
+
+// ExtensionInputs resolves the immutable resources of the installed release,
+// including releases installed before this host supported optional inputs.
+// Optional inputs never change the app's direct declarations.
+func (s *Service) ExtensionInputs(releaseID string, manifest Manifest) InputDeclarations {
+	inputs := append(InputDeclarations{}, manifest.Accepts...)
+	raw, err := s.Resource(releaseID, optionalInputsFile)
+	if err != nil {
+		return inputs
+	}
+	optional, err := optionalInputs(raw)
+	if err != nil {
+		return inputs
+	}
+	for _, input := range optional {
+		if !slices.Contains(inputs, input) {
+			inputs = append(inputs, input)
+		}
+	}
+	return inputs
+}
+
+func SupportedInputTypes() []string { return []string{BrowserSelection, BrowserTable} }
 
 type InputDeclaration struct {
 	Type string `json:"type"`

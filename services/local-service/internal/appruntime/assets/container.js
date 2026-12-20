@@ -38,8 +38,9 @@ addEventListener("message", event => {
     parent.postMessage(data, parentOrigin);
   } else if (event.source === parent && event.origin === parentOrigin) {
     // Navigation can reach the container before the parent receives its notice.
-    if (data.type === "host-context" &&
-        (data.value?.suggestedText !== undefined || data.value?.handoff !== undefined) &&
+    if (((data.type === "host-context" && (data.value?.suggestedText !== undefined ||
+        data.value?.handoff !== undefined || data.value?.browserTable || data.value?.browserSelection ||
+        data.value?.browserSession)) || (data.type === "response" && data.documentId !== undefined)) &&
         (!documentId || data.documentId !== documentId)) return;
     frame.contentWindow.postMessage(data, "*");
   }

@@ -8,10 +8,45 @@ interface CoveBrowserSelection {
   domain: string;
   url?: string;
 }
+interface CoveBrowserTable {
+  format: "cove.browser-table/1";
+  id: string;
+  domain: string;
+  headers: string[];
+  /** A null cell is unconfirmed. Empty strings are deliberate blanks. */
+  rows: (string | null)[][];
+  /** Only interactive picks provide ephemeral row handles. Do not persist them. */
+  anchors?: string[];
+}
+interface CoveBrowserSource { url: string; quote: string; captured: number; proof: string; scope?: string; item?: string }
+interface CovePickedBrowserTable extends CoveBrowserTable {
+  anchors: string[];
+  sourceRefs?: CoveBrowserSource[];
+  /** Older extensions omit this. An extension returns a full replacement, including retained rows. */
+  capture?: {kind: "pick"} | {kind: "nextPage"; previousId: string} |
+    {kind: "extend"; previousId: string; retainedRows: number};
+}
+interface CoveBrowserMark { anchor: string; rank: number | null }
+interface CoveBrowserSession {
+  readonly id: string;
+  readonly domain: string;
+  pick(): Promise<CovePickedBrowserTable | null>;
+  /** Ask to follow a verified pagination link and review the new rows. */
+  nextPage(): Promise<CovePickedBrowserTable | null>;
+  /** Review additional rows loaded into the same visible list. Replaces the batch. */
+  extend(): Promise<CovePickedBrowserTable | null>;
+  /** Outline an approved row without scrolling. Pass null to clear it. */
+  highlight(anchor: string | null): Promise<{ok: boolean}>;
+  annotate(marks: CoveBrowserMark[]): Promise<{ok: boolean}>;
+  locate(anchor: string): Promise<{ok: boolean}>;
+  close(): Promise<{ok: boolean}>;
+}
 interface CovePhoneImage { image: string }
 interface CoveContext {
   /** Present only for the chosen receiver during an Ask Cove side-panel delivery. */
   browserSelection?: CoveBrowserSelection;
+  browserTable?: CoveBrowserTable;
+  browserSession?: {id: string; status: "ready" | "picking" | "linked" | "navigating"; added: number; activeAnchor?: string; hasNext: boolean; page: number};
   surface: "panel" | "page" | "inline";
   width: number;
   height: number;
@@ -46,11 +81,25 @@ interface CoveSDK {
   readonly sdkVersion: string;
   readonly ready: Promise<void>;
   supports(method: string): boolean;
+  browser: {
+    openSource(source: CoveBrowserSource): Promise<{ok: boolean}>;
+    requestSession(options: {purpose: string}): Promise<CoveBrowserSession | null>;
+    pick(id: string): Promise<CovePickedBrowserTable | null>;
+    nextPage(id: string): Promise<CovePickedBrowserTable | null>;
+    extend(id: string): Promise<CovePickedBrowserTable | null>;
+    highlight(id: string, anchor: string | null): Promise<{ok: boolean}>;
+    annotate(id: string, marks: CoveBrowserMark[]): Promise<{ok: boolean}>;
+    locate(id: string, anchor: string): Promise<{ok: boolean}>;
+    close(id: string): Promise<{ok: boolean}>;
+  };
   ui: {
+    acceptBrowserTable(id: string): Promise<{ok: boolean}>;
     /** Acknowledge the pending delivery after saving it. Check supports("ui.acceptBrowserSelection") first. */
     acceptBrowserSelection(id: string): Promise<{ok: boolean}>;
     getContext(): CoveContext;
     onContextChange(listener: (context: CoveContext) => void): () => void;
+    /** Open Cove’s pairing UI after a click. Never returns a pairing code or access status. */
+    openChromeSetup(): Promise<{ok: boolean}>;
     requestExpand(): Promise<{ok: boolean}>;
     openPanel(): Promise<{ok: boolean}>;
     /** User gesture required. Opens the manual review without loading or sending records. */

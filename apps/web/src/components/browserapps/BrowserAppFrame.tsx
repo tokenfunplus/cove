@@ -13,7 +13,7 @@ export function BrowserAppFrame({
   attach,
   actions = false,
   surface = "page",
-  requestExpand,
+  requestExpand, openChromeSetup,
   actionsOpen,
   onActionsClose,
   suggestedText,
@@ -38,7 +38,7 @@ export function BrowserAppFrame({
     registered, invokeAction, attachReference, error, setError,
     reviewRequested, setReviewRequested,
   } = useBrowserAppSession({
-    app, attach, surface, suggestedText, snapshot, requestExpand, openPanel,
+    app, attach, surface, suggestedText, snapshot, requestExpand, openPanel, openChromeSetup,
     allowContextReview, handoff, setInlineHeight,
   });
   const entry =

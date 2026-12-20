@@ -1,6 +1,7 @@
 import { LoadingStatus } from "@/components/ui/loading-status";
 import { discardReview, useImportReview } from "./useImportReview";
 import { providerCatalogQueryOptions, useProviders } from "@/api/hooks/useProviders";
+import { ChromeExtensionSettings } from "@/components/settings/ChromeExtensionSettings";
 import { AppLibrary } from "./AppLibrary";
 import { RestoreDatabase, useAppStorageActions } from "./AppStorage";
 import { useConfirmation } from "@/components/ui/use-confirmation";
@@ -24,7 +25,7 @@ import {
   subscribeAddress,
   rememberApp,
 } from "@/lib/browser-app-workspace";
-import { ArrowLeft, ArrowUpRight, ChevronRight, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronRight, Globe, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   browserApps,
@@ -57,6 +58,29 @@ const capabilityLabels: Record<string, string> = {
   "files.save": "Offer text files for me to download",
   "speech.speak": "Read text aloud on this Mac",
 };
+
+function ChromeSetup({ name, open, setOpen }: { name: string; open: boolean; setOpen: (show: boolean) => void }) {
+  return (
+    <>
+      <Button type="button" size="sm" variant="ghost" aria-label="Connect Chrome"
+        title="Connect Chrome" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Globe aria-hidden="true" /><span className="max-sm:sr-only">Connect Chrome</span>
+      </Button>
+      {open && (
+        <Dialog open layer="app" onClose={() => setOpen(false)}
+          className="fixed inset-0 flex items-center justify-center p-4">
+          <DialogOverlay />
+          <DialogContent className="grid max-h-[90dvh] w-full max-w-md gap-4 overflow-auto rounded-2xl bg-background p-6">
+            <DialogTitle>Connect Chrome</DialogTitle>
+            <ChromeExtensionSettings setup />
+            <p className="text-sm wrap-anywhere">In Ask Cove, choose Apps → <strong>{name}</strong>.</p>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
 
 export function BrowserAppsPage({
   attach,
@@ -103,6 +127,11 @@ export function BrowserAppsPage({
     enabled: session.status === "success",
   });
   const current = apps.data?.apps.find((app) => app.id === route.id);
+  const [setupFor, setSetupFor] = useState<string>();
+  const canPair = current?.enabled && current.manifest.accepts?.some(input =>
+    input.type === "cove.browser-selection/1" || input.type === "cove.browser-table/1"
+  );
+  useEffect(() => setSetupFor(undefined), [current?.id, current?.generation]);
   function setCurrent(app?: BrowserApp, manage = false) {
     // Async completions retain the route of their originating render.
     if (!onThisPage()) return;
@@ -245,6 +274,8 @@ export function BrowserAppsPage({
         </>}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {current && <>
+            {canPair && <ChromeSetup key={current.id} name={current.name} open={setupFor === current.id}
+              setOpen={show => setSetupFor(show ? current.id : undefined)} />}
             <Button type="button" size="sm" variant="ghost" aria-label="Use in Chat" title="Use in Chat"
               onClick={() => navigateWorkspace("/?app=" + current.id)}>
               <MessageSquare aria-hidden="true" /><span className="max-sm:sr-only">Use in Chat</span>
@@ -356,6 +387,7 @@ export function BrowserAppsPage({
               key={current.id + ":" + current.generation}
               app={current}
               allowContextReview
+              openChromeSetup={canPair ? () => setSetupFor(current.id) : undefined}
               attach={attach}
             />
           ) : (
