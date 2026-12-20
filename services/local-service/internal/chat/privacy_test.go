@@ -2,11 +2,13 @@ package chat
 
 import (
 	"errors"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
-	"strings"
-	"testing"
 )
 
 func TestSharingScope(t *testing.T) {
@@ -85,5 +87,41 @@ func TestWebReviewIsPerTurnAndBoundToLimits(t *testing.T) {
 	}
 	if !allowedWebArguments("weather", "https://example.org/forecast") {
 		t.Fatal("blocked ordinary public requests")
+	}
+}
+
+func TestTurnApprovalDoesNotExtendProjectConsent(t *testing.T) {
+	p, err := OpenPrivacy(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := &persistence.ProjectContext{ProjectExpectation: persistence.ProjectExpectation{ProjectID: "one"}}
+	models := []provider.Profile{{ID: "remote", Endpoint: "https://one.example/v1"}}
+	check := func(prompt, token string) error {
+		return p.check(WithApproval(t.Context(), "session", token), "turn", project, models, []provider.ProviderMessage{{Content: prompt}}, nil)
+	}
+	approve := func(prompt string) {
+		t.Helper()
+		var review *ReviewRequired
+		if err := check(prompt, ""); !errors.As(err, &review) {
+			t.Fatalf("missing review: %v", err)
+		}
+		if err := check(prompt, review.Token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	approve("first turn")
+	if len(p.approved) != 1 {
+		t.Fatal("missing approved project destination")
+	}
+	expires := time.Now().Add(time.Minute)
+	for scope := range p.approved {
+		p.approved[scope] = expires
+	}
+	approve("fixture@example.org")
+	for _, deadline := range p.approved {
+		if !deadline.Equal(expires) {
+			t.Fatal("one-turn confirmation extended project consent")
+		}
 	}
 }

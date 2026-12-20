@@ -145,12 +145,17 @@ func (p *Privacy) check(ctx context.Context, requestID string, project *persiste
 			delete(p.pending, k)
 		}
 	}
+	// A review for this turn alone must not renew an earlier 15-minute
+	// project permission. Only grant destinations covered by this prompt.
+	var requested []string
 	if project != nil {
 		for _, scope := range scopes {
 			if !p.approved[scope].After(now) {
-				reasons = append(reasons, fmt.Sprintf("Includes project instructions, background and %d fixed sources. Approve these project destinations for 15 minutes.", len(project.Sources)))
-				break
+				requested = append(requested, scope)
 			}
+		}
+		if len(requested) != 0 {
+			reasons = append(reasons, fmt.Sprintf("Includes project instructions, background and %d fixed sources. Approve new project destinations for 15 minutes.", len(project.Sources)))
 		}
 	}
 	if len(reasons) == 0 {
@@ -171,11 +176,11 @@ func (p *Privacy) check(ctx context.Context, requestID string, project *persiste
 	if token, ok := p.pending[auth.token]; ok {
 		delete(p.pending, auth.token)
 		if token.fingerprint == fingerprint {
-			if project != nil {
-				if len(p.approved) > 512 {
+			if len(requested) != 0 {
+				if len(p.approved)+len(requested) > 512 {
 					clear(p.approved)
 				}
-				for _, scope := range scopes {
+				for _, scope := range requested {
 					p.approved[scope] = now.Add(15 * time.Minute)
 				}
 			}
