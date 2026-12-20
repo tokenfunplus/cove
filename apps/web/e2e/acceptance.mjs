@@ -2012,6 +2012,9 @@ try {
     "Browser system prompt",
   );
   await click("#settings-tab-chat-data");
+  // Cover the regular download fallback. File sink tests use an isolated writer.
+  const direct = '[aria-label="Write directly to file"][aria-checked="true"]';
+  if (await evaluate(`!!document.querySelector('${direct}')`)) await click(direct);
   const beforeExport = (await readdir(downloads)).length;
   await clickText("JSON", ".chat-data__export");
   for (

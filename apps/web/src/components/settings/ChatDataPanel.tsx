@@ -1,11 +1,12 @@
 import { ArchiveRetention } from "./ArchiveRetention";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { request } from "@/api/client";
 import { settingsStyles } from "@/styles/settings";
 import { primitivesStyles } from "@/styles/primitives";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
-import { type ConversationExportFormat } from "@/lib/conversation-export";
+import { type ConversationExportFormat, type ExportOptions } from "@/lib/conversation-export";
 import { formatDate } from "@/lib/format-date";
 import { englishConversationCopy, type ApplicationCopy } from "@/messages";
 import { type Conversation } from "@cove/api-contract";
@@ -28,10 +29,36 @@ export function ChatDataPanel({
   onDelete?: (id: string) => void;
   deleteDisabled?: boolean;
   onClear: () => void;
-  onExport?: (format: ConversationExportFormat) => void;
+  onExport?: (format: ConversationExportFormat, options: ExportOptions) => Promise<void> | void;
   isClearing?: boolean;
   copy?: ApplicationCopy;
 }) {
+  const filePicker = typeof Reflect.get(globalThis, "showSaveFilePicker") === "function";
+  const [direct, setDirect] = useState(filePicker);
+  const [exportStatus, report] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const active = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => active.current?.abort(), []);
+  async function download(format: ConversationExportFormat) {
+    if (!onExport || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setExporting(true);
+    report("Preparing export…");
+    try {
+      await onExport(format, {
+        direct, signal: controller.signal,
+        progress: (n, total) => report(n + " of " + total + " chats"),
+      });
+      report(direct ? "File saved." : "Download started.");
+    } catch (error) {
+      report(controller.signal.aborted || (error instanceof Error && error.name === "AbortError")
+        ? "Export canceled." : copy.downloadFailed);
+    } finally {
+      active.current = undefined;
+      setExporting(false);
+    }
+  }
   const [keyStatus, setKeyStatus] = useState("");
   async function clearKeys() {
     setKeyStatus("Clearing…");
@@ -100,8 +127,8 @@ export function ChatDataPanel({
           <Button
             variant="outline"
             className={primitivesStyles.btn}
-            disabled={!onExport}
-            onClick={() => onExport?.("json")}
+            disabled={!onExport || exporting || isClearing}
+            onClick={() => void download("json")}
             type="button"
           >
             <Download aria-hidden="true" size={13} strokeWidth={1.8} />
@@ -110,14 +137,23 @@ export function ChatDataPanel({
           <Button
             variant="outline"
             className={primitivesStyles.btn}
-            disabled={!onExport}
-            onClick={() => onExport?.("markdown")}
+            disabled={!onExport || exporting || isClearing}
+            onClick={() => void download("markdown")}
             type="button"
           >
             <Download aria-hidden="true" size={13} strokeWidth={1.8} />
             {copy.exportAsMarkdown}
           </Button>
         </div>
+      </div>
+      <div className="my-3 flex flex-wrap items-center gap-3 text-sm">
+        {filePicker && <label className="inline-flex items-center gap-2">
+          <Checkbox aria-label="Write directly to file" checked={direct} disabled={exporting}
+            onCheckedChange={checked => setDirect(checked === true)} />
+          Write directly to file
+        </label>}
+        <span role="status">{exportStatus}</span>
+        {exporting && <Button type="button" size="sm" variant="outline" onClick={() => active.current?.abort()}>Cancel export</Button>}
       </div>
       <div className={settingsStyles.chatData_conversations}>
         <h3>{copy.conversations}</h3>
@@ -164,7 +200,7 @@ export function ChatDataPanel({
         <Button
           variant="outline"
           className={cn(primitivesStyles.btn, "chat-data__clear btn--danger")}
-          disabled={isClearing}
+          disabled={isClearing || exporting}
           onClick={onClear}
           type="button"
         >

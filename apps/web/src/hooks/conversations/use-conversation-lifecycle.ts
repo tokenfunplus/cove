@@ -14,10 +14,10 @@ import { type ConversationActions } from "@/hooks/conversations/use-conversation
 import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { type WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import {
-  type ConversationExportFormat,
+  type ConversationExportFormat, type ExportOptions,
 } from "@/lib/conversation-export";
 import { type ApplicationCopy } from "@/messages";
-import { getConversation as getCompleteConversation } from "@/api";
+import { getConversation as getCompleteConversation, getConversations as listForExport } from "@/api";
 import { loadDebateForExport } from "@/api/debates";
 
 type Dependencies = Pick<
@@ -331,19 +331,13 @@ export function useConversationLifecycle({
     if (request.kind === "clear") await clearConfirmedChatData();
   }
 
-  async function handleExportChatData(format: ConversationExportFormat) {
-    try {
-      const { downloadWorkspaceExport, loadWorkspaceExportViews } = await import(
-        "@/lib/conversation-export"
-      );
-      const views = await loadWorkspaceExportViews(
-        (archived) => getConversations({ archived }),
-        async (id) => loadDebateForExport(await getCompleteConversation(id)),
-      );
-      downloadWorkspaceExport(views, format);
-    } catch {
-      setFeedback(copy.downloadFailed);
-    }
+  async function handleExportChatData(format: ConversationExportFormat, options: ExportOptions) {
+    const { streamWorkspaceExport } = await import("@/lib/conversation-export");
+    await streamWorkspaceExport(format,
+      archived => listForExport({ archived }, options.signal),
+      async id => loadDebateForExport(await getCompleteConversation(id, undefined, options.signal), options.signal),
+      options,
+    );
   }
 
   return {

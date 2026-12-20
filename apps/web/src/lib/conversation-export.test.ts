@@ -1,7 +1,7 @@
 import {
   buildConversationExport,
   buildWorkspaceExport,
-  loadWorkspaceExportViews,
+  streamWorkspaceExport,
 } from "@/lib/conversation-export";
 import type { ConversationView } from "@cove/api-contract";
 import { createWorkspaceFixture } from "@/test/workspace-fixture";
@@ -198,10 +198,17 @@ test("workspace export loads active and archived conversations without duplicate
     id === view.id ? view : archived,
   );
 
-  const views = await loadWorkspaceExportViews(
-    listConversations,
-    loadConversation,
-  );
+  const parts: string[] = [];
+  const close = vi.fn(async () => {});
+  const progress = vi.fn();
+  await streamWorkspaceExport("json", listConversations, loadConversation, {
+    signal: new AbortController().signal, progress, direct: true,
+  }, async () => ({ createWritable: async () => ({
+    write: async part => { parts.push(part); }, close, abort: vi.fn(),
+  }) }));
+  expect(close).toHaveBeenCalledOnce();
+  expect(progress.mock.calls).toEqual([[0, 2], [1, 2], [2, 2]]);
+  const views: ConversationView[] = JSON.parse(parts.join("")).conversations;
 
   expect(views.map((conversation) => conversation.id)).toEqual([
     view.id,
@@ -248,4 +255,20 @@ test("exports saved source text and versions without original binary data", () =
   const exported = JSON.parse(buildConversationExport(data, "json").content);
   expect(exported.generation_batches[0].attachments[0]).toEqual(source);
   expect(exported.generation_batches[0].attachment_data).toBeUndefined();
+});
+
+test("canceling after a Markdown write aborts the file before the next load", async () => {
+  const controller = new AbortController();
+  const load = vi.fn(async () => view);
+  const abort = vi.fn(async () => {});
+  const close = vi.fn(async () => {});
+  await expect(streamWorkspaceExport("markdown", async () => [view, { ...view, id: "later" }], load, {
+    signal: controller.signal, direct: true,
+    progress: n => { if (n === 1) controller.abort(); },
+  }, async () => ({ createWritable: async () => ({
+    write: async text => { expect(text).toContain(view.title); }, close, abort,
+  }) }))).rejects.toMatchObject({ name: "AbortError" });
+  expect(load).toHaveBeenCalledOnce();
+  expect(abort).toHaveBeenCalledOnce();
+  expect(close).not.toHaveBeenCalled();
 });

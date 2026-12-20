@@ -165,7 +165,7 @@ export function WorkspaceSettings({ workspace }: WorkspaceSettingsProps) {
           onDelete={(id) => void handleDeleteConversation(id)}
           deleteDisabled={isSending}
           onClear={() => void handleClearChatData()}
-          onExport={(format) => void handleExportChatData(format)}
+          onExport={handleExportChatData}
           isClearing={isClearingChatData}
           copy={copy}
         />

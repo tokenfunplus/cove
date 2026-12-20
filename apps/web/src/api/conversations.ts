@@ -17,7 +17,7 @@ export function searchConversations(query: string, archived = false, signal?: Ab
 }
 
 export function getConversations(
-  options: { archived?: boolean; projectId?: string; sidebarOffset?: number } = {},
+  options: { archived?: boolean; projectId?: string; sidebarOffset?: number } = {}, signal?: AbortSignal,
 ): Promise<Conversation[]> {
   const params = new URLSearchParams(); if(options.archived)params.set("archived","true");if(options.projectId!==undefined)params.set("project_id",options.projectId);
   if (options.sidebarOffset !== undefined) {
@@ -25,7 +25,7 @@ export function getConversations(
     params.set("offset", String(options.sidebarOffset));
   }
   const query=params.size?`?${params}`:"";
-  return request<Conversation[]>(`/api/conversations${query}`);
+  return request<Conversation[]>(`/api/conversations${query}`, { signal });
 }
 
 export function hydrateConversation(view: ConversationWireView): ConversationView {
