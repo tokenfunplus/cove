@@ -31,7 +31,7 @@ const identityName = ".cove-vault"
 const verified = ".verified"
 
 // The list deliberately excludes downloaded models, launch state and exports.
-var names = []string{"cove.sqlite", "cove.sqlite-wal", "cove.sqlite-shm", "cove.sqlite-journal", "browser-app-tasks.sqlite", "browser-app-tasks.sqlite-wal", "browser-app-tasks.sqlite-shm", "browser-app-tasks.sqlite-journal", "browser-apps"}
+var names = []string{"privacy-policy.json", "cove.sqlite", "cove.sqlite-wal", "cove.sqlite-shm", "cove.sqlite-journal", "browser-app-tasks.sqlite", "browser-app-tasks.sqlite-wal", "browser-app-tasks.sqlite-shm", "browser-app-tasks.sqlite-journal", "browser-apps"}
 
 type Volume struct {
 	Directory string

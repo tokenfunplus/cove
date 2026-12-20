@@ -484,6 +484,11 @@ export function useGenerationCommands({
         sourcesRestored = true;
       }
       setIsSending(false);
+      if (error instanceof LocalServiceError && ["review_cancelled", "private_project", "review_required"].includes(error.envelope.error.code)) {
+        setLiveTurn(undefined);
+        setFeedback(generationErrorMessage(error, copy));
+        return;
+      }
       setLiveTurn((current) =>
         current
           ? {

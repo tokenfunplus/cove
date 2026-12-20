@@ -148,6 +148,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	hasOrdinaryTarget := false
 	for index, target := range activeModelSet {
 		connection := resolved[index]
+		input.reviewModels = append(input.reviewModels, connection.profile)
 		if input.LocalOnly && connection.profile.Kind != provider.KindLocal {
 			return GenerationBatchStart{}, ErrLocalOnly
 		}
@@ -520,6 +521,11 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 		}
 		if characters > documents.MaxContextCharacters {
 			return GenerationStart{}, documents.ErrContextLimit
+		}
+	}
+	if resolveErr == nil {
+		if err := service.privacy.check(ctx, clientRequestID, batch.ProjectContext, []provider.Profile{connection.profile}, messages, batch.WebSearch != nil); err != nil {
+			return GenerationStart{}, err
 		}
 	}
 	attempt := persistence.BeginGenerationAttemptInput{

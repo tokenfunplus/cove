@@ -1,3 +1,4 @@
+import { request } from "@/api/client";
 import { readDraft } from "@/hooks/chat/use-composer-draft";
 import { FileInput } from "@/components/ui/file-input";
 import { Textarea } from "@/components/ui/textarea";
@@ -41,6 +42,29 @@ const errorText = (error: unknown) =>
     : error instanceof Error
       ? error.message
       : "The project request failed.";
+function ProjectPrivacy({ id, busy }: { id: string; busy: boolean }) {
+  const path = "/api/privacy/projects/" + encodeURIComponent(id);
+  const policy = useQuery({ queryKey: ["project-privacy", id], queryFn: () => request<{ local: boolean }>(path) });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  async function update(local: boolean) {
+    if (!local && !window.confirm("Allow remote chat models for this project? You will be asked before sharing with a new destination.")) return;
+    setSaving(true);
+    setError(false);
+    try {
+      await request(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ local }) });
+      await policy.refetch();
+    } catch { setError(true); }
+    finally { setSaving(false); }
+  }
+  return <label className="inline-flex items-center gap-1">
+    <input type="checkbox" checked={policy.data?.local ?? false} disabled={busy || saving || !policy.data}
+      onChange={e => void update(e.currentTarget.checked)} />
+    Local chat only
+    {(error || policy.isError) && <span role="alert">Check project policy</span>}
+  </label>;
+}
+
 export function ProjectControls({
   workspace: w,
 }: {
@@ -102,6 +126,7 @@ export function ProjectControls({
             <FolderClosed size={14} aria-hidden="true" />
             {projectQuery.data?.name ?? "Project"}
           </Button>
+          <ProjectPrivacy key={active.project_id} id={active.project_id} busy={w.isSending} />
           <div className="ml-auto flex items-center gap-1">
             <Button
               variant="ghost"

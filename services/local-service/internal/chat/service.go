@@ -59,6 +59,7 @@ type WebSearchExpectation struct {
 }
 
 type SendInput struct {
+	reviewModels         []provider.Profile
 	phone                *PhoneThread
 	MiniApp              *persistence.MiniAppScope
 	Interactive          bool
@@ -190,6 +191,7 @@ type GenerationEvent struct {
 }
 
 type Service struct {
+	privacy        *Privacy
 	appActions     AppActionSource
 	appTask        appTaskWorker
 	speech         localSpeech

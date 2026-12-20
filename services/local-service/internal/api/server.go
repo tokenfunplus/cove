@@ -37,6 +37,7 @@ import (
 const maxNvidiaEvidenceBytes = 2 << 20
 
 type Config struct {
+	Privacy                *chat.Privacy
 	ClearKeyCache          func()
 	ExtensionGrants        localsecurity.GrantStorage
 	ExtensionPort          int
@@ -59,6 +60,7 @@ type Config struct {
 }
 
 type Server struct {
+	privacy                *chat.Privacy
 	clearKeyCache          func()
 	phones                 *phone.Manager
 	browserAppsUnavailable bool
@@ -127,7 +129,7 @@ func NewServer(config Config) *Server {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
 	phoneChat, _ := chatService.(*chat.Service)
-	return &Server{clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{privacy: config.Privacy, clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {
@@ -143,6 +145,8 @@ func (server *Server) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"cleared": true})
 	})))
+	mux.Handle("GET /api/privacy/projects/{project}", browserSession(http.HandlerFunc(server.projectPrivacy)))
+	mux.Handle("PUT /api/privacy/projects/{project}", browserSession(http.HandlerFunc(server.projectPrivacy)))
 	mux.HandleFunc("GET /launch", server.launch)
 	mux.Handle("GET /api/session", browserSession(http.HandlerFunc(server.session)))
 	mux.HandleFunc("GET /api/health", server.health)
@@ -741,7 +745,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		return
 	}
 	session, _ := localsecurity.SessionFromRequest(request)
-	started, err := server.chat.StartGenerationBatch(request.Context(), chat.SendInput{
+	started, err := server.chat.StartGenerationBatch(chat.WithApproval(request.Context(), session.ID, request.Header.Get("X-Cove-Review")), chat.SendInput{
 		MiniApp: input.MiniApp, Interactive: input.Interactive, VisualReplies: input.VisualReplies, Card: input.Card,
 		LocalOnly: input.LocalOnly, ExpectedProject: input.ExpectedProject,
 		EditOfBatchID: input.EditOfBatchID, ConversationID: request.PathValue("id"),
@@ -846,7 +850,8 @@ func (server *Server) retryGenerationTarget(writer http.ResponseWriter, request 
 		writeError(writer, http.StatusBadRequest, "validation", "The retry request is invalid.")
 		return
 	}
-	started, err := server.chat.RetryGenerationTarget(request.Context(), request.PathValue("id"), input.ClientRequestID, input.LocalOnly)
+	session, _ := localsecurity.SessionFromRequest(request)
+	started, err := server.chat.RetryGenerationTarget(chat.WithApproval(request.Context(), session.ID, request.Header.Get("X-Cove-Review")), request.PathValue("id"), input.ClientRequestID, input.LocalOnly)
 	if err != nil {
 		writeGenerationError(writer, err)
 		return
@@ -1366,7 +1371,13 @@ func writeConversationError(writer http.ResponseWriter, err error) {
 }
 
 func writeGenerationError(writer http.ResponseWriter, err error) {
+	var review *chat.ReviewRequired
 	switch {
+	case errors.As(err, &review):
+		writer.Header().Set("X-Cove-Review", review.Token)
+		writeError(writer, 409, "review_required", review.Prompt)
+	case errors.Is(err, chat.ErrPrivateProject):
+		writeError(writer, 403, "private_project", err.Error())
 	case errors.Is(err, interactive.ErrInvalid):
 		var detail *interactive.ValidationError
 		if errors.As(err, &detail) {

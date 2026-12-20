@@ -166,6 +166,10 @@ func run() error {
 		defer runtimeTasks.CloseTasks()
 		chatStore = runtimeTasks
 	}
+	privacy, err := chat.OpenPrivacy(volume.Directory)
+	if err != nil {
+		return err
+	}
 	chatService := chat.NewServiceWithSettings(chatStore, providerSetup, localmodels.RoutedProvider{Local: localModels, Remote: provider.NewHTTPAdapter(nil)}, store)
 	defer chatService.StopAppTask("", "")
 	chatService.SetLocalModels(localModels, store)
@@ -175,6 +179,7 @@ func run() error {
 		speechDirectory = speech.RuntimeDirectory(executable)
 	}
 	localModels.SetProcessingRuntime(speechDirectory)
+	chatService.SetPrivacy(privacy)
 	localSpeech := speech.New(applicationDataDirectory, speechDirectory, store)
 	defer localSpeech.Close()
 	localSpeech.SetDownloadNetwork(network)
@@ -231,6 +236,7 @@ func run() error {
 		browserRuntime = appruntime.New(browserStore, runtimeTasks, chatService, providerSetup)
 	}
 	localAPI := api.NewServer(api.Config{
+		Privacy:         privacy,
 		ClearKeyCache:   keychain.ClearCache,
 		ExtensionGrants: persistence.ExtensionGrantFile{Root: applicationDataDirectory},
 		ExtensionPort:   listener.Addr().(*net.TCPAddr).Port,
