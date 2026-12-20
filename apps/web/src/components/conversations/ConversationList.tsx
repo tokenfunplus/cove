@@ -1,3 +1,4 @@
+import { ConversationWindow } from "./ConversationWindow";
 import { TextLink } from "@/components/ui/text-link";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,7 @@ const browserActivity = new Intl.DateTimeFormat("en", {
 
 export function ConversationList({
   conversations,
+  paging,
   searchQuery,
   onSearchQueryChange,
   searchResults,
@@ -68,6 +70,7 @@ export function ConversationList({
   historyQueryFilters?: ConversationSearchFilter;
   onHistoryFiltersChange?: (filters: HistoryFilters) => void;
   conversations: Conversation[];
+  paging?: { pending: boolean; failed: boolean; load: () => void };
   searchQuery?: string;
   onSearchQueryChange?: (query: string) => void;
   searchResults?: ConversationSearchResult[];
@@ -242,7 +245,8 @@ export function ConversationList({
                 <span className={historyStyles.groupCount}>{group.conversations.length}</span>
               </DisclosureTrigger>
               <DisclosureContent>
-                {group.conversations.map((conversation) => {
+                <ConversationWindow rows={group.conversations} selected={selectedId}>
+                {(conversation) => {
                   const kind = conversationKind(conversation);
                   const match = matches.get(conversation.id);
                   const Icon = kind === "browser" ? Globe : kind === "debate" ? MessagesSquare : MessageCircle;
@@ -306,10 +310,16 @@ export function ConversationList({
                       ) : null}
                     </div>
                   );
-                })}
+                }}
+                </ConversationWindow>
               </DisclosureContent>
             </Disclosure>
           ))}
+          {paging && !normalizedQuery && (
+            <Button type="button" variant="ghost" size="sm" className="w-full" disabled={paging.pending} onClick={paging.load}>
+              {paging.pending ? "Loading…" : paging.failed ? "Retry loading chats" : "Load more chats"}
+            </Button>
+          )}
         </nav>
       )}
       {normalizedQuery && visibleConversations.length === 50 ? (

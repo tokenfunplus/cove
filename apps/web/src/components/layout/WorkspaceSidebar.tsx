@@ -67,6 +67,7 @@ export function WorkspaceSidebar({ workspace }: Props) {
         />
       </div>
       <ConversationList
+        paging={workspace.sidebarPaging}
         navigation={
           <>
             <Button

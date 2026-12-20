@@ -10,8 +10,8 @@ import {
   localDocumentsKey,
 } from "@/api/queryKeys";
 import type { ConversationUpdateInput } from "@cove/api-contract";
-import { CancelledError, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { CancelledError, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 
 function conversationListOptions(archived = false, projectId?: string) {
   return {
@@ -33,6 +33,9 @@ export function useConversations(
   const previousActivity = useRef<string | undefined>(undefined);
   const query = useQuery({
     ...conversationListOptions(archived, projectId),
+    queryFn: () => api.getConversations(projectId === undefined
+      ? { archived, sidebarOffset: 0 }
+      : { archived, projectId }),
     enabled,
     refetchOnWindowFocus: true,
     refetchInterval: ({ state: { data } }) => {
@@ -62,6 +65,50 @@ export function useConversations(
     previousActivity.current = activity;
   }, [cache, activity]);
   return query;
+}
+
+// Keep the first page under the normal list key so actions and generation
+// reconciliation share one source. Only request later pages on user intent.
+export function useSidebarPages(archived: boolean, enabled: boolean, complete: boolean) {
+  const first = useConversations(archived, undefined, enabled);
+  const cache = useQueryClient();
+  const [pages, setPages] = useState([0, 0]);
+  const slot = Number(archived);
+  const size = 100;
+  const paged = first.data?.length === size + 1;
+  const edge = paged ? first.data?.[size]?.id : undefined;
+  useEffect(() => {
+    if (edge) void cache.invalidateQueries({ queryKey: [...conversationKeys.lists, "page", archived] });
+  }, [edge, cache, archived]);
+  const more = useQueries({ queries: Array.from({ length: paged && !complete ? pages[slot] : 0 }, (_, i) => ({
+    queryKey: [...conversationKeys.lists, "page", archived, i + 1],
+    queryFn: () => api.getConversations({ archived, sidebarOffset: (i + 1) * size }),
+    retry: false, enabled,
+  })) });
+  const all = useQuery({
+    queryKey: [...conversationKeys.lists, "complete", archived],
+    queryFn: () => api.getConversations({ archived }),
+    enabled: enabled && complete,
+    retry: false,
+  });
+  const failed = more.find(page => page.isError);
+  const last = more.at(-1);
+  const pending = more.some(page => page.isFetching);
+  const rows = paged ? [first.data, ...more.map(page => page.data)].flatMap(items =>
+    items?.slice(0, size) ?? []) : [];
+  const data = complete && all.data ? all.data : paged
+    ? [...new Map(rows.map(item => [item.id, item])).values()] : first.data;
+  const hasMore = paged && (!last || failed || last.data?.length === size + 1 || pending);
+  return {
+    ...first, data,
+    paging: !complete && hasMore ? {
+      pending, failed: !!failed,
+      load: () => {
+        if (failed) void failed.refetch();
+        else if (!pending) setPages(current => current.map((n, i) => i === slot ? n + 1 : n));
+      },
+    } : undefined,
+  };
 }
 
 export function useConversation(id: string | undefined) {
@@ -215,6 +262,7 @@ export function useConversationCache() {
     loadConversations: (options: { archived?: boolean } = {}) =>
       cache.fetchQuery({
         ...conversationListOptions(options.archived),
+        queryKey: [...conversationKeys.lists, "complete", !!options.archived],
         staleTime: 0,
       }),
   };

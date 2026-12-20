@@ -462,7 +462,23 @@ func (server *Server) listConversations(writer http.ResponseWriter, request *htt
 	}
 	var conversations []persistence.Conversation
 	var err error
-	if request.URL.Query().Has("project_id") {
+	if query := request.URL.Query(); query.Has("sidebar_limit") {
+		limit, le := strconv.Atoi(query.Get("sidebar_limit"))
+		offset, oe := strconv.Atoi(query.Get("offset"))
+		if le != nil || oe != nil || limit < 1 || limit > 101 || offset < 0 || query.Has("project_id") {
+			writeError(writer, 400, "validation", "Invalid sidebar page.")
+			return
+		}
+		if server.appStore == nil {
+			writeError(writer, 503, "unavailable", "History is unavailable.")
+			return
+		}
+		conversations, err = server.appStore.ListSidebarPage(request.Context(), archived, limit, offset)
+		if err != nil {
+			writeError(writer, 500, "internal_error", "Local history is unavailable.")
+			return
+		}
+	} else if request.URL.Query().Has("project_id") {
 		p, ok := server.chat.(chat.ProjectChat)
 		if !ok {
 			writeError(writer, 503, "unavailable", "Project history is unavailable.")

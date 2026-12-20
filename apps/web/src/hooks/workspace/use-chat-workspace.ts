@@ -41,6 +41,8 @@ export function useChatWorkspace({
   const workspaceState = useWorkspaceState(
     workspaceUi.showingArchived,
     quickPanel,
+    !!workspaceUi.settingsEntry || workspaceUi.historyFilters.kind !== "all" ||
+      workspaceUi.historyFilters.activity !== "all",
   );
   const conversationSearch = useConversationSearch(
     workspaceUi.conversationSearchQuery,

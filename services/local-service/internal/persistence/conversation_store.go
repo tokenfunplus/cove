@@ -50,7 +50,24 @@ func (store *SQLiteStore) listConversations(ctx context.Context, archived bool) 
 	if archived {
 		query = conversationSelect + ` WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, updated_at DESC, id DESC`
 	}
-	rows, err := store.db.QueryContext(ctx, query)
+	return store.readConversations(ctx, query)
+}
+
+// ListSidebarPage returns only ungrouped rows. Project, export and search
+// readers have independent scopes and must not inherit the sidebar limit.
+func (store *SQLiteStore) ListSidebarPage(ctx context.Context, archived bool, limit, offset int) ([]Conversation, error) {
+	if limit < 1 || limit > 101 || offset < 0 {
+		return nil, fmt.Errorf("invalid sidebar range")
+	}
+	order := "archived_at IS NULL ORDER BY pinned_at DESC,updated_at DESC,id DESC"
+	if archived {
+		order = "archived_at IS NOT NULL ORDER BY archived_at DESC,updated_at DESC,id DESC"
+	}
+	return store.readConversations(ctx, conversationSelect+" WHERE project_id IS NULL AND "+order+" LIMIT ? OFFSET ?", limit, offset)
+}
+
+func (store *SQLiteStore) readConversations(ctx context.Context, query string, args ...any) ([]Conversation, error) {
+	rows, err := store.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list conversations: %w", err)
 	}

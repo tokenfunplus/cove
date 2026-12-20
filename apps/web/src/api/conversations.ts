@@ -17,9 +17,14 @@ export function searchConversations(query: string, archived = false, signal?: Ab
 }
 
 export function getConversations(
-  options: { archived?: boolean; projectId?: string } = {},
+  options: { archived?: boolean; projectId?: string; sidebarOffset?: number } = {},
 ): Promise<Conversation[]> {
-  const params = new URLSearchParams(); if(options.archived)params.set("archived","true");if(options.projectId!==undefined)params.set("project_id",options.projectId);const query=params.size?`?${params}`:"";
+  const params = new URLSearchParams(); if(options.archived)params.set("archived","true");if(options.projectId!==undefined)params.set("project_id",options.projectId);
+  if (options.sidebarOffset !== undefined) {
+    params.set("sidebar_limit", "101");
+    params.set("offset", String(options.sidebarOffset));
+  }
+  const query=params.size?`?${params}`:"";
   return request<Conversation[]>(`/api/conversations${query}`);
 }
 

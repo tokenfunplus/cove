@@ -6,7 +6,8 @@ import { useQuery } from "@tanstack/react-query";
 import { GitFork, Star, CornerDownRight, ArrowUpRight } from "lucide-react";
 import type { BranchLink, ConversationView, GenerationBatch } from "@cove/api-contract";
 import { getBranchLinks } from "@/api/chat-library";
-import { getConversation } from "@/api/conversations";
+import { conversationKeys } from "@/api/queryKeys";
+import { getConversation, getConversations } from "@/api/conversations";
 import { answerProse } from "@/lib/chat/reasoning";
 import { Button } from "@/components/ui/button";
 import { useActiveChat, useStudio } from "./StudioContext";
@@ -90,7 +91,12 @@ export function Branches({ close }: { close: () => void }) {
   const [turn, setTurn] = useState("");
   const [diff, showDiff] = useState(false);
   const [error, setError] = useState("");
-  const chats = new Map(w.conversations.map((c) => [c.id, c]));
+  const full = useQuery({
+    queryKey: [...conversationKeys.lists, "complete", w.showingArchived],
+    queryFn: () => getConversations({ archived: w.showingArchived }),
+    retry: false,
+  });
+  const chats = new Map((full.data ?? w.conversations).map((c) => [c.id, c]));
   const rows = view ? treeRows([...chats.keys()], edges.data ?? [], view.id) : [];
   const best = mark ?? rows.find((r) => preferred(r.id))?.id;
   const otherId =

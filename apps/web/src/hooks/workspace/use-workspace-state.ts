@@ -1,6 +1,6 @@
 import {
   useConversation,
-  useConversations,
+  useSidebarPages,
 } from "@/api/hooks/useConversations";
 import { useProviders } from "@/api/hooks/useProviders";
 import { useLocalSession } from "@/api/hooks/useSession";
@@ -16,7 +16,7 @@ import type { ConversationView, WorkspaceSettings } from "@cove/api-contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-export function useWorkspaceState(showingArchived: boolean, quickPanel = false) {
+export function useWorkspaceState(showingArchived: boolean, quickPanel = false, complete = false) {
   const cache = useQueryClient();
   const [selectedId, setSelectedId] = useState<string>();
   const [activeModelSet, setActiveModelSet] = useState<ActiveModelSet>([]);
@@ -25,7 +25,7 @@ export function useWorkspaceState(showingArchived: boolean, quickPanel = false) 
   const initialized = useRef(false);
   const [initialSelectionReady, setInitialSelectionReady] = useState(false);
   const session = useLocalSession();
-  const list = useConversations(showingArchived, undefined, !quickPanel);
+  const list = useSidebarPages(showingArchived, !quickPanel, complete);
   const providers = useProviders();
   const preferences = useSettings();
   const conversation = useConversation(selectedId);
@@ -74,6 +74,7 @@ export function useWorkspaceState(showingArchived: boolean, quickPanel = false) 
     connection,
     setConnection,
     conversations: list.data ?? [],
+    sidebarPaging: list.paging,
     providerProfiles: providers.data ?? [],
     settings: preferences.data ?? defaultWorkspaceSettings,
     selectedId,
