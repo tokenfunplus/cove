@@ -13,7 +13,7 @@ The Mac runs local models and stores each Mini App's data. The phone uses its ca
 
 ## What Mini Apps can do
 
-Each checked copy grants **read and write access to its saved data**, including deleting records. Only approve a phone you trust. Each session starts with no checked copies. **Allow All** has no effect on future installations. When **Mini Apps** is empty, disconnect and scan a fresh code to change the selection.
+Each checked copy grants **read-only** access by default. Add and edit records and Delete records are opt-in per copy. Editing can overwrite values. Statements or schemas containing REPLACE require deletion permission. Disconnect to revoke all access immediately, then pair again for a different selection. Only approve a phone you trust. Each session starts with no checked copies. **Allow All** has no effect on future installations. When **Mini Apps** is empty, disconnect and scan a fresh code to change the selection.
 
 The phone runs the installed interface in an isolated frame. Changes saved there go directly to the selected Mac database. Reopen a desktop view to see the latest data. Avoid concurrent edits to the same record. If the connection drops during a save, reopen the copy and inspect the record before trying again. Saves are never retried automatically.
 

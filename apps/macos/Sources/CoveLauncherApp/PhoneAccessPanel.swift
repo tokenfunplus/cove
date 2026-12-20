@@ -403,12 +403,13 @@ private struct PhoneAccessView: View {
                     if granted.isEmpty {
                         Text("Mini Apps · Off")
                     } else {
-                        GroupBox("Mini Apps · Read and write") {
+                        GroupBox("Mini App permissions") {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ForEach(granted) { app in
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(app.name).fontWeight(.medium)
+                                            Text(app.allowDelete ? "Read, edit and delete" : app.allowEdit ? "Read and edit" : "Read only")
                                             if app.allowGeneration, let model = app.generationModel {
                                                 Text("Text generation on this Mac · " + model)
                                             }
@@ -530,12 +531,18 @@ private struct PhoneAccessView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Selected apps can read and change their saved data on this Mac. Allow All shares only the listed apps. Turn on local AI tools separately.")
+                    Text("Selected apps start read-only. Editing can overwrite data. Grant deletion and local AI tools separately. Disconnect to revoke access.")
                         .fixedSize(horizontal: false, vertical: true)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach($panel.selection.apps) { $app in
                                 Toggle(isOn: $app.selected) { Text(app.name) }
+                                if app.selected {
+                                    Toggle("Add and edit records", isOn: $app.allowEdit).padding(.leading, 20)
+                                    if app.allowEdit {
+                                        Toggle("Delete records", isOn: $app.allowDelete).padding(.leading, 40)
+                                    }
+                                }
                                 if app.selected && app.canReceive {
                                     Toggle("Allow five-minute Wi-Fi transfers from Shortcuts", isOn: $app.allowHealth)
                                         .padding(.leading, 20)

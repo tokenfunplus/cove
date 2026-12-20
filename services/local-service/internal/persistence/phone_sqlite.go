@@ -17,10 +17,11 @@ import (
 // Own one native connection per request so no phone statement, callback or
 // transaction can escape into the desktop connection pool.
 type phoneSQLite struct {
-	tls       *libc.TLS
-	handle    uintptr
-	ctx       context.Context
-	remaining int
+	allowDelete bool
+	tls         *libc.TLS
+	handle      uintptr
+	ctx         context.Context
+	remaining   int
 }
 
 var phoneProgressOwners sync.Map // *libc.TLS -> *phoneSQLite, only while open
@@ -58,6 +59,9 @@ func phoneAuthorize(_ *libc.TLS, write uintptr, op int32, first, second, schema,
 	case sqlite.SQLITE_SELECT:
 		return sqlite.SQLITE_OK
 	case sqlite.SQLITE_READ, sqlite.SQLITE_UPDATE, sqlite.SQLITE_DELETE, sqlite.SQLITE_INSERT:
+		if op == sqlite.SQLITE_DELETE && write != 2 {
+			return sqlite.SQLITE_DENY
+		}
 		if op != sqlite.SQLITE_READ && write == 0 {
 			return sqlite.SQLITE_DENY
 		}
@@ -119,6 +123,9 @@ func (db *phoneSQLite) open(path string, maxPages int, query bool) error {
 	var write uintptr
 	if !query {
 		write = 1
+		if db.allowDelete {
+			write = 2
+		}
 		if sqlite.Xsqlite3_db_readonly(tls, db.handle, 0) != 0 {
 			return errPhoneSQL
 		}

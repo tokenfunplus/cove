@@ -29,11 +29,11 @@ func TestPhoneSQLRoundTrip(t *testing.T) {
 	app, _ := phoneSQLFixture(t)
 	ctx := t.Context()
 	const body = "note \u30c6\u30b9\u30c8\x00 tail"
-	got, err := app.PhoneSQL(ctx, 1, "sql.execute", []AppSQLStatement{{SQL: "INSERT INTO notes(body) VALUES(?)", Params: []any{body}}})
+	got, err := app.PhoneSQL(ctx, 1, true, "sql.execute", []AppSQLStatement{{SQL: "INSERT INTO notes(body) VALUES(?)", Params: []any{body}}})
 	if err != nil || got.LastInsertID != 2 || got.Changes != 1 {
 		t.Fatalf("insert: %#v %v", got, err)
 	}
-	got, err = app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{{
+	got, err = app.PhoneSQL(ctx, 1, true, "sql.query", []AppSQLStatement{{
 		SQL:    "SELECT body, ? AS number, ? AS flag, ? AS score, ? AS extra, json_extract(?, '$.n') AS n FROM notes WHERE id=?;",
 		Params: []any{json.Number("5"), true, 2.25, nil, `{"n":3}`, 2},
 	}})
@@ -44,18 +44,18 @@ func TestPhoneSQLRoundTrip(t *testing.T) {
 	if row["body"] != body || row["number"] != int64(5) || row["flag"] != int64(1) || row["score"] != 2.25 || row["extra"] != nil || row["n"] != int64(3) {
 		t.Fatalf("bad fields: %#v", row)
 	}
-	got, err = app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{{SQL: "SELECT count(*) AS n FROM notes"}})
+	got, err = app.PhoneSQL(ctx, 1, true, "sql.query", []AppSQLStatement{{SQL: "SELECT count(*) AS n FROM notes"}})
 	if err != nil || len(got.Rows) != 1 || got.Rows[0]["n"] != int64(2) {
 		t.Fatalf("count: %#v %v", got, err)
 	}
-	got, err = app.PhoneSQL(ctx, 1, "sql.execute", []AppSQLStatement{{
+	got, err = app.PhoneSQL(ctx, 1, true, "sql.execute", []AppSQLStatement{{
 		SQL:    "INSERT INTO notes(id,body) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
 		Params: []any{1, "upsert"},
 	}})
 	if err != nil || got.Changes != 1 {
 		t.Fatalf("upsert: %#v %v", got, err)
 	}
-	if _, err := app.PhoneSQL(ctx, 1, "sql.transaction", []AppSQLStatement{
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.transaction", []AppSQLStatement{
 		{SQL: "UPDATE notes SET body=? WHERE id=?", Params: []any{"updated", 1}},
 		{SQL: "DELETE FROM notes WHERE id=2"},
 	}); err != nil {
@@ -73,13 +73,13 @@ func TestPhoneSQLForeignKeysAndWAL(t *testing.T) {
 	if _, err := app.db.ExecContext(ctx, "PRAGMA journal_mode=WAL; CREATE TABLE labels(note_id INTEGER REFERENCES notes(id))"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.PhoneSQL(ctx, 1, "sql.execute", []AppSQLStatement{{SQL: "INSERT INTO labels VALUES (20)"}}); err == nil {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.execute", []AppSQLStatement{{SQL: "INSERT INTO labels VALUES (20)"}}); err == nil {
 		t.Fatal("accepted a missing parent key")
 	}
-	if _, err := app.PhoneSQL(ctx, 1, "sql.execute", []AppSQLStatement{{SQL: "INSERT INTO labels VALUES (1)"}}); err != nil {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.execute", []AppSQLStatement{{SQL: "INSERT INTO labels VALUES (1)"}}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{{SQL: "SELECT body FROM labels JOIN notes ON notes.id=labels.note_id"}})
+	got, err := app.PhoneSQL(ctx, 1, true, "sql.query", []AppSQLStatement{{SQL: "SELECT body FROM labels JOIN notes ON notes.id=labels.note_id"}})
 	if err != nil || len(got.Rows) != 1 || got.Rows[0]["body"] != "original" {
 		t.Fatalf("read WAL: %#v %v", got, err)
 	}
@@ -116,7 +116,7 @@ func TestPhoneSQLDisallowsUnsupportedOperations(t *testing.T) {
 		{"sql.transaction", "COMMIT"},
 		{"sql.transaction", "SELECT * FROM notes"},
 	} {
-		if _, err := app.PhoneSQL(ctx, 1, test.method, []AppSQLStatement{{SQL: test.sql}}); err == nil {
+		if _, err := app.PhoneSQL(ctx, 1, true, test.method, []AppSQLStatement{{SQL: test.sql}}); err == nil {
 			t.Errorf("allowed %s with %q", test.method, test.sql)
 		}
 	}
@@ -124,11 +124,11 @@ func TestPhoneSQLDisallowsUnsupportedOperations(t *testing.T) {
 		{{SQL: "DELETE FROM notes"}, {SQL: "DROP TABLE notes"}},
 		{{SQL: "UPDATE notes SET body='changed'"}, {SQL: "INSERT INTO notes(body) VALUES ('changed')"}},
 	} {
-		if _, err := app.PhoneSQL(ctx, 1, "sql.transaction", stmts); err == nil {
+		if _, err := app.PhoneSQL(ctx, 1, true, "sql.transaction", stmts); err == nil {
 			t.Error("bad transaction committed")
 		}
 	}
-	got, err := app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{{SQL: "SELECT body FROM notes"}})
+	got, err := app.PhoneSQL(ctx, 1, true, "sql.query", []AppSQLStatement{{SQL: "SELECT body FROM notes"}})
 	if err != nil || len(got.Rows) != 1 || got.Rows[0]["body"] != "original" {
 		t.Fatalf("failed request changed the database: %#v %v", got, err)
 	}
@@ -141,10 +141,10 @@ func TestPhoneSQLDoesNotTrustStoredViewsOrTriggers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{{SQL: "SELECT * FROM indirect"}}); err == nil {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.query", []AppSQLStatement{{SQL: "SELECT * FROM indirect"}}); err == nil {
 		t.Fatal("read a stored view")
 	}
-	if _, err := app.PhoneSQL(ctx, 1, "sql.execute", []AppSQLStatement{{SQL: "DELETE FROM notes"}}); err == nil {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.execute", []AppSQLStatement{{SQL: "DELETE FROM notes"}}); err == nil {
 		t.Fatal("ran a stored trigger")
 	}
 	if _, err := app.VerifyPhoneSchema(ctx, 1, steps); err != nil {
@@ -195,14 +195,14 @@ func TestPhoneSQLBudgetsAndLifetime(t *testing.T) {
 	statement := []AppSQLStatement{{SQL: "SELECT 1"}}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := app.PhoneSQL(ctx, 1, "sql.query", statement); !errors.Is(err, context.Canceled) {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.query", statement); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation: %v", err)
 	}
 	ctx = t.Context()
 	if _, err := app.db.ExecContext(ctx, "CREATE TABLE digits(n INTEGER); INSERT INTO digits VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9)"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{{SQL: "SELECT count(*) AS n FROM digits a,digits b,digits c"}})
+	got, err := app.PhoneSQL(ctx, 1, true, "sql.query", []AppSQLStatement{{SQL: "SELECT count(*) AS n FROM digits a,digits b,digits c"}})
 	if err != nil || len(got.Rows) != 1 || got.Rows[0]["n"] != int64(729) {
 		t.Fatalf("bounded aggregate: %#v %v", got, err)
 	}
@@ -214,25 +214,25 @@ func TestPhoneSQLBudgetsAndLifetime(t *testing.T) {
 		{SQL: "SELECT 1 FROM digits a,digits b,digits c"},
 		{SQL: "SELECT count(*) FROM digits a,digits b,digits c,digits d,digits e,digits f,digits g,digits h"},
 	} {
-		if _, err := app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{stmt}); err == nil {
+		if _, err := app.PhoneSQL(ctx, 1, true, "sql.query", []AppSQLStatement{stmt}); err == nil {
 			t.Fatalf("allowed over-budget query %q", stmt.SQL)
 		}
 	}
-	if _, err := app.PhoneSQL(ctx, 1, "sql.query", append(statement, statement...)); err == nil {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.query", append(statement, statement...)); err == nil {
 		t.Fatal("accepted two queries")
 	}
-	if _, err := app.PhoneSQL(ctx, 1, "sql.query", statement); err != nil {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.query", statement); err != nil {
 		t.Fatalf("budget carried over: %v", err)
 	}
 	app.Invalidate()
-	if _, err := app.PhoneSQL(ctx, 1, "sql.query", statement); !errors.Is(err, ErrAppGeneration) {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.query", statement); !errors.Is(err, ErrAppGeneration) {
 		t.Fatalf("stale generation: %v", err)
 	}
 	if _, err := app.VerifyPhoneSchema(ctx, 1, steps); !errors.Is(err, ErrAppGeneration) {
 		t.Fatalf("stale schema: %v", err)
 	}
 	app.Close()
-	if _, err := app.PhoneSQL(ctx, 2, "sql.query", statement); err == nil {
+	if _, err := app.PhoneSQL(ctx, 2, true, "sql.query", statement); err == nil {
 		t.Fatal("reopened closed database")
 	}
 }
@@ -254,14 +254,14 @@ func TestAppDataVersionTracksPhoneAndDesktopCommits(t *testing.T) {
 	if _, err := app.SQL(ctx, 1, AppSQLStatement{SQL: "SELECT x FROM scratch"}, true); err != nil {
 		t.Fatal("observer displaced SQL worker", err)
 	}
-	if _, err := app.PhoneSQL(ctx, 1, "sql.query", []AppSQLStatement{{SQL: "SELECT body FROM notes"}}); err != nil {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.query", []AppSQLStatement{{SQL: "SELECT body FROM notes"}}); err != nil {
 		t.Fatal(err)
 	}
 	if token() != first {
 		t.Fatal("read changed token")
 	}
 	replace := []AppSQLStatement{{SQL: "DELETE FROM notes WHERE id=1"}, {SQL: "INSERT INTO notes(id,body) VALUES(1,'changed')"}}
-	if _, err := app.PhoneSQL(ctx, 1, "sql.transaction", replace); err != nil {
+	if _, err := app.PhoneSQL(ctx, 1, true, "sql.transaction", replace); err != nil {
 		t.Fatal(err)
 	}
 	second := token()
@@ -281,5 +281,20 @@ func TestAppDataVersionTracksPhoneAndDesktopCommits(t *testing.T) {
 	app.Invalidate()
 	if _, err := app.DataVersion(ctx, 1); !errors.Is(err, ErrAppGeneration) {
 		t.Fatal("stale copy returned version")
+	}
+}
+
+func TestPhoneEditAtomicDeleteDenial(t *testing.T) {
+	app, _ := phoneSQLFixture(t)
+	batch := []AppSQLStatement{{SQL: "INSERT INTO notes(body) VALUES('partial')"}, {SQL: "DELETE FROM notes"}}
+	if _, err := app.PhoneSQL(t.Context(), 1, false, "sql.transaction", batch); err == nil {
+		t.Fatal("edit allowed delete")
+	}
+	got, err := app.PhoneSQL(t.Context(), 1, false, "sql.query", []AppSQLStatement{{SQL: "SELECT body FROM notes"}})
+	if err != nil || len(got.Rows) != 1 || got.Rows[0]["body"] != "original" {
+		t.Fatal("partial transaction persisted")
+	}
+	if _, err = app.PhoneSQL(t.Context(), 1, true, "sql.execute", batch[1:]); err != nil {
+		t.Fatal(err)
 	}
 }

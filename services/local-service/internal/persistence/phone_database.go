@@ -94,7 +94,7 @@ func (app *AppDatabase) VerifyPhoneSchema(ctx context.Context, generation uint64
 
 // PhoneSQL receives a session-bound, ready instance under BrowserApps.Changes.
 // Phone statements must never use the trusted desktop SQL execution path.
-func (app *AppDatabase) PhoneSQL(ctx context.Context, generation uint64, method string, statements []AppSQLStatement) (AppSQLResult, error) {
+func (app *AppDatabase) PhoneSQL(ctx context.Context, generation uint64, allowDelete bool, method string, statements []AppSQLStatement) (AppSQLResult, error) {
 	switch method {
 	case "sql.query", "sql.execute":
 		if len(statements) != 1 {
@@ -139,7 +139,21 @@ func (app *AppDatabase) PhoneSQL(ctx context.Context, generation uint64, method 
 	if err != nil {
 		return AppSQLResult{}, errPhoneSQL
 	}
+	// SQLite can replace a conflicting row without a DELETE statement.
+	// Restrict edit-only sessions to schemas and statements without that policy.
+	if method != "sql.query" && !allowDelete {
+		var replaces bool
+		if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND instr(upper(sql),'REPLACE')>0)").Scan(&replaces); err != nil || replaces {
+			return AppSQLResult{}, errPhoneSQL
+		}
+		for _, stmt := range statements {
+			if strings.Contains(strings.ToUpper(stmt.SQL), "REPLACE") {
+				return AppSQLResult{}, errPhoneSQL
+			}
+		}
+	}
 	db := newPhoneSQLite(ctx)
+	db.allowDelete = allowDelete
 	defer db.close()
 	query := method == "sql.query"
 	if err := db.open(filepath.Join(directory, "data.sqlite"), appDatabaseBytes/pageSize, query); err != nil {

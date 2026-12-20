@@ -85,6 +85,7 @@ public struct PhoneControl: Encodable {
     fileprivate var apps: [String]?
     fileprivate var healthApps: [String]?
     fileprivate var visionApps, ocrApps, transcriptionApps: [String]?
+    fileprivate var editApps, deleteApps: [String]?
     fileprivate var generationApps, speechApps: [String]?
     fileprivate var mode: PhonePairingMode?
     fileprivate var fingerprint, reason: String?
@@ -101,6 +102,8 @@ public struct PhoneAccessSelection {
         public let id, name: String
         public let generationModel: String?
         public let canSpeak, canReceive: Bool
+        public var allowEdit = false { didSet { if !allowEdit { allowDelete = false } } }
+        public var allowDelete = false
         public var allowHealth = false
         public var vision, ocr, transcription: String?
         public var allowVision = false, allowOCR = false, allowTranscription = false
@@ -109,6 +112,7 @@ public struct PhoneAccessSelection {
         public var selected = false {
             didSet {
                 if !selected {
+                    allowEdit = false
                     allowGeneration = false
                     allowSpeech = false
                     allowHealth = false
@@ -163,12 +167,16 @@ public struct PhoneAccessSelection {
             available[choice.id] = choice
         }
         var selected: [String] = [], generation: [String] = [], speech: [String] = []
+        var edits: [String] = [], deletions: [String] = []
         var health: [String] = []
         var vision: [String] = [], ocr: [String] = [], transcription: [String] = []
         for app in apps where app.selected || app.allowGeneration || app.allowSpeech ||
             app.allowHealth || app.allowVision || app.allowOCR || app.allowTranscription {
             guard app.selected, !app.id.isEmpty, let current = available.removeValue(forKey: app.id),
                   current.name == app.name else { return nil }
+            guard !app.allowDelete || app.allowEdit else { return nil }
+            if app.allowEdit { edits.append(app.id) }
+            if app.allowDelete { deletions.append(app.id) }
             selected.append(app.id)
             if app.allowHealth {
                 guard app.canReceive, current.health == true, status.mode == .local else { return nil }
@@ -203,6 +211,8 @@ public struct PhoneAccessSelection {
                             visionApps: vision.isEmpty ? nil : vision,
                             ocrApps: ocr.isEmpty ? nil : ocr,
                             transcriptionApps: transcription.isEmpty ? nil : transcription,
+                            editApps: edits.isEmpty ? nil : edits,
+                            deleteApps: deletions.isEmpty ? nil : deletions,
                             generationApps: generation.isEmpty ? nil : generation,
                             speechApps: speech.isEmpty ? nil : speech)
     }

@@ -40,6 +40,8 @@ type Control struct {
 	Interface      string   `json:"interface"`
 	Model          string   `json:"model"`
 	Apps           []string `json:"apps"`
+	EditApps       []string `json:"editApps,omitempty"`
+	DeleteApps     []string `json:"deleteApps,omitempty"`
 	GenerationApps []string `json:"generationApps"`
 	SpeechApps     []string `json:"speechApps"`
 	Code           string   `json:"code"`
@@ -268,6 +270,7 @@ func validSelection(choices []Choice, approval Control) bool {
 	for _, choice := range choices {
 		available[choice.ID] = choice
 	}
+	editable, deletable := map[string]bool{}, map[string]bool{}
 	health := map[string]bool{}
 	vision, ocr, transcription := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	text, voice := make(map[string]bool), make(map[string]bool)
@@ -276,6 +279,8 @@ func validSelection(choices []Choice, approval Control) bool {
 		if id == "" || !ok {
 			return false
 		}
+		editable[id] = true
+		deletable[id] = slices.Contains(approval.EditApps, id)
 		health[id] = app.Health
 		vision[id], ocr[id], transcription[id] = app.Vision != "", app.OCR != "", app.Transcription != ""
 		text[id], voice[id] = app.Generation != "", app.Speech
@@ -290,7 +295,7 @@ func validSelection(choices []Choice, approval Control) bool {
 		}
 		return true
 	}
-	return subset(approval.HealthApps, health) && subset(approval.VisionApps, vision) && subset(approval.OCRApps, ocr) && subset(approval.TranscriptionApps, transcription) && subset(approval.GenerationApps, text) && subset(approval.SpeechApps, voice)
+	return subset(approval.EditApps, editable) && subset(approval.DeleteApps, deletable) && subset(approval.HealthApps, health) && subset(approval.VisionApps, vision) && subset(approval.OCRApps, ocr) && subset(approval.TranscriptionApps, transcription) && subset(approval.GenerationApps, text) && subset(approval.SpeechApps, voice)
 }
 
 func contains(choices []Choice, id string) bool {

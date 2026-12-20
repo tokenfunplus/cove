@@ -18,6 +18,7 @@ type PhoneCopy struct {
 	ID, Name, Release     string
 	Generation, Revision  uint64
 	CanAttach, CanReceive bool
+	Edit, Delete          bool
 }
 
 func (s *Service) PhoneCopies() []PhoneCopy {
@@ -178,7 +179,10 @@ func (s *Service) PhoneRPC(ctx context.Context, c PhoneCopy, raw []byte) (any, e
 	default:
 		return nil, invalid
 	}
-	value, err := db.PhoneSQL(ctx, c.Generation, in.Method, in.Statements)
+	if in.Method != "sql.query" && !c.Edit {
+		return nil, errors.New("phone access is read-only")
+	}
+	value, err := db.PhoneSQL(ctx, c.Generation, c.Edit && c.Delete, in.Method, in.Statements)
 	if in.Method == "sql.transaction" {
 		return map[string]bool{"ok": err == nil}, err
 	}
