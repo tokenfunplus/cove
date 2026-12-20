@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
   compile,
   exportRecipe,
+  inlineIntent,
   matchesTrigger,
   proposedRecipe,
   recallTerms,
@@ -126,6 +127,7 @@ test("recognize a short purchase, but leave questions and hypothetical expenses 
     "\u4eca\u5929\u5728\u661f\u6cb3\u5496\u5561\u82b1\u4e86 17 \u5143",
     "\u6628\u5929\u6253\u8f66\u82b1\u4e86 58 \u5143",
     "I paid USD 12.50 at Blue Cafe yesterday",
+    "\u6628\u5929\u6253\u8f66 38.5\uff0c\u5e2e\u6211\u8bb0\u4e00\u4e0b",
     "Log this expense at Blue Cafe today for USD 12",
   ])
     expect(suggestPlan(draft, false, false)).toEqual(["receipt"]);
@@ -138,4 +140,61 @@ test("recognize a short purchase, but leave questions and hypothetical expenses 
     "Do not save this receipt",
   ])
     expect(suggestPlan(draft, false, false)).toEqual([]);
+});
+
+test("distinguish a purchase from a request to record it", () => {
+  for (const text of [
+    "\u6628\u5929\u5728\u661f\u5df4\u514b\u82b1\u4e8638\u5143",
+    "I paid USD 12.50 at Blue Cafe yesterday",
+  ]) {
+    expect(inlineIntent(text, false, suggestPlan(text, false, false)[0])).toBe("quiet");
+  }
+  for (const text of [
+    "\u6628\u5929\u5728\u661f\u5df4\u514b\u5b9e\u4ed838\u5143\uff0c\u503c\u5417",
+    "\u5e2e\u6211\u7ffb\u8bd1\uff1a\u6628\u5929\u5728\u661f\u5df4\u514b\u5b9e\u4ed838\u5143",
+    "\u660e\u5929\u7684\u4f1a\u8bae\u8981\u8ba8\u8bba\u9884\u7b97\uff0c\u5e2e\u6211\u5199\u4e00\u6bb5\u5f00\u573a\u767d",
+    "\u6211\u60f3\u5199\u4e00\u4e2a\u8bb0\u8d26\u7684\u5c0f\u7a0b\u5e8f",
+    "\u6211\u8fd8\u8bb0\u5f97\u6211\u4eec\u4e0a\u6b21\u7684\u804a\u5929",
+    "https://example.com/receipt",
+    "Do not save this receipt",
+  ]) {
+    expect(inlineIntent(text, false, suggestPlan(text, false, false)[0])).toBe("none");
+  }
+  for (const text of [
+    "\u6628\u5929\u5728\u661f\u5df4\u514b\u82b1\u4e8638\u5143\uff0c\u5e2e\u6211\u8bb0\u4e00\u7b14",
+    "Log this expense at Blue Cafe today for USD 12",
+    "\u660e\u5929\u4e0b\u5348\u4e09\u70b9\u5f00\u4f1a\uff0c\u5f00\u4e00\u4e2a\u5c0f\u65f6",
+    "\u8bf7\u628a\u660e\u5929\u4e0b\u5348\u4e24\u70b9\u7684\u4f1a\u8bae\u6539\u5230\u4e0b\u5348\u56db\u70b9\uff0c\u65f6\u957f45\u5206\u949f",
+  ]) {
+    expect(inlineIntent(text, false, suggestPlan(text, false, false)[0])).toBe("show");
+  }
+});
+
+test("a mention of a past experience, meeting or habit is not an instruction", () => {
+  const presentation = (text: string) => inlineIntent(text, false, suggestPlan(text, false, false)[0]);
+  for (const draft of [
+    "\u4e0a\u6b21\u6211\u4eec\u53bb\u4e0a\u6d77\uff0c\u5403\u5230\u4e86\u5f88\u597d\u5403\u7684\u9762",
+    "\u4e0a\u6b21\u4e70\u7684\u8033\u673a\u53c8\u574f\u4e86\uff0c\u6362\u4ec0\u4e48\u597d",
+    "\u6211\u660e\u5929\u8981\u5f00\u4f1a\uff0c\u6709\u70b9\u7d27\u5f20",
+    "\u660e\u5929\u7684\u4f1a\u8bae\u5728\u54ea\u91cc",
+    "\u6211\u4eca\u5929\u5f00\u4f1a\u5f00\u4e86\u4e00\u6574\u5929",
+    "\u4eca\u5929\u5f00\u4f1a\u65f6\u53d1\u751f\u4e86\u4e00\u4ef6\u633a\u6709\u610f\u601d\u7684\u4e8b",
+    "\u6211\u6700\u8fd1\u5f00\u59cb\u8bb0\u8d26\u4e86",
+    "\u6211\u6253\u7b97\u517b\u6210\u8bb0\u8d26\u4e60\u60ef",
+    "\u6211\u53ea\u662f\u60f3\u804a\u804a\u8bb0\u8d26\u8fd9\u4ef6\u4e8b",
+    "Thanks for your help last time!",
+    "I was exhausted after the meeting last time.",
+    "\u5982\u679c\u6211\u4e70\u4e86\u5496\u5561\uff0c\u80fd\u5e2e\u6211\u8bb0\u4e00\u7b14\u5417\uff1f",
+  ])
+    expect(presentation(draft), draft).toBe("none");
+  for (const draft of [
+    "\u4e0a\u6b21\u6211\u4eec\u804a\u5230\u54ea\u4e86\uff1f",
+    "\u4f60\u8fd8\u8bb0\u5f97\u4e0a\u6b21\u4f1a\u8bae\u4e0a\u6211\u4eec\u51b3\u5b9a\u4e86\u4ec0\u4e48\u5417\uff1f",
+    "Do you remember what we agreed on last time?",
+    "\u6628\u5929\u6253\u8f6638\u5143\uff0c\u80fd\u5e2e\u6211\u8bb0\u4e00\u7b14\u5417\uff1f",
+    "\u8bc6\u522b\u8fd9\u5f20\u6253\u8f66\u5c0f\u7968\u7684\u91d1\u989d\uff0c\u6309\u6211\u5e38\u7528\u7684\u5206\u7c7b\u8bb0\u8d26\u3002",
+    "\u8bb0\u8d26\uff0c\u6628\u5929\u5728\u661f\u5df4\u514b\u82b1\u4e8638\u5143",
+    "\u5b89\u6392\u660e\u5929\u7684\u4f1a\u8bae",
+  ])
+    expect(presentation(draft), draft).toBe("show");
 });

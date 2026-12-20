@@ -89,7 +89,19 @@ function prices(line: string) {
         : /(?:\u5408\u8ba1|\u603b\u8ba1|\btotal)$/i.test(label) && !/sub[ -]?total$/i.test(label)
           ? 2
           : 1;
-    if (!unit && !prefix && rank === 1 && !/(?:\u5e94\u4ed8|\u91d1\u989d)$/i.test(label)) continue;
+    const tail = line.slice(m.index + m[0].length);
+    if (!unit && !prefix && rank === 1 && !/(?:\u5e94\u4ed8|\u91d1\u989d)$/.test(label)) {
+      // Without a currency, require a direct request immediately after the
+      // number. A date or quantity following the same noun is not a price.
+      if (
+        !/(?:\u6253\u8f66\u8d39?|\u8f66\u8d39|\u5496\u5561|\u5348\u9910|\u665a\u9910|\u65e9\u9910|\u5916\u5356)$/.test(
+          label,
+        ) ||
+        !/^\d/.test(raw) ||
+        !/^[\uff0c, ]*(?:\u5e2e\u6211)?\u8bb0\u4e00\u4e0b/.test(tail)
+      )
+        continue;
+    }
     const numeric = /^(?:\d{1,9}|\d{1,3}(?:,\d{3}){1,2})(?:\.\d{1,6})?$/.test(raw);
     const plain = numeric ? raw.replaceAll(",", "") : /\d/.test(raw) ? "" : String(quantity(raw));
     let value = "";
@@ -107,7 +119,6 @@ function prices(line: string) {
         value = plain + "." + String(cents).padStart(2, "0");
       } else value = plain;
     }
-    const tail = line.slice(m.index + m[0].length);
     if (
       /^[\d\u96f6\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343\u4e07\u4ebf]/.test(
         tail,
@@ -128,7 +139,7 @@ function namedMerchant(source: string) {
   if (label) {
     return label[1]
       .split(
-        /[\uff0c\u3002;\uff1b]|[,\s]+(?=(?:\u4eca\u5929|\u6628\u5929|\u5b9e\u4ed8|\u5408\u8ba1|paid\b|total\b|20\d\d[-./]))/i,
+        /[\uff0c\u3002;\uff1b]|[,\s]+(?=(?:\u4eca\u5929|\u6628\u5929|\u5b9e\u4ed8|\u5408\u8ba1|paid\b|total\b|20\d\d[-./]|[¥\uffe5$€£]\s*\d|\d+(?:\.\d+)?\s*(?:\u5143|\u5757)))/i,
       )[0]
       .trim();
   }
@@ -146,7 +157,7 @@ function namedMerchant(source: string) {
     );
   if (
     zh &&
-    !/\u5e2e\u6211|\u8bf7|\u8bb0[\u8d26\u4e2a\u4e00]|\u4eca\u5929|\u6628\u5929|\u6628\u665a|\u524d\u5929|^\u6253\u8f66|^(?:\u5348\u9910|\u665a\u9910|\u5403\u996d|\u6253\u8f66\u8d39|\u4e70\u5496\u5561)$/.test(
+    !/\u5e2e\u6211|\u8bf7|\u8bb0[\u8d26\u4e2a\u4e00]|\u4eca\u5929|\u6628\u5929|\u6628\u665a|\u524d\u5929|^\u7684|^\u6253\u8f66|^(?:\u5348\u9910|\u665a\u9910|\u5403\u996d|\u6253\u8f66\u8d39|\u4e70\u5496\u5561)$/.test(
       zh[1],
     )
   )
@@ -160,9 +171,8 @@ export function receiptFields(source: string, now = new Date(), explicitMerchant
     .filter(Boolean);
   const amounts = lines.flatMap(prices);
   const rank = amounts.reduce((best, m) => Math.max(m.rank, best), 0);
-  const choices = new Map(
-    amounts.filter((m) => m.rank === rank).map(({ value }) => [value ? Number(value) : NaN, value]),
-  );
+  // Two purchases for the same price still require separate review.
+  const choices = amounts.filter((m) => m.rank === rank);
   const currencies = new Set(
     Array.from(source.matchAll(/\b(CNY|USD|JPY|EUR|GBP|HKD|AUD|CAD|RMB)\b/gi), (m) =>
       m[1].toUpperCase().replace("RMB", "CNY"),
@@ -188,13 +198,13 @@ export function receiptFields(source: string, now = new Date(), explicitMerchant
     merchant: merchant ?? "",
     date: taskDate(source, now),
     amount:
-      choices.size === 1 &&
+      choices.length === 1 &&
       !refund.test(source) &&
       !(
         rank < 3 &&
         /\u5b9e\u4ed8|\u5b9e\u9645\u652f\u4ed8|\u5b9e\u9645\u4ed8\u6b3e|\u5b9e\u6536|\bpaid\b/i.test(source)
       )
-        ? [...choices.values()][0]
+        ? choices[0].value
         : "",
     currency:
       currencies.size === 1 &&

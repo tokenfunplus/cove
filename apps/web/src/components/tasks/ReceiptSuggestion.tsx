@@ -21,6 +21,8 @@ export type ReceiptDraft = {
   outcome?: { message?: string };
 };
 type Props = {
+  shortViewport?: boolean;
+  refocus?: () => void;
   state?: ReceiptDraft;
   update: (value: ReceiptDraft) => void;
   source: string;
@@ -54,6 +56,9 @@ function Expense({
   scope,
   app,
   suggestions,
+  shortViewport,
+  refocus,
+  state,
   draft,
   update,
 }: Props & { app: BrowserApp; draft: ReceiptDraft }) {
@@ -112,6 +117,9 @@ function Expense({
   function save() {
     if (issue || blocked || submitted.current || document.hidden) return;
     submitted.current = true;
+    // The Save button disappears on completion. Give the dialog a stable
+    // return target so typing can resume when it closes.
+    refocus?.();
     // A lost response is uncertain. Do not offer another save on return.
     update({ ...draft, outcome: {} });
     submit(
@@ -293,12 +301,15 @@ function Expense({
       {approval && <ReceiptSave app={app} approval={approval} />}
     </section>
   );
+  // A small window can still open Tasks. Never interrupt an edit or a
+  // pending handoff when the keyboard changes the available height.
+  const compact = shortViewport && state !== draft && !editing && !checking && !categories && !warning;
   const data = suggestions.data;
   return (
     <InlineSuggestions
       {...suggestions}
-      featured
-      primary={primary}
+      featured={!compact}
+      primary={compact ? suggestions.primary : primary}
       data={{
         ...data,
         matches: data.matches.filter((m) => m.kind !== "app" || m.id !== app.id),

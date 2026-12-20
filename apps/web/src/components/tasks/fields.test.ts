@@ -326,5 +326,23 @@ test("spoken expenses keep the payee separate from the amount and instruction", 
     currency: "USD",
   });
   expect(receiptFields("Merchant: Finch, Inc.\nPaid USD 42 today", now, true).merchant).toBe("Finch, Inc.");
+  expect(
+    receiptFields("\u8bb0\u4e00\u7b14 2026-12-18 \u5546\u6237\uff1a\u661f\u5df4\u514b 38\u5143", now, true)
+      .merchant,
+  ).toBe("\u661f\u5df4\u514b");
   expect(receiptFields("Keep this private\nPaid USD 42 today", now, true).merchant).toBe("");
+});
+
+test("short requests need a currency and equal amounts can belong to distinct expenses", () => {
+  expect(receiptFields("\u8bb0\u4e00\u7b14\uff0c\u5496\u5561 2026-12-19").amount).toBe("");
+  expect(receiptFields("\u8bb0\u4e00\u7b14\uff0c\u5496\u5561 2 \u676f").amount).toBe("");
+  expect(receiptFields("\u6628\u5929\u6253\u8f66 38.5\uff0c\u5e2e\u6211\u8bb0\u4e00\u4e0b")).toMatchObject({
+    amount: "38.5",
+    currency: "",
+  });
+  expect(
+    receiptFields(
+      "\u5e2e\u6211\u8bb0\u4e00\u7b14\uff0c\u4eca\u5929\u5728\u661f\u6cb3\u5496\u5561\u82b1\u4e86 20 \u5143\uff0c\u4eca\u5929\u5728\u5546\u573a\u82b1\u4e86 20 \u5143",
+    ).amount,
+  ).toBe("");
 });

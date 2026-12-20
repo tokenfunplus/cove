@@ -34,6 +34,10 @@ export function useInlineSuggestions({ draft, conversationId, projectId }: Scope
 
   useEffect(() => {
     setDismissed(false);
+  }, [conversationId, projectId]);
+  useEffect(() => {
+    // Dismiss for the entire message, including edits and IME commits.
+    if (!draft.trim()) setDismissed(false);
     setIgnored(previous => previous.length ? [] : previous);
   }, [draft, conversationId, projectId]);
 
@@ -64,6 +68,7 @@ export function useInlineSuggestions({ draft, conversationId, projectId }: Scope
     proposals: extraction && data ? data.proposals.filter(text => !ignored.includes(text)) : [],
     extraction,
     ignore: (text: string) => setIgnored(previous => [...previous, text]),
+    dismissed,
     dismiss: () => setDismissed(true),
   };
 }

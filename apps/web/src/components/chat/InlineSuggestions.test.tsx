@@ -85,6 +85,12 @@ test("keeps dismissal local to a draft, silently handles failed requests and abo
   await advance();
   expect(lookup).toHaveBeenCalledOnce();
   expect(view.result.current.data).toBeUndefined();
+  view.rerender({ ...scope, draft: scope.draft + "." });
+  await advance();
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(view.result.current.dismissed).toBe(true);
+  view.rerender({ ...scope, draft: "" });
+  expect(view.result.current.dismissed).toBe(false);
   lookup.mockRejectedValueOnce(new Error("Busy"));
   view.rerender({ ...scope, draft: scope.draft + " again" });
   await advance();

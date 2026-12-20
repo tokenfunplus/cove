@@ -135,6 +135,9 @@ export function ChatComposer({
   const draft = useDraftText(draftSource);
   const [composing, setComposing] = useState(false);
   const [suggestionHost, setSuggestionHost] = useState<HTMLDivElement | null>(null);
+  const dismissSuggestions = useRef<(() => void) | null>(null);
+  const belowComposer = !quickPanel && composerId === "generation-input" && !view.messages.length;
+  const shortViewport = useNarrowLayout("(max-height: 620px)");
   const focusTasks = useRef<(() => void) | null>(null);
   const tasksInTools = compact && !quickPanel && composerId === "generation-input";
   const narrow = useNarrowLayout("(width < 490px)");
@@ -392,7 +395,7 @@ export function ChatComposer({
             disabled={isSending || navigationBusy}
           />
         )}
-        <div ref={setSuggestionHost} className="min-w-0 basis-full empty:hidden" />
+        {!belowComposer && <div ref={setSuggestionHost} className="min-w-0 basis-full empty:hidden" />}
         <label htmlFor={composerId}>{copy.sendMessage}</label>
         {mentionVisible && mention && (
           <AppMentionMenu
@@ -448,6 +451,12 @@ export function ChatComposer({
           onKeyDown={(event) => {
             if (mentionVisible && mentionKeyboard.current?.(event)) return;
             if (!quickPanel && !event.nativeEvent.isComposing && !toolsDisabled) {
+              if (event.key === "Escape" && !composing && suggestionHost?.childElementCount && dismissSuggestions.current) {
+                event.preventDefault();
+                event.stopPropagation();
+                dismissSuggestions.current();
+                return;
+              }
               const shortcut = composerShortcut(event);
               if (shortcut === "models" && onChooseModel) {
                 event.preventDefault();
@@ -491,6 +500,9 @@ export function ChatComposer({
                 quick={quickPanel}
                 menuAction={tasksInTools ? focusTasks : undefined}
                 host={suggestionHost}
+                shortViewport={shortViewport && !quickPanel}
+                dismissAction={dismissSuggestions}
+                refocus={() => composerRef.current?.focus({ preventScroll: true })}
                 attachments={attachmentDraft}
                 disabled={toolsDisabled}
                 destinations={targets.map(target => target.detail)}
@@ -760,6 +772,13 @@ export function ChatComposer({
         </p>
       )}
       {searchNotice && <p className="mt-1 text-xs text-muted-foreground" role="status">{searchNotice}</p>}
+      {/* The welcome composer is vertically centered. Use the space below
+          it so a delayed suggestion never moves the caret or Send. */}
+      {belowComposer && (
+        <div className="relative">
+          <div ref={setSuggestionHost} className="absolute inset-x-0 top-2 min-w-0 pb-3 empty:hidden" />
+        </div>
+      )}
     </form>
   );
 }

@@ -458,7 +458,7 @@ export default function TaskDialog(props: Props) {
                 )}
                 {done && (
                   <Button type="button" size="sm" onClick={props.close}>
-                    Done
+                    {step === "calendar" || step === "calculate" ? "Close" : "Done"}
                   </Button>
                 )}
               </div>

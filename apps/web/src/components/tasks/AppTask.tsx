@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { LocalMemory } from "@cove/api-contract";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TextLink } from "@/components/ui/text-link";
 import { coveWebAppURL } from "@/lib/coveweb-apps";
-import { Download, ExternalLink, Check, LayoutGrid } from "lucide-react";
+import { Download, ExternalLink, Check, LayoutGrid, ArrowRight } from "lucide-react";
 import { labels, type Scope } from "./plan";
 import {
   targets,
@@ -280,12 +280,27 @@ export function AppTask({
   const blocked = !!issue || pendingReview || busy;
   const ready = readyCopies(apps ?? [], step);
   const locked = busy || !!result;
+  const continueInApp = !!result && !!selected && (step === "calendar" || step === "calculate");
+  const status = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (continueInApp) status.current?.scrollIntoView({ block: "start" });
+  }, [continueInApp]);
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        {target.hint} Check the fields below. Only these values are shared when you confirm.
-      </p>
-      <TaskFields step={step} fields={fields} setFields={setFields} locked={locked} showNotes={showNotes} />
+      {!continueInApp && (
+        <>
+          <p className="text-xs text-muted-foreground">
+            {target.hint} Check the fields below. Only these values are shared when you confirm.
+          </p>
+          <TaskFields
+            step={step}
+            fields={fields}
+            setFields={setFields}
+            locked={locked}
+            showNotes={showNotes}
+          />
+        </>
+      )}
       {step === "receipt" && !locked && (
         <CategoryPicker
           scope={scope}
@@ -354,8 +369,16 @@ export function AppTask({
           actions,
         )}
       {result && (
-        <p role="status" className="flex items-start gap-2 whitespace-pre-wrap rounded-xl bg-muted p-3">
-          <Check className="size-4 shrink-0" />
+        <p
+          ref={status}
+          role="status"
+          className="flex items-start gap-2 whitespace-pre-wrap rounded-xl bg-muted p-3"
+        >
+          {continueInApp ? (
+            <ArrowRight className="size-4 shrink-0" />
+          ) : (
+            <Check className="size-4 shrink-0" />
+          )}
           {result}
         </p>
       )}
@@ -378,16 +401,25 @@ export function AppTask({
       )}
       {selected && (
         <>
-          <div className="flex items-center gap-2 text-xs">
-            <strong>{selected.name}</strong> {selected.manifest.publisher} · v{selected.manifest.version} ·{" "}
-            {target.action}
-            {!locked && (
-              <Button type="button" size="xs" variant="ghost" onClick={() => select(undefined)}>
-                Change copy
-              </Button>
-            )}
-          </div>
-          <div className="[&_.browser-app-frame]:!flex-col [&_.browser-app-frame]:!min-h-0 [&_.browser-app-frame]:!h-auto [&_iframe]:!min-h-72 [&_iframe]:!w-full">
+          {!continueInApp && (
+            <div className="flex items-center gap-2 text-xs">
+              <strong>{selected.name}</strong> {selected.manifest.publisher} · v{selected.manifest.version}{" "}
+              · {target.action}
+              {!locked && (
+                <Button type="button" size="xs" variant="ghost" onClick={() => select(undefined)}>
+                  Change copy
+                </Button>
+              )}
+            </div>
+          )}
+          <div
+            className={
+              "[&_.browser-app-frame]:!flex-col [&_.browser-app-frame]:!min-h-0 [&_.browser-app-frame]:!h-auto [&_iframe]:!w-full " +
+              (continueInApp
+                ? "[&_iframe]:!min-h-[clamp(18rem,calc(100dvh-206px),44rem)]"
+                : "[&_iframe]:!min-h-72")
+            }
+          >
             <BrowserAppFrame
               key={selected.id}
               app={selected}

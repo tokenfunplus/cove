@@ -59,7 +59,7 @@ export async function runTasks({
   await close();
   await fill("#generation-input", "English article about autumn");
   await includes("Reading notes");
-  await click(".generation-composer__box button:has(.lucide-workflow):not([aria-label])");
+  await click(".generation-composer button:has(.lucide-workflow):not([aria-label])");
   await includes("Translate to Chinese");
   if (process.env.COVE_TASK_MODEL_DIR) {
     await until(
@@ -106,7 +106,7 @@ export async function runTasks({
     "\u4ee5\u540e\u6211\u53d1\u82f1\u6587\u6280\u672f\u6587\u7ae0\uff0c\u7ffb\u8bd1\u6210\u4e2d\u6587\uff0c\u603b\u7ed3\uff0c\u7136\u540e\u6536\u85cf",
   );
   await includes("Create skill");
-  await click(".generation-composer__box button:has(.lucide-workflow):not([aria-label])");
+  await click(".generation-composer button:has(.lucide-workflow):not([aria-label])");
   await includes("Build a skill");
   assert(
     await evaluate(
@@ -181,8 +181,16 @@ export async function runTasks({
     await close();
 
     const spoken = "\u6628\u5929\u5728\u57ce\u5e02\u51fa\u79df\u8f66\u6253\u8f66\u82b1\u4e86 28.50 \u5143\uff0c\u5e2e\u6211\u8bb0\u4e00\u7b14";
+    await fill("#generation-input", "\u6628\u5929\u5728\u661f\u5df4\u514b\u82b1\u4e8638\u5143");
+    await until("!!document.querySelector('button[aria-label=Tasks][aria-description]')");
+    assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Suggestions on this Mac\"]')"), false);
     await fill("#generation-input", spoken);
+    const composerPosition = () => evaluate(
+      "['#generation-input','.generation-composer__send'].map(s=>Math.round(document.querySelector(s).getBoundingClientRect().top))",
+    );
+    const before = await composerPosition();
     await includes("Save expense");
+    assert.deepEqual(await composerPosition(), before, "A suggestion moved the input or Send");
     assert(await evaluate("document.activeElement.id === 'generation-input'"));
     assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
     assert.equal(await evaluate("document.body.innerText.includes('\u4ea4\u901a\u7c7b')"), false);
@@ -196,6 +204,7 @@ export async function runTasks({
     await includes("CNY 28.25");
     await button("Save expense", false);
     await includes("Saved receipt: CNY 28.25");
+    await until("document.activeElement.id === 'generation-input'");
     assert.equal(await evaluate("document.querySelector('#generation-input').value"), spoken);
     await button("View ledger", false);
     await until("!!document.querySelector('.app-panel-name')");
@@ -308,6 +317,8 @@ export async function runTasks({
     await button("Confirm in Dayflow");
     await includes("Check the proposed event and save it in Dayflow.");
     assert(await evaluate("!!document.querySelector('[role=dialog] iframe')"));
+    await until("document.querySelector('[role=dialog] iframe').getBoundingClientRect().height >= 450");
+    assert.equal(await evaluate("!!document.querySelector('[role=dialog] [role=status] .lucide-check')"), false);
     await snapshot("task-dayflow");
     await close();
     assert.equal(requests.length, 0);
@@ -335,7 +346,7 @@ export async function runTasks({
   ]) {
     await fill("#generation-input", draft);
     await includes("Plan an event");
-    await click(".generation-composer__box button:has(.lucide-workflow):not([aria-label])");
+    await click(".generation-composer button:has(.lucide-workflow):not([aria-label])");
     await includes("Download calendar file");
     const confirm = '[role=dialog] [role=checkbox][aria-label="Confirm reviewed details"]';
     if (await evaluate("!!document.querySelector(" + JSON.stringify(confirm) + ")")) {

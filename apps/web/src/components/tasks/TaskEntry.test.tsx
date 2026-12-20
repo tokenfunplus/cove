@@ -84,3 +84,51 @@ test("ordinary chat feedback suppresses even a matching local plan without flick
   });
   expect(screen.getByText("Record a receipt")).toBeTruthy();
 });
+
+test("a casual expense stays in Tasks even if an installed app also matches", async () => {
+  vi.useFakeTimers();
+  vi.mocked(localSuggestions.skills).mockResolvedValue([]);
+  vi.mocked(localSuggestions.inline).mockResolvedValue({
+    matches: [{ kind: "app", id: "ledger", name: "Receipt Ledger" }],
+    memory_count: 0,
+    proposals: [],
+  });
+  const refocus = vi.fn();
+  const props = {
+    draft: "\u6628\u5929\u5728\u661f\u5df4\u514b\u82b1\u4e8638\u5143",
+    conversationId: "c1",
+    quick: false,
+    host: document.body,
+    attachments: { hasImage: false } as AttachmentDraft,
+    append: vi.fn(),
+    disabled: false,
+    paused: false,
+    onApp: vi.fn(),
+    refocus,
+  };
+  const view = render(<TaskEntry {...props} />);
+  const settle = () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(410);
+    });
+  await settle();
+  expect(screen.queryByRole("group")).toBeNull();
+  expect(screen.getByLabelText("Tasks").getAttribute("aria-description")).toBe("Record a receipt");
+  view.rerender(
+    <TaskEntry
+      {...props}
+      draft={"\u6628\u5929\u5728\u661f\u5df4\u514b\u5b9e\u4ed838\u5143\uff0c\u503c\u5417"}
+    />,
+  );
+  await settle();
+  expect(screen.queryByRole("group")).toBeNull();
+  expect(screen.getByLabelText("Tasks").hasAttribute("aria-description")).toBe(false);
+  view.rerender(<TaskEntry {...props} draft="Save this receipt" />);
+  await settle();
+  fireEvent.click(screen.getByLabelText("Dismiss suggestions"));
+  expect(refocus).toHaveBeenCalledOnce();
+  view.rerender(<TaskEntry {...props} draft="Save this receipt." />);
+  await settle();
+  expect(screen.queryByRole("group")).toBeNull();
+  expect(props.onApp).not.toHaveBeenCalled();
+});

@@ -23,7 +23,7 @@ import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 import { Button } from "@/components/ui/button";
 import { useSuggestionPreferences } from "@/lib/suggestion-preferences";
 import { useWorkspaceActive } from "@/lib/workspace-active";
-import { matchesTrigger, suggestPlan, proposedRecipe, labels, type Scope } from "./plan";
+import { inlineIntent, matchesTrigger, suggestPlan, proposedRecipe, labels, type Scope } from "./plan";
 
 const Suggestions = lazy(() =>
   import("../chat/LocalSuggestionsDialog").then((m) => ({ default: m.LocalSuggestionsDialog })),
@@ -79,6 +79,9 @@ type Props = Scope & {
   host: HTMLElement | null;
   quick: boolean;
   menuAction?: Ref<() => void>;
+  dismissAction?: Ref<() => void>;
+  refocus?: () => void;
+  shortViewport?: boolean;
   attachments: AttachmentDraft;
   append: (text: string) => void;
 };
@@ -166,7 +169,7 @@ export function TaskEntry(props: Props) {
   }, [draft, host, available, hidden, image]);
 
   // A late skill lookup must not remove the button during a click.
-  const suppressTask = inline.pending || inline.data?.suppressed;
+  const suppressTask = inline.dismissed || inline.pending || inline.data?.suppressed;
   const current = useMemo(() => {
     if (suppressTask || !available || hidden || ready?.draft !== draft || ready.image !== image) return;
     const matches = skills.filter((item) => matchesTrigger(draft, item));
@@ -175,6 +178,12 @@ export function TaskEntry(props: Props) {
     const steps = skill?.steps ?? suggestPlan(draft, image, quick);
     if (steps.length) return { skill, steps, teaching };
   }, [suppressTask, ready, draft, image, available, hidden, skills, quick]);
+
+  const presentation =
+    quick || current?.skill || current?.teaching || !(current || inline.data)
+      ? "show"
+      : inlineIntent(draft, image, current?.steps[0]);
+  const quietTask = presentation === "quiet" && current ? labels[current.steps[0]] : undefined;
 
   function close() {
     setOpen(undefined);
@@ -204,8 +213,12 @@ export function TaskEntry(props: Props) {
     </Button>
   );
   const suggestions = {
-    primary: action,
-    data: inline.data ?? { matches: [], memory_count: 0, proposals: [] },
+    primary: presentation === "show" ? action : undefined,
+    data: (presentation === "show" ? inline.data : undefined) ?? {
+      matches: [],
+      memory_count: 0,
+      proposals: [],
+    },
     proposals: inline.proposals,
     onOpen: showReview,
     onSkill: setTool,
@@ -213,9 +226,12 @@ export function TaskEntry(props: Props) {
     onDismiss() {
       hide(true);
       inline.dismiss();
+      props.refocus?.();
     },
   };
+  useImperativeHandle(props.dismissAction, () => suggestions.onDismiss);
   const expense =
+    presentation === "show" &&
     current &&
     !current.skill &&
     !current.teaching &&
@@ -233,11 +249,16 @@ export function TaskEntry(props: Props) {
           variant="ghost"
           size="icon-sm"
           aria-label="Tasks"
-          title="Tasks"
+          aria-description={quietTask}
+          title={quietTask ? "Tasks · " + quietTask : "Tasks"}
+          className={quietTask ? "relative text-primary" : undefined}
           disabled={disabled}
           onClick={() => setOpen({})}
         >
           <Workflow aria-hidden="true" />
+          {quietTask && (
+            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+          )}
         </Button>
       )}
       {host &&
@@ -262,6 +283,8 @@ export function TaskEntry(props: Props) {
             <Suspense fallback={null}>
               <ReceiptSuggestion
                 key={JSON.stringify([conversationId, projectId, draft])}
+                shortViewport={props.shortViewport}
+                refocus={props.refocus}
                 state={receipt}
                 update={setReceipt}
                 source={draft}

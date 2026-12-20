@@ -118,7 +118,9 @@ function discussesAction(text: string) {
 const receipt =
   /\u5c0f\u7968|\u53d1\u7968|\u8bb0\u8d26|\u8bb0\u4e00\u7b14|\u6253\u8f66\u8d39|\u5b9e\u4ed8|\u8ba2\u5355\u91d1\u989d|\u5408\u8ba1|\u6536\u6b3e\u65b9|receipt|invoice|paid total|amount paid/i;
 const expenseRequest =
-  /\u8bb0\u4e2a\u8d26|\u8bb0\u4e0b\u8fd9\u7b14|\u8bb0\u4e0b.{0,12}(?:\u8d39|\u5143|\u5757)|\b(?:log|record|save|add) (?:an? |this |my )?(?:expense|receipt|purchase|payment)\b/i;
+  /(?:\u6253\u8f66\u8d39?|\u8f66\u8d39|\u5496\u5561|\u5348\u9910|\u665a\u9910|\u65e9\u9910|\u5916\u5356)\s*\d+(?:\.\d+)?(?:\u5143|\u5757)?[\uff0c, ]*(?:\u5e2e\u6211)?\u8bb0\u4e00\u4e0b|\u8bb0\u4e2a\u8d26|\u8bb0\u4e00\u4e0b(?:\u8fd9\u7b14)?(?:\u8d39\u7528|\u5f00\u9500|\u652f\u51fa)|\u8bb0\u4e0b\u8fd9\u7b14|\u8bb0\u4e0b.{0,12}(?:\u8d39|\u5143|\u5757)|\b(?:log|record|save|add) (?:an? |this |my )?(?:expense|receipt|purchase|payment)\b/i;
+const politeReceipt =
+  /(?:\u80fd\u4e0d\u80fd|\u80fd|\u53ef\u4ee5|\u9ebb\u70e6)(?:\u8bf7)?\u5e2e\u6211(?:\u8bb0\u4e00\u7b14|\u8bb0\u4e2a\u8d26|\u8bb0\u8d26)(?:\u5417|\u4e48)?[\uff1f?\u3002!\uff01\s]*$/;
 const spokenExpense =
   /^(?:\u6211)?(?:\u6628\u5929|\u6628\u665a|\u4eca\u5929|\u524d\u5929)(?:\u6211)?(?:\u5728|\u5750|\u7528|\u53bb)?[^\uff0c\u3002\uff01\uff1f\n]{0,24}(?:\u6253\u8f66|\u4e70\u5496\u5561|\u5403\u996d|\u82b1\u4e86|\u4ed8\u4e86|\u6d88\u8d39\u4e86?)\s*(?:\u82b1\u4e86|\u4ed8\u4e86|\u82b1\u8d39)?\s*\d+(?:\.\d+)?\s*(?:\u5143|\u5757\u94b1?)[\u3002\uff01]?$|^I paid (?:USD|EUR|CNY|GBP) \d+(?:\.\d+)? at [\w .&'-]{1,42} (?:today|yesterday)[.!]?$/i;
 const study =
@@ -155,6 +157,52 @@ export function proposedRecipe(input: string): Recipe | undefined {
   };
 }
 
+// A topic in a message is weaker evidence than a request. Keep the full
+// planner available through Tasks even when no prompt belongs in Chat.
+export function inlineIntent(text: string, image: boolean, step?: TaskStep) {
+  const draft = text.trim();
+  if (discussesAction(draft) || /^https?:\/\/\S+$/i.test(draft)) return "none";
+  if (decline.test(draft) && step !== "recall") return "none";
+  if (image) return "show";
+  if (/\u6211\u8fd8\u8bb0\u5f97|\u6211\u8bb0\u5f97(?:\u4e0a\u6b21|\u4e4b\u524d)|\bI remember\b/i.test(draft))
+    return "none";
+  // A question about a past discussion is a recall request even when
+  // it also mentions a meeting or a purchase.
+  if (step === "recall") {
+    return /\u8fd8\u8bb0\u5f97|\u804a\u5230|\u804a\u8fc7|\u8ba8\u8bba|\u8bf4\u8fc7|\u63d0\u8fc7|\u4e4b\u524d.{0,12}\u8bf4|\u641c.{0,120}\u5386\u53f2|\u6309\u6211(?:\u5e38\u7528|\u5e73\u5e38)|(?:\u67e5|\u627e|\u56de\u987e|\u56de\u5fc6).{0,12}\u4e0a\u6b21|\b(?:do you remember|previous chat|my usual)\b|\b(?:what|why|where|recall|find)\b.{0,90}\blast time\b/i.test(
+      draft,
+    )
+      ? "show"
+      : "none";
+  }
+  if (step === "receipt" && politeReceipt.test(draft)) return "show";
+  if (
+    (calendar.test(draft) || receipt.test(draft) || expenseRequest.test(draft)) &&
+    /[?\uff1f]|[\u5417\u5462\u561b][\u3002\uff0c\uff01!\s]*$|\u503c\u4e0d\u503c|\u600e\u4e48\u770b|\u600e\u4e48|\u80fd\u4e0d\u80fd|\u662f\u5426|\u5e2e\u6211(?:\u5199|\u5206\u6790|\u51c6\u5907|\u60f3|\u7ffb\u8bd1|\u6da6\u8272)|\u7ffb\u8bd1[\uff1a:]|(?:\u505a|\u5199|\u5f00\u53d1|\u8bbe\u8ba1).{0,18}(?:\u7a0b\u5e8f|\u5e94\u7528|\u8f6f\u4ef6|\u7cfb\u7edf|\u5de5\u5177)|\b(?:translate|rewrite|analyze|explain|how do|help me prepare|write a)\b/i.test(
+      draft,
+    )
+  )
+    return "none";
+  if (
+    step === "calendar" &&
+    !/\u5b89\u6392|\u6dfb\u52a0\u65e5\u7a0b|\u52a0\u5165\u65e5\u5386|\u6392\u4e00\u4e0b|\u63d0\u9192\u6211|\u6539\u5230|\u6539\u4e3a|\u63a8\u8fdf|\u63d0\u524d|[\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\d]\u70b9|\d[:\uff1a]\d\d|\b(?:move|reschedule|schedule)\b/i.test(
+      draft,
+    )
+  )
+    return "none";
+  if (step === "receipt") {
+    if (
+      expenseRequest.test(draft) ||
+      /\u8bb0\u4e00\u7b14|\u8bb0\u4e00\u4e0b|(?:^|\u5e2e\u6211|\u8bf7|\u5206\u7c7b|[\uff0c,\u3002\uff01\s])\u8bb0\u8d26(?:$|[\uff0c,\u3002\uff01\uff1a:\s])|(?:\u5546\u6237|\u6536\u6b3e\u65b9|merchant|vendor)\s*[:\uff1a]|\b(?:save|log|record|file)\b/i.test(
+        draft,
+      )
+    )
+      return "show";
+    return /\u8bb0\u8d26/.test(draft) ? "none" : "quiet";
+  }
+  return "show";
+}
+
 export function suggestPlan(text: string, image: boolean, quick: boolean): TaskStep[] {
   if (!text.trim() && image) return ["ocr"];
   if (!text.trim() || text.length > 60000 || discussesAction(text) || /(?:^|\s)@|^\/|^\x60/.test(text))
@@ -164,6 +212,13 @@ export function suggestPlan(text: string, image: boolean, quick: boolean): TaskS
     return recall.test(text) && /\u4e3a\u4ec0\u4e48|\bwhy\b/i.test(text) ? ["recall", "draft"] : [];
   const recipe = proposedRecipe(text);
   if (recipe) return recipe.steps;
+  if (
+    politeReceipt.test(text) &&
+    !/\u5982\u679c|\u5047\u8bbe|\u7ffb\u8bd1|\u600e\u4e48|\u662f\u5426|\u6ca1(?:\u6709)?(?:\u8bb0\u8d26|\u82b1|\u4ed8|\u6d88\u8d39)/.test(
+      text,
+    )
+  )
+    return ["receipt"];
   const spoken = spokenExpense.test(text.trim());
   if (
     (spoken || receipt.test(text) || expenseRequest.test(text)) &&

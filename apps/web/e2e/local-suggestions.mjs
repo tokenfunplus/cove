@@ -90,7 +90,20 @@ export async function runLocalSuggestionsAcceptance({
   await click(toggles);
   await click('[role="dialog"] button[aria-label="Close"]');
   await fill("#generation-input", draft);
+  await until("!!document.querySelector(" + JSON.stringify(bar) + ")");
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  }
+  await until("!document.querySelector(" + JSON.stringify(bar) + ")");
+  assert.equal(await evaluate("document.activeElement.value"), draft);
+  await fill("#generation-input", "");
+  await fill("#generation-input", draft);
   await click('button[aria-label="Dismiss suggestions"]');
+  assert(await evaluate("document.activeElement.id === 'generation-input'"));
+  await cdp("Input.insertText", { text: " " });
+  await evaluate("new Promise(done => setTimeout(done, 700))");
+  assert.equal(await evaluate("!!document.querySelector(" + JSON.stringify(bar) + ")"), false);
+  await fill("#generation-input", draft);
   assert.equal(await evaluate("!!document.querySelector(" + JSON.stringify(bar) + ")"), false);
   await open();
   await until("!!document.querySelector('button[aria-label=\"Open Extract text\"]')");
