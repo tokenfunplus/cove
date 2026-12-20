@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/chat/CodeBlock";
 import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
-import { memo, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { MathFormula } from "@/components/chat/MathFormula";
 import { protectMarkdownMath, quoteMarker } from "@/lib/chat/markdown-math";
 import { tableHeader, tableRow } from "@/lib/chat/markdown-table";
@@ -12,22 +12,51 @@ import {
   type SourceNavigation,
 } from "@/components/chat/SourceDocuments";
 
-// During streaming, seal plain paragraphs in moderately sized groups.
-// TeX, escapes, code spans and fences can cross line breaks. Keep the first
-// ambiguous block and everything after it together for the full parser.
-export function streamingChunks(text: string) {
-  const special = text.search(/[\x60~$\\\r]/);
-  const stop = special < 0 ? text.length : special;
-  const result: string[] = [];
+// Keep one bounded-by-the-message cache per mounted reply. On retries or
+// edits the prefix check discards the old boundaries, even at equal length.
+export function createStreamingChunks() {
+  let previous = "";
   let start = 0;
-  while (start + 512 < stop) {
-    const end = text.indexOf("\n\n", start + 512);
-    if (end < 0 || end >= stop) break;
-    result.push(text.slice(start, end));
-    start = end + 2;
-  }
-  result.push(text.slice(start));
-  return result;
+  let sealed: string[] = [];
+  return (content: string) => {
+    const text = content.replace(/\r\n?/g, "\n");
+    if (!text.startsWith(previous)) {
+      sealed = [];
+      start = 0;
+      previous = "";
+    }
+    const first = text.indexOf("\n\n", Math.max(start + 512, previous.length - 1));
+    previous = text;
+    if (first >= 0) {
+      const base = start;
+      const ranges: [number, number][] = [];
+      const tail = text.slice(base);
+      if (/[\x60~$\\]/.test(tail)) {
+        protectMarkdownMath(tail, {
+          skipQuotes: true,
+          protect: (from, to) => ranges.push([base + from, base + to]),
+        });
+      }
+      let range = 0;
+      for (let end = first; end >= 0;) {
+        while (range < ranges.length && ranges[range][1] <= end) range++;
+        if (range < ranges.length && ranges[range][0] <= end) {
+          const after = ranges[range][1];
+          if (!Number.isFinite(after)) break;
+          end = text.indexOf("\n\n", after);
+          continue;
+        }
+        sealed.push(text.slice(start, end));
+        start = end + 2;
+        end = text.indexOf("\n\n", start + 512);
+      }
+    }
+    return [...sealed, text.slice(start)];
+  };
+}
+
+export function streamingChunks(text: string) {
+  return createStreamingChunks()(text);
 }
 
 const StreamingBlocks = memo(function StreamingBlocks({
@@ -44,6 +73,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   streaming?: boolean;
 }) {
   const navigation = useSourceNavigation();
+  const chunks = useMemo(createStreamingChunks, [streaming]);
   return (
     <div
       className={cn(
@@ -52,7 +82,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
       )}
     >
       {streaming && content.length > 512
-        ? streamingChunks(content).map((text,index) => (
+        ? chunks(content).map((text,index) => (
             <StreamingBlocks key={index} text={text} navigation={navigation}/>
           ))
         : renderMarkdownBlocks(content, navigation)}
