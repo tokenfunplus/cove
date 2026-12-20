@@ -1,3 +1,4 @@
+import { ArchiveRetention } from "./ArchiveRetention";
 import { useState } from "react";
 import { request } from "@/api/client";
 import { settingsStyles } from "@/styles/settings";
@@ -13,6 +14,7 @@ import { Download, Trash2 } from "lucide-react";
 export function ChatDataPanel({
   conversations = [],
   generationCount = 0,
+  retention,
   onDelete,
   deleteDisabled = false,
   onClear,
@@ -22,6 +24,7 @@ export function ChatDataPanel({
 }: {
   conversations?: Conversation[];
   generationCount?: number;
+  retention?: { keep?: string };
   onDelete?: (id: string) => void;
   deleteDisabled?: boolean;
   onClear: () => void;
@@ -56,6 +59,7 @@ export function ChatDataPanel({
         </Button>
         <span role="status">{keyStatus || "Keys expire after 10 minutes of inactivity."}</span>
       </div>
+      {retention && <ArchiveRetention keep={retention.keep} disabled={isClearing || deleteDisabled} />}
       <div className={settingsStyles.dataStats}>
         <div className={settingsStyles.dataStats_cell}>
           <div className={settingsStyles.dataStats_k}>

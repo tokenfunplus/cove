@@ -157,6 +157,7 @@ export function WorkspaceSettings({ workspace }: WorkspaceSettingsProps) {
         role="tabpanel"
       >
         <ChatDataPanel
+          retention={{ keep: conversationView?.id }}
           conversations={conversations}
           generationCount={
             conversationView?.history_batch_count ?? conversationView?.generation_batches?.length ?? 0

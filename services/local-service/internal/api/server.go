@@ -139,6 +139,7 @@ func (server *Server) Handler() http.Handler {
 	server.miniAppRoutes(mux, browserSession)
 	server.browserAppRoutes(mux, browserSession)
 	server.extensionAppDocuments(mux)
+	mux.Handle("POST /api/privacy/archives", browserSession(http.HandlerFunc(server.retainArchives)))
 	mux.Handle("POST /api/privacy/clear-keys", browserSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if server.clearKeyCache != nil {
 			server.clearKeyCache()
@@ -1519,4 +1520,27 @@ func (s *Server) browserAppTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) retainArchives(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.chat.(*chat.Service)
+	if !ok || s.appStore == nil {
+		writeError(w, 503, "unavailable", "Archive cleanup is unavailable.")
+		return
+	}
+	var input struct {
+		Days           int
+		Keep, Revision string
+	}
+	if decodeJSON(r, &input) != nil {
+		writeError(w, 400, "bad_request", "Choose a retention period.")
+		return
+	}
+	plan, err := svc.RetainArchives(r.Context(), s.appStore, input.Days, input.Keep, input.Revision)
+	if err != nil {
+		writeError(w, 409, "review_archives", "Wait for active work to finish and review the archives again.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, plan)
 }

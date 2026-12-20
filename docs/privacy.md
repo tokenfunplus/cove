@@ -139,3 +139,5 @@ WebRTC remains a residual egress risk. Arbitrary JavaScript can also affect tab
 availability. SQL validation and quotas are guardrails for trusted code, not a
 complete hostile-code sandbox. Do not interpret local storage or disabled cloud
 AI as a guarantee that malicious App code cannot disclose data it receives.
+
+Archive retention is manual. Chat Data remembers a 30, 90 or 365 day preference in this browser. Review selects at most 200 old, inactive archived chats, excluding the current selection, phone thread, pinned chats, projects, debates and browser threads. Confirmation rechecks the selection in a transaction before deleting chats and dependent records. This is logical deletion. Projects, the document library, app data, exported files, backups and remote copies have independent lifetimes. Other open tabs may still display previously loaded content until refreshed.

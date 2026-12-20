@@ -437,6 +437,28 @@ func (service *Service) SetConversationArchived(ctx context.Context, conversatio
 	return service.store.SetConversationArchived(ctx, conversationID, archived)
 }
 
+func (service *Service) RetainArchives(ctx context.Context, store *persistence.SQLiteStore, days int, keep, revision string) (persistence.ArchivePlan, error) {
+	service.startMu.Lock()
+	defer service.startMu.Unlock()
+	phone := ""
+	if service.phone != nil {
+		phone = service.phone.id
+	}
+	preview, err := store.RetainArchives(ctx, days, keep, phone, "")
+	if err != nil || revision == "" {
+		return preview, err
+	}
+	if preview.Revision != revision || service.HasActiveGenerationBatch() {
+		return persistence.ArchivePlan{}, persistence.ErrStaleArchivePlan
+	}
+	for _, id := range preview.IDs {
+		if err := service.stopConversationWork(ctx, id); err != nil {
+			return persistence.ArchivePlan{}, err
+		}
+	}
+	return store.RetainArchives(ctx, days, keep, phone, revision)
+}
+
 func (service *Service) DeleteConversation(ctx context.Context, conversationID string) error {
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
