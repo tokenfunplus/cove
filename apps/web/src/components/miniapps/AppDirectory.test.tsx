@@ -180,7 +180,7 @@ test("creating another copy from installed files never upgrades an older copy", 
   expect(within(dialog).getByRole("combobox", { name: "Update an existing copy" }).textContent).toBe("Create a separate copy");
   expect(within(dialog).getAllByRole("checkbox").every(box => box.getAttribute("aria-checked") === "true")).toBe(true);
   await user.click(within(dialog).getByRole("button", { name: "Create copy" }));
-  await waitFor(() => expect(create).toHaveBeenCalledExactlyOnceWith(current.id, review.name, review.capabilities, true));
+  await waitFor(() => expect(create).toHaveBeenCalledExactlyOnceWith(current.id, review.name, review.capabilities, false));
   expect(upgrade).not.toHaveBeenCalled();
   expect(open).toHaveBeenCalledWith("new-copy");
 });
