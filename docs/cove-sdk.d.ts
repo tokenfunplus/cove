@@ -17,7 +17,6 @@ interface CoveBrowserTable {
   rows: (string | null)[][];
   /** Only interactive picks provide ephemeral row handles. Do not persist them. */
   anchors?: string[];
-  comparison?: { rules: { c: number; unit: string; weight: number; lower: boolean; limit: string }[] };
 }
 interface CoveBrowserSource { url: string; quote: string; captured: number; proof: string; scope?: string; item?: string }
 interface CovePickedBrowserTable extends CoveBrowserTable {

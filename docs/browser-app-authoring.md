@@ -1106,7 +1106,7 @@ A user can explicitly include source links during a pick. In that case
 reviewed cell (empty for page-only links), capture time in milliseconds and an
 extension proof. A reference can include opaque `scope` and `item` identifiers
 for matching a filtered page and a linked item in the same installed copy.
-Save this object intact with its row. Never combine prices across different
+Save this object intact with its row. Do not merge rows with different
 identifiers by title alone. A new tab may require clicking Ask Cove before
 the extension can verify the source. Older references can open the page. Keep it out of Chat and
 exports unless separately approved. Check `cove.supports("browser.openSource")`
@@ -1117,8 +1117,8 @@ page changes. A source never restores a session or grants access.
 
 Both paths use `format`, `id`, `domain`, `headers` and rectangular `rows` of strings
 or null. Null means unconfirmed or missing. Empty strings are intentional.
-Optional `comparison.rules` describe the displayed ranking using a zero-based
-column, unit, direction, weight and limit. These fields are user content.
+The extension preserves the reviewed row order. Apps own any sorting,
+scoring and filtering rules and store them separately from the input.
 Up to 12 columns and 500 rows fit subject to the 128 KiB picker message budget
 and the delivery size check. Direct picking starts with up to 100 rows.
 When the picker detects more loaded rows, the user can include another batch
