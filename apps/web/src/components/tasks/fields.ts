@@ -121,7 +121,39 @@ function prices(line: string) {
   return matches;
 }
 
-export function receiptFields(source: string, now = new Date()) {
+// Parse only a named payee. Leave a bare activity such as a taxi ride for the user to name.
+function namedMerchant(source: string) {
+  const label =
+    /(?:\u5546\u5bb6|\u5546\u6237|\u6536\u6b3e\u65b9|merchant|vendor)\s*[:\uff1a]\s*([^\n]+)/i.exec(source);
+  if (label) {
+    return label[1]
+      .split(
+        /[\uff0c\u3002;\uff1b]|[,\s]+(?=(?:\u4eca\u5929|\u6628\u5929|\u5b9e\u4ed8|\u5408\u8ba1|paid\b|total\b|20\d\d[-./]))/i,
+      )[0]
+      .trim();
+  }
+  const en = /\bat +([a-z0-9][\w .&'-]{0,48}?)(?= +(?:today|yesterday|for |paid |on \d)|[,!\n]|\.?$)/i.exec(
+    source,
+  );
+  if (en) return en[1].trim();
+  const text = source.replace(
+    /^(?:\u8bf7)?(?:\u5e2e\u6211)?(?:\u8bb0\u4e00\u7b14|\u8bb0\u4e2a\u8d26|\u8bb0\u8d26)?[\uff0c,:\uff1a\s]*(?:\u6211)?(?:\u4eca\u5929|\u6628\u5929|\u6628\u665a|\u524d\u5929)?(?:\u6211)?/,
+    "",
+  );
+  const zh =
+    /^(?:\u5728|\u7528|\u53bb|\u5750)?([\p{L}\d·]{2,24}?)(?=(?:\u6253\u8f66|\u82b1\u4e86|\u6d88\u8d39\u4e86?|\u4ed8\u4e86|\u5b9e\u4ed8|\u652f\u4ed8\u4e86?|\u4e70\u4e86|\u5403\u4e86)\s*(?:\u82b1\u4e86|\u4ed8\u4e86|\u5b9e\u4ed8)?\s*[¥\uffe5\d])/u.exec(
+      text,
+    );
+  if (
+    zh &&
+    !/\u5e2e\u6211|\u8bf7|\u8bb0[\u8d26\u4e2a\u4e00]|\u4eca\u5929|\u6628\u5929|\u6628\u665a|\u524d\u5929|^\u6253\u8f66|^(?:\u5348\u9910|\u665a\u9910|\u5403\u996d|\u6253\u8f66\u8d39|\u4e70\u5496\u5561)$/.test(
+      zh[1],
+    )
+  )
+    return zh[1];
+}
+
+export function receiptFields(source: string, now = new Date(), explicitMerchant = false) {
   const lines = source
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -141,17 +173,17 @@ export function receiptFields(source: string, now = new Date()) {
   if (source.includes("£")) currencies.add("GBP");
   if (!currencies.size && source.includes("\uffe5")) currencies.add("CNY");
   const merchant =
-    source.match(
-      /(?:\u5546\u5bb6|\u5546\u6237|\u6536\u6b3e\u65b9|merchant|vendor)\s*[:\uff1a]\s*([^\n]+)/i,
-    )?.[1] ??
-    lines.find(
-      (line) =>
-        line.length <= 80 &&
-        !prices(line).length &&
-        !/\d|[¥\uffe5$€£]|\u5c0f\u7968|\u6536\u636e|\u53d1\u7968|receipt|invoice|\u5408\u8ba1|\u5b9e\u4ed8|\u8bb0\u8d26|\u91d1\u989d|total/i.test(
-          line,
-        ),
-    );
+    namedMerchant(source) ??
+    (explicitMerchant
+      ? ""
+      : lines.find(
+          (line) =>
+            line.length <= 80 &&
+            !prices(line).length &&
+            !/\d|[¥\uffe5$€£]|\u5c0f\u7968|\u6536\u636e|\u53d1\u7968|receipt|invoice|\u5408\u8ba1|\u5b9e\u4ed8|\u8bb0\u8d26|\u8bb0\u4e00\u7b14|\u8bb0\u4e2a\u8d26|\u91d1\u989d|total|\b(?:expense|purchase|payment|today|yesterday)\b/i.test(
+              line,
+            ),
+        ));
   return {
     merchant: merchant ?? "",
     date: taskDate(source, now),
@@ -169,7 +201,10 @@ export function receiptFields(source: string, now = new Date()) {
       !(source.includes("$") && !["USD", "CAD", "AUD", "HKD"].some((code) => currencies.has(code)))
         ? [...currencies][0]
         : "",
-    category: "",
+    category:
+      /(?:^|[\s\uff0c,\u3002])(?:\u5206\u7c7b[\uff1a:]?|\u5f52\u5165|\u5f52\u4e3a|\u8ba1\u5165|\bcategory:)\s*([a-z\p{Script=Han}][\p{L}\d -]{0,30})(?=[\uff0c,\u3002.\n]|$)/iu
+        .exec(source)?.[1]
+        .trim() ?? "",
     notes: "",
   };
 }

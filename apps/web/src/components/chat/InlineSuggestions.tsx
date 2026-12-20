@@ -69,6 +69,7 @@ export function useInlineSuggestions({ draft, conversationId, projectId }: Scope
 }
 
 type Props = {
+  featured?: boolean;
   primary?: import("react").ReactNode;
   data: Results;
   proposals: string[];
@@ -78,12 +79,14 @@ type Props = {
   onDismiss: () => void;
 };
 
-export function InlineSuggestions({ primary,data, proposals, onOpen, onSkill, onApp, onDismiss }: Props) {
+export function InlineSuggestions({ featured, primary,data, proposals, onOpen, onSkill, onApp, onDismiss }: Props) {
   const matches = data.matches.filter(item => item.kind === "skill" || onApp);
   if (!primary && !matches.length && !data.memory_count && !proposals.length) return null;
 
   return (
-    <div role="group" aria-label="Suggestions on this Mac" className="mb-1.5 flex min-w-0 items-start gap-1">
+    <div role="group" aria-label="Suggestions on this Mac" className={featured
+      ? "relative mb-2 flex min-w-0 items-start gap-1 rounded-xl border border-primary/15 bg-primary/5 p-2.5 text-foreground"
+      : "mb-1.5 flex min-w-0 items-start gap-1"}>
       <div className="flex min-w-0 flex-1 flex-wrap gap-1">
         {primary}
         {matches.map(({ kind, id, name }) => {
@@ -110,6 +113,7 @@ export function InlineSuggestions({ primary,data, proposals, onOpen, onSkill, on
           </Button>
         )}
       </div>
+      <div className={featured ? "absolute top-1.5 right-1.5 flex items-center" : "contents"}>
       <Button type="button" variant="ghost" size="icon-xs" aria-label="Suggestion settings"
         className="text-muted-foreground" onClick={() => onOpen("settings")}>
         <SlidersHorizontal aria-hidden="true" />
@@ -118,6 +122,7 @@ export function InlineSuggestions({ primary,data, proposals, onOpen, onSkill, on
         className="text-muted-foreground" onClick={onDismiss}>
         <X aria-hidden="true" />
       </Button>
+      </div>
     </div>
   );
 }

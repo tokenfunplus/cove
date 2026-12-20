@@ -179,6 +179,31 @@ export async function runTasks({
     await includes("Saved receipt:");
     await snapshot("task-saved");
     await close();
+
+    const spoken = "\u6628\u5929\u5728\u57ce\u5e02\u51fa\u79df\u8f66\u6253\u8f66\u82b1\u4e86 28.50 \u5143\uff0c\u5e2e\u6211\u8bb0\u4e00\u7b14";
+    await fill("#generation-input", spoken);
+    await includes("Save expense");
+    assert(await evaluate("document.activeElement.id === 'generation-input'"));
+    assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
+    assert.equal(await evaluate("document.body.innerText.includes('\u4ea4\u901a\u7c7b')"), false);
+    await button("Find saved category", false);
+    await includes("From memory");
+    await snapshot("task-expense-card");
+    await button("Edit", false);
+    await fill('[aria-label="Amount"]', "28.25");
+    assert.equal(await evaluate("document.querySelector('[aria-label=Category]').value"), "\u4ea4\u901a\u7c7b");
+    await button("Apply changes");
+    await includes("CNY 28.25");
+    await button("Save expense", false);
+    await includes("Saved receipt: CNY 28.25");
+    assert.equal(await evaluate("document.querySelector('#generation-input').value"), spoken);
+    await button("View ledger", false);
+    await until("!!document.querySelector('.app-panel-name')");
+    await click('button[aria-label="Close app panel"]');
+    await includes("Saved receipt: CNY 28.25");
+    assert.equal(await evaluate("document.body.innerText.includes('Save expense')"), false);
+    assert.equal(requests.length, 0);
+
     for (const [line, amount] of [
       ["\u5b9e\u4ed8 \uffe51,280.00\u5143\uff0c\u542b\u670d\u52a1\u8d39 50\u5143", "1280.00"],
       ["\u5b9e\u4ed8 \uffe51.2\u4e07\u5143", "12000"],

@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import type { ActionResult } from "@/api/browser-apps";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AppContextReview } from "./AppContextReview";
 import { BrowserAppActionPanel } from "./BrowserAppActionPanel";
@@ -14,6 +14,7 @@ export function BrowserAppFrame({
   app,
   attach,
   taskAction,
+  reviewedAction,
   actions = false,
   surface = "page",
   requestExpand, openChromeSetup,
@@ -31,6 +32,11 @@ export function BrowserAppFrame({
   surface?: AppSessionProps["surface"];
   contextOpen?: boolean;
   onContextClose?: () => void;
+  reviewedAction?: {
+    name: string;
+    start: (invoke: (values: Record<string, string>, current: () => boolean) => Promise<ActionResult>) => void;
+    cancel: () => void;
+  };
   taskAction?: {
     actions: HTMLDivElement | null;
     name: string;
@@ -47,12 +53,29 @@ export function BrowserAppFrame({
   const hasActions = actions && Boolean(app.manifest.actions?.length);
   const {
     frame, reload, setReload, approvalDialog, transferDialog, toolsView, startup, runtimeIssue,
-    registered, invokeAction, attachReference, error, setError,
+    registered, canSendPanelContext, invokeAction, attachReference, error, setError,
     reviewRequested, setReviewRequested,
   } = useBrowserAppSession({
     app, attach, surface, suggestedText, snapshot, requestExpand, openPanel, openChromeSetup,
     allowContextReview, handoff, setInlineHeight,
   });
+  // A composer confirmation opens the panel. Deliver it only to the first
+  // visible SDK document, never to a reloaded or navigated App.
+  useEffect(() => {
+    if (!reviewedAction) return;
+    const { name, start, cancel } = reviewedAction;
+    if (surface !== "panel" || reload || runtimeIssue || startup === "failed" || document.hidden) {
+      cancel();
+      return;
+    }
+    if (startup !== "ready" || !registered.includes(name)) return;
+    const visible = () => canSendPanelContext() && !document.hidden && !!frame.current?.getClientRects().length;
+    if (!visible()) {
+      cancel();
+      return;
+    }
+    start((values, current) => invokeAction(name, values, () => visible() && current()));
+  }, [reviewedAction, surface, reload, runtimeIssue, startup, registered, canSendPanelContext, frame, invokeAction]);
   const submitted = useRef(false);
   async function confirmTask() {
     if (!taskAction || submitted.current || taskAction.disabled) return;

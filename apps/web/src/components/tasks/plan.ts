@@ -103,13 +103,13 @@ export function matchesTrigger(text: string, skill: Recipe) {
 }
 
 const decline =
-  /\b(?:never|do not|don['\u2019]t|without|no need|stop suggesting|what is|explain|why|how does)\b|\u4e0d\u60f3|\u4e0d\u8981|\u4e0d\u7528|\u4e0d\u5fc5|\u4e0d\u9700\u8981|\u522b\u5e2e|\u522b\u518d|\u522b\u8bb0|\u65e0\u9700|\u7981\u6b62|\u5982\u4f55|\u4e3a\u4ec0\u4e48|\u4ec0\u4e48\u610f\u601d|\u4ec0\u4e48\u662f|\u6587\u6848|\u6309\u94ae/i;
+  /\b(?:never|do not|don['’]t|without|no need|stop suggesting|what is|explain|why|how does)\b|\u4e0d\u60f3|\u4e0d\u8981|\u4e0d\u7528|\u4e0d\u5fc5|\u4e0d\u9700\u8981|\u522b\u5e2e|\u522b\u518d|\u522b\u8bb0|\u65e0\u9700|\u7981\u6b62|\u5982\u4f55|\u4e3a\u4ec0\u4e48|\u4ec0\u4e48\u610f\u601d|\u4ec0\u4e48\u662f|\u6587\u6848|\u6309\u94ae/i;
 
 // Quoted instructions and pasted code are content, not requests to run a task.
 function discussesAction(text: string) {
   return (
     text.includes("\x60\x60\x60") ||
-    (/["\u201c\u201d\u300c\u300d\x60]|'[^']+'/.test(text) &&
+    (/["“”\u300c\u300d\x60]|'[^']+'/.test(text) &&
       /\b(?:translate|rephrase|label|wording|phrase|meaning|reply|respond|said|asked)\b|\u7ffb\u8bd1|\u6539\u5199|\u8fd9\u53e5\u8bdd|\u8fd9\u4e2a\u8bcd|\u600e\u4e48\u56de|\u56de\u590d|\u56de\u7b54|\u56de\u5e94|\u4ed6\u8bf4|\u5979\u8bf4|\u540c\u4e8b\u8bf4/i.test(
         text,
       ))
@@ -117,6 +117,10 @@ function discussesAction(text: string) {
 }
 const receipt =
   /\u5c0f\u7968|\u53d1\u7968|\u8bb0\u8d26|\u8bb0\u4e00\u7b14|\u6253\u8f66\u8d39|\u5b9e\u4ed8|\u8ba2\u5355\u91d1\u989d|\u5408\u8ba1|\u6536\u6b3e\u65b9|receipt|invoice|paid total|amount paid/i;
+const expenseRequest =
+  /\u8bb0\u4e2a\u8d26|\u8bb0\u4e0b\u8fd9\u7b14|\u8bb0\u4e0b.{0,12}(?:\u8d39|\u5143|\u5757)|\b(?:log|record|save|add) (?:an? |this |my )?(?:expense|receipt|purchase|payment)\b/i;
+const spokenExpense =
+  /^(?:\u6211)?(?:\u6628\u5929|\u6628\u665a|\u4eca\u5929|\u524d\u5929)(?:\u6211)?(?:\u5728|\u5750|\u7528|\u53bb)?[^\uff0c\u3002\uff01\uff1f\n]{0,24}(?:\u6253\u8f66|\u4e70\u5496\u5561|\u5403\u996d|\u82b1\u4e86|\u4ed8\u4e86|\u6d88\u8d39\u4e86?)\s*(?:\u82b1\u4e86|\u4ed8\u4e86|\u82b1\u8d39)?\s*\d+(?:\.\d+)?\s*(?:\u5143|\u5757\u94b1?)[\u3002\uff01]?$|^I paid (?:USD|EUR|CNY|GBP) \d+(?:\.\d+)? at [\w .&'-]{1,42} (?:today|yesterday)[.!]?$/i;
 const study =
   /\u65e5\u8bed|\u65e5\u6587|\u590d\u4e60\u5361|\u5355\u8bcd\u672c|[\u3041-\u30ff]{2,}|\b(?:flashcards?|japanese)\b/i;
 const calendar =
@@ -160,12 +164,22 @@ export function suggestPlan(text: string, image: boolean, quick: boolean): TaskS
     return recall.test(text) && /\u4e3a\u4ec0\u4e48|\bwhy\b/i.test(text) ? ["recall", "draft"] : [];
   const recipe = proposedRecipe(text);
   if (recipe) return recipe.steps;
+  const spoken = spokenExpense.test(text.trim());
   if (
-    receipt.test(text) &&
-    (image ||
-      /\u8bb0\u8d26|\u8bb0\u4e00\u7b14|\u5b9e\u4ed8|paid total|log .{0,120}receipt|save .{0,120}receipt/i.test(
-        text,
-      ))
+    (spoken || receipt.test(text) || expenseRequest.test(text)) &&
+    /[\uff1f?]|\u600e\u4e48|\u8be5\u4e0d\u8be5|\u662f\u5426|\u80fd\u4e0d\u80fd|\u5982\u679c|\u5047\u8bbe|\u6ca1(?:\u6709)?(?:\u8bb0\u8d26|\u82b1|\u4ed8|\u6d88\u8d39)|\u4e0d\u662f|\u5e76\u975e|\b(?:how (?:do|to|can)|if I|example|didn't|did not)\b/i.test(
+      text,
+    )
+  )
+    return [];
+  if (
+    expenseRequest.test(text) ||
+    spoken ||
+    (receipt.test(text) &&
+      (image ||
+        /\u8bb0\u8d26|\u8bb0\u4e00\u7b14|\u5b9e\u4ed8|paid total|log .{0,120}receipt|save .{0,120}receipt/i.test(
+          text,
+        )))
   )
     return ["receipt"];
   if (
@@ -239,25 +253,26 @@ export function compile(text: string, image = false): TaskStep[] {
     mid.every((id) => id === "todos" || id === "summarize" || id === "recall")
   )
     return [...templates[2].steps];
-  const end: TaskStep = receipt.test(text)
-    ? "receipt"
-    : reading.test(text)
-      ? "reading"
-      : study.test(text)
-        ? "japanese"
-        : calendar.test(text)
-          ? "calendar"
-          : /\u62a0\u56fe|\u53bb\u80cc\u666f|remove .{0,120}background/i.test(text)
-            ? "cutout"
-            : /\u751f\u6210\u56fe\u7247|\u753b\u4e00|generate .{0,120}image/i.test(text)
-              ? "illustrate"
-              : /\u6bd4\u4ef7|\u6bd4\u8f83\u4ef7\u683c|\u7b97\u4e00\u4e0b|compare prices|calculate/i.test(
-                    text,
-                  )
-                ? "calculate"
-                : /\u8bb0\u4f4f|save .{0,120}memory/i.test(text)
-                  ? "memory"
-                  : "draft";
+  const end: TaskStep =
+    receipt.test(text) || expenseRequest.test(text) || spokenExpense.test(text.trim())
+      ? "receipt"
+      : reading.test(text)
+        ? "reading"
+        : study.test(text)
+          ? "japanese"
+          : calendar.test(text)
+            ? "calendar"
+            : /\u62a0\u56fe|\u53bb\u80cc\u666f|remove .{0,120}background/i.test(text)
+              ? "cutout"
+              : /\u751f\u6210\u56fe\u7247|\u753b\u4e00|generate .{0,120}image/i.test(text)
+                ? "illustrate"
+                : /\u6bd4\u4ef7|\u6bd4\u8f83\u4ef7\u683c|\u7b97\u4e00\u4e0b|compare prices|calculate/i.test(
+                      text,
+                    )
+                  ? "calculate"
+                  : /\u8bb0\u4f4f|save .{0,120}memory/i.test(text)
+                    ? "memory"
+                    : "draft";
   if (!start.length && !mid.length && end === "draft" && image && !text.trim()) return ["ocr", "draft"];
   return [...start, ...mid, end];
 }

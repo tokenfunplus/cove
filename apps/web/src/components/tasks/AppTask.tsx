@@ -23,6 +23,7 @@ import {
   calendarText,
   download,
   type Destination,
+  type Values,
 } from "./fields";
 
 function matching(apps: BrowserApp[], step: Destination) {
@@ -30,7 +31,13 @@ function matching(apps: BrowserApp[], step: Destination) {
   return apps.filter((a) => a.manifest.publisher === t.publisher && a.manifest.app === t.app);
 }
 
-function useInstalled() {
+export function readyCopies(apps: BrowserApp[], step: Destination) {
+  return matching(apps, step).filter(
+    (a) => a.enabled && a.manifest.actions?.some((action) => action.name === targets[step].action),
+  );
+}
+
+export function useInstalled() {
   const { data, isError, refetch } = useQuery({
     queryKey: ["browser-apps"],
     queryFn: browserApps.list,
@@ -53,7 +60,7 @@ function AppStatus({ step, apps }: { step: Destination; apps: BrowserApp[] }) {
   const target = targets[step],
     copies = matching(apps, step);
   const enabled = copies.filter((app) => app.enabled);
-  const ready = enabled.filter((a) => a.manifest.actions?.some((action) => action.name === target.action));
+  const ready = readyCopies(apps, step);
   return (
     <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
       <div className="flex items-center gap-2 font-medium">
@@ -133,6 +140,62 @@ const titles: Record<string, string> = {
   url: "URL",
   currency: "Currency code",
 };
+
+export function TaskFields({
+  step,
+  fields,
+  setFields,
+  locked = false,
+  showNotes = false,
+}: {
+  step: Destination;
+  fields: Values;
+  setFields: (fields: Values) => void;
+  locked?: boolean;
+  showNotes?: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {Object.entries(fields).map(([key, value]) => {
+        if ((key === "notes" || key === "note") && !showNotes && !value) return null;
+        const limit = fieldLimit(step, key);
+        const over = Array.from(value).length > limit;
+        const name = titles[key] ?? key[0].toUpperCase() + key.slice(1);
+        const props = {
+          value,
+          disabled: locked,
+          "aria-label": name,
+          "aria-invalid": over,
+          onChange: (e: { target: { value: string } }) =>
+            setFields({
+              ...fields,
+              [key]: key === "currency" ? e.target.value.toUpperCase() : e.target.value,
+            }),
+        };
+        return (
+          <label
+            key={key}
+            className={
+              "grid min-w-0 gap-1 text-xs font-medium " +
+              (long.has(key) || ["title", "url", "merchant"].includes(key) ? "col-span-2" : "")
+            }
+          >
+            <span>
+              {name}
+              {targets[step].required.includes(key) ? " *" : ""}{" "}
+              {over && <span className="text-destructive">Limit {limit}</span>}
+            </span>
+            {long.has(key) ? (
+              <Textarea rows={3} {...props} />
+            ) : (
+              <Input {...props} type={key === "date" || key === "time" ? key : "text"} />
+            )}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
 
 function CategoryPicker({
   scope,
@@ -215,54 +278,14 @@ export function AppTask({
   const [reviewed, setReviewed] = useState<typeof fields>();
   const pendingReview = !!notice && reviewed !== fields;
   const blocked = !!issue || pendingReview || busy;
-  const ready = matching(apps ?? [], step).filter(
-    (a) => a.enabled && a.manifest.actions?.some((action) => action.name === target.action),
-  );
+  const ready = readyCopies(apps ?? [], step);
   const locked = busy || !!result;
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
         {target.hint} Check the fields below. Only these values are shared when you confirm.
       </p>
-      <div className="grid grid-cols-2 gap-2">
-        {Object.entries(fields).map(([key, value]) => {
-          if ((key === "notes" || key === "note") && !showNotes && !value) return null;
-          const limit = fieldLimit(step, key);
-          const over = Array.from(value).length > limit;
-          const name = titles[key] ?? key[0].toUpperCase() + key.slice(1);
-          const props = {
-            value,
-            disabled: locked,
-            "aria-label": name,
-            "aria-invalid": over,
-            onChange: (e: { target: { value: string } }) =>
-              setFields({
-                ...fields,
-                [key]: key === "currency" ? e.target.value.toUpperCase() : e.target.value,
-              }),
-          };
-          return (
-            <label
-              key={key}
-              className={
-                "grid min-w-0 gap-1 text-xs font-medium " +
-                (long.has(key) || ["title", "url", "merchant"].includes(key) ? "col-span-2" : "")
-              }
-            >
-              <span>
-                {name}
-                {target.required.includes(key) ? " *" : ""}{" "}
-                {over && <span className="text-destructive">Limit {limit}</span>}
-              </span>
-              {long.has(key) ? (
-                <Textarea rows={3} {...props} />
-              ) : (
-                <Input {...props} type={key === "date" || key === "time" ? key : "text"} />
-              )}
-            </label>
-          );
-        })}
-      </div>
+      <TaskFields step={step} fields={fields} setFields={setFields} locked={locked} showNotes={showNotes} />
       {step === "receipt" && !locked && (
         <CategoryPicker
           scope={scope}

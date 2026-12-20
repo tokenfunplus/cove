@@ -266,12 +266,13 @@ export function useBrowserAppSession(props: AppSessionProps) {
   async function invokeAction(
     name: string,
     values: Record<string, unknown>,
+    canDispatch?: () => boolean,
   ): Promise<ActionResult> {
     if (surface === "inline")
       throw new Error("Saved App views cannot run actions");
     const version = actionRequests.documentVersion;
     await browserApps.action(app, name, { input: values });
-    if (version !== actionRequests.documentVersion || !frame.current)
+    if (version !== actionRequests.documentVersion || !frame.current || (canDispatch && !canDispatch()))
       throw new Error("App closed before action dispatch");
     const id = crypto.randomUUID();
     const result = actionRequests.waitForResult(id);
@@ -283,7 +284,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
   }
   return {
     frame, reload, setReload, approvalDialog, transferDialog, toolsView: hostTools.view,
-    startup, runtimeIssue, registered, invokeAction, attachReference, error, setError,
+    startup, runtimeIssue, registered, canSendPanelContext, invokeAction, attachReference, error, setError,
     reviewRequested: reviewRequested && canReview, setReviewRequested,
   };
 }

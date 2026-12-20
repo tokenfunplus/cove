@@ -282,3 +282,49 @@ test("does not promote a fee when a paid amount is unreadable or uses partial un
   }
   expect(receiptFields("\u5b9e\u4ed8 45\u5143\uff0c\u542b\u670d\u52a1\u8d39 $2").currency).toBe("");
 });
+
+test("spoken expenses keep the payee separate from the amount and instruction", () => {
+  const now = new Date(2026, 0, 1, 9);
+  expect(
+    receiptFields(
+      "\u6628\u5929\u5728\u57ce\u5e02\u51fa\u79df\u8f66\u6253\u8f66\u82b1\u4e86 38.50 \u5143\uff0c\u5e2e\u6211\u8bb0\u4e00\u7b14",
+      now,
+      true,
+    ),
+  ).toEqual({
+    date: "2025-12-31",
+    merchant: "\u57ce\u5e02\u51fa\u79df\u8f66",
+    currency: "CNY",
+    amount: "38.50",
+    category: "",
+    notes: "",
+  });
+  expect(
+    receiptFields(
+      "\u4eca\u5929\u5728\u661f\u6cb3\u5496\u5561\u6d88\u8d39\u4e86 17 \u5143\uff0c\u5f52\u5165\u9910\u996e",
+      now,
+      true,
+    ),
+  ).toMatchObject({
+    merchant: "\u661f\u6cb3\u5496\u5561",
+    category: "\u9910\u996e",
+    amount: "17",
+    date: "2026-01-01",
+  });
+  expect(receiptFields("\u6628\u5929\u6253\u8f66\u82b1\u4e86 58 \u5143", now, true).merchant).toBe("");
+  expect(
+    receiptFields(
+      "\u5e2e\u6211\u8bb0\u4e00\u7b14\u6253\u8f66\u8d39\n\u5546\u6237\uff1a\u57ce\u5e02\u51fa\u79df\u8f66\n\u6628\u5929\u5b9e\u4ed8 38.50 \u5143",
+      now,
+      true,
+    ).merchant,
+  ).toBe("\u57ce\u5e02\u51fa\u79df\u8f66");
+  expect(receiptFields("I paid USD 12.50 at Blue Cafe yesterday", now, true)).toMatchObject({
+    merchant: "Blue Cafe",
+    date: "2025-12-31",
+    amount: "12.50",
+    currency: "USD",
+  });
+  expect(receiptFields("Merchant: Finch, Inc.\nPaid USD 42 today", now, true).merchant).toBe("Finch, Inc.");
+  expect(receiptFields("Keep this private\nPaid USD 42 today", now, true).merchant).toBe("");
+});

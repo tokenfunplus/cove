@@ -119,3 +119,23 @@ test("accepts an incoming report as the trigger for a reviewed routine", () => {
     )?.steps,
   ).toEqual(["translate", "summarize", "reading"]);
 });
+
+test("recognize a short purchase, but leave questions and hypothetical expenses alone", () => {
+  for (const draft of [
+    "\u6628\u5929\u5728\u57ce\u5e02\u51fa\u79df\u8f66\u6253\u8f66\u82b1\u4e86 38.50 \u5143\uff0c\u5e2e\u6211\u8bb0\u4e00\u7b14",
+    "\u4eca\u5929\u5728\u661f\u6cb3\u5496\u5561\u82b1\u4e86 17 \u5143",
+    "\u6628\u5929\u6253\u8f66\u82b1\u4e86 58 \u5143",
+    "I paid USD 12.50 at Blue Cafe yesterday",
+    "Log this expense at Blue Cafe today for USD 12",
+  ])
+    expect(suggestPlan(draft, false, false)).toEqual(["receipt"]);
+  for (const draft of [
+    "\u6628\u5929\u6ca1\u6709\u82b1\u4e86 58 \u5143",
+    "\u5982\u679c\u6211\u6628\u5929\u5b9e\u4ed8 38 \u5143\uff0c\u80fd\u62a5\u9500\u5417\uff1f",
+    "\u6628\u5929\u6253\u8f66\u82b1\u4e86 58 \u5143\u8d35\u5417",
+    "\u5e2e\u6211\u770b\u770b\u600e\u4e48\u8bb0\u8d26\uff0c\u6628\u5929\u5b9e\u4ed8 38 \u5143",
+    "How do I log this expense?",
+    "Do not save this receipt",
+  ])
+    expect(suggestPlan(draft, false, false)).toEqual([]);
+});

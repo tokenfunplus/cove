@@ -1,3 +1,4 @@
+import type { ReceiptDraft } from "./ReceiptSuggestion";
 import { InlineSuggestions, useInlineSuggestions } from "../chat/InlineSuggestions";
 import { LocalDocumentsDialog, LocalFileToolsDialog } from "../settings/LocalTools";
 import type { LocalFileTool } from "@/lib/local-file-tools";
@@ -33,6 +34,7 @@ const fileSkills: Record<string, LocalFileTool> = {
   transcribe: "transcription",
   "remove-background": "background_removal",
 };
+const ReceiptSuggestion = lazy(() => import("./ReceiptSuggestion"));
 const TaskDialog = lazy(() => import("./TaskDialog"));
 const Selection = createContext<{ text?: string; set: (text?: string) => void } | undefined>(undefined);
 export function TaskSelection({ children, scope }: { children: ReactNode; scope: string }) {
@@ -98,6 +100,7 @@ export function TaskEntry(props: Props) {
     [disabled],
   );
   const [ready, setReady] = useState<{ draft: string; image: boolean }>();
+  const [receipt, setReceipt] = useState<ReceiptDraft>();
   const [hidden, hide] = useState(false);
   const image = !!attachments.hasImage;
   const [review, setReview] = useState<{
@@ -143,6 +146,7 @@ export function TaskEntry(props: Props) {
 
   useEffect(() => {
     hide(false);
+    setReceipt(undefined);
   }, [draft, image]);
   useEffect(() => {
     setReady(undefined);
@@ -199,6 +203,28 @@ export function TaskEntry(props: Props) {
       <ArrowUpRight />
     </Button>
   );
+  const suggestions = {
+    primary: action,
+    data: inline.data ?? { matches: [], memory_count: 0, proposals: [] },
+    proposals: inline.proposals,
+    onOpen: showReview,
+    onSkill: setTool,
+    onApp: props.onApp,
+    onDismiss() {
+      hide(true);
+      inline.dismiss();
+    },
+  };
+  const expense =
+    current &&
+    !current.skill &&
+    !current.teaching &&
+    current.steps.length === 1 &&
+    current.steps[0] === "receipt" &&
+    !attachments.attachments?.length &&
+    !image &&
+    inline.data &&
+    /[\d¥\uffe5$€£]/.test(draft);
   return (
     <>
       {!props.menuAction && (
@@ -232,19 +258,19 @@ export function TaskEntry(props: Props) {
                 </Button>
               </div>
             )
+          ) : expense ? (
+            <Suspense fallback={null}>
+              <ReceiptSuggestion
+                key={JSON.stringify([conversationId, projectId, draft])}
+                state={receipt}
+                update={setReceipt}
+                source={draft}
+                scope={{ conversationId, projectId }}
+                suggestions={suggestions}
+              />
+            </Suspense>
           ) : (
-            <InlineSuggestions
-              primary={action}
-              data={inline.data ?? { matches: [], memory_count: 0, proposals: [] }}
-              proposals={inline.proposals}
-              onOpen={showReview}
-              onSkill={setTool}
-              onApp={props.onApp}
-              onDismiss={() => {
-                hide(true);
-                inline.dismiss();
-              }}
-            />
+            <InlineSuggestions {...suggestions} />
           ),
           host,
         )}
