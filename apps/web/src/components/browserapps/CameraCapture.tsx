@@ -1,6 +1,9 @@
 import { Camera, CameraOff, Check, LoaderCircle, ScanLine } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
+import { VideoPreview } from "@/components/ui/video-preview";
 import type { BrowserApp } from "@/api/browser-apps";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
@@ -309,8 +312,7 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
         <div className={`relative isolate grid min-h-28 place-items-center overflow-hidden rounded-xl ${review
           ? "h-[min(28dvh,14rem)] bg-muted" : phase === "tuning"
           ? "h-[min(39dvh,20rem)] bg-neutral-950 text-white" : "h-[min(48dvh,25rem)] bg-neutral-950 text-white"}`}>
-          <video ref={video} playsInline muted disablePictureInPicture aria-label="Camera preview"
-            className={`absolute inset-0 size-full object-contain ${mirror ? "-scale-x-100" : ""}`} />
+          <VideoPreview ref={video} mirror={mirror} label="Camera preview" className="absolute inset-0" />
           {(phase === "shooting" || phase === "tuning") && completed < count &&
             (request.faceMasks?.some(Boolean) || request.backdrop || levels?.some(row => row.some(Boolean)) || phase === "tuning") &&
             <CameraFaces faceMasks={request.faceMasks} mirror={mirror} beauty={levels}
@@ -338,8 +340,8 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
           <div ref={flash} className="pointer-events-none absolute inset-0 bg-white opacity-0" />
         </div>
         {voiceLanguage && review && <label className="mt-3 flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-primary" disabled={!authorizeSpeech}
-            checked={readCues && Boolean(authorizeSpeech)} onChange={event => setReadCues(event.currentTarget.checked)} />
+          <Checkbox disabled={!authorizeSpeech} checked={readCues && Boolean(authorizeSpeech)}
+            onCheckedChange={checked => setReadCues(checked === true)} />
           Read app cues aloud in {cameraLanguages[voiceLanguage].name} on this device
         </label>}
         {review && voiceLanguage && readCues && speechApp && authorizeSpeech && <div className="mt-2 grid gap-1.5">
@@ -352,12 +354,14 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
               : voices.fallback ? "No compatible model is available. Using the device voice."
               : voices.model ? "Cove reads cues locally. The device voice takes over if needed." : null}
           </div>
-          {cues?.length ? <details className="text-xs text-muted-foreground">
-            <summary className="cursor-pointer">Review app cues</summary>
-            <ol className="mt-1 list-decimal space-y-1 pl-5">
-              {cues.map((text, i) => <li key={i} className="break-words"><bdi>{text}</bdi></li>)}
-            </ol>
-          </details> : null}
+          {cues?.length ? <Disclosure className="text-xs text-muted-foreground">
+            <DisclosureTrigger>Review app cues</DisclosureTrigger>
+            <DisclosureContent>
+              <ol className="mt-1 list-decimal space-y-1 pl-5">
+                {cues.map((text, i) => <li key={i} className="break-words"><bdi>{text}</bdi></li>)}
+              </ol>
+            </DisclosureContent>
+          </Disclosure> : null}
         </div>}
         {voiceLanguage && (!authorizeSpeech || voiceNotice) && <p role="status" className="mt-2 text-xs text-muted-foreground">
           {voiceNotice || "Voice off. Speech access is unavailable."}

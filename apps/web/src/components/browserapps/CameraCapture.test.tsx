@@ -26,6 +26,11 @@ function booth(options: Partial<CameraCaptureRequest> = {}, authorizeSpeech?: ()
   const activation = {isActive: true};
   vi.stubGlobal("navigator", {mediaDevices: {getUserMedia}, userActivation: activation});
   vi.stubGlobal("isSecureContext", true);
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   const drawImage = vi.fn();
@@ -573,9 +578,15 @@ test("the optional adjustment step waits for Start and keeps the two sets of lev
   await advance(1500);
   expect(b.encode).not.toHaveBeenCalled();
   expect(speak).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("Brightening"),{target:{value:"24"}});
+  function increaseLevel(name: string, count: number) {
+    const slider = screen.getByRole("slider", {name});
+    slider.focus();
+    for (let i = 0; i < count; i++) fireEvent.keyDown(slider, {key: "ArrowRight"});
+    expect(slider.getAttribute("aria-valuenow")).toBe(String(count));
+  }
+  increaseLevel("Brightening", 24);
   fireEvent.click(screen.getByRole("button",{name:"Right"}));
-  fireEvent.change(screen.getByLabelText("Eye size"),{target:{value:"17"}});
+  increaseLevel("Eye size", 17);
   await start();
   await advance(1100);
   expect(speak).toHaveBeenCalledOnce();
