@@ -13,6 +13,22 @@ Cove keeps conversation history on your Mac. You choose the model provider and c
 
 [Quick start](#quick-start) · [Screenshots](#screenshots) · [Configuration](docs/configuration.md) · [FAQ](#faq) · [Development](docs/development.md) · [Dependency patches](docs/dependency-patches.md)
 
+## See Cove in action
+
+[![A weekend budget in a Cove visual reply, with totals changing as the budget is adjusted.](docs/images/budget-tour.gif)](https://www.hicove.io/playground?scene=budget)
+
+**[Beta 26](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.26)** brings Studio, editable visual replies and saved versions together. Press **Command-K** to return to a draft or compare answers. [Read the illustrated walkthrough](https://www.hicove.io/blog/cove-beta-26) or [check the upgrade instructions](docs/releases/0.1.0-beta.26.md#before-upgrading) before opening an older workspace.
+
+Try these examples in the browser with sample data, then use the prompts in Cove for Mac.
+
+| Try a demo | Prompt to try on your Mac |
+| --- | --- |
+| [Adjust a budget](https://www.hicove.io/playground?scene=budget) | “Plan a $500 weekend. Give me adjustable amounts for travel, meals and activities.” Enable Visual replies first. |
+| [Compare models](https://www.hicove.io/playground?scene=compare) | “Plan a two-day trip without a car.” Select multiple models and choose one answer for the next turn. |
+| [Turn a clipping into a note](https://www.hicove.io/playground?scene=inbox) | “Explain this observation in two sentences.” Attach a passage from Reading Inbox. |
+
+The tour uses scripted replies. Results on your Mac depend on the selected model. [Latest releases and checksums](https://github.com/tokenfunplus/cove/releases) · [More examples](https://www.hicove.io/examples)
+
 ## Quick start
 
 ### Install the beta
