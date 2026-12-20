@@ -2170,7 +2170,7 @@ test.each(["ordinary", "NearAI"])("webpages are previewed, included in context, 
   expect((within(dialog).getByRole("textbox", { name: "Webpage URL" }) as HTMLInputElement).value).toBe(snapshot.web.original_url);
   await user.click(within(dialog).getByRole("button", { name: "Read webpage" }));
   await user.click(await screen.findByRole("button", { name: /Preview extracted text/ }));
-  expect(screen.getByRole("link", { name: "Open original webpage" }).getAttribute("href")).toBe(snapshot.web.final_url);
+  expect((await screen.findByRole("link", { name: "Open original webpage" })).getAttribute("href")).toBe(snapshot.web.final_url);
   expect(screen.getByText("Saved webpage evidence")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Close" }));
   await user.click(screen.getByRole("button", { name: "Review context" }));
