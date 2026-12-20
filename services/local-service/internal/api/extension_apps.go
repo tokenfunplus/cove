@@ -76,16 +76,19 @@ func (s *Server) extensionApps(w http.ResponseWriter, _ *http.Request, _ localse
 		if !row.Enabled {
 			continue
 		}
-		item := extensionAppItem{ID: row.ID, Name: row.Name, ReleaseID: row.ReleaseID, Accepts: appruntime.InputDeclarations{}}
-		release, err := rt.Store.Release(row.ReleaseID)
-		var manifest appruntime.Manifest
-		if err == nil && json.Unmarshal(release.Manifest, &manifest) == nil {
-			item.Accepts = rt.ExtensionInputs(row.ReleaseID, manifest)
-			item.Description = manifest.Description
-			item.BrowserClippings = browserClippingAction(manifest) != nil
-			if manifest.Icon != "" {
-				item.IconPath = extensionAppAssets + row.ReleaseID + "/" + appruntime.EncodeResourcePath(manifest.Icon)
-			}
+		app, err := rt.Describe(row)
+		if err != nil {
+			continue
+		}
+		manifest := app.Manifest
+		item := extensionAppItem{
+			ID: row.ID, Name: row.Name, ReleaseID: row.ReleaseID,
+			Accepts:          rt.ExtensionInputs(row.ReleaseID, manifest),
+			Description:      manifest.Description,
+			BrowserClippings: browserClippingAction(manifest) != nil,
+		}
+		if manifest.Icon != "" {
+			item.IconPath = extensionAppAssets + row.ReleaseID + "/" + appruntime.EncodeResourcePath(manifest.Icon)
 		}
 		items = append(items, item)
 	}

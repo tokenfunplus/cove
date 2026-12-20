@@ -1065,10 +1065,13 @@ a snapshot without page handles.
 
 Apps that require table support can instead declare
 `"accepts": [{"type": "cove.browser-table/1"}]` directly in the manifest.
-The released Beta 26 parser rejects that manifest.
+Beta 26 cannot import that package. If you roll back after installation,
+Beta 26 can still list and update the copy, but cannot deliver tables.
 
 The Page List example uses no SQL or model and has no direct site access.
-Copy its [manifest](../services/local-service/internal/appruntime/testdata/page-list/manifest.json),
+It uses [optional inputs](../services/local-service/internal/appruntime/testdata/page-list/cove-optional-inputs.json)
+so Beta 26 can install it. Copy that file along with its
+[manifest](../services/local-service/internal/appruntime/testdata/page-list/manifest.json),
 [page](../services/local-service/internal/appruntime/testdata/page-list/index.html) and
 [script](../services/local-service/internal/appruntime/testdata/page-list/list.js) into one folder.
 Open the installed copy in Ask Cove. Test for each SDK feature at runtime.

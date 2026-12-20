@@ -127,7 +127,12 @@ test("the exported browser table guide links to a complete Page List example", a
   const kit = await exportAuthorKit({ output });
   const guide = await readFile(join(output, "browser-authoring.md"), "utf8");
   assert.doesNotMatch(guide, /testdata\/page-list/);
-  for (const file of ["manifest.json", "index.html", "list.js"]) {
+  const example = join(output, "examples/page-list");
+  const manifest = JSON.parse(await readFile(join(example, "manifest.json"), "utf8"));
+  assert.equal(manifest.min_host_version, "0.1.0-beta.26");
+  assert.equal(manifest.accepts, undefined);
+  assert.deepEqual(JSON.parse(await readFile(join(example, "cove-optional-inputs.json"), "utf8")), ["cove.browser-table/1"]);
+  for (const file of ["manifest.json", "index.html", "list.js", "cove-optional-inputs.json"]) {
     const path = "examples/page-list/" + file;
     assert.ok(guide.includes("](" + path + ")"), path);
     assert.equal(digest(await readFile(join(output, path))), kit.files[path]);

@@ -33,9 +33,40 @@ func optionalInputs(raw []byte) (InputDeclarations, error) {
 	return inputs, nil
 }
 
+func registryInputs(inputs InputDeclarations) InputDeclarations {
+	return slices.DeleteFunc(slices.Clone(inputs), func(input InputDeclaration) bool {
+		return input.Type == BrowserTable
+	})
+}
+
+// Recover only the direct declaration omitted from the Beta 26 registry.
+// Cache its position since admission can run on every SDK request.
+func (s *Service) installedInputs(releaseID string, indexed InputDeclarations) InputDeclarations {
+	table := InputDeclaration{Type: BrowserTable}
+	if slices.Contains(indexed, table) {
+		return indexed
+	}
+	position, ok := s.tablePositions.Load(releaseID)
+	if !ok {
+		raw, err := s.releaseFile(releaseID, "manifest.json")
+		var declared struct {
+			Accepts InputDeclarations
+		}
+		if err != nil || json.Unmarshal(raw, &declared) != nil || !slices.Equal(registryInputs(declared.Accepts), indexed) {
+			return indexed
+		}
+		position = slices.Index(declared.Accepts, table)
+		s.tablePositions.Store(releaseID, position)
+	}
+	if i := position.(int); i >= 0 && i <= len(indexed) {
+		return slices.Insert(indexed, i, table)
+	}
+	return indexed
+}
+
 // ExtensionInputs resolves the immutable resources of the installed release,
 // including releases installed before this host supported optional inputs.
-// Keep the stored manifest unchanged so the same package works on older hosts.
+// Optional inputs never change the app's direct declarations.
 func (s *Service) ExtensionInputs(releaseID string, manifest Manifest) InputDeclarations {
 	inputs := append(InputDeclarations{}, manifest.Accepts...)
 	raw, err := s.Resource(releaseID, optionalInputsFile)

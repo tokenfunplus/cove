@@ -16,6 +16,7 @@ const optional = {
   "examples/page-list/manifest.json": `${pageList}/manifest.json`,
   "examples/page-list/index.html": `${pageList}/index.html`,
   "examples/page-list/list.js": `${pageList}/list.js`,
+  "examples/page-list/cove-optional-inputs.json": `${pageList}/cove-optional-inputs.json`,
   "examples/local-images/manifest.json": "docs/browser-app-examples/local-images/manifest.json",
   "examples/local-images/index.html": "docs/browser-app-examples/local-images/index.html",
   "cove-sdk.d.ts": "docs/cove-sdk.d.ts",

@@ -51,9 +51,14 @@ The [author guide](../browser-app-authoring.md) describes the interface.
 For releases compatible with older strict manifest parsers, a packaged
 `cove-optional-inputs.json` resource can explicitly opt into receiving tables.
 The extension catalog, view opening and session check resolve the same supported
-inputs from the immutable release. This leaves manifest validation, signatures,
-stored release metadata and website consent unchanged. A missing or malformed
-resource adds nothing. A text receiver alone cannot start a session.
+inputs from the immutable release. A missing or malformed optional resource adds
+nothing. A text receiver alone cannot start a session.
+
+Beta 26 strictly decodes every installed manifest when listing copies. The
+registry therefore omits direct table declarations, which newer hosts recover
+from the immutable package manifest. Package bytes, signatures and website
+consent stay unchanged. An unreadable manifest excludes only its own copies
+from inventory and update discovery. Admission still rejects those copies.
 
 An explicitly approved same-origin page turn can keep the panel session open.
 The extension chooses and revalidates a unique numbered next link. It retires
