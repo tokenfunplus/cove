@@ -4,7 +4,7 @@ type ServiceRule = {
   fields: readonly string[];
   revision?: "always" | "role";
 };
-type Feature = "deviceSpeech" | "managedSpeech" | "speech" | "recording" | "expand" | "panel"
+type Feature = "deviceSpeech" | "managedSpeech" | "speech" | "recording" | "camera" | "expand" | "panel"
   | "chromeSetup" | "reviewContext" | "inlineHeight" | "panelDraft";
 type Method = { preview?: boolean; requires?: Feature } & (
   | { route: "context" | "action" | "draft" | "extension" | "transfer" | "navigation" | "review" | "inline" }
@@ -35,6 +35,8 @@ export const sdkMethods = {
   "chat.addToDraft": { route: "draft", preview: true },
   "actions.register": { route: "action", preview: true },
   "web.readPage": { route: "tool", params: ["url"], service: review, grant: "web.readPage" },
+  "camera.capture": { route: "tool", params: ["count", "intervalMs", "mirror", "cues", "voiceLanguage", "sound", "effect", "voiceEngine", "faceMasks", "beauty", "backdrop", "widePortrait"],
+    requires: "camera", service: review, grant: "camera.capture" },
   "ui.confirm": { route: "tool", params: ["title", "message"], service: admission, grant: null, preview: true },
   "ui.toast": { route: "tool", params: ["message"], service: admission, grant: null, preview: true },
   "files.open": { route: "tool", params: [], service: admission, grant: "files.open", preview: true },

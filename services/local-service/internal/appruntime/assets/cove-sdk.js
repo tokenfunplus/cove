@@ -2,7 +2,7 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
-  const interactive = new Set(["browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
+  const interactive = new Set(["browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
   const hostTools = new Set([...interactive, "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -16,6 +16,8 @@
   };
   // A phone view owns a private port that disappears on document navigation.
   const port = typeof MessagePort !== "undefined" && window.covePhonePort instanceof MessagePort ? window.covePhonePort : null;
+  const supports = method => typeof method === "string" && (hostContext.methods ?? []).includes(method) &&
+    (method !== "camera.capture" || (!port && !hostContext.phone && hostContext.surface !== "inline"));
   const send = data => {
     const message = { namespace: "cove-spike", ...data };
     if (port) port.postMessage(message);
@@ -96,9 +98,9 @@
   else addEventListener("message", receive);
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.21.0-dev",
+    sdkVersion: "1.22.0-dev",
     ready,
-    supports: method => typeof method === "string" && (hostContext.methods ?? []).includes(method),
+    supports,
     ui: Object.freeze({
       getContext: () => hostContext,
       onContextChange: listener => {
@@ -150,6 +152,8 @@
     }),
     web: Object.freeze({readPage: options => rpc("web.readPage", options)}),
     files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
+    camera: Object.freeze({capture: options => supports("camera.capture")
+      ? rpc("camera.capture", options) : Promise.reject(new Error("Open this App in a Cove host with camera capture."))}),
     images: Object.freeze({
       recognize: options => rpc("images.recognize", options),
       generate: options => rpc("images.generate", options),

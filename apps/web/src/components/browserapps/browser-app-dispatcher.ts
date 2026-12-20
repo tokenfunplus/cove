@@ -55,7 +55,8 @@ export function createAppRpcDispatcher(host: Host) {
       host.send({ type: "response", id, error: "App request rate exceeded; wait before retrying" });
       return;
     }
-    const requiresDocument = method === "ui.openChromeSetup" || routesTo(method, "transfer") || method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
+    const requiresDocument = method === "camera.capture" || method === "ui.openChromeSetup" || routesTo(method, "transfer") ||
+      method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
     const bound = requiresDocument || routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
     // Older SDKs omitted document IDs on some host requests.
     if ((requiresDocument || (bound && documentId !== undefined)) &&
@@ -133,7 +134,8 @@ export function createAppRpcDispatcher(host: Host) {
       } else {
         throw new Error("Unsupported app operation");
       }
-      if (isCurrent()) host.send({ type: "response", id, value });
+      // The trusted container checks this tag again before forwarding photo bytes.
+      if (isCurrent()) host.send({ type: "response", id, value, ...(method === "camera.capture" && { documentId }) });
     } catch (error) {
       if (isCurrent()) host.send({
         type: "response", id,

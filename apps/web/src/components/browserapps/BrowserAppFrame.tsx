@@ -33,6 +33,7 @@ export function BrowserAppFrame({
   onActionsClose?: () => void;
 }) {
   const [actionToolsOpen, setActionToolsOpen] = useState(false);
+  const hasActions = actions && Boolean(app.manifest.actions?.length);
   const {
     frame, reload, setReload, approvalDialog, transferDialog, toolsView, startup, runtimeIssue,
     registered, invokeAction, attachReference, error, setError,
@@ -82,7 +83,7 @@ export function BrowserAppFrame({
           }}
         />
       )}
-      {actions && surface === "panel" && actionsOpen === undefined && (
+      {hasActions && surface === "panel" && actionsOpen === undefined && (
         <Button
           type="button"
           variant="ghost"
@@ -108,7 +109,7 @@ export function BrowserAppFrame({
       />
       <BrowserAppActionPanel
         app={app}
-        visible={actions && (surface !== "panel" || (actionsOpen ?? actionToolsOpen))}
+        visible={hasActions && (surface !== "panel" || (actionsOpen ?? actionToolsOpen))}
         surface={surface}
         registered={registered}
         invokeAction={invokeAction}

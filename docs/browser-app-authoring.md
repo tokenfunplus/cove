@@ -498,6 +498,104 @@ Only show or save the result after checking for `null`. These calls take no
 arguments. They require the installed host and are unavailable in saved inline
 views and standalone author preview.
 
+### Foreground camera (SDK 1.19 through 1.22 development previews)
+
+This feature requires a development host with camera support. Published
+beta.26 and earlier installers reject manifests containing `camera.capture`.
+Declare it in `capabilities` and ask the user to grant it to this installed
+copy. Check support after `cove.ready` and offer manual photo import for
+unsupported surfaces. Standalone author preview, phones and saved inline
+views cannot start a session.
+
+```js
+await cove.ready;
+const supported = cove.supports?.("camera.capture");
+takeFour.hidden = !supported;
+takeFour.onclick = async () => {
+  try {
+    const result = await cove.camera.capture({
+      count: 4, intervalMs: 3000, mirror: true,
+      cues: ["Look at the lens", "Smile", "Strike a pose", "One more"]
+    });
+    if (result) renderStrip(result.photos.map(photo => photo.dataUrl));
+  } catch {
+    showMessage("Check camera access or import photos.");
+  }
+};
+```
+
+Call from a direct click in an active installed page or panel. Cove displays
+the App name, sequence details and automatic delivery terms. Start opens the
+camera and runs the series without any further photo selection. A platform
+permission prompt may appear. The host keeps the microphone off and closes
+the preview after capture. Cancel returns `null` without partial photos.
+Permission failures, timeouts or device errors can reject the request.
+Wait for a fresh click before retrying.
+
+Options are optional. `count` accepts 1 to 4 (default 1), `intervalMs`
+accepts integers from 0 to 10000 (default 3000, effective minimum 900),
+and `mirror` defaults to false. Mirroring affects both preview and photos.
+`cues` accepts up to four single-line hints of up to 64 characters each.
+The host review and capture expire after 115 seconds in total.
+Success returns `{photos: [{dataUrl, mimeType, width, height}, ...]}` in
+shutter order. Each image is a JPEG data URL, at most 1 MiB before base64
+encoding and 1600 pixels on its longest side. No live stream is shared.
+Explain any further storage or sharing in the App.
+
+SDK 1.20 adds three optional capture settings. Omit them on the SDK 1.19
+preview, which rejects unknown arguments. `sound: false` silences camera
+sound effects. To request spoken cues, declare `speech.speak` alongside
+`camera.capture`, provide short `cues` in the selected language and pass
+`voiceLanguage` as `"zh-CN"`, `"ja-JP"` or `"en-US"`. Use at least three seconds
+between shots so a short cue can finish. Users can mute guidance separately.
+Without the additional grant or a matching local voice, visual guidance
+and capture remain available. The device voice runs in the host.
+
+The `effect` option draws decorations over the preview. Choose `none`,
+`sakura`, `hearts`, `sparkle`, `bubbles`, `confetti`, `film`, `rainbow` or
+`snow`. Each JPEG retains the clean image. Apply decorations to a copy
+when the user wants them in an export.
+
+SDK 1.21 adds two optional settings. Omit them when targeting older hosts.
+
+- Set `faceMasks` to a pair of integers for live, on-device face effects.
+  The first mask applies to a single participant or the left participant
+  in a pair. The second applies to the right participant. Set either mask
+  to zero to clear it. Combine cat ears (1) or rabbit ears (2) with
+  blush (4) and sunglasses (8) by adding the values. For example,
+  `faceMasks: [5, 14]` adds blush to both faces, with cat ears on the
+  left and rabbit ears and sunglasses on the right. Tracking is positional
+  and can change sides when people move past one another. The camera
+  returns only clean JPEGs. An App can render its own effects locally on
+  those photos. It receives no tracking data from Cove.
+- With `voiceLanguage`, set `voiceEngine` to `"device"` (default) or
+  `"local"`. The latter prefers a compatible speech model already installed
+  in Cove. Users can change the voice or turn it off in the review dialog.
+  Installed choices stay in the host. Only after Start and speech approval
+  may bounded text cues go to the Local Service for on-device synthesis.
+  No camera images go to speech inference. Missing or late models fall back
+  to the device voice when available. No model is downloaded during capture.
+
+SDK 1.22 adds optional local portrait editing. Omit both fields on older hosts.
+
+- `beauty: [[33, 22, 17, 18], [0, 0, 0, 0]]` applies light smoothing,
+  brightening, slimming and eye enlargement to the left or single face.
+  The second row applies to the right face. Use integers from 0 to 100.
+  Supplying these settings enables **Adjust first**. This opens the camera
+  for up to 40 seconds. Only **Start** begins the sequence. After this
+  adjustment step the result includes the selected `beauty` arrays. Use
+  the requested values when the user skips the adjustment step.
+- `backdrop` takes the `data` of a 960 by 640 RGBA canvas ImageData
+  with a dedicated Uint8ClampedArray buffer. Use packaged artwork.
+  The host performs local person segmentation. The background is a
+  preview effect. It does not redact the captured photos. With a backdrop,
+  `widePortrait: true` leaves more room above and beside the subject.
+
+The original stills include the real background. Explain this to users.
+Apply the selected effects locally to copies for export. Neither the
+original photographs nor the segmentation masks go to the Local Service
+during camera capture.
+
 ### Optional foreground host tools (SDK 1.2)
 
 These methods are available from Cove 0.1.0-beta.16. Check

@@ -506,6 +506,21 @@ test("the bridge accepts only its own container and releases duplicate and capac
   }
 });
 
+test("an app window without declared actions gives the whole width to the photo booth", () => {
+  const app: BrowserApp = {
+    id: "copy", generation: 1, revision: 1, enabled: true, cloudEnabled: false,
+    releaseId: "release", name: "Booth", grants: ["camera.capture"],
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "booth", name: "Booth",
+      version: "1.0.0", entry: "index.html", capabilities: ["camera.capture"],
+    },
+  };
+  const view = render(<BrowserAppFrame app={app} actions attach={vi.fn()} />);
+  expect(view.container.querySelector("iframe")).toBeTruthy();
+  expect(view.container.querySelector(".browser-app-actions")).toBeNull();
+  view.unmount();
+});
+
 test("collapsing actions and updating the copy preserve the frame and action input", () => {
   const app: BrowserApp = {
     id: "copy", generation: 1, revision: 1, releaseId: "release", name: "Notes", grants: [],

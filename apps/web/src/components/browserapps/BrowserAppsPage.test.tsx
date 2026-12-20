@@ -523,6 +523,19 @@ test("A failed install releases the review only after leaving", async () => {
   expect(discard).toHaveBeenCalledWith("review");
 });
 
+test("the camera grant identifies a limited photo session and can be revoked in App settings", async () => {
+  const grants = ["camera.capture"];
+  const app = { ...ledger, grants, manifest: { ...ledger.manifest, capabilities: grants } };
+  const save = vi.spyOn(browserApps, "configure").mockResolvedValue({ ...app, grants: [] });
+  renderLibrary([app]);
+  await cardAction("Manage");
+  const access = await screen.findByRole("checkbox", { name: /Receive up to four still photos/ });
+  expect(access.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(access);
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: app.id, grants: [] })));
+});
+
 test("App settings skip disabled AI and retry a denied catalog only on request", async () => {
   const catalog = vi.spyOn(api, "getProviderCatalog")
     .mockRejectedValueOnce(new Error("Denied"))

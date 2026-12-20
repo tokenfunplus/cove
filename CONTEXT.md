@@ -194,6 +194,15 @@ A particular installed workspace on this Mac, with its own database and grants.
 Updates back up that database, preserve the instance identity and invalidate old
 pages. Conversation deletion does not remove App data.
 
+**Mini App Camera Session**:
+An optional, foreground photo session for one installed App document.
+The user starts the disclosed sequence in Cove. The App receives the complete
+set of still photos or no photos. Cove owns the preview and camera stream.
+Optional portrait and background effects stay in the preview. Users can
+adjust portrait strengths before starting a sequence. Spoken cues can use a device
+voice or an installed local model with a separate speech grant.
+See [ADR 0109](docs/adr/0109-capture-foreground-mini-app-photos.md).
+
 **App Workspace**:
 A visible installed-copy interface in the right-hand Chat panel, at its own
 instance address, or in Ask Cove's Chrome side panel. Composer `@` suggestions

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { availableMethods, hostGrant, routesTo, sdkMethods, serviceRule } from "./browser-app-contract";
 
 const features = {
-  deviceSpeech: true, managedSpeech: true, recording: true, expand: true, panel: true,
+  deviceSpeech: true, managedSpeech: true, recording: true, camera: true, expand: true, panel: true,
   chromeSetup: true, reviewContext: true, inlineHeight: true, panelDraft: true,
 };
 
@@ -24,6 +24,16 @@ test("installed and inline contexts never advertise internal or Chrome-only oper
     expect(serviceRule(method)).toBeDefined();
     expect(availableMethods(false, features)).not.toContain(method);
   }
+});
+
+test("camera requests require a supported live surface and a reviewed copy grant", () => {
+  expect(availableMethods(false, features)).toContain("camera.capture");
+  expect(availableMethods(false, { ...features, camera: false })).not.toContain("camera.capture");
+  expect(availableMethods(true, features)).not.toContain("camera.capture");
+  expect(routesTo("camera.capture", "tool")).toBe(true);
+  expect(hostGrant("camera.capture")).toBe("camera.capture");
+  expect(serviceRule("camera.capture")).toEqual({ fields: [], revision: "always" });
+  expect(sdkMethods["camera.capture"]).not.toHaveProperty("preview");
 });
 
 test("device and managed speech share controls, while recording depends on microphone support", () => {

@@ -107,6 +107,7 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
     }
 
     func discard() {
+        stopCamera()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: Self.bridge, contentWorld: .page)
         webView.stopLoading()
         webView.navigationDelegate = nil
@@ -116,6 +117,31 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
             try? FileManager.default.removeItem(at: item.directory)
         }
         downloads.removeAll()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        stopCamera()
+    }
+
+    private func stopCamera() {
+        if webView.cameraCaptureState != .none {
+            webView.setCameraCaptureState(.none, completionHandler: nil)
+        }
+    }
+
+    // The host owns the shutter. A sandboxed frame can never ask WebKit for a stream.
+    func webView(
+        _ view: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
+    ) {
+        guard view === webView, isTrusted(frame), window.isKeyWindow, window.isVisible,
+              window.attachedSheet == nil, origin.protocol == "http", origin.host == "127.0.0.1",
+              origin.port == self.origin?.port, type == .camera || type == .microphone else {
+            decisionHandler(.deny)
+            return
+        }
+        decisionHandler(.prompt)
     }
 
     func userContentController(

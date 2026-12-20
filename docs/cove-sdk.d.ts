@@ -126,6 +126,44 @@ interface CoveSDK {
     /** Acknowledges initiating a browser download, not durable disk saving. */
     save(options: {name: string; text: string}): Promise<{downloaded: boolean}>;
   };
+  camera: {
+    /** Call from a click in an active installed page or panel. Declare camera.capture and
+     * check supports("camera.capture"). The user starts one sequence in Cove.
+     * Cancellation returns null. Each JPEG data URL
+     * represents up to 1 MiB of image data with a longest edge of at most 1600 pixels.
+     */
+    capture(options?: {
+      /** Defaults to one photo. */
+      count?: 1 | 2 | 3 | 4;
+      /** Whole milliseconds from 0 to 10000. Defaults to 3000. The shortest countdown is 900 ms. */
+      intervalMs?: number;
+      /** Reflect photos horizontally. Defaults to false. */
+      mirror?: boolean;
+      /** Up to four single-line prompts, each at most 64 Unicode code points. */
+      cues?: string[];
+      /** Optional local speech for cues in this language. Requires a speech.speak grant. */
+      voiceLanguage?: "zh-CN" | "ja-JP" | "en-US";
+      /** SDK 1.21. Requires voiceLanguage. Users can override the preference before Start. */
+      voiceEngine?: "device" | "local";
+      /** SDK 1.21. Left and right preview masks. Cat 1 or rabbit 2, plus blush 4 and glasses 8. */
+      faceMasks?: [number, number];
+      /** SDK 1.22. Each row contains integers 0..100 for smoothing, brightening,
+       * slimming and eye enlargement. Left (or solo) first, then right. */
+      beauty?: [[number, number, number, number], [number, number, number, number]];
+      /** SDK 1.22. Fixed, local 960x640 RGBA pixel array for the preview only. */
+      backdrop?: Uint8ClampedArray;
+      /** Optional wider portrait composition when a backdrop is set. */
+      widePortrait?: boolean;
+      /** Camera sounds default to true, independently of voice guidance. */
+      sound?: boolean;
+      /** Preview only. The App receives undecorated photos. */
+      effect?: "none" | "sakura" | "hearts" | "sparkle" | "bubbles" | "confetti" | "film" | "rainbow" | "snow";
+    }): Promise<{
+      photos: Array<{dataUrl: string; mimeType: "image/jpeg"; width: number; height: number}>;
+      /** Included only if the user chose Adjust first. */
+      beauty?: [[number, number, number, number], [number, number, number, number]];
+    } | null>;
+  };
   images: {
     recognize(options: {prompt: string; image?: string}): Promise<{text: string} | null>;
     generate(options: {prompt: string}): Promise<{mimeType: "image/png"; dataUrl: string; width: number; height: number} | null>;

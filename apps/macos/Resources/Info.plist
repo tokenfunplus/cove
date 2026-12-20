@@ -65,6 +65,8 @@
   <string>Cove captures the area you select so you can review the screenshot and its text in the Quick Panel.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Cove records your voice when you start a voice note so it can transcribe it on this Mac.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Cove uses your camera for a photo session you start and shares the photos with the Mini App shown in the camera window.</string>
   <key>NSServices</key>
   <array>
     <dict>
