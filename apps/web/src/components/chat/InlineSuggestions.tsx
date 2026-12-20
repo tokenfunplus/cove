@@ -78,7 +78,7 @@ type Props = {
   primary?: import("react").ReactNode;
   data: Results;
   proposals: string[];
-  onOpen: (page: "matches" | "memories" | "settings") => void;
+  onOpen?: (page: "matches" | "memories" | "settings") => void;
   onSkill: (id: string) => void;
   onApp?: (id: string) => void;
   onDismiss: () => void;
@@ -105,13 +105,13 @@ export function InlineSuggestions({ featured, primary,data, proposals, onOpen, o
             </Button>
           );
         })}
-        {data.memory_count > 0 && (
+        {onOpen && data.memory_count > 0 && (
           <Button type="button" variant="outline" size="xs" className="font-medium" onClick={() => onOpen("matches")}>
             <Bookmark aria-hidden="true" className="text-primary" />
             {data.memory_count === 1 ? "1 memory" : `${data.memory_count} memories`}
           </Button>
         )}
-        {proposals.length > 0 && (
+        {onOpen && proposals.length > 0 && (
           <Button type="button" variant="outline" size="xs" className="font-medium" onClick={() => onOpen("memories")}>
             <BookmarkPlus aria-hidden="true" className="text-primary" />
             {proposals.length === 1 ? "Remember this?" : `Review ${proposals.length} new memories`}
@@ -119,10 +119,10 @@ export function InlineSuggestions({ featured, primary,data, proposals, onOpen, o
         )}
       </div>
       <div className={featured ? "absolute top-1.5 right-1.5 flex items-center" : "contents"}>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="Suggestion settings"
+      {onOpen && <Button type="button" variant="ghost" size="icon-xs" aria-label="Suggestion settings"
         className="text-muted-foreground" onClick={() => onOpen("settings")}>
         <SlidersHorizontal aria-hidden="true" />
-      </Button>
+      </Button>}
       <Button type="button" variant="ghost" size="icon-xs" aria-label="Dismiss suggestions"
         className="text-muted-foreground" onClick={onDismiss}>
         <X aria-hidden="true" />

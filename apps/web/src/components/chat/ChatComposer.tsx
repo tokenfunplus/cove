@@ -61,6 +61,7 @@ const QuickPanelTools = lazyPanel(
 const ComposerAppPicker = lazy(() => import("./ComposerAppPicker"));
 
 export type ComposerProps = {
+  completion?: string;
   interactive?: boolean;
   visualReplies?: boolean;
   execution?: {
@@ -103,6 +104,7 @@ export type ComposerProps = {
   composerRef: RefObject<HTMLTextAreaElement | null>;
 };
 export function ChatComposer({
+  completion,
   interactive,
   visualReplies,
   execution,
@@ -135,7 +137,7 @@ export function ChatComposer({
   const draft = useDraftText(draftSource);
   const [composing, setComposing] = useState(false);
   const [suggestionHost, setSuggestionHost] = useState<HTMLDivElement | null>(null);
-  const dismissSuggestions = useRef<(() => void) | null>(null);
+  const dismissSuggestions = useRef<(() => void) | undefined | null>(null);
   const belowComposer = !quickPanel && composerId === "generation-input" && !view.messages.length;
   const shortViewport = useNarrowLayout("(max-height: 620px)");
   const focusTasks = useRef<(() => void) | null>(null);
@@ -186,6 +188,17 @@ export function ChatComposer({
     ? "Experimental local model. Check facts, code and citations."
     : "Your question, selected history, project context and attachments go to the selected models.";
   const toolsDisabled = isSending || navigationBusy || !connectionReady;
+  const [dismissedHint, dismissHint] = useState<string>();
+  const replyId = view.messages.at(-1)?.id;
+  const hint = completion && replyId && dismissedHint !== replyId && !draft && !composing &&
+    !toolsDisabled && !requiresContextChoice && !compact && !quickPanel && !selectedApp &&
+    !mention && !appsOpen && !appWorkspace?.panel && !attachmentDraft?.attachments.length
+    ? completion : undefined;
+  function acceptHint() {
+    if (!hint) return;
+    dismissHint(replyId);
+    useText(hint);
+  }
   const webSearchDisabled = Boolean(
     webSearch?.busy ||
       isSending ||
@@ -423,64 +436,87 @@ export function ChatComposer({
             }}
           />
         )}
-        <Textarea
-          className="focus-visible:ring-0 focus-visible:outline-none focus-visible:bg-transparent"
-          id={composerId}
-          onCompositionStart={()=>setComposing(true)}
-          onCompositionEnd={()=>setComposing(false)}
-          value={draft}
-          disabled={navigationBusy}
-          placeholder={
-            quickPanel
-              ? "Ask anything…"
-              : compact
-                ? copy.focusComposerPlaceholder
-                : view.messages.length ? copy.followUpPlaceholder : copy.composerPlaceholder
-          }
-          rows={compact ? 1 : undefined}
-          aria-controls={mentionVisible ? composerId + "-apps" : undefined}
-          onChange={(event) => {
-            onDraftChange(event.target.value);
-            setCaret(event.target.selectionStart);
-            setDismissedMention("");
-          }}
-          aria-keyshortcuts={quickPanel ? undefined : "Control+/ Meta+/ Control+Shift+U Meta+Shift+U"}
-          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-          onBlur={() => setCaret(-1)}
-          ref={composerRef}
-          onKeyDown={(event) => {
-            if (mentionVisible && mentionKeyboard.current?.(event)) return;
-            if (!quickPanel && !event.nativeEvent.isComposing && !toolsDisabled) {
-              if (event.key === "Escape" && !composing && suggestionHost?.childElementCount && dismissSuggestions.current) {
+        <div className={compact ? "contents" : "relative"}>
+          <Textarea
+            className={cn("focus-visible:ring-0 focus-visible:outline-none focus-visible:bg-transparent", hint && "!pr-14")}
+            aria-description={hint ? "Press Tab to insert the suggestion, or Escape to dismiss it." : undefined}
+            id={composerId}
+            onCompositionStart={() => {
+              if (hint) dismissHint(replyId);
+              setComposing(true);
+            }}
+            onCompositionEnd={()=>setComposing(false)}
+            value={draft}
+            disabled={navigationBusy}
+            placeholder={
+              hint ?? (quickPanel
+                ? "Ask anything…"
+                : compact
+                  ? copy.focusComposerPlaceholder
+                  : view.messages.length ? copy.followUpPlaceholder : copy.composerPlaceholder)
+            }
+            rows={compact ? 1 : undefined}
+            aria-controls={mentionVisible ? composerId + "-apps" : undefined}
+            onChange={(event) => {
+              if (hint && event.target.value) dismissHint(replyId);
+              onDraftChange(event.target.value);
+              setCaret(event.target.selectionStart);
+              setDismissedMention("");
+            }}
+            aria-keyshortcuts={quickPanel ? undefined : (hint ? "Tab Escape " : "") + "Control+/ Meta+/ Control+Shift+U Meta+Shift+U"}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+            onBlur={() => setCaret(-1)}
+            ref={composerRef}
+            onKeyDown={(event) => {
+              if (mentionVisible && mentionKeyboard.current?.(event)) return;
+              if (hint && !event.currentTarget.value && !event.nativeEvent.isComposing &&
+                  event.nativeEvent.keyCode !== 229 && !event.shiftKey && !event.ctrlKey &&
+                  !event.metaKey && !event.altKey && !event.repeat && (event.key === "Tab" || event.key === "Escape")) {
                 event.preventDefault();
                 event.stopPropagation();
-                dismissSuggestions.current();
+                if (event.key === "Tab") acceptHint();
+                else dismissHint(replyId);
                 return;
               }
-              const shortcut = composerShortcut(event);
-              if (shortcut === "models" && onChooseModel) {
+              if (!quickPanel && !event.nativeEvent.isComposing && !toolsDisabled) {
+                if (event.key === "Escape" && !composing && dismissSuggestions.current) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  dismissSuggestions.current();
+                  return;
+                }
+                const shortcut = composerShortcut(event);
+                if (shortcut === "models" && onChooseModel) {
+                  event.preventDefault();
+                  onChooseModel();
+                  return;
+                }
+                if (shortcut === "files" && attach && !attach.disabled) {
+                  event.preventDefault();
+                  attach.open();
+                  return;
+                }
+              }
+              if (
+                !isSending &&
+                shouldSubmitComposerKey({
+                  ...event,
+                  isComposing: event.nativeEvent.isComposing,
+                })
+              ) {
                 event.preventDefault();
-                onChooseModel();
-                return;
+                if (canSubmit) submit();
               }
-              if (shortcut === "files" && attach && !attach.disabled) {
-                event.preventDefault();
-                attach.open();
-                return;
-              }
-            }
-            if (
-              !isSending &&
-              shouldSubmitComposerKey({
-                ...event,
-                isComposing: event.nativeEvent.isComposing,
-              })
-            ) {
-              event.preventDefault();
-              if (canSubmit) submit();
-            }
-          }}
-        />
+            }}
+          />
+          {hint && (
+            <Button type="button" variant="outline" size="xs" tabIndex={-1} aria-label="Insert suggested reply"
+              title="Insert suggested reply" className="absolute right-1 top-0 inline-flex h-6 items-center rounded-md border bg-muted/40 px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              onMouseDown={event => event.preventDefault()} onClick={acceptHint}>
+              <kbd className="font-sans">Tab</kbd>
+            </Button>
+          )}
+        </div>
         <div
           className={cn(
             chatStyles.generationComposer_bar,
@@ -499,6 +535,7 @@ export function ChatComposer({
                 draft={draft}
                 quick={quickPanel}
                 menuAction={tasksInTools ? focusTasks : undefined}
+                inConversation={!!view.messages.length}
                 host={suggestionHost}
                 shortViewport={shortViewport && !quickPanel}
                 dismissAction={dismissSuggestions}

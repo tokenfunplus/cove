@@ -6,6 +6,7 @@ import { chatStyles } from "@/styles/chat";
 export type FollowUp = {
   label: string;
   prompt: string;
+  draft?: { en: string; zh: string };
   icon: LucideIcon;
 };
 

@@ -72,5 +72,5 @@ export function useAppSuggestions(
     open(fresh, source);
   }
 
-  return { choices, select, notice };
+  return { choices, select, notice, installed: inventory.data?.enabled && !inventory.isError ? inventory.data.apps : [] };
 }

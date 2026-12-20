@@ -5,7 +5,8 @@ import { InlineSuggestions } from "@/components/chat/InlineSuggestions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import type { BrowserApp } from "@/api/browser-apps";
-import { readyCopies, TaskFields, useInstalled } from "./AppTask";
+import { TaskFields } from "./AppTask";
+import { copyLabel, readyCopies, useInstalled } from "./task-apps";
 import { approveReceipt, ReceiptSave } from "./ReceiptSave";
 import { categoryHint, invalidField, receiptFields, reviewNotice, targets, type Values } from "./fields";
 import { taskDate } from "./task-time";
@@ -26,42 +27,101 @@ type Props = {
   state?: ReceiptDraft;
   update: (value: ReceiptDraft) => void;
   source: string;
+  submittedAt?: string;
   scope: Scope;
   suggestions: ComponentProps<typeof InlineSuggestions>;
 };
 
 export default function ReceiptSuggestion(props: Props) {
   const { apps } = useInstalled();
-  const [fields] = useState(() => receiptFields(props.source, new Date(), true));
+  const [fields] = useState(() =>
+    receiptFields(props.source, props.submittedAt ? new Date(props.submittedAt) : new Date(), true),
+  );
   const copies = readyCopies(apps ?? [], "receipt");
-  const app = copies[0];
-  if (copies.length !== 1 || !fields.amount || +fields.amount <= 0 || reviewNotice("receipt", props.source))
-    return <InlineSuggestions {...props.suggestions} />;
-  const copy = JSON.stringify([
-    props.scope.conversationId,
-    props.scope.projectId,
-    app.id,
-    app.generation,
-    app.revision,
-  ]);
+  const [chosen, choose] = useState<string>();
+  const identify = (app: BrowserApp) =>
+    JSON.stringify([
+      props.scope.conversationId,
+      props.scope.projectId,
+      app.id,
+      app.releaseId,
+      app.generation,
+      app.revision,
+    ]);
+  const selected = chosen ?? (props.state?.source === props.source ? props.state.copy : undefined);
+  const app =
+    selected !== undefined
+      ? copies.find((item) => identify(item) === selected)
+      : copies.length === 1
+        ? copies[0]
+        : undefined;
+  const suggestions = {
+    ...props.suggestions,
+    data: {
+      ...props.suggestions.data,
+      matches: props.suggestions.data.matches.filter(
+        (m) => m.kind !== "app" || !copies.some((item) => item.id === m.id),
+      ),
+    },
+  };
+  if (!copies.length) return <InlineSuggestions {...suggestions} primary={undefined} />;
+  if (!fields.amount || +fields.amount <= 0 || reviewNotice("receipt", props.source))
+    return <InlineSuggestions {...suggestions} />;
+  if (!app)
+    return (
+      <InlineSuggestions
+        {...suggestions}
+        primary={
+          <div className="w-full space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">Choose an app to review this expense</p>
+            {copies.map((item) => (
+              <Button
+                key={item.id}
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => choose(identify(item))}
+              >
+                <ReceiptText aria-hidden />
+                <span className="truncate">{copyLabel(item, copies)}</span>
+              </Button>
+            ))}
+          </div>
+        }
+      />
+    );
+  const copy = identify(app);
   const draft =
     props.state?.copy === copy && props.state.source === props.source
       ? props.state
       : { copy, source: props.source, fields, fromMemory: false };
-  return <Expense key={copy} {...props} app={app} draft={draft} />;
+  return (
+    <Expense
+      key={copy}
+      {...props}
+      suggestions={suggestions}
+      app={app}
+      draft={draft}
+      appLabel={copyLabel(app, copies)}
+      changeApp={copies.length > 1 ? () => choose("") : undefined}
+    />
+  );
 }
 
 function Expense({
   source,
   scope,
   app,
+  appLabel,
+  changeApp,
   suggestions,
   shortViewport,
   refocus,
   state,
   draft,
   update,
-}: Props & { app: BrowserApp; draft: ReceiptDraft }) {
+}: Props & { app: BrowserApp; draft: ReceiptDraft; appLabel: string; changeApp?: () => void }) {
   const { fields, fromMemory, outcome } = draft;
   const [editing, edit] = useState<Values>();
   const [checking, check] = useState(false);
@@ -143,7 +203,21 @@ function Expense({
         <ReceiptText aria-hidden className="size-3.5 shrink-0 text-primary" />
         <span className="shrink-0 font-medium text-foreground">{taxi ? "Taxi expense" : "Expense"}</span>
         <span aria-hidden>·</span>
-        <span className="min-w-0 break-all">{app.name}</span>
+        {changeApp && !outcome ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="h-auto min-w-0 shrink truncate p-0 underline underline-offset-2"
+            title="Change app"
+            aria-label={"Change app: " + appLabel}
+            onClick={changeApp}
+          >
+            {appLabel}
+          </Button>
+        ) : (
+          <span className="min-w-0 break-all">{appLabel}</span>
+        )}
       </div>
       {outcome && !approval ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -194,8 +268,7 @@ function Expense({
                 onClick={() => category("")}
               >
                 {fromMemory && <Bookmark aria-hidden />} {fields.category}
-                {fromMemory && <span className="text-muted-foreground">· From memory</span>}{" "}
-                <X aria-hidden />
+                {fromMemory && <span className="text-muted-foreground">· From memory</span>} <X aria-hidden />
               </Button>
             ) : categories ? (
               <>
@@ -304,16 +377,11 @@ function Expense({
   // A small window can still open Tasks. Never interrupt an edit or a
   // pending handoff when the keyboard changes the available height.
   const compact = shortViewport && state !== draft && !editing && !checking && !categories && !warning;
-  const data = suggestions.data;
   return (
     <InlineSuggestions
       {...suggestions}
       featured={!compact}
       primary={compact ? suggestions.primary : primary}
-      data={{
-        ...data,
-        matches: data.matches.filter((m) => m.kind !== "app" || m.id !== app.id),
-      }}
     />
   );
 }

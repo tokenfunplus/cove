@@ -11,8 +11,12 @@ export async function runLocalSuggestionsAcceptance({
     await click("[data-suggestion-action]");
     await evaluate("document.querySelector('[data-suggestion-action]')?.removeAttribute('data-suggestion-action')");
   }
+  const bulb = 'button[aria-label="Task suggestions"]';
   async function open() {
-    await click('button[aria-label="Tasks"]');
+    if (await evaluate("!!document.querySelector(" + JSON.stringify(bulb) + ")")) {
+      await click(bulb);
+      await button("All tasks");
+    } else await click('button[aria-label="Tasks"]');
     await until('!!document.querySelector(`[aria-label="Task views"]`)');
     await button("Local suggestions");
     await until("!!document.querySelector('[aria-label=\"Suggestion views\"] button:enabled')");
@@ -49,8 +53,11 @@ export async function runLocalSuggestionsAcceptance({
   const draft = "\u8bc6\u522b\u8fd9\u5f20\u6253\u8f66\u5c0f\u7968\u7684\u91d1\u989d\uff0c\u6309\u6211\u5e38\u7528\u7684\u5206\u7c7b\u8bb0\u8d26\u3002";
   await fill("#generation-input", draft);
   const bar = "[aria-label='Suggestions on this Mac']";
-  await until("!!document.querySelector('button[aria-label=\"Open suggested tool: Extract text\"]')");
+  await until("!!document.querySelector(" + JSON.stringify(bulb) + ")");
   assert(await evaluate("document.activeElement.id === 'generation-input'"));
+  assert.equal(await evaluate("!!document.querySelector(" + JSON.stringify(bar) + ")"), false);
+  await click(bulb);
+  await until("!!document.querySelector('button[aria-label=\"Open suggested tool: Extract text\"]')");
   assert(await evaluate("document.body.innerText.includes('1 memory')"));
   assert.equal(await evaluate("document.body.innerText.includes(" + JSON.stringify(fact) + ")"), false);
   await snapshot("inline-suggestions");
@@ -61,10 +68,12 @@ export async function runLocalSuggestionsAcceptance({
   await click('button[aria-label="Open suggested tool: Extract text"]');
   await until("!!document.querySelector('[role=dialog]')");
   await button("Close");
+  await click(bulb);
   await click('button[aria-label="Open suggested app: Travel log"]');
   await until("!!document.querySelector('.app-panel-name')");
   assert.equal(await evaluate("document.querySelector('#generation-input').value"), draft);
   await click('button[aria-label="Close app panel"]');
+  await click(bulb);
   await click('button[aria-label="Suggestion settings"]');
   await until("!!document.querySelector('[aria-label=\"Suggestion settings\"] [role=checkbox]')");
   const toggles = '[aria-label="Suggestion settings"] [role="checkbox"]';
@@ -90,18 +99,20 @@ export async function runLocalSuggestionsAcceptance({
   await click(toggles);
   await click('[role="dialog"] button[aria-label="Close"]');
   await fill("#generation-input", draft);
-  await until("!!document.querySelector(" + JSON.stringify(bar) + ")");
+  await until("!!document.querySelector(" + JSON.stringify(bulb) + ")");
   for (const type of ["keyDown", "keyUp"]) {
     await cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   }
-  await until("!document.querySelector(" + JSON.stringify(bar) + ")");
+  await until("!document.querySelector(" + JSON.stringify(bulb) + ")");
   assert.equal(await evaluate("document.activeElement.value"), draft);
   await fill("#generation-input", "");
   await fill("#generation-input", draft);
+  await click(bulb);
   await click('button[aria-label="Dismiss suggestions"]');
   assert(await evaluate("document.activeElement.id === 'generation-input'"));
   await cdp("Input.insertText", { text: " " });
   await evaluate("new Promise(done => setTimeout(done, 700))");
+  assert.equal(await evaluate("!!document.querySelector(" + JSON.stringify(bulb) + ")"), false);
   assert.equal(await evaluate("!!document.querySelector(" + JSON.stringify(bar) + ")"), false);
   await fill("#generation-input", draft);
   assert.equal(await evaluate("!!document.querySelector(" + JSON.stringify(bar) + ")"), false);

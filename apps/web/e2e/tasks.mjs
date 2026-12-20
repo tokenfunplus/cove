@@ -42,15 +42,19 @@ export async function runTasks({
   }
   const includes = (text) => until("document.body.innerText.includes(" + JSON.stringify(text) + ")");
   const close = () => click('button[aria-label="Close tasks"]');
+  const light = 'button[aria-label="Task suggestions"]';
   const tasks = async () => {
-    await click('button[aria-label="Tasks"]');
+    if (await evaluate("!!document.querySelector(" + JSON.stringify(light) + ")")) {
+      await click(light);
+      await button("All tasks");
+    } else await click('button[aria-label="Tasks"]');
     await until("!!document.querySelector('[aria-label=\"Task views\"]')");
   };
   const draft = "\u5546\u6237\uff1aCity Taxi\n2026-12-19\n\u5b9e\u4ed8 \uffe538.50\n\u6253\u8f66\u8d39";
   await fill("#generation-input", draft);
   await tasks();
-  await includes("Receipt Ledger");
-  assert(await evaluate("document.body.innerText.includes('Not installed')"));
+  await includes("No installed app can save these expense details.");
+  assert.equal(await evaluate("document.body.innerText.includes('Receipt Ledger')"), false);
   await button("My skills");
   await button("Reading notes");
   await button("Save skill");
@@ -189,9 +193,12 @@ export async function runTasks({
       "['#generation-input','.generation-composer__send'].map(s=>Math.round(document.querySelector(s).getBoundingClientRect().top))",
     );
     const before = await composerPosition();
-    await includes("Save expense");
+    await until("!!document.querySelector(" + JSON.stringify(light) + ")");
     assert.deepEqual(await composerPosition(), before, "A suggestion moved the input or Send");
     assert(await evaluate("document.activeElement.id === 'generation-input'"));
+    assert.equal(await evaluate("document.body.innerText.includes('Save expense')"), false);
+    await click(light);
+    await includes("Save expense");
     assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
     assert.equal(await evaluate("document.body.innerText.includes('\u4ea4\u901a\u7c7b')"), false);
     await button("Find saved category", false);
@@ -209,6 +216,7 @@ export async function runTasks({
     await button("View ledger", false);
     await until("!!document.querySelector('.app-panel-name')");
     await click('button[aria-label="Close app panel"]');
+    await click(light);
     await includes("Saved receipt: CNY 28.25");
     assert.equal(await evaluate("document.body.innerText.includes('Save expense')"), false);
     assert.equal(requests.length, 0);
@@ -345,8 +353,9 @@ export async function runTasks({
     ["\u4e0b\u5468\u4e00\u4e0b\u5348\u4e24\u70b9\u5230\u4e09\u70b9\u5f00\u4f1a", "T140000 DURATION:PT60M"],
   ]) {
     await fill("#generation-input", draft);
+    await click(light);
     await includes("Plan an event");
-    await click(".generation-composer button:has(.lucide-workflow):not([aria-label])");
+    await button("Plan an event");
     await includes("Download calendar file");
     const confirm = '[role=dialog] [role=checkbox][aria-label="Confirm reviewed details"]';
     if (await evaluate("!!document.querySelector(" + JSON.stringify(confirm) + ")")) {

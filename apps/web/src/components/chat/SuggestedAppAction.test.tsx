@@ -154,3 +154,28 @@ test("a failed inventory check keeps the draft and allows retrying", async () =>
   await userEvent.click(send);
   expect(JSON.parse(screen.getByLabelText("Current panel").textContent!).handoff.source).toEqual(source);
 });
+
+test("a receipt suggestion shows only the submitted expense until an app is chosen", async () => {
+  const ledger = {
+    ...panel, name: "Travel log", manifest: { ...panel.manifest, publisher: "fixture", app: "travel",
+      actions: [{name: "receipt.add", description: "Add expense", inputSchema: { type:"object",
+        properties: Object.fromEntries(["merchant", "amount", "date", "currency", "category", "notes"].map(k=>[k, {type:"string"}])),
+      }}],
+    },
+  } as BrowserApp;
+  const { bind } = renderIdeas([ledger, {...ledger, name:"Home",id:"home"}], {
+    instruction: "Log this expense at Blue Cafe yesterday for USD 12",
+    source:{origin:"answer", text:"The generated answer suggests USD 500."},
+    expense: {conversationId:"c1",submittedAt:"2026-04-08T12:00:00"},
+  });
+  const bulb = await screen.findByRole("button", {name:"Review expense"});
+  expect(screen.queryByText("Save expense")).toBeNull();
+  await userEvent.click(bulb);
+  await userEvent.click(await screen.findByText("Home"));
+  expect(screen.getByText("USD 12")).toBeTruthy();
+  expect(screen.getByText(/2026-04-07/)).toBeTruthy();
+  expect(screen.queryByText(/500/)).toBeNull();
+  expect(screen.getByLabelText("Change app: Home")).toBeTruthy();
+  expect(bind).not.toHaveBeenCalled();
+  expect(document.querySelector("iframe")).toBeNull();
+});

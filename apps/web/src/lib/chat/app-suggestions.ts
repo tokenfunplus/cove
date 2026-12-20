@@ -12,6 +12,7 @@ export interface SuggestedText {
 }
 
 export interface AppSuggestionInput {
+  expense?: { conversationId: string; projectId?: string; submittedAt: string };
   instruction: string;
   source?: SuggestedText;
   passage?: { batchId: string; documentId: string; origin: "passage" };

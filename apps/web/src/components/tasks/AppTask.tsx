@@ -1,8 +1,8 @@
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { copyLabel, matching, readyCopies, useInstalled } from "./task-apps";
 import type { LocalMemory } from "@cove/api-contract";
-import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { type BrowserApp } from "@/api/browser-apps";
 import { localSuggestions } from "@/api/local-suggestions";
 import { BrowserAppFrame } from "@/components/browserapps/BrowserAppFrame";
 import { Button } from "@/components/ui/button";
@@ -26,41 +26,22 @@ import {
   type Values,
 } from "./fields";
 
-function matching(apps: BrowserApp[], step: Destination) {
-  const t = targets[step];
-  return apps.filter((a) => a.manifest.publisher === t.publisher && a.manifest.app === t.app);
-}
-
-export function readyCopies(apps: BrowserApp[], step: Destination) {
-  return matching(apps, step).filter(
-    (a) => a.enabled && a.manifest.actions?.some((action) => action.name === targets[step].action),
-  );
-}
-
-export function useInstalled() {
-  const { data, isError, refetch } = useQuery({
-    queryKey: ["browser-apps"],
-    queryFn: browserApps.list,
-    // Reuse the same catalog while the user edits the task input.
-    staleTime: 500,
-    retry: false,
-  });
-  return {
-    apps: data?.enabled && !isError ? data.apps : undefined,
-    problem: isError
-      ? "Could not check installed copies."
-      : data && !data.enabled
-        ? "Mini Apps are disabled."
-        : "",
-    reload: () => void refetch(),
-  };
-}
-
 function AppStatus({ step, apps }: { step: Destination; apps: BrowserApp[] }) {
-  const target = targets[step],
-    copies = matching(apps, step);
+  const copies = matching(apps, step);
   const enabled = copies.filter((app) => app.enabled);
   const ready = readyCopies(apps, step);
+  if (step === "receipt")
+    return (
+      <div className="space-y-1 rounded-xl border bg-muted/30 p-3">
+        <div className="font-medium">Expense tracking</div>
+        <p className="text-xs text-muted-foreground">
+          {ready.length
+            ? ready.map((app) => copyLabel(app, ready)).join(", ")
+            : "No installed app can save these expense details."}
+        </p>
+      </div>
+    );
+  const target = targets[step];
   return (
     <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
       <div className="flex items-center gap-2 font-medium">
@@ -81,13 +62,11 @@ function AppStatus({ step, apps }: { step: Destination; apps: BrowserApp[] }) {
         <p className="text-xs">
           {copies.length && !enabled.length
             ? "Enable a copy in Mini Apps."
-            : step === "receipt"
-              ? "Import Receipt Ledger 0.3.0 or another version with receipt.add."
-              : step === "calendar"
-                ? "Import Dayflow 0.1.8 or another version with schedule.prepare."
-                : step === "calculate"
-                  ? "Import Calca 0.7.0 or another version with sheets.prepare."
-                  : "Review permissions and install a compatible copy from Mini Apps."}
+            : step === "calendar"
+              ? "Import Dayflow 0.1.8 or another version with schedule.prepare."
+              : step === "calculate"
+                ? "Import Calca 0.7.0 or another version with sheets.prepare."
+                : "Review permissions and install a compatible copy from Mini Apps."}
         </p>
       )}
       {!ready.length && (
@@ -374,11 +353,7 @@ export function AppTask({
           role="status"
           className="flex items-start gap-2 whitespace-pre-wrap rounded-xl bg-muted p-3"
         >
-          {continueInApp ? (
-            <ArrowRight className="size-4 shrink-0" />
-          ) : (
-            <Check className="size-4 shrink-0" />
-          )}
+          {continueInApp ? <ArrowRight className="size-4 shrink-0" /> : <Check className="size-4 shrink-0" />}
           {result}
         </p>
       )}
@@ -389,7 +364,7 @@ export function AppTask({
           {ready.length > 1 &&
             ready.map((app) => (
               <Button type="button" key={app.id} size="sm" onClick={() => select(app)}>
-                Open {app.name} to review
+                Open {copyLabel(app, ready)} to review
               </Button>
             ))}
           {!ready.length && (
@@ -403,8 +378,8 @@ export function AppTask({
         <>
           {!continueInApp && (
             <div className="flex items-center gap-2 text-xs">
-              <strong>{selected.name}</strong> {selected.manifest.publisher} · v{selected.manifest.version}{" "}
-              · {target.action}
+              <strong>{selected.name}</strong> {selected.manifest.publisher} · v{selected.manifest.version} ·{" "}
+              {target.action}
               {!locked && (
                 <Button type="button" size="xs" variant="ghost" onClick={() => select(undefined)}>
                   Change copy

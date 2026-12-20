@@ -14,7 +14,24 @@ const ledger = {
   generation: 3,
   revision: 1,
   enabled: true,
-  manifest: { publisher: "cove", app: "receipt-ledger", actions: [{ name: "receipt.add" }] },
+  manifest: {
+    publisher: "cove",
+    app: "receipt-ledger",
+    actions: [
+      {
+        name: "receipt.add",
+        inputSchema: {
+          type: "object",
+          properties: Object.fromEntries(
+            ["merchant", "date", "amount", "currency", "category", "notes"].map((key) => [
+              key,
+              { type: "string" },
+            ]),
+          ),
+        },
+      },
+    ],
+  },
 } as BrowserApp;
 const source =
   "\u6628\u5929\u5728\u57ce\u5e02\u51fa\u79df\u8f66\u6253\u8f66\u82b1\u4e86 38.50 \u5143\uff0c\u5e2e\u6211\u8bb0\u4e00\u7b14";
@@ -97,12 +114,46 @@ test("missing details must be reviewed before the App can open", () => {
   expect(document.querySelector("iframe")).toBeNull();
 });
 
+test("allow a compatible installed app from a different publisher and never preselect among multiple", () => {
+  const other = {
+    ...ledger,
+    id: "other",
+    name: "Home budget",
+    manifest: { ...ledger.manifest, publisher: "other", app: "home" },
+  };
+  setup(source, [ledger, other]);
+  expect(screen.queryByText("Save expense")).toBeNull();
+  fireEvent.click(screen.getByText("Home budget"));
+  expect(screen.getByText("Save expense")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Change app: Home budget"));
+  fireEvent.click(screen.getByText("Travel log"));
+  expect(screen.getByLabelText("Change app: Travel log")).toBeTruthy();
+  expect(document.querySelector("iframe")).toBeNull();
+});
+
 test.each([
   [source, []],
-  [source, [ledger, { ...ledger, id: "second" }]],
   [source, [{ ...ledger, enabled: false }]],
-  [source, [{ ...ledger, manifest: { ...ledger.manifest, publisher: "other" } }]],
   [source, [{ ...ledger, manifest: { ...ledger.manifest, actions: [] } }]],
+  [
+    source,
+    [
+      {
+        ...ledger,
+        manifest: {
+          ...ledger.manifest,
+          actions: [{ name: "receipt.add", inputSchema: { type: "object", properties: {} } }],
+        },
+      },
+    ],
+  ],
+] as [string, BrowserApp[]][])("no receipt action without a compatible installation %#", (text, apps) => {
+  setup(text, apps);
+  expect(screen.queryByText("Detailed review")).toBeNull();
+  expect(screen.queryByText("Save expense")).toBeNull();
+});
+
+test.each([
   [source + "\uff0c\u4f18\u60e0 3 \u5143", [ledger]],
   [source + "\uff0c\u9000\u6b3e", [ledger]],
   ["\u6628\u5929\u5b9e\u4ed8 12 \u5143\u6216\u5b9e\u4ed8 15 \u5143", [ledger]],

@@ -5,6 +5,34 @@ import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 import type { PersonalSkill } from "@cove/api-contract";
 import { localSuggestions } from "@/api/local-suggestions";
 import { TaskEntry } from "./TaskEntry";
+import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+
+function withApps(children: ReactNode, enabled = true) {
+  const cache = new QueryClient();
+  const properties = Object.fromEntries(
+    ["merchant", "date", "amount", "currency", "category", "notes"].map((key) => [key, { type: "string" }]),
+  );
+  const inventory = {
+    enabled,
+    apps: [
+      {
+        id: "ledger",
+        enabled,
+        name: "Expenses",
+        manifest: {
+          actions: [{ name: "receipt.add", inputSchema: { type: "object", properties } }],
+        },
+      },
+    ] as BrowserApp[],
+  };
+  vi.spyOn(browserApps, "list").mockResolvedValue(inventory);
+  cache.setQueryData(["browser-apps"], inventory);
+  return render(children, {
+    wrapper: ({ children }) => <QueryClientProvider client={cache}>{children}</QueryClientProvider>,
+  });
+}
 
 vi.mock("@/api/local-suggestions", () => ({ localSuggestions: { skills: vi.fn(), inline: vi.fn() } }));
 vi.mock("@/api/client", () => ({ browserSessionHeaders: () => ({ "X-Cove-Session-Token": "fixture" }) }));
@@ -32,7 +60,7 @@ test("a delayed personal skill lookup keeps a visible Quick Panel action clickab
     disabled: false,
     paused: false,
   };
-  const view = render(<TaskEntry {...props} />);
+  const view = withApps(<TaskEntry {...props} />);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(400);
   });
@@ -69,7 +97,7 @@ test("ordinary chat feedback suppresses even a matching local plan without flick
     disabled: false,
     paused: false,
   };
-  const view = render(<TaskEntry {...props} />);
+  const view = withApps(<TaskEntry {...props} />);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(410);
   });
@@ -82,7 +110,8 @@ test("ordinary chat feedback suppresses even a matching local plan without flick
   await act(async () => {
     await vi.advanceTimersByTimeAsync(410);
   });
-  expect(screen.getByText("Record a receipt")).toBeTruthy();
+  expect(screen.getByLabelText("Task suggestions")).toBeTruthy();
+  expect(screen.queryByRole("group")).toBeNull();
 });
 
 test("a casual expense stays in Tasks even if an installed app also matches", async () => {
@@ -106,7 +135,7 @@ test("a casual expense stays in Tasks even if an installed app also matches", as
     onApp: vi.fn(),
     refocus,
   };
-  const view = render(<TaskEntry {...props} />);
+  const view = withApps(<TaskEntry {...props} />);
   const settle = () =>
     act(async () => {
       await vi.advanceTimersByTimeAsync(410);
@@ -125,10 +154,43 @@ test("a casual expense stays in Tasks even if an installed app also matches", as
   expect(screen.getByLabelText("Tasks").hasAttribute("aria-description")).toBe(false);
   view.rerender(<TaskEntry {...props} draft="Save this receipt" />);
   await settle();
+  fireEvent.click(screen.getByLabelText("Task suggestions"));
   fireEvent.click(screen.getByLabelText("Dismiss suggestions"));
   expect(refocus).toHaveBeenCalledOnce();
   view.rerender(<TaskEntry {...props} draft="Save this receipt." />);
   await settle();
   expect(screen.queryByRole("group")).toBeNull();
   expect(props.onApp).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("Task suggestions")).toBeNull();
+});
+
+test("an absent or disabled app leaves even an explicit expense request in chat", async () => {
+  vi.useFakeTimers();
+  vi.mocked(localSuggestions.skills).mockResolvedValue([]);
+  vi.mocked(localSuggestions.inline).mockResolvedValue({
+    matches: [{ kind: "app", id: "ledger", name: "Stale ledger" }],
+    memory_count: 0,
+    proposals: [],
+  });
+  withApps(
+    <TaskEntry
+      draft="Save this receipt"
+      inConversation
+      conversationId="chat"
+      quick={false}
+      host={document.body}
+      attachments={{ hasImage: false } as AttachmentDraft}
+      append={vi.fn()}
+      disabled={false}
+      paused={false}
+      onApp={vi.fn()}
+    />,
+    false,
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(450);
+  });
+  expect(screen.queryByLabelText("Task suggestions")).toBeNull();
+  expect(screen.queryByRole("group")).toBeNull();
+  expect(screen.getByLabelText("Tasks").hasAttribute("aria-description")).toBe(false);
 });

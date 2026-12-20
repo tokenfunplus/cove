@@ -3,11 +3,8 @@ import type { TaskStep } from "@cove/api-contract";
 
 export const targets = {
   receipt: {
-    publisher: "cove",
-    app: "receipt-ledger",
-    name: "Receipt Ledger",
+    name: "Expense tracking",
     action: "receipt.add",
-    version: "0.3.0",
     hint: "Keep the merchant, date, amount and category in a local ledger.",
     required: ["merchant", "date", "amount", "currency"],
   },

@@ -5,6 +5,9 @@ import { useLayoutEffect } from "react";
 import { LiveMessages } from "./LiveMessages";
 import { isTerminalBatch } from "@/lib/chat/history-index";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
+import { richCandidate } from "@/lib/chat/rich-candidate";
+import { isLetterRequest, nextDraft } from "./reply-suggestions";
+import { splitReasoning } from "@/lib/chat/reasoning";
 import { HistoryArticle } from "./HistoryArticle";
 import { ArenaContext } from "../studio/ArenaState";
 import { ContinueCard } from "../studio/ContinueCard";
@@ -413,6 +416,16 @@ export function ConversationPanel({
   const welcome = !quickPanel && !hasMessages && !view.archived;
   const showStarters = welcome && draftPresence === "empty" && !attachmentDraft?.attachments.length &&
     !navigationBusy && !isSending && onDraftChange;
+  // Visual replies have their own follow-ups tied to the current selection.
+  const completion =
+    mainComposer && followUpSuggestions && !focusMode && !generationActive && !liveTurn &&
+    !contextChangePending && !contextDispositionBatch && !webSearch?.enabled && appSuggestion &&
+    lastAnswer && lastBatch && !lastBatch.attachments?.length &&
+    !(visualReplies && (richCandidate(lastAnswer.body, lastBatch.submitted_prompt) ||
+      isLetterRequest(lastBatch.submitted_prompt ?? ""))) &&
+    lastBatch.targets[0]?.generation.verification?.status !== "pending"
+      ? nextDraft(lastBatch.submitted_prompt ?? "", splitReasoning(lastAnswer.body).answer)
+      : undefined;
   const latestButton = showReturnToLatest && (
     <Button
       variant={quickPanel ? "ghost" : "outline"}
@@ -573,7 +586,7 @@ export function ConversationPanel({
         onVerifyAgain={onVerifyAgain ? verify : undefined}
         prompt={canEnhance ? userPrompts.get(batch?.user_message_id ?? "") ?? batch?.submitted_prompt : undefined}
         visualReplies={!!canEnhance && visualReplies}
-        onDraft={canSuggest ? onAppendDraft : undefined}
+        onDraft={canSuggest && !completion ? onAppendDraft : undefined}
         suggestion={message.id === lastAnswer?.id ? appSuggestion : undefined}
         appDraft={generation?.configuration_snapshot.mini_app ? draft : ""}
         onDraftChange={generation?.configuration_snapshot.mini_app ? onDraftChange : undefined}
@@ -869,6 +882,7 @@ export function ConversationPanel({
             )}
             {showComposer ? (
               <ChatComposer
+                completion={completion}
                 interactive={interactive?.enabled}
                 visualReplies={visualReplies && mainComposer && !focusMode && !webSearch?.enabled}
                 execution={execution}
