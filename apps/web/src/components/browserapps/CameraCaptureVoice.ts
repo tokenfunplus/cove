@@ -1,4 +1,6 @@
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { LocalServiceError } from "@/api/client";
+import { getSpeechConfiguration } from "@/api/speech";
 import {
   appSpeechBusy, localVoice, prepareLocalVoice, readAppSpeech, speakAppText, stopAppSpeech,
 } from "@/lib/browser-app-host-tools";
@@ -8,10 +10,12 @@ type Selection = {app: BrowserApp; model: CameraModel; firstCue?: string};
 type Cue = {text: string; until: number};
 const foreground = () => !document.hidden && document.hasFocus();
 const fallbackNotice = "Local model unavailable. Using the device voice.";
+const accessDenied = "Voice off. Speech access is unavailable.";
+const muted = "Voice off. Cove speech volume is muted.";
 
 // One shared App playback owner for the session. The shutter never awaits
 // synthesis, and a cue can only start during its own countdown.
-export function cameraVoice(language: CameraLanguage, authorize: () => Promise<void>, signal: AbortSignal,
+export function cameraVoice(language: CameraLanguage, authorize: (mode?: "fallback") => Promise<void>, signal: AbortSignal,
   report: (message: string) => void, selection?: Selection, fallback = false) {
   const owner = Symbol("camera cues");
   const session = new AbortController();
@@ -24,9 +28,11 @@ export function cameraVoice(language: CameraLanguage, authorize: () => Promise<v
   let pending: Cue | undefined;
   let beginPlayback: (() => void) | undefined;
   let timer: number | undefined;
+  let queuedUntil: number | undefined;
 
   function stop() {
     clearTimeout(timer);
+    queuedUntil = undefined;
     pending = undefined;
     phrase = undefined;
     stopAppSpeech(owner);
@@ -50,24 +56,48 @@ export function cameraVoice(language: CameraLanguage, authorize: () => Promise<v
   }
   signal.addEventListener("abort", close, {once: true});
 
-  function device(cue: Cue) {
-    const left = cue.until - performance.now();
+  async function device(cue: Cue) {
+    let left = cue.until - performance.now();
     if (session.signal.aborted || phrase || left < 350 || !foreground()) return;
     const id = Symbol();
-    const failed = () => {
-      if (phrase === id) mute("Voice off. Device speech could not play.");
-    };
+    phrase = id;
+    queuedUntil = cue.until;
+    // Invalidate the phrase before stopping it. A queued utterance rejects on cancel.
+    timer = window.setTimeout(() => {
+      if (phrase === id) stop();
+    }, Math.ceil(left));
+    let volume = 1;
+    if (fallback) {
+      // A slow model may never deliver a clip with the saved gain or a final grant check.
+      try {
+        const [config] = await Promise.all([getSpeechConfiguration(session.signal), authorize("fallback")]);
+        if (phrase !== id) return;
+        volume = config.settings.volume;
+        if (volume === 0) return mute(muted);
+        if (!Number.isFinite(volume) || volume < 0 || volume > 1) return mute(accessDenied);
+      } catch {
+        if (phrase === id) mute(accessDenied);
+        return;
+      }
+      left = cue.until - performance.now();
+      if (left < 350 || !foreground()) return stop();
+    }
+    const failed = "Voice off. Device speech could not play.";
     try {
       if (appSpeechBusy()) return mute("Voice off. Another reader is active.");
       if (localVoice(language)?.lang.toLowerCase() !== language.toLowerCase()) return mute(unavailable);
-      phrase = id;
-      void speakAppText(owner, {method: "speech.speak", language, text: cue.text, rate: left < 1400 ? 1.18 : 1},
+      await speakAppText(owner, {method: "speech.speak", language, text: cue.text, rate: left < 1400 ? 1.18 : 1},
         error => {
-          if (error) failed();
-          else if (phrase === id) phrase = undefined;
-        }).catch(failed);
+          if (phrase !== id) return;
+          if (error) mute(failed);
+          else stop();
+        }, session.signal, volume);
+      if (phrase !== id) return;
+      if (performance.now() >= cue.until) return stop();
+      clearTimeout(timer);
+      queuedUntil = undefined;
     } catch {
-      mute("Voice off. Device speech could not play.");
+      if (phrase === id) mute(failed);
     }
   }
 
@@ -79,7 +109,7 @@ export function cameraVoice(language: CameraLanguage, authorize: () => Promise<v
       if (localVoice(language)?.lang.toLowerCase() !== language.toLowerCase()) return mute(unavailable);
       deviceReady = true;
       report(fallback ? fallbackNotice : "");
-      if (pending) device(pending);
+      if (pending) void device(pending);
     } catch {
       mute(unavailable);
     }
@@ -120,16 +150,22 @@ export function cameraVoice(language: CameraLanguage, authorize: () => Promise<v
       readAppSpeech(owner, async abort => {
         if (!foreground()) throw new Error("Camera preview is inactive.");
         const clip = await browserApps.readSpeech(app, text, 1, abort, model.role, undefined,
-          cameraLanguages[language].code, undefined, model.modelId);
+          cameraLanguages[language].code, undefined, model.modelId).catch(error => {
+            // Classify the service response before the playback helper reduces it to text.
+            if (!abort.aborted && error instanceof LocalServiceError &&
+                !["speech_error", "speech_model_required"].includes(error.envelope.error.code))
+              mute(accessDenied);
+            throw error;
+          });
+        abort.throwIfAborted();
+        if (clip.volume === 0) {
+          mute(muted);
+          abort.throwIfAborted();
+        }
         await countdown;
         abort.throwIfAborted();
         if (!foreground() || phrase !== id || !pending || pending.until - performance.now() < 350)
           throw new Error("Camera cue expired.");
-        if (clip.volume === 0) {
-          // Respect the saved mute preference instead of bypassing it.
-          mute("Voice off. Cove speech volume is muted.");
-          abort.throwIfAborted();
-        }
         return clip;
       }, () => {
         started = true;
@@ -149,7 +185,7 @@ export function cameraVoice(language: CameraLanguage, authorize: () => Promise<v
     try {
       await authorize();
     } catch {
-      mute("Voice off. Speech access is unavailable.");
+      mute(accessDenied);
       return;
     }
     if (session.signal.aborted) return;
@@ -182,12 +218,14 @@ export function cameraVoice(language: CameraLanguage, authorize: () => Promise<v
       if (!approved) report("Voice off for now. Waiting for speech approval.");
       else if (beginPlayback) beginPlayback();
       else if (selection && audio && foreground()) managed(text, selection);
-      else if (deviceReady) device(pending);
+      else if (deviceReady) void device(pending);
     },
     number(seconds: number, until: number) {
+      // The countdown tick can run before the expiration timer at the same boundary.
+      if (queuedUntil !== undefined && performance.now() >= queuedUntil) stop();
       if (session.signal.aborted || phrase || !foreground()) return;
       const text = String(seconds);
-      if (deviceReady) device({text, until});
+      if (deviceReady) void device({text, until});
       else if (approved && selection && audio) {
         pending = {text, until};
         managed(text, selection);

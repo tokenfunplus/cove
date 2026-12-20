@@ -19,17 +19,18 @@ The host requests video only. A visible preview, countdown, optional
 App-labelled cues and a progress indicator accompany capture. The host
 releases the stream at the final exposure. A cancellation or failure drops
 the whole batch, including shots already taken. Losing the active workspace,
-leaving the page, losing focus during capture or replacing the document
-also cancels the operation. An overdue permission response releases any
-tracks without attaching them. An unavailable camera never causes a second
-request automatically.
+leaving the page, losing focus while opening or using the camera, or
+replacing the document cancels the operation. If permission arrives late,
+the host releases the tracks without attaching them. Cove never retries
+an unavailable camera automatically.
 
 ## Data boundary
 
 The Local Service checks the enabled instance, revision, generation and grant
 before review and again before delivery. Each check carries an empty argument
-object. Cues and JPEG bytes stay in the foreground web view. The dispatcher,
-trusted container and SDK bind delivery to the requesting document. The
+object. JPEG bytes stay in the foreground web view. Only managed speech
+uses the Local Service for cues. The dispatcher, trusted container and
+SDK bind delivery to the requesting document. The
 camera tool stores no photos, sends no media to a provider and exposes no
 device IDs, tracks or stream handles to App code. Once delivered, the App
 can process the stills under its existing storage and sharing rules.
@@ -68,8 +69,12 @@ a preference but cannot enumerate models through camera capture. With
 both grants and explicit camera review, the host may submit a bounded
 cue or countdown to the Local Service's managed speech path. Model
 selection is checked against the local registry, role and language.
-This extends the device-only guidance decision above. Cancellation and
-loss of permission stop the session. Speech cannot delay capture.
+This extends the device-only guidance decision above. If synthesis fails
+or runs late, the device voice can take over only after Cove rechecks both
+grants and the App revision and reads the saved speech volume. A refusal
+or muted volume silences guidance. Queued numbers expire at their countdown
+boundary. Speech cannot delay capture. Cancellation or loss of camera
+permission ends the session.
 
 ## Local portrait preview in SDK 1.22
 

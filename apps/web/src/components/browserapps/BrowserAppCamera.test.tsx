@@ -130,6 +130,20 @@ test("only Start checks the optional speech grant and the service receives no pr
   expect(host.responses()[0]).toMatchObject({id: "voice", value: result});
 });
 
+test("switching voice engines rechecks both reviewed grants without sending the cue", async () => {
+  const host = setup("page", voiceApp);
+  await host.send({type: "sdk-ready"});
+  await host.capture("voice", {...voiceOptions, voiceEngine:"local"});
+  const sheet = host.sheet();
+  await sheet.authorizeSpeech!();
+  host.rpc.mockRejectedValueOnce(new Error("Settings changed"));
+  await expect(sheet.authorizeSpeech!("fallback")).rejects.toThrow("Settings changed");
+  expect(host.rpc.mock.calls.slice(2)).toEqual([
+    [voiceApp, "speech.read", {}, sheet.signal], [voiceApp, method, {}, sheet.signal],
+  ]);
+  expect(sheet.signal.aborted).toBe(false);
+});
+
 test.each(["no language", "no grant", "denied", "speaking", "pending", "paused"])(
   "camera capture can finish without speech when there is %s", async reason => {
     const host = setup("page", reason === "no grant" ? app : voiceApp);

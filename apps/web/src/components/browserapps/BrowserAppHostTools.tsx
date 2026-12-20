@@ -368,14 +368,18 @@ export function useBrowserAppHostTools(
       document.visibilityState === "visible" && document.hasFocus() && copy.enabled && copy.grants.includes("camera.capture") &&
       copy.id === item.app.id && copy.generation === item.app.generation && copy.revision === item.app.revision;
   }
-  // The capture sheet calls this only on Start. Speech is optional and never settles the camera request.
-  async function authorizeCameraSpeech(item: Pending) {
+  // Speech is optional and never settles the camera request.
+  async function authorizeCameraSpeech(item: Pending, mode?: "fallback") {
     function check() {
       if (!cameraActive(item) || item.busy || !current.current.grants.includes("speech.speak") || appSpeechBusy())
         throw new Error("Voice prompts are unavailable for this camera session.");
     }
     check();
-    await authorize("speech.speak", item.controller?.signal);
+    const signal = item.controller?.signal;
+    if (mode === "fallback") {
+      // Match the managed endpoint's revision and grant checks before switching engines.
+      await Promise.all([authorize("speech.read", signal), authorize("camera.capture", signal)]);
+    } else await authorize("speech.speak", signal);
     check();
   }
   // Only authorize the operation. Neither App cues nor JPEGs belong in the RPC.
@@ -640,7 +644,7 @@ export function useBrowserAppHostTools(
     }} />}
     {dialog?.method === "camera.capture" && dialogItem?.controller &&
       <CameraCapture appName={dialogItem.app.name} request={dialog} signal={dialogItem.controller.signal}
-        speechApp={cameraSpeaker} authorizeSpeech={cameraSpeaker ? () => authorizeCameraSpeech(dialogItem) : undefined}
+        speechApp={cameraSpeaker} authorizeSpeech={cameraSpeaker ? mode => authorizeCameraSpeech(dialogItem, mode) : undefined}
         onFinish={result => {
           if (pending.current !== dialogItem) return;
           if (result) void checkCamera(dialogItem, result);

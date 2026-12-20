@@ -21,7 +21,7 @@ type Props = {
   request: CameraCaptureRequest;
   signal: AbortSignal;
   speechApp?: BrowserApp;
-  authorizeSpeech?: () => Promise<void>;
+  authorizeSpeech?: (mode?: "fallback") => Promise<void>;
   onFinish: (result: CameraCaptureResult | null) => void;
   onError: (error: Error) => void;
 };
@@ -164,6 +164,8 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
       return;
     }
     const live = task.signal;
+    // Refocusing before a permission response cannot resume an interrupted session.
+    window.addEventListener("blur", () => cancel(), {signal: live});
     const timeout = () => cancel(new Error("Camera request timed out. Try again."));
     let timer = window.setTimeout(timeout, 25_000);
     live.addEventListener("abort", () => clearTimeout(timer), {once: true});
@@ -181,7 +183,6 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
       });
       const tracks = stream.getTracks();
       const lost = () => cancel(new Error("Camera disconnected. No photos were shared."));
-      const blur = () => cancel();
       function release() {
         preview?.removeEventListener("error", lost);
         for (const track of tracks) {
@@ -207,8 +208,6 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
         track.addEventListener("ended", lost);
         track.addEventListener("mute", lost);
       }
-      window.addEventListener("blur", blur);
-      live.addEventListener("abort", () => window.removeEventListener("blur", blur), {once: true});
       preview.addEventListener("error", lost);
       preview.srcObject = stream;
       await preview.play();
@@ -261,7 +260,7 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
         if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
           flash.current?.animate?.([{opacity: 0.42}, {opacity: 0}], {duration: 180, easing: "ease-out"});
         }
-        click?.();
+        try { click?.(); } catch { /* Optional audio must not discard a capture. */ }
         photos.push(await encode(image, live));
         live.throwIfAborted();
       }

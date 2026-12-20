@@ -573,8 +573,10 @@ SDK 1.21 adds two optional settings. Omit them when targeting older hosts.
   in Cove. Users can change the voice or turn it off in the review dialog.
   Installed choices stay in the host. Only after Start and speech approval
   may bounded text cues go to the Local Service for on-device synthesis.
-  No camera images go to speech inference. Missing or late models fall back
-  to the device voice when available. No model is downloaded during capture.
+  No camera images go to speech inference. For a missing or late model,
+  Cove can use a device voice after rechecking permissions and the saved
+  speech volume. Muted or denied guidance stays silent. No model is
+  downloaded during capture.
 
 SDK 1.22 adds optional local portrait editing. Omit both fields on older hosts.
 

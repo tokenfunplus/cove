@@ -24,6 +24,16 @@ test("orders two entrants by preview position and retains the second slot during
   expect(tracker.visible(760,true)[0]).toMatchObject({slot: 0, opacity: 1});
 });
 
+test("the remaining face uses the solo settings once the other track expires", () => {
+  const tracker = createFaceTracker();
+  tracker.update([pose(70), pose(235)], 0);
+  tracker.update([pose(230)], 160);
+  tracker.update([pose(230)], 320);
+  expect(tracker.visible(320).find(t => t.fresh)?.slot).toBe(1);
+  tracker.update([pose(230)], 400);
+  expect(tracker.visible(400)).toEqual([expect.objectContaining({slot: 0, opacity: 1})]);
+});
+
 test("damps jitter and head roll while bounding follow-through", () => {
   const tracker = createFaceTracker();
   tracker.update([pose(100)],0);

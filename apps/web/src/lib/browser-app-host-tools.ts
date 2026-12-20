@@ -376,6 +376,7 @@ export function speakAppText(
   request: Extract<HostToolRequest, {method: "speech.speak"}>,
   ended: (error?: string) => void,
   signal?: AbortSignal,
+  volume = 1,
 ): Promise<void> {
   signal?.throwIfAborted();
   if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
@@ -383,6 +384,7 @@ export function speakAppText(
   if (!voice) throw new Error(`No local voice is available for ${request.language}. Add a device voice in macOS System Settings, then reopen Cove. Remote voices are not used.`);
   const synthesis = window.speechSynthesis;
   const utterance = new SpeechSynthesisUtterance(request.text);
+  utterance.volume = volume;
   utterance.voice = voice; utterance.lang = voice.lang; utterance.rate = request.rate;
   return new Promise<void>((resolve, reject) => {
     let started = false;

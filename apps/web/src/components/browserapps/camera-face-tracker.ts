@@ -45,8 +45,11 @@ export function createFaceTracker() {
     } else if (faces.length) {
       const face = faces[0];
       const track = tracks.sort((a,b) => distance(a,face,now)-distance(b,face,now))[0];
-      if (track && distance(track,face,now) < 1.6) follow(track,face);
-      else {
+      if (track && distance(track,face,now) < 1.6) {
+        // Keep the pair's positions through a brief occlusion, then use the solo slot.
+        if (tracks.length === 1) track.slot = 0;
+        follow(track,face);
+      } else {
         tracks = [];
         insert(face, 0);
       }

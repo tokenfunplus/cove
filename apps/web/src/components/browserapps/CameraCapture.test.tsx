@@ -3,12 +3,18 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest";
 import type { SpeechConfiguration } from "@cove/api-contract";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { LocalServiceError } from "@/api/client";
 import * as models from "@/api/speech";
 import { cameraModels } from "./CameraCaptureVoices";
 import type { CameraCaptureRequest } from "@/lib/browser-app-host-tools";
 import * as reader from "@/lib/read-file-base64";
 import * as effects from "./camera-effect-art";
 import { CameraCapture } from "./CameraCapture";
+
+// Keep animation frames off the shutter's fake clock and snapshot canvas.
+vi.mock("./camera-face-live", () => ({
+  mountFaces: () => ({setBeauty: vi.fn(), stop: vi.fn()}),
+}));
 
 afterEach(() => {
   cleanup();
@@ -149,6 +155,27 @@ test("a long countdown reads only numbers that do not overlap a pose cue", async
   expect(speech.speak.mock.calls.map(([u]) => u.text)).toEqual(["Look at the camera", "2", "1"]);
 });
 
+test("an unstarted countdown number expires without silencing its replacement", async () => {
+  const speech = deviceSpeech();
+  speech.speak.mockImplementationOnce(() => {});
+  const b = booth({voiceLanguage: "en-US", intervalMs: 5000}, async () => {});
+  await start();
+  await advance(2999);
+  const three = speech.speak.mock.calls[0][0];
+  const staleStart = three.onstart;
+  expect(three.text).toBe("3");
+  expect(speech.cancel).not.toHaveBeenCalled();
+  await advance(1);
+  expect(speech.cancel).toHaveBeenCalledOnce();
+  expect(speech.speak.mock.calls.map(([u]) => u.text)).toEqual(["3", "2"]);
+  staleStart?.call(three, new Event("start") as SpeechSynthesisEvent);
+  speech.speak.mock.calls[1][0].onend?.({} as SpeechSynthesisEvent);
+  await advance(1000);
+  expect(speech.speak.mock.lastCall![0].text).toBe("1");
+  await advance(1120);
+  expect(b.finish).toHaveBeenCalledOnce();
+});
+
 test("delayed voice discovery skips expired cues and never delays a frame", async () => {
   const speech = deviceSpeech();
   const b = booth({voiceLanguage: "zh-CN", count: 2, cues: ["First", "Second"]}, async () => {});
@@ -244,6 +271,20 @@ test("one approval takes four paced mirrored stills, with cues and no partial re
   expect(b.error).not.toHaveBeenCalled();
 });
 
+test("a failed shutter sound does not discard the photo", async () => {
+  vi.stubGlobal("AudioContext", class {
+    state = "running";
+    resume = async () => {};
+    close = async () => {};
+    createOscillator() { throw new Error("Audio output unavailable"); }
+  });
+  const b = booth();
+  await start();
+  await advance(1100);
+  expect(b.error).not.toHaveBeenCalled();
+  expect(b.finish).toHaveBeenCalledWith(expect.objectContaining({photos: [expect.any(Object)]}));
+});
+
 test("single photos honor a longer countdown, preserve small dimensions and retry oversized JPEGs", async () => {
   const b = booth({intervalMs:3000});
   Object.defineProperties(b.video, {videoWidth:{value:480},videoHeight:{value:640}});
@@ -327,6 +368,23 @@ test.each(["cancel","timeout","unmount"] as const)("a late grant after %s is sto
   expect(b.track.stop).toHaveBeenCalledOnce();
   if (cause === "timeout") expect(b.error).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({message:expect.stringMatching(/timed out/)}));
   else expect(b.error).not.toHaveBeenCalled();
+});
+
+test.each(["Start", "Adjust first"])("blur during %s invalidates a pending grant even after refocus", async name => {
+  const b = booth({beauty:[[0,0,0,0],[0,0,0,0]]});
+  let grant!: (stream: MediaStream) => void;
+  b.getUserMedia.mockImplementationOnce(() => new Promise(resolve => { grant = resolve; }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", {name})); });
+  act(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(b.finish).toHaveBeenCalledExactlyOnceWith(null);
+  await act(async () => grant(b.stream));
+  expect(b.track.stop).toHaveBeenCalledOnce();
+  expect(b.video.srcObject).toBeFalsy();
+  expect(b.play).not.toHaveBeenCalled();
+  expect(b.error).not.toHaveBeenCalled();
 });
 
 test("a permission prompt that leaves the window inactive releases the stream and offers a retry", async () => {
@@ -476,12 +534,15 @@ test("the user's model selection overrides the app preference without modifying 
   expect(b.finish).toHaveBeenCalledOnce();
 });
 
-test.each(["missing", "inventory", "model", "late"])(
-  "a %s model falls back to the device without delaying or replaying an exposure", async reason => {
+test.each(["missing", "inventory", "model", "synthesis", "late"])(
+  "model fallback (%s) uses the device without delaying or replaying an exposure", async reason => {
     const m = managedSpeech();
     if (reason === "missing") m.config.mockResolvedValueOnce({...inventory, models:[]});
     if (reason === "inventory") m.config.mockRejectedValueOnce(new Error("Unavailable"));
     if (reason === "model") m.read.mockRejectedValueOnce(new Error("Removed"));
+    if (reason === "synthesis") m.read.mockRejectedValueOnce(new LocalServiceError({
+      error: {code:"speech_error", message:"Synthesis failed", details:null, request_id:"local"},
+    }));
     let late: (() => void) | undefined;
     if (reason === "late") m.read.mockImplementationOnce(() => new Promise(resolve => { late = () => resolve(m.clip); }));
     const b = booth({...localCues}, async () => {}, speechApp);
@@ -489,7 +550,7 @@ test.each(["missing", "inventory", "model", "late"])(
     await start();
     await advance(500);
     expect(screen.getByText(/Using the device voice/)).toBeTruthy();
-    expect(m.device.speak).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({text:"Smile"}));
+    expect(m.device.speak).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({text:"Smile", volume:0.9}));
     if (late) {
       expect(m.read.mock.lastCall![3].aborted).toBe(true);
       await act(async () => late?.());
@@ -498,6 +559,58 @@ test.each(["missing", "inventory", "model", "late"])(
     expect(m.play).not.toHaveBeenCalled();
     expect(b.finish).toHaveBeenCalledOnce();
   });
+
+test.each(["app_request_failed", "refresh_required", "invalid_session", "speech_stopped"])(
+  "a managed speech refusal (%s) silences this session without retrying on the device", async code => {
+    const m = managedSpeech();
+    m.read.mockRejectedValueOnce(new LocalServiceError({
+      error: {code, message:"Request refused", details:null, request_id:"local"},
+    }));
+    const b = booth({...localCues, count:2, cues:["Smile","Wave"]}, async () => {}, speechApp);
+    await advance(0);
+    await start();
+    await advance(2000);
+    expect(m.read).toHaveBeenCalledOnce();
+    expect(m.device.speak).not.toHaveBeenCalled();
+    expect(m.play).not.toHaveBeenCalled();
+    expect(b.finish).toHaveBeenCalledOnce();
+  });
+
+test.each(["mute", "denied", "missing settings"])(
+  "slow synthesis cannot bypass %s when switching to the device voice", async reason => {
+    const m = managedSpeech();
+    m.read.mockImplementationOnce(() => new Promise(() => {}));
+    const authorize = vi.fn(async () => {});
+    const b = booth(localCues, authorize, speechApp);
+    await advance(0);
+    await start();
+    if (reason === "mute") m.config.mockResolvedValue({...inventory, settings:{...inventory.settings, volume:0}});
+    if (reason === "denied") authorize.mockRejectedValueOnce(new Error("Revoked"));
+    if (reason === "missing settings") m.config.mockRejectedValueOnce(new Error("Unavailable"));
+    await advance(500);
+    expect(m.read.mock.lastCall![3].aborted).toBe(true);
+    expect(screen.getByText(/Voice off/)).toBeTruthy();
+    await advance(600);
+    expect(m.device.speak).not.toHaveBeenCalled();
+    expect(m.play).not.toHaveBeenCalled();
+    expect(b.finish).toHaveBeenCalledOnce();
+  });
+
+test("late fallback settings cannot replay a cue or change the next cue's volume", async () => {
+  const m = managedSpeech();
+  m.config.mockResolvedValueOnce({...inventory, models:[]});
+  let resolve!: () => void;
+  m.config.mockImplementationOnce(() => new Promise(done => { resolve = () => done(inventory); }));
+  m.config.mockResolvedValue({...inventory, settings:{...inventory.settings, volume:0.25}});
+  const b = booth({...localCues, count:2, cues:["Smile","Wave"]}, async () => {}, speechApp);
+  await advance(0);
+  await start();
+  await advance(950);
+  await act(async () => resolve());
+  expect(m.device.speak).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({text:"Wave", volume:0.25}));
+  await advance(1000);
+  expect(b.finish).toHaveBeenCalledOnce();
+});
 
 test.each(["mute", "denied", "cancel", "blur"])("a %s blocks or stops approved model audio", async reason => {
   const m = managedSpeech();
@@ -561,8 +674,10 @@ test("Start never waits for the voice inventory or switches voices after a late 
   let resolve!: () => void;
   m.config.mockImplementationOnce(() => new Promise(done => { resolve = () => done(inventory); }));
   const b = booth(localCues, async () => {}, speechApp);
+  const inventorySignal = m.config.mock.calls[0][0]!;
   await start();
-  expect(m.config.mock.lastCall![0]?.aborted).toBe(true);
+  expect(inventorySignal.aborted).toBe(true);
+  expect(m.device.speak).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({volume:0.9}));
   await act(async () => resolve());
   await advance(1100);
   expect(m.read).not.toHaveBeenCalled();
