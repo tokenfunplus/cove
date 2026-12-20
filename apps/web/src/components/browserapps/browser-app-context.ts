@@ -4,6 +4,7 @@ import type { AppHandoff, AppReferenceTarget } from "./AppWorkspaceContext";
 import type { BrowserApp, BrowserSpeechRole } from "@/api/browser-apps";
 import { inlineSnapshot } from "@/lib/app-inline-snapshot";
 import { availableMethods } from "@/lib/browser-app-contract";
+import { canCapturePhotos } from "@/lib/browser-app-host-tools";
 import { canRecordMicrophone } from "@/lib/microphone-recording";
 import type { useBrowserAppHostTools } from "./BrowserAppHostTools";
 
@@ -36,6 +37,7 @@ export function appMethods(props: AppSessionProps) {
     managedSpeech: typeof window.AudioContext === "function",
     recording: canRecordMicrophone() && Boolean(navigator.userActivation),
     chromeSetup: !!chromeSetupFor(props),
+    camera: (props.surface === "page" || props.surface === "panel") && canCapturePhotos(),
     expand: !!props.requestExpand, panel: !!props.openPanel,
     reviewContext: canReviewContext(props),
     inlineHeight: !!props.setInlineHeight, panelDraft: !!props.openPanel && !!props.snapshot,

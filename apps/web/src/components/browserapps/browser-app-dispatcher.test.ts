@@ -109,6 +109,24 @@ test("draft requests reject stale document IDs and do not reply across navigatio
   expect(send).not.toHaveBeenCalled();
 });
 
+test("only the requesting SDK document can receive a camera result", async () => {
+  const { dispatcher, handleTool, rpc, send } = setup();
+  const request = { id: "capture", method: "camera.capture", params: { count: 1 } };
+  await dispatcher.dispatch(request);
+  await dispatcher.dispatch({ ...request, documentId: "stale" });
+  expect(handleTool).not.toHaveBeenCalled();
+  const value = {photos: [{mimeType: "image/jpeg", dataUrl: "data:image/jpeg;base64,AA==", width: 1, height: 1}]};
+  handleTool.mockResolvedValue(value);
+  const current = { ...request, documentId: "current" };
+  await dispatcher.dispatch(current);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: "response", id: "capture", documentId: "current", value });
+  const pending = dispatcher.dispatch(current);
+  dispatcher.replaceDocument();
+  await pending;
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 test("legacy host tools work without a document ID and stale requests stay silent", async () => {
   const { dispatcher, handleTool, send } = setup();
   const request = { id: "toast", method: "ui.toast", params: { message: "Saved" } };

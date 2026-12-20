@@ -352,6 +352,7 @@ func authorWarnings(pkg *Package) []string {
 		}
 		for _, item := range []struct{ code, capability string }{
 			{"cove.ai.generate", "ai.generate"}, {"cove.chat.addToDraft", "chat.attach"},
+			{"cove.camera.capture", "camera.capture"},
 			{"cove.web.readPage", "web.readPage"}, {"cove.files.open", "files.open"}, {"cove.files.save", "files.save"},
 			{"cove.speech.speak", "speech.speak"}, {"cove.speech.transcribe", "speech.transcribe"},
 			{"cove.speech.record", "speech.record"},

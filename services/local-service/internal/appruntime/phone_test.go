@@ -187,6 +187,7 @@ func TestPhoneRejectsMalformedAndDesktopRequests(t *testing.T) {
 		`{"method":`,
 		`{"method":"ai.generate"}`,
 		`{"method":"chat.attach"}`,
+		`{"method":"camera.capture"}`,
 		`{"method":"sql.query","statement":{"sql":"SELECT 1"},"instance":"other"}`,
 		`{"method":"sql.query","statement":{"sql":"SELECT 1","extra":true}}`,
 		`{"method":"sql.query","statement":{"sql":"SELECT 1"}} {}`,

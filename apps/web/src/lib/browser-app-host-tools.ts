@@ -3,9 +3,48 @@ import { sdkMethods, type HostToolMethod } from "./browser-app-contract";
 import type { BrowserFileTool } from "./local-file-tools";
 import { waitForBrowserAudio } from "./browser-audio";
 
-// Host-only validation and playback. App windows do not receive audio objects.
+// Device streams stay in the trusted host. Camera approval covers one set of stills.
+const cameraLanguages = ["zh-CN", "ja-JP", "en-US"] as const;
+type PortraitLevels = [number, number, number, number];
+export type CameraBeauty = [PortraitLevels, PortraitLevels];
+function portraitLevels(value: unknown): PortraitLevels {
+  if (!Array.isArray(value) || value.length !== 4 ||
+      [...value].some(level => !Number.isInteger(level) || level < 0 || level > 100))
+    throw new Error("Choose four whole portrait strengths between 0 and 100.");
+  return [value[0],value[1],value[2],value[3]];
+}
+function cameraBeauty(value: unknown): CameraBeauty {
+  if (!Array.isArray(value) || value.length !== 2) throw new Error("Choose portrait settings for two positions.");
+  return [portraitLevels(value[0]), portraitLevels(value[1])];
+}
+const cameraEffects = ["none", "sakura", "hearts", "sparkle", "bubbles", "confetti", "film", "rainbow", "snow"] as const;
+export type CameraCaptureRequest = {
+  method: "camera.capture";
+  count: number;
+  intervalMs: number;
+  mirror?: boolean;
+  cues?: string[];
+  voiceLanguage?: typeof cameraLanguages[number];
+  voiceEngine?: "device" | "local";
+  faceMasks?: [number, number];
+  beauty?: CameraBeauty;
+  backdrop?: Uint8ClampedArray;
+  widePortrait?: boolean;
+  sound?: boolean;
+  effect?: typeof cameraEffects[number];
+};
+export type CameraCaptureResult = {
+  beauty?: CameraBeauty;
+  photos: {dataUrl: string; mimeType: "image/jpeg"; width: number; height: number}[];
+};
+export function canCapturePhotos() {
+  return window.isSecureContext === true && Boolean(navigator.userActivation) &&
+    typeof navigator.mediaDevices?.getUserMedia === "function" && typeof HTMLCanvasElement.prototype.toBlob === "function";
+}
+
 export type { HostToolMethod };
 export type HostToolRequest =
+  | CameraCaptureRequest
   | { method: "images.recognize" | "images.generate"; prompt: string; image?: string }
   | { method: "images.generatePixel"; prompt: string; model?: string }
   | { method: "images.clearPixelModel" }
@@ -43,6 +82,45 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
   const allowed: readonly string[] = sdkMethods[method].params;
   if (Object.keys(params).some(key => !allowed.includes(key))) throw new Error("Unexpected host tool parameter.");
   switch (method) {
+    case "camera.capture": {
+      const { count = 1, intervalMs = 3000, mirror = false, cues, sound } = params;
+      if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 4)
+        throw new Error("Choose between 1 and 4 photos.");
+      if (typeof intervalMs !== "number" || !Number.isInteger(intervalMs) || intervalMs < 0 || intervalMs > 10000)
+        throw new Error("Choose a whole number of milliseconds between 0 and 10,000.");
+      if (typeof mirror !== "boolean") throw new Error("Choose whether to mirror the photos.");
+      if (cues !== undefined && (!Array.isArray(cues) || cues.length > 4 ||
+          [...cues].some(cue => typeof cue !== "string" || cue.length > 128 ||
+            [...cue].length > 64 || /[\u0000-\u001f\u007f]/.test(cue))))
+        throw new Error("Provide up to 4 single-line photo cues of at most 64 characters each.");
+      const voiceLanguage = cameraLanguages.find(language => language === params.voiceLanguage);
+      if (params.voiceLanguage !== undefined && !voiceLanguage)
+        throw new Error("Choose Chinese, Japanese, or English camera prompts.");
+      const { voiceEngine, faceMasks } = params;
+      const beauty = params.beauty === undefined ? undefined : cameraBeauty(params.beauty);
+      const backdrop = params.backdrop;
+      const widePortrait = params.widePortrait;
+      if (widePortrait !== undefined && (!backdrop || typeof widePortrait !== "boolean"))
+        throw new Error("Wide framing needs a backdrop and a boolean preference.");
+      // Accept a fixed pixel buffer. The host never dereferences an App-provided image URL.
+      if (backdrop !== undefined && (!(backdrop instanceof Uint8ClampedArray) ||
+          backdrop.byteLength !== 960*640*4 || !(backdrop.buffer instanceof ArrayBuffer) ||
+          backdrop.buffer.byteLength !== backdrop.byteLength))
+        throw new Error("Provide a 960 by 640 RGBA camera backdrop.");
+      if (voiceEngine !== undefined && (!voiceLanguage || (voiceEngine !== "device" && voiceEngine !== "local")))
+        throw new Error("Choose a prompt language and either device or local speech.");
+      if (faceMasks !== undefined && (!Array.isArray(faceMasks) || faceMasks.length !== 2 ||
+          [...faceMasks].some(mask => !Number.isInteger(mask) || mask < 0 || mask > 14 || (mask & 3) === 3)))
+        throw new Error("Choose one valid face effect combination for each of two people.");
+      if (sound !== undefined && typeof sound !== "boolean") throw new Error("Choose whether to play the shutter sound.");
+      const effect = cameraEffects.find(option => option === params.effect);
+      if (params.effect !== undefined && !effect) throw new Error("Choose a supported camera effect.");
+      return { method, count, intervalMs, mirror, ...(cues !== undefined && { cues: [...cues] }),
+        ...(beauty && { beauty }), ...(backdrop && { backdrop: backdrop.slice() }),
+        ...(widePortrait !== undefined && { widePortrait }),
+        ...(voiceEngine && { voiceEngine }), ...(faceMasks && { faceMasks: [faceMasks[0], faceMasks[1]] as [number, number] }),
+        ...(voiceLanguage && { voiceLanguage }), ...(sound !== undefined && { sound }), ...(effect && { effect }) };
+    }
     case "web.readPage": {
       const raw = text(params.url, "Webpage URL", 8192);
       let url: URL;
@@ -158,6 +236,10 @@ export async function prepareLocalVoice(language: string, signal?: AbortSignal):
 }
 // A frame may stop its own reading, including synthesis, through the same handle.
 let speechOwner: {owner: symbol; automatic: boolean; stop: () => void} | undefined;
+export function appSpeechBusy(): boolean {
+  const synthesis = window.speechSynthesis;
+  return Boolean(speechOwner || synthesis?.speaking || synthesis?.pending || synthesis?.paused);
+}
 export function stopAppSpeech(owner: symbol, automaticOnly = false): void {
   if (speechOwner?.owner === owner && (!automaticOnly || speechOwner.automatic)) speechOwner.stop();
 }
@@ -294,6 +376,7 @@ export function speakAppText(
   request: Extract<HostToolRequest, {method: "speech.speak"}>,
   ended: (error?: string) => void,
   signal?: AbortSignal,
+  volume = 1,
 ): Promise<void> {
   signal?.throwIfAborted();
   if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
@@ -301,6 +384,7 @@ export function speakAppText(
   if (!voice) throw new Error(`No local voice is available for ${request.language}. Add a device voice in macOS System Settings, then reopen Cove. Remote voices are not used.`);
   const synthesis = window.speechSynthesis;
   const utterance = new SpeechSynthesisUtterance(request.text);
+  utterance.volume = volume;
   utterance.voice = voice; utterance.lang = voice.lang; utterance.rate = request.rate;
   return new Promise<void>((resolve, reject) => {
     let started = false;

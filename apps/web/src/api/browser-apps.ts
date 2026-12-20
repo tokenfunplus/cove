@@ -243,10 +243,11 @@ export const browserApps = {
     announceMiniAppInventoryChange();
     return result;
   },
-  async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string, autoplay?: boolean, language?: "en" | "zh" | "ja", calm?: boolean) {
+  async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string, autoplay?: boolean,
+    language?: "en" | "zh" | "ja", calm?: boolean, cameraModelId?: string) {
     const response = await fetchLocalService(base + "/instances/" + encodeURIComponent(app.id) + "/speech", {
       method: "POST", signal, headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate, role, autoplay, language, calm}),
+      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate, role, autoplay, language, calm, cameraModelId}),
     });
     if (!response.ok) {
       const error = new LocalServiceError(await response.json());

@@ -139,6 +139,32 @@ func TestAuthorWarningsDoNotAlterPackageIdentity(t *testing.T) {
 	}
 }
 
+func TestCameraCaptureRequiresItsOwnManifestCapability(t *testing.T) {
+	base := testPackage(t)
+	files := base.Files
+	files["booth.js"] = []byte(`window.cove.camera.capture({count: 4})`)
+	pkg, err := FromFiles(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkg.Warnings) != 1 || !strings.Contains(pkg.Warnings[0], "requires manifest capability camera.capture") {
+		t.Fatalf("expected a warning for undeclared camera capture, got %v", pkg.Warnings)
+	}
+	manifest := base.Manifest
+	manifest.MinHostVersion = HostVersion()
+	manifest.Capabilities = []string{"camera.capture"}
+	files["manifest.json"], _ = json.Marshal(manifest)
+	pkg, err = FromFiles(files)
+	if err != nil || len(pkg.Warnings) != 0 {
+		t.Fatalf("declared camera capture rejected: %v", err)
+	}
+	manifest.Capabilities = []string{"camera"}
+	files["manifest.json"], _ = json.Marshal(manifest)
+	if _, err := FromFiles(files); err == nil {
+		t.Fatal("accepted a general camera grant")
+	}
+}
+
 func TestFinderMetadataHasSeparateEntryAndResourceLimits(t *testing.T) {
 	base := testPackage(t)
 	files := make(map[string][]byte)

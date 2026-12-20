@@ -49,6 +49,7 @@
         "enum": [
           "ai.generate",
           "chat.attach",
+          "camera.capture",
           "web.readPage",
           "files.open",
           "files.save",
