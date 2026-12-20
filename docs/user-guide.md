@@ -94,7 +94,7 @@ Select **Use this image** to return the PNG. **Cancel** discards the request.
 
 ## Connect a phone
 
-Choose **Pair a Phone…** on the Mac. Select **Standard** to pair through the Cove website or **Local HTTPS** to pair offline using the certificate shown on your Mac. Choose **Show QR Code**, scan with your phone camera and compare the six digits. Choose a local chat model, check individual Mini Apps or use **Allow All** for every listed copy. Review the selection before choosing **Allow Once**. The phone can read and change the saved data of checked copies. Both modes need direct Wi-Fi connectivity. See [phone setup and certificate instructions](phone-access.md).
+Choose **Pair a Phone…** on the Mac. Select **Standard** to pair through the Cove website or **Local HTTPS** to pair offline using the certificate shown on your Mac. Choose **Show QR Code**, scan with your phone camera and compare the six digits. Choose a local chat model, check individual Mini Apps or use **Allow All** for every listed copy. Each selected copy starts read-only. To let the phone make changes, enable **Add and edit records** for that copy. Enable **Delete records** separately if needed. Review the permissions before choosing **Allow Once**. Both modes need direct Wi-Fi connectivity. See [phone setup and certificate instructions](phone-access.md).
 
 ## Use the Quick Panel
 
