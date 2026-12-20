@@ -75,6 +75,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 			return GenerationBatchStart{}, ErrWebSearchChanged
 		}
 		searchPolicy = &policy
+		input.reviewWeb = searchPolicy
 	}
 	activeModelSet, systemPrompt, parameters, err := service.activeModelSet(ctx, input)
 	if err != nil {
@@ -524,7 +525,7 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 		}
 	}
 	if resolveErr == nil {
-		if err := service.privacy.check(ctx, clientRequestID, batch.ProjectContext, []provider.Profile{connection.profile}, messages, batch.WebSearch != nil); err != nil {
+		if err := service.privacy.check(ctx, clientRequestID, batch.ProjectContext, []provider.Profile{connection.profile}, messages, batch.WebSearch); err != nil {
 			return GenerationStart{}, err
 		}
 	}

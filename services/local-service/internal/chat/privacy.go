@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
+	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
 )
 
 type privacyKey struct{}
@@ -93,7 +94,7 @@ func (p *Privacy) SetLocal(id string, only bool) error {
 
 var sensitive = regexp.MustCompile(`(?i)(?:-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----|\b(?:api[_ -]?key|access[_ -]?token|password|secret|authorization)\s*[:=]\s*\S{4,}|\b(?:sk-|ghp_|github_pat_)[A-Za-z0-9_-]{16,}|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b)`)
 
-func (p *Privacy) check(ctx context.Context, requestID string, project *persistence.ProjectContext, models []provider.Profile, messages []provider.ProviderMessage, web bool) error {
+func (p *Privacy) check(ctx context.Context, requestID string, project *persistence.ProjectContext, models []provider.Profile, messages []provider.ProviderMessage, web *websearch.Policy) error {
 	if p == nil || len(models) == 0 {
 		return nil
 	}
@@ -115,10 +116,13 @@ func (p *Privacy) check(ctx context.Context, requestID string, project *persiste
 		destinations = append(destinations, fmt.Sprintf("%s (%s)", model.Name, host))
 		scopes = append(scopes, strings.Join([]string{auth.session, id, model.ID, model.Endpoint}, "\x00"))
 	}
-	if len(destinations) == 0 && !web {
+	if len(destinations) == 0 && web == nil {
 		return nil
 	}
 	var reasons []string
+	if web != nil {
+		reasons = append(reasons, fmt.Sprintf("Allow web tools only for this turn? Each model can send up to %d searches to %s and read up to %d public pages. Queries can include information from the conversation and sources.", web.MaxSearches, web.Provider, web.MaxPages))
+	}
 	for _, m := range messages {
 		if sensitive.MatchString(m.Content) {
 			reasons = append(reasons, "The text may include credentials or an email address. Review the prompt, sources and earlier messages before sharing.")
@@ -183,7 +187,7 @@ func (p *Privacy) check(ctx context.Context, requestID string, project *persiste
 	}
 	token := uuid.NewString()
 	p.pending[token] = review{fingerprint, now.Add(2 * time.Minute)}
-	if web {
+	if web != nil {
 		destinations = append(destinations, "web search and public websites")
 	}
 	return &ReviewRequired{token, "Send to " + strings.Join(destinations, ", ") + "?\n\n" + strings.Join(reasons, "\n\n")}

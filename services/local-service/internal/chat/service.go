@@ -60,6 +60,7 @@ type WebSearchExpectation struct {
 
 type SendInput struct {
 	reviewModels         []provider.Profile
+	reviewWeb            *websearch.Policy
 	phone                *PhoneThread
 	MiniApp              *persistence.MiniAppScope
 	Interactive          bool

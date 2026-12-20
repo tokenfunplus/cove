@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,6 +36,32 @@ func (service *Service) SetWebSearchService(search *websearch.Service) {
 
 func (service *Service) GetWebSearchRun(ctx context.Context, id string) (persistence.WebSearchRun, error) {
 	return service.store.GetWebSearchRun(ctx, id)
+}
+
+// Tool arguments are untrusted model output. Apply this check before
+// recording a query, publishing activity or sending a network request.
+func allowedWebArguments(query, address string) bool {
+	for _, s := range []string{query, address} {
+		if sensitive.MatchString(s) {
+			return false
+		}
+		if decoded, err := url.QueryUnescape(s); err == nil && sensitive.MatchString(decoded) {
+			return false
+		}
+	}
+	if address != "" {
+		u, err := url.Parse(address)
+		if err != nil || u.User != nil {
+			return false
+		}
+		for k := range u.Query() {
+			switch strings.ToLower(k) {
+			case "api_key", "apikey", "access_token", "password", "secret", "token", "signature", "authorization", "x-amz-signature":
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (service *Service) ExecuteWebTool(ctx context.Context, id string, input WebToolInput) (WebToolResult, error) {
@@ -100,6 +127,9 @@ func (service *Service) ExecuteWebTool(ctx context.Context, id string, input Web
 	name := input.Call.Function.Name
 	if (name != "web_search" && name != "read_webpage") || (name == "web_search" && (arguments.Query == "" || utf8.RuneCountInString(arguments.Query) > 512)) || (name == "read_webpage" && (arguments.URL == "" || len(arguments.URL) > 8192)) {
 		return WebToolResult{}, errors.New("The model requested an unsupported web tool or invalid arguments.")
+	}
+	if !allowedWebArguments(arguments.Query, arguments.URL) {
+		return WebToolResult{}, errors.New("Web tool blocked because the request may contain private data.")
 	}
 	result := WebToolResult{}
 	admitted := false

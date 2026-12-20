@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
+	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,7 @@ func TestSharingScope(t *testing.T) {
 	project := &persistence.ProjectContext{ProjectExpectation: persistence.ProjectExpectation{ProjectID: "one"}}
 	models := []provider.Profile{{ID: "p", Kind: "custom", Endpoint: "https://one.example/v1"}}
 	check := func(sess, token, body string) error {
-		return p.check(WithApproval(t.Context(), sess, token), "request", project, models, []provider.ProviderMessage{{Content: body}}, false)
+		return p.check(WithApproval(t.Context(), sess, token), "request", project, models, []provider.ProviderMessage{{Content: body}}, nil)
 	}
 	ask := func(err error) string {
 		t.Helper()
@@ -53,5 +54,36 @@ func TestSharingScope(t *testing.T) {
 	models[0].Kind = provider.KindLocal
 	if e = check("a", "", "hi"); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestWebReviewIsPerTurnAndBoundToLimits(t *testing.T) {
+	p, e := OpenPrivacy(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	policy := websearch.Defaults()
+	ask := func(token string) error {
+		return p.check(WithApproval(t.Context(), "session", token), "request", nil, []provider.Profile{{ID: "p"}}, nil, &policy)
+	}
+	var r *ReviewRequired
+	if !errors.As(ask(""), &r) {
+		t.Fatal("missing consent")
+	}
+	policy.MaxPages++
+	if !errors.As(ask(r.Token), &r) {
+		t.Fatal("accepted changed limits")
+	}
+	if e := ask(r.Token); e != nil {
+		t.Fatal(e)
+	}
+	if !errors.As(ask(r.Token), &r) {
+		t.Fatal("reused a consumed approval")
+	}
+	if allowedWebArguments("email test@example.org", "") || allowedWebArguments("", "https://example.org/?token=fixture") {
+		t.Fatal("admitted private tool data")
+	}
+	if !allowedWebArguments("weather", "https://example.org/forecast") {
+		t.Fatal("blocked ordinary public requests")
 	}
 }

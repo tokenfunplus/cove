@@ -263,7 +263,7 @@ func (s *Service) projectForInput(ctx context.Context, input SendInput, attachme
 	if err := validateMessages(messages); err != nil {
 		return nil, err
 	}
-	return p, s.privacy.check(ctx, input.ClientRequestID, p, input.reviewModels, messages, input.WebSearchEnabled)
+	return p, s.privacy.check(ctx, input.ClientRequestID, p, input.reviewModels, messages, input.reviewWeb)
 }
 func readProjectAttachment(ctx context.Context, store persistence.ChatStore, batch, document string) (documents.Input, error) {
 	p, ok := store.(interface {

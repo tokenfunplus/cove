@@ -523,8 +523,8 @@ try {
         : task.resolve(data.result);
     }
     if (data.method === "Page.javascriptDialogOpening" && data.params.type === "confirm" &&
-        process.env.COVE_BROWSER_SCENARIO === "projects" && data.params.message.startsWith("Send to ")) {
-      console.log("Reviewed project recipients");
+        ["projects", "web-search"].includes(process.env.COVE_BROWSER_SCENARIO) && data.params.message.startsWith("Send to ")) {
+      console.log("Reviewed outbound recipients");
       void rawCdp("Page.handleJavaScriptDialog", { accept: true });
     }
     if (data.method === "Runtime.exceptionThrown")
