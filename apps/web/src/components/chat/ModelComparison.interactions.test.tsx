@@ -287,6 +287,8 @@ test("a comparison keeps its unsaved passages mounted until they reach the canva
     );
   }
   render(<Fixture />);
+  expect(screen.queryByRole("button", { name: "Best of both" })).toBeNull();
+  await user.click(await screen.findByRole("button", { name: "Compare replies" }));
   await user.click(screen.getByRole("button", { name: "Best of both" }));
   expect(retain).not.toHaveBeenCalled();
   await user.click(screen.getByRole("checkbox", { name: /Answer from model-two/ }));

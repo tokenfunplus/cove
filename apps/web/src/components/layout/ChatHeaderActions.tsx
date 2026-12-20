@@ -14,7 +14,7 @@ export function ChatHeaderActions({
   toolsBusy: boolean;
   toggleTools: () => void;
 }) {
-  const narrow = useNarrowLayout("(width < 560px)");
+  const narrow = useNarrowLayout("(width < 900px)");
   const working = toolsBusy && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />;
   const actions = [
     { label: "New debate", icon: MessagesSquare, onClick: newDebate, disabled: disableDebate },

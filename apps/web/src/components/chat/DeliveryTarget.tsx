@@ -72,7 +72,7 @@ export const DeliveryTarget = memo(function DeliveryTarget({
           <p className="text-muted-foreground">{notice}</p>
           <Button type="button" variant="outline" size="sm" disabled={disabled}
             onClick={() => { setOpen(false); onChooseModel(); }}>
-            Change answer models
+            Change answer models <kbd aria-hidden="true" className="ml-auto hidden text-xs text-muted-foreground sm:inline">⌘/ or Ctrl+/</kbd>
           </Button>
         </PopoverContent>
       </Popover>

@@ -257,6 +257,12 @@ export async function runLongHistoryAcceptance({
   }));
   if (single || process.env.COVE_HISTORY_MEASURE_ONLY === "1") {
     // Account for the first interaction after deferring the comparison editor.
+    if (process.env.COVE_COMPARISON_INTENT === "1") {
+      await evaluate(`document.querySelector(".model-selector__comparison-toggle").focus()`);
+      await delay(150);
+      assert(await evaluate(`!document.querySelector(".model-selector__chip")`), "Intent unexpectedly opened the picker");
+      console.log("Comparison input intent: 150 ms focus before click");
+    }
     const picker = await evaluate(`new Promise(resolve => {
       const start = performance.now();
       document.querySelector(".model-selector__comparison-toggle").click();

@@ -275,36 +275,43 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
         </div>
       )}
       {winner && <p className="break-all text-xs font-medium text-primary">Your pick · {winner}</p>}
-      <div className="flex flex-wrap gap-1">
-        <Button
-          size="xs"
-          variant="outline"
-          aria-expanded={mode === "combine"}
-          onClick={() => choose(mode === "combine" ? undefined : "combine")}
-        >
-          Best of both
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-expanded={mode === "diff"}
-          onClick={() => choose(mode === "diff" ? undefined : "diff")}
-        >
-          Differences
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-expanded={mode === "challenge"}
-          onClick={() => choose(mode === "challenge" ? undefined : "challenge")}
-        >
-          Challenge
-        </Button>
-        <Button size="xs" variant="ghost" onClick={() => studio.open("arena")}>
-          <Trophy />
-          Picks
-        </Button>
-      </div>
+      <Disclosure>
+        <DisclosureTrigger className="w-fit min-h-8 px-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+          Compare replies
+        </DisclosureTrigger>
+        <DisclosureContent>
+          <div className="flex flex-wrap gap-1">
+            <Button
+              size="xs"
+              variant="outline"
+              aria-expanded={mode === "combine"}
+              onClick={() => choose(mode === "combine" ? undefined : "combine")}
+            >
+              Best of both
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-expanded={mode === "diff"}
+              onClick={() => choose(mode === "diff" ? undefined : "diff")}
+            >
+              Differences
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-expanded={mode === "challenge"}
+              onClick={() => choose(mode === "challenge" ? undefined : "challenge")}
+            >
+              Challenge
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => studio.open("arena")}>
+              <Trophy />
+              Picks
+            </Button>
+          </div>
+        </DisclosureContent>
+      </Disclosure>
       {mode === "diff" && <TextDifferences answers={saved} draft={studio.appendDraft} />}
       {mode === "challenge" && (
         <div className="space-y-2 rounded-xl border p-3 text-xs">

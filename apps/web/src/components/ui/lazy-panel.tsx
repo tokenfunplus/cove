@@ -22,7 +22,7 @@ export function lazyPanel<P extends object>(
     );
   }
 
-  return function DeferredPanel(props: P) {
+  function DeferredPanel(props: P) {
     const [Panel, setPanel] = useState(() => loaded);
     const [failed, setFailed] = useState(false);
     // A controlled dialog can stay mounted after closing to retain its draft.
@@ -56,5 +56,11 @@ export function lazyPanel<P extends object>(
         {dismiss && <Button type="button" size="sm" variant="ghost" onClick={() => dismiss(props)}>Cancel</Button>}
       </div>
     );
-  };
+  }
+
+  // A failed speculative request must not surface an error or prevent an
+  // explicit retry when the user opens the control.
+  return Object.assign(DeferredPanel, {
+    preload: () => request().then(() => undefined, () => undefined),
+  });
 }

@@ -27,13 +27,14 @@ import { ModelBrandIcon } from "./ModelBrandIcon";
 const emptyCatalog: ModelCatalogState = { status: "idle", models: [] };
 
 type ModelControls = {
+  preloadComparison?: () => void;
   ModelPicker: ComponentType<ComponentProps<typeof import("./ModelPicker").ModelPicker>>;
   FrontSelect: ComponentType<ComponentProps<typeof import("@/components/ui/front-select").FrontSelect>>;
   AddModelMenu: ComponentType<ComponentProps<typeof import("./AddModelMenu").AddModelMenu>>;
 };
 
 export function ModelSelectorView({
-  controls: { ModelPicker, FrontSelect, AddModelMenu },
+  controls: { ModelPicker, FrontSelect, AddModelMenu, preloadComparison },
   workspace = false,
   composerHost,
   onOpenLocalModels,
@@ -162,6 +163,8 @@ export function ModelSelectorView({
     </span>
   ) : (composerHost || (workspace && unified)) && targets.length > 1 && repairIndex < 0 ? (
     <Button type="button" size="sm" variant="ghost" className={modelsStyles.composerTargets}
+      onPointerEnter={disabled ? undefined : preloadComparison}
+      onFocus={preloadComparison} onPointerDown={preloadComparison}
       disabled={disabled} onClick={() => comparisonButton.current?.click()}
       title={targets.map(target => target.modelId).join(", ")}>
       {targets.map(({ modelId, providerId }, index) => (
@@ -244,6 +247,8 @@ export function ModelSelectorView({
         <Popover className="static shrink-0">
           <PopoverButton
             ref={comparisonButton}
+            onPointerEnter={disabled ? undefined : preloadComparison}
+            onFocus={preloadComparison} onPointerDown={preloadComparison}
             as={Button}
             variant={workspace ? "ghost" : "outline"}
             aria-label={`${copy.modelComparison}, ${targets.length} / 4`}

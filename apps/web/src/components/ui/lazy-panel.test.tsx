@@ -59,3 +59,15 @@ test("controlled dialogs defer loading and keep local edits across reopening", a
   expect(screen.getByDisplayValue("editing")).toBe(draft);
   expect(load).toHaveBeenCalledOnce();
 });
+
+test("preload shares work and a failed speculative load leaves the next open usable", async () => {
+  const Tool = () => <p>Ready</p>;
+  const load = vi.fn(async () => Tool).mockRejectedValueOnce(new Error("offline"));
+  const Panel = lazyPanel("tool", load);
+  await Promise.all([Panel.preload(), Panel.preload()]);
+  expect(load).toHaveBeenCalledOnce();
+  await Panel.preload();
+  render(<Panel />);
+  expect(screen.getByText("Ready")).toBeTruthy();
+  expect(load).toHaveBeenCalledTimes(2);
+});

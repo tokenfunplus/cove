@@ -21,7 +21,14 @@ const AddModelMenu = lazyPanel(
   async () => (await import("./AddModelMenu")).AddModelMenu,
 );
 
-const controls = { ModelPicker, FrontSelect, AddModelMenu };
+const controls = {
+  ModelPicker, FrontSelect, AddModelMenu,
+  preloadComparison() {
+    void ModelPicker.preload();
+    void FrontSelect.preload();
+    void AddModelMenu.preload();
+  },
+};
 
 export function ModelSelector(props: Omit<ComponentProps<typeof ModelSelectorView>, "controls">) {
   return <ModelSelectorView {...props} controls={controls} />;

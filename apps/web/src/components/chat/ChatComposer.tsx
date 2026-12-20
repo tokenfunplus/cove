@@ -36,7 +36,7 @@ import {
   type ProviderProfile,
 } from "@cove/api-contract";
 import { type ActiveModelSet } from "@/components/providers/model-selection";
-import { shouldSubmitComposerKey } from "@/components/chat/composer-keyboard";
+import { composerShortcut, shouldSubmitComposerKey } from "@/components/chat/composer-keyboard";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Textarea } from "@/components/ui/textarea";
@@ -430,11 +430,25 @@ export function ChatComposer({
             setCaret(event.target.selectionStart);
             setDismissedMention("");
           }}
+          aria-keyshortcuts={quickPanel ? undefined : "Control+/ Meta+/ Control+Shift+U Meta+Shift+U"}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onBlur={() => setCaret(-1)}
           ref={composerRef}
           onKeyDown={(event) => {
             if (mentionVisible && mentionKeyboard.current?.(event)) return;
+            if (!quickPanel && !event.nativeEvent.isComposing && !toolsDisabled) {
+              const shortcut = composerShortcut(event);
+              if (shortcut === "models" && onChooseModel) {
+                event.preventDefault();
+                onChooseModel();
+                return;
+              }
+              if (shortcut === "files" && attach && !attach.disabled) {
+                event.preventDefault();
+                attach.open();
+                return;
+              }
+            }
             if (
               !isSending &&
               shouldSubmitComposerKey({
