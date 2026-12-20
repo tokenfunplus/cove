@@ -915,6 +915,7 @@ try {
   await snapshot("collapsed-sidebar");
   await click('button[aria-label="Settings"]');
   await click('button[aria-label="Close settings"]');
+  await until(`!document.querySelector('[role="dialog"]')`);
   await cdp("Input.dispatchKeyEvent", {
     type: "keyDown",
     key: "k",
@@ -1387,6 +1388,17 @@ try {
   );
   await until(`!!document.querySelector('.settings-dialog__panel')`);
   await snapshot("settings-general-dark-390");
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  }
+  assert(await evaluate(`(() => {
+    const target = document.activeElement;
+    return target.closest('[role="dialog"]') && target.matches(':focus-visible') &&
+      parseFloat(getComputedStyle(target).outlineWidth) >= 2;
+  })()`), "Tab should have a visible focus indicator inside Settings");
+  await cdp("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+  assert.equal(await evaluate("getComputedStyle(document.activeElement).outlineStyle"), "solid");
+  await cdp("Emulation.setEmulatedMedia", { features: [] });
   await evaluate(`document.querySelector('#settings-tab-provider').click()`);
   await snapshot("settings-provider-dark-390");
   await evaluate(`document.querySelector('#settings-tab-chat-data').click()`);

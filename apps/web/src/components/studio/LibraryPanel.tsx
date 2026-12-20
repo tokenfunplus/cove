@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import {
   MemoryMatch,
@@ -317,7 +318,7 @@ export function LibraryPanel({
               </Button>
             </p>
           ) : list.isPending ? (
-            <p role="status">Opening library…</p>
+            <LoadingStatus>Opening library…</LoadingStatus>
           ) : !items.length ? (
             <div className="rounded-2xl border border-dashed p-7 text-center text-sm text-muted-foreground">
               {filter
@@ -550,7 +551,7 @@ function VersionList({
           </Button>
         </>
       ) : (
-        <p role="status">Loading versions…</p>
+        <LoadingStatus>Loading versions…</LoadingStatus>
       )}
     </div>
   );

@@ -68,7 +68,7 @@ export function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 z-0 bg-foreground/40 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
+        "fixed inset-0 z-0 bg-overlay backdrop-blur-[7px] duration-[var(--panel-motion)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
         className,
       )}
       {...props}
@@ -103,7 +103,7 @@ export function DialogContent({
       aria-describedby={undefined}
       asChild={Boolean(Tag)}
       className={cn(
-        "relative z-50 border border-border bg-card text-card-foreground shadow-popover outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 duration-200",
+        "relative z-50 rounded-[var(--panel-radius)] border border-border bg-card text-card-foreground shadow-popover outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 duration-[var(--panel-motion)]",
         className,
       )}
       onInteractOutside={(event) => {
@@ -148,7 +148,7 @@ export function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       asChild={Boolean(Tag)}
-      className={cn("text-xl font-semibold tracking-tight", className)}
+      className={cn("text-[length:var(--panel-title)] leading-snug font-semibold tracking-tight", className)}
       {...props}
     >
       {Tag ? <Tag>{children}</Tag> : children}

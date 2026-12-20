@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { discardReview, useImportReview } from "./useImportReview";
 import { providerCatalogQueryOptions, useProviders } from "@/api/hooks/useProviders";
 import { AppLibrary } from "./AppLibrary";
@@ -362,7 +363,7 @@ export function BrowserAppsPage({
           )}
         </>
       ) : (
-        apps.isPending ? <p role="status">Loading apps…</p> : apps.isError ? (
+        apps.isPending ? <LoadingStatus>Loading apps…</LoadingStatus> : apps.isError ? (
           <div className="browser-library-empty">
             <h1>My apps</h1><p role="alert">Could not load installed apps.</p>
             <Button onClick={() => void apps.refetch()}>Try again</Button>

@@ -1,3 +1,4 @@
+import { reduceChatMotion } from "@/theme/motion";
 import type { HistoryHandle } from "@/lib/chat/history-index";
 import { readPosition, savePosition, type Position } from "@/lib/chat/reading";
 import { useWorkspaceActive } from "@/lib/workspace-active";
@@ -355,12 +356,9 @@ export function useConversationScroll({
     explicitNavigationRef.current = false;
     setShowReturnToLatest(false);
     clearUpdatedReplies();
-    const reducedMotion = document.documentElement.dataset.chatMotion === "off" ||
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     node.scrollTo({
       top: node.scrollHeight,
-      behavior: reducedMotion || windowed ? "instant" : "smooth",
+      behavior: reduceChatMotion() || windowed ? "instant" : "smooth",
     });
   }
 

@@ -33,6 +33,7 @@ test.each(["app", "study", "legacy"] as const)(
     const opener = screen.getByRole("button", { name: "Discard unsaved result" });
     await user.click(opener);
     const confirmation = await screen.findByRole("dialog", { name: "Discard this result?" });
+    expect(document.getElementById(confirmation.getAttribute("aria-describedby")!)?.textContent).toBe("Saved records stay in place.");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
     expect(confirmation.closest<HTMLElement>('[data-slot="dialog-portal"]')?.style.zIndex).toBe("130");
     for (let index = 0; index < 5; index++) {

@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { type ComposerDraft } from "@/hooks/chat/use-composer-draft";
 import { memo, lazy, Suspense, type ComponentProps } from "react";
 import {
@@ -142,7 +143,7 @@ export const HistoryArticle = memo(function HistoryArticle({
           source={source}
         >
           {generationTarget?.target.generation.configuration_snapshot.mini_app ? (
-            <Suspense fallback={<p role="status">Opening app response…</p>}>
+            <Suspense fallback={<LoadingStatus>Opening app response…</LoadingStatus>}>
               <AppTurnAnswer
                 key={message.id}
                 generationId={generationTarget.target.generation.id}

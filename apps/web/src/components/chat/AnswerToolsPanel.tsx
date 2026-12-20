@@ -1,3 +1,4 @@
+import { reduceChatMotion } from "@/theme/motion";
 import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import { answerProse } from "@/lib/chat/reasoning";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
@@ -42,9 +43,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
   const revisionReview = useRef<HTMLElement>(null);
   useEffect(() => {
     if (tools.candidate === undefined) return;
-    const reduce = document.documentElement.dataset.chatMotion === "off" ||
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    revisionReview.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "instant" : "smooth" });
+    revisionReview.current?.scrollIntoView({ block: "nearest", behavior: reduceChatMotion() ? "instant" : "smooth" });
   }, [tools.candidate]);
   const question = useDraftText(open && tab === "ask" && !tools.sideConversation ? state.draft : "");
   const disabled = busy || externalBusy;
@@ -433,7 +432,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                       onClick={() => {
                         tools.applyCandidate();
                         setView("edit");
-                        requestAnimationFrame(() => editor.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+                        requestAnimationFrame(() => editor.current?.scrollIntoView({ block: "nearest", behavior: reduceChatMotion() ? "instant" : "smooth" }));
                       }}
                     >
                       {toolCopy.applyRevision}

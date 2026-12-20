@@ -1,4 +1,5 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { LoadingStatus } from "@/components/ui/loading-status";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Button } from "./button";
 
 // Share the in-flight import across instances (e.g. multiple saved cards).
@@ -24,6 +25,7 @@ export function lazyPanel<P extends object>(
 
   function DeferredPanel(props: P) {
     const [Panel, setPanel] = useState(() => loaded);
+    const cancel = useRef<HTMLButtonElement>(null);
     const [failed, setFailed] = useState(false);
     // A controlled dialog can stay mounted after closing to retain its draft.
     // Defer its first import until it actually opens.
@@ -42,18 +44,29 @@ export function lazyPanel<P extends object>(
     if (closed) return null;
     if (!failed && loading) return loading(props);
     return (
-      <div className={dismiss
-        ? "fixed left-1/2 top-4 z-50 flex w-max max-w-[95vw] -translate-x-1/2 items-center gap-2 rounded-xl border bg-popover p-3 text-sm text-popover-foreground shadow-popover"
+      <div
+        onKeyDown={dismiss ? event => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          event.preventDefault();
+          event.stopPropagation();
+          dismiss(props);
+        } : undefined}
+        className={dismiss
+        ? "fixed left-1/2 top-4 z-[120] flex w-max max-w-[95vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-[var(--control-radius)] border bg-popover p-3 text-sm text-popover-foreground shadow-popover"
         : "flex flex-wrap items-center justify-center gap-2 p-3 text-sm text-muted-foreground"}>
         {failed ? (
           <>
-            <span role="alert">Could not load {name}.</span>
-            <Button type="button" size="sm" variant="outline" onClick={() => setFailed(false)}>
+            <span role="alert" className="text-destructive">Could not load {name}.</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => {
+              // Keep keyboard focus inside the notice while retrying.
+              cancel.current?.focus();
+              setFailed(false);
+            }}>
               Try again
             </Button>
           </>
-        ) : <span role="status">Opening {name}…</span>}
-        {dismiss && <Button type="button" size="sm" variant="ghost" onClick={() => dismiss(props)}>Cancel</Button>}
+        ) : <LoadingStatus>Opening {name}…</LoadingStatus>}
+        {dismiss && <Button ref={cancel} type="button" size="sm" variant="ghost" onClick={() => dismiss(props)}>Cancel</Button>}
       </div>
     );
   }

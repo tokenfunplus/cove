@@ -15,7 +15,7 @@ export const settingsStyles = {
     [&_.conversation-dialog\_\_viewport]:p-3.5 max-[767px]:[&_.conversation-dialog\_\_viewport]:p-2
   `),
   settingsDialog_backdrop: cn(String.raw`
-    settings-dialog__backdrop fixed inset-0 bg-foreground/40 [backdrop-filter:blur(7px)]
+    settings-dialog__backdrop fixed inset-0 bg-overlay backdrop-blur-[7px]
   `),
   settingsDialog_viewport: cn(String.raw`
     settings-dialog__viewport fixed inset-0 flex items-center justify-center overflow-y-auto p-6
@@ -26,13 +26,12 @@ export const settingsStyles = {
   `),
   settingsDialog_panel: cn(String.raw`
     settings-dialog__panel flex flex-col w-full max-w-[1000px] h-[min(780px,_calc(100dvh_-_48px))]
-    bg-card border border-border rounded-[calc(var(--radius)*1.875)] shadow-popover overflow-clip
-    max-[767px]:h-[calc(100dvh_-_20px)] max-[767px]:rounded-[calc(var(--radius)*1.4375)]
-    animate-[cove-rise_230ms_var(--ease-out)_both]
+    bg-card border border-border rounded-[var(--panel-radius)] shadow-popover overflow-clip
+    max-[767px]:h-[calc(100dvh_-_20px)]
   `),
   settingsDialog_header: cn(String.raw`
     settings-dialog__header relative z-20 flex items-center gap-3 py-3.5 px-5 border-b border-border shrink-0
-    [&_h2]:text-xl max-md:gap-2 max-md:p-3 max-md:[&_h2]:text-base
+    [&_h2]:text-[length:var(--panel-title)] max-md:gap-2 max-md:p-3
   `),
   settingsDialog_mark: cn(String.raw`
     settings-dialog__mark size-9 shrink-0 p-2 rounded-xl bg-accent text-primary max-sm:hidden
@@ -46,7 +45,7 @@ export const settingsStyles = {
   settingsDialog_navigation: cn(String.raw`
     settings-dialog__navigation flex min-h-0 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-sidebar p-3
     [&_button]:h-auto [&_button]:shrink-0 [&_button]:justify-start [&_button]:gap-2.5 [&_button]:rounded-xl [&_button]:px-3 [&_button]:py-3
-    [&_button]:font-semibold [&_button]:text-[13px] [&_button_svg]:text-muted-foreground
+    [&_button]:font-semibold [&_button]:text-[length:var(--label-size)] [&_button_svg]:text-muted-foreground
     [&_button[aria-selected="true"]_svg]:text-primary
     [&_button[aria-selected="true"]]:bg-accent [&_button[aria-selected="true"]]:text-primary
     max-md:grid max-md:grid-cols-3 max-md:gap-0.5 max-md:border-r-0 max-md:border-b max-md:p-1.5

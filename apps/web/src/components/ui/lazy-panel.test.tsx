@@ -71,3 +71,19 @@ test("preload shares work and a failed speculative load leaves the next open usa
   expect(screen.getByText("Ready")).toBeTruthy();
   expect(load).toHaveBeenCalledTimes(2);
 });
+
+test("keyboard retry retains focus on Cancel and Escape dismisses only the notice", async () => {
+  const close = vi.fn();
+  const parent = vi.fn();
+  const user = userEvent.setup();
+  const Panel = lazyPanel("tool", vi.fn(() => new Promise<never>(() => {})).mockRejectedValueOnce(new Error("offline")), close);
+  render(<div onKeyDown={event => { if (event.key === "Escape") parent(); }}><Panel /></div>);
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  retry.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("status").getAttribute("aria-atomic")).toBe("true");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+  await user.keyboard("{Escape}");
+  expect(close).toHaveBeenCalledOnce();
+  expect(parent).not.toHaveBeenCalled();
+});

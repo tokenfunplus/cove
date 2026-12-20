@@ -1,3 +1,4 @@
+import { reduceChatMotion } from "@/theme/motion";
 import { useLayoutEffect, useRef } from "react";
 
 // Animate only user-initiated reorders; loading saved cards stays still.
@@ -19,7 +20,7 @@ export function useReorderMotion(order: string[]) {
   }
   useLayoutEffect(() => {
     if (!before.current.size) return;
-    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (!reduceChatMotion()) {
       for (const [id, row] of rows.current) {
         const previous = before.current.get(id);
         if (previous === undefined || id === draggedRow.current || !row.animate)

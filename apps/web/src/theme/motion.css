@@ -67,6 +67,7 @@
     animation-iteration-count: 1 !important;
     /* A nonzero duration makes inherited theme colors transition at each level. */
     transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -122,7 +123,8 @@
     animation: cove-unfold 180ms ease-out both;
   }
 }
-:root[data-chat-motion="off"] :is(.conversation-panel, .conversation-panel *, [data-waiting-wave] > span) {
+:root[data-chat-motion="off"] :is(.conversation-panel, .conversation-panel *, [data-waiting-wave] > span, .conversation-dialog *, .answer-tools-main *, [data-slot="popover-content"], [data-slot="select-content"]) {
+  scroll-behavior: auto !important;
   animation-duration: 0.01ms !important;
   animation-delay: 0s !important;
   animation-iteration-count: 1 !important;

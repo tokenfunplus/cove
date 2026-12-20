@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { useStudio } from "../studio/StudioContext";
 import { SuggestedAppAction } from "./SuggestedAppAction";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
@@ -142,7 +143,7 @@ export function AnswerActions({
         onKeyUp={captureSelection}
       >
         {children}
-        {!!appReferences.length && <Suspense fallback={<p role="status">Loading App references…</p>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
+        {!!appReferences.length && <Suspense fallback={<LoadingStatus>Loading App references…</LoadingStatus>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
       </div>
       {!actions && highlights && <ChatHighlightsButton answerId={source.messageId} />}
       {(tools || speech || suggestion || actions) && (

@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { useDraftPresence } from "@/hooks/chat/use-composer-draft";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ContextType } from "react";
@@ -551,7 +552,7 @@ function ChatWorkspacePage({
                       </AnswerToolsContext.Provider>
                       {appWorkspace.panel && (
                         <Suspense
-                          fallback={<p role="status">Opening app panel…</p>}
+                          fallback={<LoadingStatus>Opening app panel…</LoadingStatus>}
                         >
                           <AppSidePanel />
                         </Suspense>

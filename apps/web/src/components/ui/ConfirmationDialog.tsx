@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { TriangleAlert } from "lucide-react";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 
 export function ConfirmationDialog({
   open,
@@ -36,6 +36,7 @@ export function ConfirmationDialog({
   onConfirm: () => void;
   copy?: ApplicationCopy;
 }) {
+  const descriptionId = useId();
   const cancel = useRef<HTMLButtonElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   return (
@@ -48,6 +49,8 @@ export function ConfirmationDialog({
       <DialogOverlay className={dialogStyles.conversationDialog_backdrop} />
       <div className={dialogStyles.conversationDialog_viewport}>
         <DialogContent
+          aria-describedby={descriptionId}
+          aria-busy={busy}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             (destructive || confirmDisabled ? cancel : confirm).current?.focus();
@@ -64,7 +67,7 @@ export function ConfirmationDialog({
             <TriangleAlert size={20} strokeWidth={1.8} />
           </div>
           <DialogTitle as="h2">{title}</DialogTitle>
-          <p className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap break-words">{description}</p>
+          <p id={descriptionId} className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap break-words">{description}</p>
           <div className={dialogStyles.conversationDialog_actions}>
             <Button
               variant="outline"

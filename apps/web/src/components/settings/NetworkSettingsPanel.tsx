@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { useEffect, useId, useState } from "react";
 import type { DownloadNetworkSettings, DownloadNetworkTest, DownloadNetworkView } from "@cove/api-contract";
 import { getDownloadNetwork, saveDownloadNetwork, testDownloadNetwork } from "@/api/download-network";
@@ -58,7 +59,7 @@ export function NetworkSettingsPanel() {
   return <section className="grid max-w-2xl gap-5" aria-labelledby={`${id}-title`}>
     <header><h2 id={`${id}-title`} className="flex items-center gap-2 text-xl font-semibold"><Network size={20} aria-hidden="true" />Network</h2>
       <p className="mt-2 text-sm text-muted-foreground">Choose how Cove downloads local models and reads Wikipedia articles.</p></header>
-    {loading ? <p role="status" className="text-sm text-muted-foreground">Loading network settings…</p> : <form className="grid gap-5" onSubmit={event => { event.preventDefault(); void run("save"); }}>
+    {loading ? <LoadingStatus className="text-sm text-muted-foreground">Loading network settings…</LoadingStatus> : <form className="grid gap-5" onSubmit={event => { event.preventDefault(); void run("save"); }}>
       <fieldset disabled={Boolean(busy)} className="grid gap-4 rounded-xl border border-border p-4">
         <FrontSelect id={`${id}-mode`} label="Network connection" value={mode} options={modes} disabled={Boolean(busy)} onValueChange={value => { setMode(value as DownloadNetworkSettings["mode"]); clearFeedback(); }} />
         {mode === "system" && <p className="text-sm text-muted-foreground">{view?.system_proxy_supported === false ? "Uses proxy environment variables when available. macOS system proxy support is unavailable in this build." : "Follows macOS system proxy settings, including automatic proxy configuration and bypass rules. If no system proxy is configured, uses proxy environment variables when available."}</p>}

@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
@@ -24,7 +25,7 @@ export function SpeechSettingsPanel({onDiscover,initialModelId,active=true,selec
   useEffect(()=>{if(initialModelId){setEditing(initialModelId);setPreview(undefined);}},[initialModelId,selectionRevision]);
   useEffect(()=>{if(!active&&speechRef.current?.playback?.kind==="preview")speechRef.current.stop();},[active]);
   useEffect(()=>()=>{if(speechRef.current?.playback?.kind==="preview")speechRef.current.stop();},[]);
-  if(configuration.isLoading)return <p role="status">Loading speech settings…</p>;
+  if(configuration.isLoading)return <LoadingStatus>Loading speech settings…</LoadingStatus>;
   if(configuration.isError)return <div role="alert" className="grid justify-items-start gap-3"><p>Speech settings could not be loaded.</p><Button variant="outline" onClick={()=>void configuration.refetch()}>Try again</Button></div>;
   if(!draft||!configuration.data)return null;
   const models=configuration.data.models;
