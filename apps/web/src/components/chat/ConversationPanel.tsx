@@ -1,14 +1,14 @@
 import type { HistoryPages } from "@/api/hooks/useHistoryPages";
-import { HistoryModeButton, HistoryWindow, windowThreshold } from "./HistoryWindow";
+import { HistoryModeButton, HistoryWindow } from "./HistoryWindow";
 import { LiveStreamContext, useLiveFrame, type LiveStream } from "@/hooks/chat/use-live-stream";
 import { useLayoutEffect } from "react";
 import { LiveMessages } from "./LiveMessages";
-import { historyIndex, indexTurns, isTerminalBatch } from "@/lib/chat/history-index";
+import { isTerminalBatch } from "@/lib/chat/history-index";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { HistoryArticle } from "./HistoryArticle";
 import { ArenaContext } from "../studio/Arena";
 import { ContinueCard } from "../studio/ContinueCard";
-import { suggestionForAnswer } from "@/lib/chat/app-suggestions";
+import { useConversationPresentation } from "./use-conversation-presentation";
 import {
   type CardContinue,
 } from "@/components/interactive/InteractiveAnswer";
@@ -196,41 +196,14 @@ export function ConversationPanel({
   const draftPresence = useDraftPresence(draft);
   const { visualReplies, followUpSuggestions } = useChatAppearance();
   const comparisonTabs = useComparisonTabs(view?.id, navigation);
-  const allGenerationBatches = useMemo(() =>
-    generationBatch &&
-    !generationBatches.some((batch) => batch.id === generationBatch.id)
-      ? [...generationBatches, generationBatch]
-      : generationBatches,[generationBatches,generationBatch]);
   const {
-    turns, turnByKey, messagesByID, batchesByID, detachedFailures,
-  } = useMemo(
-    () => indexTurns(view?.messages ?? [], allGenerationBatches, view?.history_index, view?.history_total),
-    [view?.messages, allGenerationBatches, view?.history_index, view?.history_total],
-  );
-  const [showAllFor, setShowAllFor] = useState<string>();
-  const longHistory = history?.paged || turns.length >= windowThreshold;
-  const windowed = longHistory && (history ? !history.all : showAllFor !== view?.id);
-  const lastBatch = allGenerationBatches.at(-1);
-  const lastAnswer = view?.messages.at(-1);
-  const appSuggestion = useMemo(() => {
-    if (!view || !lastBatch || !lastAnswer || quickPanel || isSending || navigationBusy ||
-        view.archived || view.debate_id) return;
-    return suggestionForAnswer(lastBatch, lastAnswer);
-  }, [view, lastBatch, lastAnswer, quickPanel, isSending, navigationBusy]);
-  const userPrompts = useMemo(() => {
-    const prompts = new Map<string, string>();
-    for (const message of view?.messages ?? []) {
-      if (message.role === "user") prompts.set(message.id, message.body);
-    }
-    return prompts;
-  }, [view?.messages]);
-  const {
+    allGenerationBatches, turns, turnByKey, messagesByID, batchesByID, detachedFailures,
+    setShowAllFor, longHistory, windowed, lastBatch, lastAnswer, appSuggestion, userPrompts,
     batchTargetByAssistantMessageID, assistantMessageIDByTargetOrGenerationID,
     appSourceByBatch, userBatches, cardBatches, comparisonFirstAssistantMessageID,
-  } = useMemo(
-    () => historyIndex(allGenerationBatches, view?.messages ?? [], userPrompts),
-    [allGenerationBatches, view?.messages, userPrompts],
-  );
+  } = useConversationPresentation({
+    view, generationBatches, generationBatch, history, quickPanel, isSending, navigationBusy,
+  });
   const verify = useCommittedEvent((id:string,kind:"model"|"gateway")=>onVerifyAgain?.(id,kind));
   const continueCard = useCommittedEvent((...args:Parameters<CardContinue>)=>interactive?.onContinue(...args));
   const destination = activeModelSet.map(t=>`${profiles.find(p=>p.id===t.providerId)?.name??t.providerId} / ${t.modelId}`).join(", ");

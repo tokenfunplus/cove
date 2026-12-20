@@ -1,9 +1,9 @@
+import { useComposerApps } from "./use-composer-apps";
 import { type ComposerDraft, useDraftText } from "@/hooks/chat/use-composer-draft";
 import {
   AppStarters,
   appDiscoveryIntent,
   ChatDiscoveryBridge,
-  type chatApps,
 } from "./AppDiscovery";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { DeliveryTarget } from "./DeliveryTarget";
@@ -26,16 +26,10 @@ import {
   Suspense,
   useEffect,
   useMemo,
-  useState,
-  useRef,
-  type KeyboardEvent,
   type ReactNode,
   type RefObject,
 } from "react";
-import { useAppWorkspace, useAppDraftScope } from "@/components/browserapps/AppWorkspaceContext";
 import { AppMentionMenu } from "@/components/browserapps/AppMentionMenu";
-import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
-import { mentionAt } from "@/lib/browser-app-workspace";
 import {
   type ConversationView,
   type MiniAppTurnScope,
@@ -63,7 +57,7 @@ const QuickPanelTools = lazyPanel(
 );
 const ComposerAppPicker = lazy(() => import("./ComposerAppPicker"));
 
-type Props = {
+export type ComposerProps = {
   interactive?: boolean;
   visualReplies?: boolean;
   execution?: {
@@ -134,77 +128,16 @@ export function ChatComposer({
   composerRef,
   requiresContextChoice,
   onChooseModel,
-}: Props) {
+}: ComposerProps) {
   const draft = useDraftText(draftSource);
-  const appWorkspace = useAppWorkspace();
   const narrow = useNarrowLayout("(width < 490px)");
-  const scope = useAppDraftScope();
-  const bindLocalAppDraft = useAppDraftTarget({
-    id: view.id,
-    draft,
-    busy: isSending || navigationBusy,
-    change: onDraftChange,
-    addContext: attachmentDraft?.addAppContext,
+  const {
+    appWorkspace, bindAppDraft, mention, mentionVisible, mentionKeyboard, setCaret,
+    setDismissedMention, selectedApp, setAppTurn, appTargetAllowed, appsOpen,
+    openApps, closeApps, discoveryPrompt, initialApp, availableApps, setAvailableApps, submit,
+  } = useComposerApps({
+    view, quickPanel, draft, isSending, navigationBusy, attachmentDraft, onDraftChange, activeModelSet, webSearch, profiles, onSend,
   });
-  const bindAppDraft=scope??bindLocalAppDraft;
-  const [caret, setCaret] = useState(-1);
-  const [dismissedMention, setDismissedMention] = useState("");
-  const mentionKeyboard = useRef<
-    ((event: KeyboardEvent<HTMLTextAreaElement>) => boolean) | null
-  >(null);
-  const mention =
-    !quickPanel && appWorkspace && !isSending && !navigationBusy && caret >= 0
-      ? mentionAt(draft, caret)
-      : undefined;
-  const mentionVisible =
-    mention && dismissedMention !== `${mention.start}:${mention.query}`;
-  const [appsOpen, setAppsOpen] = useState(false);
-  const [discoveryPrompt, setDiscoveryPrompt] = useState(false);
-  const [initialApp, setInitialApp] = useState<string>();
-  const [availableApps, setAvailableApps] = useState<
-    ReturnType<typeof chatApps>
-  >([]);
-  function openApps(instance?: string) {
-    if (!quickPanel && appWorkspace) {
-      appWorkspace.open(bindAppDraft(), instance);
-      return;
-    }
-    setInitialApp(instance);
-    setAppsOpen(true);
-  }
-  function closeApps() {
-    setAppsOpen(false);
-    setInitialApp(undefined);
-    setDiscoveryPrompt(false);
-  }
-
-  const [appTurn, setAppTurn] = useState<{
-    conversation: string;
-    name: string;
-    scope: MiniAppTurnScope;
-  }>();
-  const selectedApp = appTurn?.conversation === view.id ? appTurn : undefined;
-  const appTargetAllowed =
-    activeModelSet.length === 1 &&
-    !webSearch?.enabled &&
-    profiles.some((profile) => profile.id === activeModelSet[0].providerId);
-  function submit() {
-    if (selectedApp) {
-      onSend(selectedApp.scope, () =>
-        setAppTurn((current) =>
-          current === selectedApp ? undefined : current,
-        ),
-      );
-    } else {
-      const { matches, discover } = appDiscoveryIntent(draft, availableApps);
-      if (!quickPanel && discover) {
-        setDiscoveryPrompt(true);
-        openApps(matches.length === 1 ? matches[0].instance.id : undefined);
-        return;
-      }
-      onSend();
-    }
-  }
   useEffect(() => {
     const textarea = composerRef.current;
     if (!compact || !textarea) return;
@@ -452,7 +385,7 @@ export function ChatComposer({
           />
         )}
         <label htmlFor={composerId}>{copy.sendMessage}</label>
-        {mentionVisible && (
+        {mentionVisible && mention && (
           <AppMentionMenu
             key={mention.query}
             query={mention.query}

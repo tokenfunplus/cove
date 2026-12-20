@@ -27,8 +27,7 @@ import {
   AppDraftScope,
 } from "@/components/browserapps/AppWorkspaceContext";
 import { type AppDraftBridge } from "@/lib/app-draft-bridge";
-import { isConversationId } from "@/lib/launcher-intent";
-import { navigateWorkspace } from "@/lib/workspace-navigation";
+import { useAppRoute } from "@/hooks/workspace/use-app-route";
 import { useAppDraftTarget } from "@/components/browserapps/use-app-draft-target";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 
@@ -224,51 +223,7 @@ function ChatWorkspacePage({
   const answerActions = useMemo<ContextType<typeof AnswerToolsContext>>(
     () => ({busy:answerBusy,ask,append,edit}), [answerBusy,ask,append,edit],
   );
-  const routedNewChat = useRef("");
-  useEffect(() => {
-    if (connection !== "ready" || isNavigating || !workspace.appDraftReady) return;
-    function openFromAddress() {
-      const address = new URL(window.location.href);
-      const id = address.searchParams.get("app");
-      if (!isConversationId(id)) return;
-      // Bind explicit Use in Chat requests to a real destination before model
-      // setup. Never retarget a pending attachment when the user navigates.
-      if (conversationView?.debate_id || (!conversationView && firstSetup)) {
-        if (routedNewChat.current !== id) {
-          routedNewChat.current = id;
-          void handleCreateConversation().then(created => {
-            if (created !== false || routedNewChat.current !== id) return;
-            // Consume this failed intent before allowing another explicit
-            // request. Rerenders must not retry it or replace a newer route.
-            const current = new URL(window.location.href);
-            if (current.href === address.href) {
-              current.searchParams.delete("app");
-              navigateWorkspace(current.pathname + current.search + current.hash, true);
-            }
-            routedNewChat.current = "";
-          });
-        }
-        return;
-      }
-      routedNewChat.current = "";
-      workspace.setProjectPage(undefined);
-      appWorkspace.open(bindMainAppDraft(), id);
-      address.searchParams.delete("app");
-      navigateWorkspace(address.pathname + address.search + address.hash, true);
-    }
-    openFromAddress();
-    window.addEventListener("popstate", openFromAddress);
-    return () => window.removeEventListener("popstate", openFromAddress);
-  }, [
-    connection,
-    workspace.appDraftReady,
-    firstSetup,
-    isNavigating,
-    conversationView?.id,
-    conversationView?.debate_id,
-    appWorkspace.open,
-    bindMainAppDraft,
-  ]);
+  useAppRoute(workspace, firstSetup, bindMainAppDraft);
   const debateTopic = useDebateTopic(conversationView?.debate_id);
 
   return (
