@@ -5,14 +5,17 @@ import { conversationKeys } from "@/api/queryKeys";
 // Never copy messages or history indexes into a sidebar cache. Pin and
 // archive order use server-only timestamps, so preserve their positions.
 export function syncConversationSummary(cache: QueryClient, view: ConversationView, archived: boolean) {
-  const key = conversationKeys.list(archived);
-  let refresh = false;
-  for (const [query, items] of cache.getQueriesData<Conversation[]>({ queryKey: key })) {
-    if (!items || (query.length > key.length && query[key.length] !== view.project_id)) continue;
+  const sidebar = conversationKeys.list(archived);
+  // The paged sidebar excludes projects. Filters and the branch tree share
+  // a complete list, and each project also has its own independent cache.
+  const scoped = view.project_id ? [...sidebar, view.project_id] : sidebar;
+  for (const query of [scoped, conversationKeys.completeList(archived)]) {
+    const items = cache.getQueryData<Conversation[]>(query);
+    if (!items) continue;
     const at = items.findIndex(row => row.id === view.id);
     const row = items[at];
     if (!row || !!view.archived !== archived || !!row.pinned !== !!view.pinned || row.project_id !== view.project_id) {
-      refresh = true;
+      void cache.invalidateQueries({ queryKey: query, exact: true });
       continue;
     }
     const { title, updated_at } = view;
@@ -27,5 +30,4 @@ export function syncConversationSummary(cache: QueryClient, view: ConversationVi
     next.splice(before < 0 ? next.length : before, 0, updated);
     cache.setQueryData(query, next);
   }
-  if (refresh) void cache.invalidateQueries({ queryKey: key });
 }

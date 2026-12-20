@@ -86,7 +86,7 @@ export function useSidebarPages(archived: boolean, enabled: boolean, complete: b
     retry: false, enabled,
   })) });
   const all = useQuery({
-    queryKey: [...conversationKeys.lists, "complete", archived],
+    queryKey: conversationKeys.completeList(archived),
     queryFn: () => api.getConversations({ archived }),
     enabled: enabled && complete,
     retry: false,
@@ -241,28 +241,37 @@ export function useConversationCache() {
       // A cancelled fetch can resolve with the previous cached view. Only a
       // read started here and completed without cancellation confirms a write.
       if (requireFresh && (!readSignal || readSignal.aborted)) throw new CancelledError();
-      if (syncList !== undefined && cache.getQueryData(queryKey) === view) syncConversationSummary(cache, view, syncList);
+      // fetchQuery returns the raw response, while structural sharing can
+      // give the cache a different object. Use its canonical snapshot both
+      // for list reconciliation and as the guard across the full read below.
+      const snapshot = cache.getQueryData<typeof view>(queryKey);
+      if (!snapshot) throw new CancelledError();
+      if (syncList !== undefined) syncConversationSummary(cache, snapshot, syncList);
       // Refresh visible searches alongside authoritative detail reconciliation.
       void cache.invalidateQueries({ queryKey: conversationKeys.searches });
       // The optional complete view must not mask a completed turn or a
       // changed selection while a review tool or full history is open.
-      if (view.history_index || view.generation_batches?.some(b => b.attachments?.some(doc => doc.deferred))) {
-        const snapshot = [...queryKey, "history", "complete"];
-        await cache.invalidateQueries({ queryKey: snapshot, exact: true });
+      if (snapshot.history_index || snapshot.generation_batches?.some(b => b.attachments?.some(doc => doc.deferred))) {
+        const completeKey = [...queryKey, "history", "complete"];
+        await cache.invalidateQueries({ queryKey: completeKey, exact: true });
       }
       // A retry may finish on a turn outside the latest page. Reconcile the
       // actual assistant message before dropping its live representation.
-      if (includeBatch && view.history_index && !view.generation_batches?.some(b => b.id === includeBatch)) {
+      // Callers also apply the returned view. Never hand back an older
+      // response after another read or a deletion supersedes this one.
+      if (cache.getQueryData(queryKey) !== snapshot) throw new CancelledError();
+      if (includeBatch && snapshot.history_index && !snapshot.generation_batches?.some(b => b.id === includeBatch)) {
         const full = await api.getConversation(id);
-        if (cache.getQueryData(queryKey) === view) cache.setQueryData(queryKey, full);
+        if (cache.getQueryData(queryKey) !== snapshot) throw new CancelledError();
+        cache.setQueryData(queryKey, full);
         return full;
       }
-      return view;
+      return snapshot;
     },
     loadConversations: (options: { archived?: boolean } = {}) =>
       cache.fetchQuery({
         ...conversationListOptions(options.archived),
-        queryKey: [...conversationKeys.lists, "complete", !!options.archived],
+        queryKey: conversationKeys.completeList(!!options.archived),
         staleTime: 0,
       }),
   };

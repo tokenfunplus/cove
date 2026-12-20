@@ -92,7 +92,7 @@ export function Branches({ close }: { close: () => void }) {
   const [diff, showDiff] = useState(false);
   const [error, setError] = useState("");
   const full = useQuery({
-    queryKey: [...conversationKeys.lists, "complete", w.showingArchived],
+    queryKey: conversationKeys.completeList(w.showingArchived),
     queryFn: () => getConversations({ archived: w.showingArchived }),
     retry: false,
   });
