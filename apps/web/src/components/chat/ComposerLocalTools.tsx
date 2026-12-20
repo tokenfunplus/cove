@@ -2,7 +2,7 @@ import { LocalDocumentsDialog, LocalFileToolsDialog } from "@/components/setting
 import { writingActions } from "./DraftActions";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { englishConversationCopy as copy } from "@/messages";
-import { Link, ListFilter, Paperclip, AudioLines, Languages, PenLine, MessageSquareText, Volume2, ImagePlus, FileSearch, FolderSearch, HardDrive, LayoutGrid, ScanText, Scissors, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Link, Workflow, ListFilter, Paperclip, AudioLines, Languages, PenLine, MessageSquareText, Volume2, ImagePlus, FileSearch, FolderSearch, HardDrive, LayoutGrid, ScanText, Scissors, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
@@ -16,6 +16,7 @@ type Props = {
   disabled: boolean;
   onManage?: () => void;
   onApps?: () => void;
+  onTasks?: () => void;
   onWrite?: (instruction: string) => void;
   onDiscover?: (purpose:"image_generation"|"speak") => void;
   onUseText?: (text: string) => boolean;
@@ -50,7 +51,7 @@ function ToolRow({ icon: Icon, children, onClick, disabled }: { icon: LucideIcon
 }
 
 export function ComposerLocalTools({
-  attachments, projectId, disabled, onManage, onApps, onUseText, onWrite, onDiscover, compact = false, context, attach, webpage,
+  attachments, projectId, disabled, onManage, onApps, onTasks, onUseText, onWrite, onDiscover, compact = false, context, attach, webpage,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState<{ project?: string }>();
@@ -125,8 +126,9 @@ export function ComposerLocalTools({
             <ToolRow icon={AudioLines} onClick={() => launch(() => setFileTool("transcription"))}>{localFileTools.transcription.title}</ToolRow>
             {onDiscover && <ToolRow icon={Volume2} onClick={() => launch(() => onDiscover("speak"))}>Read aloud settings</ToolRow>}
           </div>
-          {(onApps || onManage) && (
+          {(onTasks || onApps || onManage) && (
             <div className="mt-1 border-t border-border pt-1">
+              {onTasks && <ToolRow icon={Workflow} onClick={() => launch(onTasks)}>Tasks</ToolRow>}
               {onApps && <ToolRow icon={LayoutGrid} onClick={() => launch(onApps)}>Mini Apps</ToolRow>}
               {onManage && <ToolRow icon={HardDrive} onClick={() => launch(onManage)}>Manage local capabilities</ToolRow>}
             </div>

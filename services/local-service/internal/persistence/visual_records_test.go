@@ -35,7 +35,7 @@ func TestVisualRecordsUpgradeRestoreAndLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.Exec("DROP TABLE visual_records; PRAGMA user_version=35;"); err != nil {
+	if _, err := store.db.Exec(removeMemorySchema + "DROP TABLE visual_records; PRAGMA user_version=35;"); err != nil {
 		t.Fatal(err)
 	}
 	reopen()

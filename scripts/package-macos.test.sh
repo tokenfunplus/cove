@@ -119,9 +119,13 @@ test ! -f "$cove_kit/mini-app-v1.schema.json"
 test ! -f "$cove_kit/examples/japanese-review-book.coveapp"
 test ! -f "$cove_kit/examples/reading-inbox.coveapp"
 test -x "$cove_app/Contents/Resources/cove-local-service"
-test -d "$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle"
-test -f "$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle/CoveMenuBarTemplate.png"
-test -f "$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle/CoveMenuBarTemplate@2x.png"
+# SwiftPM can emit a flat bundle or use the macOS resource directory.
+cove_icons="$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle"
+if [ -d "$cove_icons/Contents/Resources" ]; then
+  cove_icons="$cove_icons/Contents/Resources"
+fi
+test -f "$cove_icons/CoveMenuBarTemplate.png"
+test -f "$cove_icons/CoveMenuBarTemplate@2x.png"
 test -f "$cove_app/Contents/Resources/AppIcon.icns"
 test -f "$cove_dmg"
 test -f "$cove_dmg.sha256"

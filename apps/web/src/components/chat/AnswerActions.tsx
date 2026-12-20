@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import type { ProviderSnapshot } from "@cove/api-contract";
+import { SelectionTaskButton } from "@/components/tasks/TaskEntry";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { answerProse } from "@/lib/chat/reasoning";
@@ -253,6 +254,7 @@ export function AnswerActions({
               {label}
             </Button>
           ))}
+          <SelectionTaskButton text={selection.text} disabled={tools.busy}/>
           <ReadAloudButton source={source} selection={selection.text}/>
         </div>
       )}

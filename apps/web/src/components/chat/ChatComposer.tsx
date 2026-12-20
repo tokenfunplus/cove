@@ -12,6 +12,7 @@ import { DraftEstimate } from "../studio/DraftEstimate";
 import { deliverySummary } from "@/lib/chat/delivery";
 import { ComposerCardReference } from "@/components/interactive/ComposerCardReference";
 import { Checkbox } from "@/components/ui/checkbox";
+import { TaskEntry } from "@/components/tasks/TaskEntry";
 import { ComposerLocalTools } from "./ComposerLocalTools";
 import { ProjectInputSummary } from "@/components/projects/ProjectInputSummary";
 import {
@@ -25,6 +26,8 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useState,
+  useRef,
   useMemo,
   type ReactNode,
   type RefObject,
@@ -130,6 +133,10 @@ export function ChatComposer({
   onChooseModel,
 }: ComposerProps) {
   const draft = useDraftText(draftSource);
+  const [composing, setComposing] = useState(false);
+  const [suggestionHost, setSuggestionHost] = useState<HTMLDivElement | null>(null);
+  const focusTasks = useRef<(() => void) | null>(null);
+  const tasksInTools = compact && !quickPanel && composerId === "generation-input";
   const narrow = useNarrowLayout("(width < 490px)");
   const {
     appWorkspace, bindAppDraft, mention, mentionVisible, mentionKeyboard, setCaret,
@@ -225,6 +232,7 @@ export function ChatComposer({
         projectId={view.project_id}
         disabled={toolsDisabled}
         onApps={() => openApps()}
+        onTasks={tasksInTools ? () => focusTasks.current?.() : undefined}
         onManage={execution?.openLocalModels}
         onUseText={text => {
           useText(draft.trim() ? draft + "\n\n" + text : text);
@@ -384,6 +392,7 @@ export function ChatComposer({
             disabled={isSending || navigationBusy}
           />
         )}
+        <div ref={setSuggestionHost} className="min-w-0 basis-full empty:hidden" />
         <label htmlFor={composerId}>{copy.sendMessage}</label>
         {mentionVisible && mention && (
           <AppMentionMenu
@@ -414,6 +423,8 @@ export function ChatComposer({
         <Textarea
           className="focus-visible:ring-0 focus-visible:outline-none focus-visible:bg-transparent"
           id={composerId}
+          onCompositionStart={()=>setComposing(true)}
+          onCompositionEnd={()=>setComposing(false)}
           value={draft}
           disabled={navigationBusy}
           placeholder={
@@ -471,6 +482,23 @@ export function ChatComposer({
             {(!compact || quickPanel) && attach?.button}
             {!quickPanel && !groupTools && webpage?.button}
             {contextAction}
+            {(quickPanel || composerId === "generation-input") && attachmentDraft && (
+              <TaskEntry
+                key={view.id + "/" + (view.project_id ?? "")}
+                conversationId={view.id}
+                projectId={view.project_id}
+                draft={draft}
+                quick={quickPanel}
+                menuAction={tasksInTools ? focusTasks : undefined}
+                host={suggestionHost}
+                attachments={attachmentDraft}
+                disabled={toolsDisabled}
+                destinations={targets.map(target => target.detail)}
+                onApp={appWorkspace && !quickPanel ? id => appWorkspace.open(bindAppDraft(), id) : undefined}
+                paused={Boolean(composing || selectedApp || mention || appsOpen || appWorkspace?.panel)}
+                append={text => useText(draft.trim() ? draft + "\n\n" + text : text)}
+              />
+            )}
             {!compact && !groupTools && !quickPanel && draft.length > 36 && <DraftEstimate body={draft} />}
             {!quickPanel && webSearch && (
               <Tooltip

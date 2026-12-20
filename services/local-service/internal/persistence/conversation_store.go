@@ -212,7 +212,7 @@ func (store *SQLiteStore) ClearChatData(ctx context.Context) error {
 		return fmt.Errorf("begin clear chat data: %w", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM conversations; DELETE FROM local_documents; DELETE FROM project_source_indexes;`); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM intent_corrections; DELETE FROM conversations; DELETE FROM local_documents; DELETE FROM project_source_indexes;`); err != nil {
 		return fmt.Errorf("clear conversation history: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

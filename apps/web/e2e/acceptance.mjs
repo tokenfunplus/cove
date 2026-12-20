@@ -1,4 +1,5 @@
 import { runVisualReplies, visualReplyFixture } from "./visual-replies.mjs";
+import { runLocalSuggestionsAcceptance } from "./local-suggestions.mjs";
 import { runBrowserAppsAcceptance } from "./browser-apps.mjs";
 import { runLibrarySettings } from "./library-settings.mjs";
 import { miniAppFixtures, fixtureInstaller } from "./mini-app-fixtures.mjs";
@@ -356,6 +357,10 @@ const provider = http.createServer(async (request, response) => {
 });
 await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
 try {
+  const taskModels = process.env.COVE_BROWSER_SCENARIO === "tasks" && process.env.COVE_TASK_MODEL_DIR
+    ? await import("./task-models.mjs")
+    : undefined;
+  if (taskModels) await taskModels.copyTaskModels(process.env.COVE_TASK_MODEL_DIR, temp);
   service = spawn(
     process.env.COVE_BROWSER_SERVICE_BIN ?? ".artifacts/cove-local-service",
     [
@@ -750,7 +755,29 @@ try {
     );
     await cdp("Input.insertText", { text: value });
   }
-  if (visualReplies) {
+  if (process.env.COVE_BROWSER_SCENARIO === "tasks") {
+    const { runTasks } = await import("./tasks.mjs");
+    try {
+      const ocrFixtures = taskModels
+        ? await taskModels.runTaskModels({ api, cdp, evaluate, evidenceDir })
+        : process.env.COVE_TASK_OCR_FIXTURES;
+      await runTasks({
+        api, origin, headers, cdp, click, until, evaluate, fill, snapshot,
+        requests, loadPage, dataDir: temp, ocrFixtures,
+      });
+    } catch (error) {
+      await snapshot("task-failure");
+      throw error;
+    }
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Local task acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "local-suggestions") {
+    await runLocalSuggestionsAcceptance({ api, cdp, evaluate, until, click, fill, snapshot, origin, headers, requests });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Local suggestion and memory acceptance passed.");
+  } else if (visualReplies) {
     const axeSource = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
     await runVisualReplies({ api, cdp, evaluate, until, click, fill, snapshot, assertLayout, reloadPage, requests, pause, axeSource });
     assert.equal(exceptions.length, 0);
@@ -1255,6 +1282,13 @@ try {
       await snapshot("context-selected-390");
     }
   }
+  await click('.generation-composer button[aria-label="Tools"]');
+  await until(`!!document.querySelector('[aria-label="Chat tools"]')`);
+  await clickText("Tasks", '[aria-label="Chat tools"]');
+  await until(`!!document.querySelector('[aria-label="Task views"]')`);
+  await click('button[aria-label="Close tasks"]');
+  await until(`!document.querySelector('[aria-label="Task views"]')`);
+  assert.equal(await evaluate("document.querySelector('#generation-input').value"), "Keep this Focus draft");
   await click('.generation-composer button[aria-label="Tools"]');
   await until(`!!document.querySelector('[aria-label="Chat tools"]')`);
   assert(await evaluate(`['Attach files','Read webpage','Review context'].every(label=>[...document.querySelectorAll('[aria-label="Chat tools"] button')].some(button=>button.textContent.trim()===label))`), "Focus must retain attachment and context actions in Tools");

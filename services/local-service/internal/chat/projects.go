@@ -96,6 +96,9 @@ func (s *Service) AddProjectSource(ctx context.Context, id string, rev int64, in
 			return persistence.Project{}, err
 		}
 		source = items[0]
+		if source.Memory != nil {
+			return persistence.Project{}, persistence.ErrInvalidProject
+		}
 	} else {
 		source, e = s.parseAttachment(ctx, input)
 		if e != nil {
@@ -159,7 +162,11 @@ func (s *Service) MoveProjectConversation(ctx context.Context, id, project strin
 	if e != nil {
 		return e
 	}
-	return p.MoveConversation(ctx, id, project, rev)
+	if e := p.MoveConversation(ctx, id, project, rev); e != nil {
+		return e
+	}
+	s.suggestions.vectors.clear()
+	return nil
 }
 func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, removeConversations bool, membershipToken, libraryToken string) error {
 	s.startMu.Lock()
@@ -192,7 +199,11 @@ func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, remov
 			}
 		}
 	}
-	return p.DeleteProject(ctx, id, rev, removeConversations, membershipToken, libraryToken)
+	if e := p.DeleteProject(ctx, id, rev, removeConversations, membershipToken, libraryToken); e != nil {
+		return e
+	}
+	s.suggestions.reset()
+	return nil
 }
 func projectInstructions(base string, p *persistence.ProjectContext) string {
 	if p == nil || p.Instructions == "" {

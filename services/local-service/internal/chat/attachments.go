@@ -128,6 +128,9 @@ func (service *Service) prepareAttachments(ctx context.Context, input SendInput)
 	if err != nil {
 		return nil, "", err
 	}
+	if err := service.checkMemorySources(ctx, input.ConversationID, web); err != nil {
+		return nil, "", err
+	}
 	for _, source := range web {
 		if source.Retrieval != nil && source.Retrieval.ProjectID != "" {
 			view, err := service.store.LoadConversation(ctx, input.ConversationID)

@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { Studio } from "@/components/studio/Studio";
 import { ArenaContext } from "@/components/studio/ArenaState";
 import { useNarrowLayout } from "@/hooks/use-media-query";
+import { TaskSelection } from "@/components/tasks/TaskEntry";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
 import { answerToolsStyles } from "@/styles/answer-tools";
@@ -386,6 +387,7 @@ function ChatWorkspacePage({
                     />
                   ) : (
                     <div className={`${answerToolsStyles.layout} relative`}>
+                      <TaskSelection scope={conversationView?.id + "/" + conversationView?.project_id}>
                       <AnswerToolsContext.Provider value={answerActions}>
                         <div
                           className={answerToolsStyles.main}
@@ -550,6 +552,7 @@ function ChatWorkspacePage({
                           </AppDraftScope>
                         </div>
                       </AnswerToolsContext.Provider>
+                      </TaskSelection>
                       {appWorkspace.panel && (
                         <Suspense
                           fallback={<LoadingStatus>Opening app panel…</LoadingStatus>}

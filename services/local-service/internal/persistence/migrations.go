@@ -7,7 +7,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
 )
 
-const schemaVersion = 37
+const schemaVersion = 38
 
 func (store *SQLiteStore) migrate() error {
 	version, err := readPragmaInt(store.db, "user_version")
@@ -28,6 +28,34 @@ func (store *SQLiteStore) migrate() error {
 		return fmt.Errorf("begin SQLite migration: %w", err)
 	}
 	defer tx.Rollback()
+	// Private task previews used 34/35 before the mainline migrations. Inspect
+	// the actual tables, including previews reopened by a newer host.
+	var preview, hasKind, hasLibrary, hasSkills bool
+	if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_memories'),
+ EXISTS(SELECT 1 FROM pragma_table_info('conversations') WHERE name='kind'),
+ EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_library'),
+ EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='personal_skills')`).Scan(&preview, &hasKind, &hasLibrary, &hasSkills); err != nil {
+		return err
+	}
+	if preview {
+		if _, err = tx.Exec("ALTER TABLE local_memories RENAME TO preview_memories"); err != nil {
+			return err
+		}
+	}
+	// A mainline 34 opened in the task preview can have skills but no library.
+	if preview || (version >= 35 && hasSkills && hasKind && !hasLibrary) {
+		if !hasKind {
+			if _, err = tx.Exec(conversationKindMigration); err != nil {
+				return err
+			}
+		}
+		if !hasLibrary {
+			if _, err = tx.Exec(libraryMigration); err != nil {
+				return err
+			}
+		}
+		version = max(version, 35)
+	}
 	if version == 23 {
 		// The unreleased local-model preview also used version 23, before
 		// Projects landed. Identify that shape without changing either payload.
@@ -401,6 +429,19 @@ PRAGMA user_version=22;`); err != nil {
 	if version == 36 {
 		if err := migrateAttachmentHeaders(tx); err != nil {
 			return fmt.Errorf("apply SQLite migration 37: %w", err)
+		}
+	}
+	if _, err = tx.Exec(memoryMigration + personalSkillMigration); err != nil {
+		return fmt.Errorf("apply SQLite migration 38: %w", err)
+	}
+	if preview {
+		if _, err = tx.Exec(`INSERT INTO chat_library(id,project_id,kind,title,body,paused,revision,updated_at)
+   SELECT id,project_id,'memory',substr(replace(replace(trim(body),char(10),' '),char(13),' '),1,48),body,0,revision,updated_at/1000000
+   FROM preview_memories WHERE scope IN ('project','global');
+   INSERT INTO conversation_memories(id,conversation_id,body,revision,updated_at)
+   SELECT id,conversation_id,body,revision,updated_at/1000000 FROM preview_memories WHERE scope='conversation';
+   DROP TABLE preview_memories;`); err != nil {
+			return fmt.Errorf("import preview memories: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

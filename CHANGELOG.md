@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.1.0-beta.29 - 2026-12-20
+
+### Before upgrading
+
+- [Back up all data directories](docs/releases/0.1.0-beta.29.md#before-upgrading) before first launch. Schema 38 requires a restored backup to return to Beta 27.
+
+### Added
+
+- Review local tasks, save reusable skills, search related chats and prepare fields for compatible Mini Apps in Chat and Quick Panel.
+- Manage shared memories in Studio or Tasks. Clearing chat history also removes chat-only memories and local suggestion examples.
+
 ## 0.1.0-beta.27 - 2026-12-20
 
 ### Before upgrading

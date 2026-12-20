@@ -129,6 +129,9 @@ func NewServer(config Config) *Server {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
 	phoneChat, _ := chatService.(*chat.Service)
+	if phoneChat != nil && config.BrowserApps != nil && !config.BrowserAppsUnavailable {
+		phoneChat.SetSuggestionApps(config.BrowserApps)
+	}
 	return &Server{privacy: config.Privacy, clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
@@ -154,6 +157,7 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("POST /api/chat/app-suggestions", browserSession(http.HandlerFunc(server.suggestChatApps)))
 	mux.Handle("GET /api/conversations", browserSession(http.HandlerFunc(server.listConversations)))
 	mux.Handle("GET /api/conversations/search", browserSession(http.HandlerFunc(server.searchConversations)))
+	mux.Handle("POST /api/local-suggestions/{action}", browserSession(http.HandlerFunc(server.localSuggestions)))
 	mux.Handle("POST /api/chat-library/related", browserSession(http.HandlerFunc(server.relatedMemories)))
 	mux.Handle("GET /api/studio/insights", browserSession(http.HandlerFunc(server.usageReport)))
 	mux.Handle("GET /api/studio/branches", browserSession(http.HandlerFunc(server.branchLinks)))

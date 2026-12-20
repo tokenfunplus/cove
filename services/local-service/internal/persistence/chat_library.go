@@ -57,7 +57,9 @@ var ErrLibraryInput = errors.New("invalid library item")
 // Confirm the exact saved items independently of generation context revisions.
 // An empty library needs no token, including for older clients.
 func projectLibraryToken(ctx context.Context, db projectReader, project string) (string, error) {
-	rows, err := db.QueryContext(ctx, "SELECT id,revision FROM chat_library WHERE project_id=? ORDER BY id", project)
+	rows, err := db.QueryContext(ctx, `SELECT id,revision FROM chat_library WHERE project_id=?
+ UNION ALL SELECT 'skill/'||id,revision FROM personal_skills WHERE project_id=?
+ UNION ALL SELECT 'example/'||id,0 FROM intent_corrections WHERE project_id=? ORDER BY 1`, project, project, project)
 	if err != nil {
 		return "", err
 	}

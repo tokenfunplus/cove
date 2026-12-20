@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 
-export function LocalImageDialog({ model, onClose, backgroundReady }: { model: { id: string; name: string; sprite_size?: number }; onClose: () => void; backgroundReady?: boolean }) {
+export function LocalImageDialog({ model, onClose, backgroundReady, initialPrompt = "" }: { initialPrompt?: string; model: { id: string; name: string; sprite_size?: number }; onClose: () => void; backgroundReady?: boolean }) {
   const size = model.sprite_size ?? 512;
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(initialPrompt);
+  const tooLong = Array.from(prompt.trim()).length > 1000;
   const [result, setResult] = useState<{ src: string; description: string }>();
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -25,7 +26,7 @@ export function LocalImageDialog({ model, onClose, backgroundReady }: { model: {
 
   async function generate() {
     const description = prompt.trim();
-    if (!description || pending.current) return;
+    if (!description || tooLong || pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
@@ -75,13 +76,14 @@ export function LocalImageDialog({ model, onClose, backgroundReady }: { model: {
         <Button variant="ghost" onClick={onClose}>Close</Button>
       </header>
       <label className="grid gap-2 text-sm font-medium">Image description
-        <Textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1000}
+        <Textarea value={prompt} onChange={e => setPrompt(e.target.value)} aria-invalid={tooLong}
           placeholder={model.id === "pixel32-bilingual" ? "Describe a sprite in English or Chinese" : model.sprite_size ? "Describe a sprite in English" : "Describe a scene in English"} rows={3} />
       </label>
       <div className="flex items-center gap-3">
-        <Button disabled={busy || !prompt.trim()} onClick={() => void generate()}>Generate image</Button>
+        <Button disabled={busy || !prompt.trim() || tooLong} onClick={() => void generate()}>Generate image</Button>
         {busy && <Button variant="outline" onClick={stop}>Stop</Button>}
       </div>
+      {tooLong && <p role="alert" className="text-sm text-destructive">Shorten the image description to 1,000 characters or fewer. Your original draft is unchanged.</p>}
       {busy && <p role="status" className="text-sm text-muted-foreground">{removing ? "Removing background on this Mac…" : "Generating on this Mac…"}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {result && <figure className="grid gap-2">

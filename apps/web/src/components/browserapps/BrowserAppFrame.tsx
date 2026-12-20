@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { createPortal } from "react-dom";
+import type { ActionResult } from "@/api/browser-apps";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AppContextReview } from "./AppContextReview";
 import { BrowserAppActionPanel } from "./BrowserAppActionPanel";
@@ -11,6 +13,7 @@ export { referenceText } from "./browser-app-dispatcher";
 export function BrowserAppFrame({
   app,
   attach,
+  taskAction,
   actions = false,
   surface = "page",
   requestExpand, openChromeSetup,
@@ -28,6 +31,14 @@ export function BrowserAppFrame({
   surface?: AppSessionProps["surface"];
   contextOpen?: boolean;
   onContextClose?: () => void;
+  taskAction?: {
+    actions: HTMLDivElement | null;
+    name: string;
+    values: Record<string, string>;
+    confirmed: (result: ActionResult) => void;
+    onBusy: (busy: boolean) => void;
+    disabled: boolean;
+  };
   actions?: boolean;
   actionsOpen?: boolean;
   onActionsClose?: () => void;
@@ -42,6 +53,23 @@ export function BrowserAppFrame({
     app, attach, surface, suggestedText, snapshot, requestExpand, openPanel, openChromeSetup,
     allowContextReview, handoff, setInlineHeight,
   });
+  const submitted = useRef(false);
+  async function confirmTask() {
+    if (!taskAction || submitted.current || taskAction.disabled) return;
+    submitted.current = true;
+    taskAction.onBusy(true);
+    setError("");
+    try {
+      const result = await invokeAction(taskAction.name, taskAction.values);
+      taskAction.confirmed(result);
+    } catch (reason) {
+      setError((reason instanceof Error ? reason.message : "Action did not finish.") +
+        " Check the app before trying again. No automatic retry was made.");
+      submitted.current = false;
+    } finally {
+      taskAction.onBusy(false);
+    }
+  }
   const entry =
     (surface === "inline"
       ? app.manifest.views?.inline
@@ -62,6 +90,15 @@ export function BrowserAppFrame({
       {approvalDialog}
       {transferDialog}
       {toolsView}
+      {taskAction?.actions && surface !== "inline" && createPortal(
+        <Button type="button" disabled={taskAction.disabled || !registered.includes(taskAction.name) || submitted.current}
+          onClick={(event) => {
+            // The review button occupied this position. Its double-click must not confirm.
+            if (event.detail <= 1) void confirmTask();
+          }}>
+          {submitted.current ? "Submitted" : "Confirm in " + app.name}
+        </Button>, taskAction.actions
+      )}
       {startup === "failed" && (
         <div role="alert" className="p-3 text-sm">
           {!runtimeIssue && "This App did not connect to Cove. Reopen it, or check that it loads /cove-sdk.js from this host."}

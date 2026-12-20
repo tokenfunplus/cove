@@ -12,7 +12,7 @@ import (
 // BrowserTool runs a single isolated local request. It shares Chat's model
 // admission and shutdown slot with App tasks, without opening a conversation.
 func (s *Service) BrowserTool(ctx context.Context, model, body string) (string, error) {
-	return s.localExchange(ctx, model, []provider.ProviderMessage{{Role: "user", Content: body}}, true)
+	return s.localExchange(ctx, model, []provider.ProviderMessage{{Role: "user", Content: body}}, localExchangeOptions{workspacePrompt: true})
 }
 
 // TemporaryChat receives only the transcript in the current dialog. Exclude the workspace prompt.
@@ -33,12 +33,17 @@ func (s *Service) TemporaryChat(ctx context.Context, model string, turns []strin
 		}
 		messages = append(messages, provider.ProviderMessage{Role: role, Content: body})
 	}
-	return s.localExchange(ctx, model, messages, false)
+	return s.localExchange(ctx, model, messages, localExchangeOptions{})
 }
 
 var ErrInvalidTemporaryChat = errors.New("invalid temporary conversation")
 
-func (s *Service) localExchange(ctx context.Context, model string, turns []provider.ProviderMessage, includePrompt bool) (string, error) {
+type localExchangeOptions struct {
+	workspacePrompt bool
+	temperature     *float64
+}
+
+func (s *Service) localExchange(ctx context.Context, model string, turns []provider.ProviderMessage, options localExchangeOptions) (string, error) {
 	if !localmodels.IsChatModel(model) || s.profiles == nil || s.provider == nil {
 		return "", ErrLocalOnly
 	}
@@ -79,7 +84,10 @@ func (s *Service) localExchange(ctx context.Context, model string, turns []provi
 		w.Unlock()
 	}()
 	messages := []provider.ProviderMessage{}
-	if includePrompt && strings.TrimSpace(prompt) != "" {
+	if options.temperature != nil {
+		params.Temperature = options.temperature
+	}
+	if options.workspacePrompt && strings.TrimSpace(prompt) != "" {
 		messages = append(messages, provider.ProviderMessage{Role: "system", Content: prompt})
 	}
 	messages = append(messages, turns...)
