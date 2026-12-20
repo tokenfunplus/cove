@@ -49,13 +49,30 @@ type historyWindow struct {
 
 // The same (created_at, id) order is used for the index and every keyset
 // lookup. Appending new turns cannot move a cursor to a different question.
+const countPrompts = `SELECT count(*) FROM messages WHERE conversation_id=? AND role='user'`
+
 func pageWindow(ctx context.Context, tx *sql.Tx, view *ConversationView, page ConversationPage) (*historyWindow, error) {
 	id := view.ID
 	var pivot turnCursor
 	var newer []turnCursor
 	switch {
 	case page.Start != nil:
-		keys, err := promptKeys(ctx, tx, id, pivot, true, page.Turns+1, *page.Start)
+		// Absolute jumps need an exact count for the outline. Reuse it and
+		// seek from whichever end of the covering prompt index is nearer.
+		if err := tx.QueryRowContext(ctx, countPrompts, id).Scan(&view.HistoryTotal); err != nil {
+			return nil, err
+		}
+		offset := *page.Start
+		remaining := view.HistoryTotal - offset
+		if remaining <= 0 {
+			return &historyWindow{}, nil
+		}
+		limit := min(page.Turns+1, remaining)
+		forward := offset <= remaining-limit
+		if !forward {
+			offset = remaining - limit
+		}
+		keys, err := promptKeys(ctx, tx, id, pivot, forward, limit, offset)
 		if err != nil {
 			return nil, err
 		}
@@ -160,7 +177,12 @@ func promptKeys(ctx context.Context, tx *sql.Tx, id string, pivot turnCursor, fo
 	} else {
 		query += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	}
-	rows, err := tx.QueryContext(ctx, query+" OFFSET ?", append(args, limit, offset)...)
+	args = append(args, limit)
+	if offset != 0 {
+		query += " OFFSET ?"
+		args = append(args, offset)
+	}
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -182,16 +204,17 @@ func promptKeys(ctx context.Context, tx *sql.Tx, id string, pivot turnCursor, fo
 // A compact page carries only its own positions. Count via the covering
 // prompt index and reuse the bodies already read in this transaction.
 func indexWindow(ctx context.Context, tx *sql.Tx, view *ConversationView, window *historyWindow, page ConversationPage) error {
-	const count = `SELECT count(*) FROM messages WHERE conversation_id=? AND role='user'`
-	if err := tx.QueryRowContext(ctx, count, view.ID).Scan(&view.HistoryTotal); err != nil {
-		return err
+	if page.Start == nil {
+		if err := tx.QueryRowContext(ctx, countPrompts, view.ID).Scan(&view.HistoryTotal); err != nil {
+			return err
+		}
 	}
 	start := view.HistoryTotal - len(window.prompts)
 	if page.Start != nil {
 		start = *page.Start
 	} else if window.end != nil && len(window.prompts) > 0 {
 		first := window.prompts[0]
-		if err := tx.QueryRowContext(ctx, count+" AND (created_at,id)<(?,?)", view.ID, first.at, first.id).Scan(&start); err != nil {
+		if err := tx.QueryRowContext(ctx, countPrompts+" AND (created_at,id)<(?,?)", view.ID, first.at, first.id).Scan(&start); err != nil {
 			return err
 		}
 	}

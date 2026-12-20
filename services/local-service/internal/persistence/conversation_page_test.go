@@ -236,3 +236,51 @@ func BenchmarkConversationPages(b *testing.B) {
 		})
 	}
 }
+
+func TestHistoryReaderDuringWriteAndReverseSeek(t *testing.T) {
+	ctx := t.Context()
+	s, e := OpenSQLite(filepath.Join(t.TempDir(), "history #1.db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	c, e := s.CreateConversation(ctx, "Committed")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var ids []string
+	for i := 0; i < 27; i++ {
+		m, e := s.AddMessage(ctx, c.ID, MessageInput{Role: "user", Body: fmt.Sprint(i)})
+		if e != nil {
+			t.Fatal(e)
+		}
+		ids = append(ids, m.ID)
+	}
+	if _, e = s.reader.Exec("UPDATE conversations SET title='bad'"); e == nil {
+		t.Fatal("reader can write")
+	}
+	tx, e := s.db.Begin()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tx.Rollback()
+	if _, e = tx.Exec("UPDATE conversations SET title='pending'"); e != nil {
+		t.Fatal(e)
+	}
+	timeout, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	for _, start := range []int{0, 10, 19, 22, 26, 27, 30} {
+		page, e := s.LoadConversationPage(timeout, c.ID, ConversationPage{Compact: true, Turns: 5, Start: &start})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if page.Title != "Committed" || page.HistoryTotal != len(ids) || len(page.Messages) != max(0, min(len(ids)-start, 5)) {
+			t.Fatalf("wrong snapshot at %d", start)
+		}
+		for i, m := range page.Messages {
+			if m.ID != ids[start+i] || *page.HistoryIndex[i].Position != start+i {
+				t.Fatalf("bad jump at %d", start)
+			}
+		}
+	}
+}

@@ -93,7 +93,11 @@ func (store *SQLiteStore) LoadConversation(ctx context.Context, id string) (Conv
 func (store *SQLiteStore) loadConversation(ctx context.Context, id string, page *ConversationPage) (ConversationView, error) {
 	// Read messages, batches and selected attempts from one SQLite snapshot.
 	// A completion or retry must not change the target between these queries.
-	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	db := store.db
+	if page != nil && store.reader != nil {
+		db = store.reader
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return ConversationView{}, fmt.Errorf("begin conversation read: %w", err)
 	}
