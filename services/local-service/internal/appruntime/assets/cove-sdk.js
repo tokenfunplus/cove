@@ -98,7 +98,7 @@
   else addEventListener("message", receive);
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.22.0-dev",
+    sdkVersion: "1.22.0",
     ready,
     supports,
     ui: Object.freeze({
