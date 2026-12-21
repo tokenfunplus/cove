@@ -66,8 +66,8 @@ test("a PDF requires a fresh page preview before running the granted tool", asyn
   run.mockResolvedValueOnce({dataUrl:image}).mockResolvedValueOnce({dataUrl:image}).mockResolvedValueOnce({cells:[]});
   render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.table",readText:true},share}}/>);
   await user.upload(screen.getByLabelText("Local input"),new File(["%PDF-1.4"],"sample.pdf",{type:"application/pdf"}));
-  const button = screen.getByRole("button",{name:"Run locally"}) as HTMLButtonElement;
   const first = await screen.findByAltText("PDF page 1 preview");
+  const button = screen.getByRole("button",{name:"Run locally"}) as HTMLButtonElement;
   expect(run).toHaveBeenCalledWith("local.table",{file:expect.anything(),page:1,previewPage:true},expect.any(AbortSignal),copy);
   expect(button.disabled).toBe(true);
   fireEvent.load(first);
