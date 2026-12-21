@@ -37,6 +37,8 @@ Requires an Apple Silicon Mac running macOS 13 or later.
 
 > 🎁 **NEAR AI starter key** · [Sign in to Cove Web](https://www.hicove.io/account) to claim an API key with a $1 spending limit. One key per verified account, while supplies last.
 
+**Used the Beta 29 preview?** Beta 28 cannot open a database upgraded to schema 38. Keep preview data in a separate directory or [restore a compatible backup](docs/releases/0.1.0-beta.29.md#before-upgrading) before starting Beta 28.
+
 1. Download [Cove 0.1.0-beta.28 for Mac](https://github.com/tokenfunplus/cove/releases/download/v0.1.0-beta.28/Cove-0.1.0-beta.28-arm64.dmg).
 2. Quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Confirm all Local Services have exited, and [back up every data folder](docs/releases/0.1.0-beta.28.md#before-upgrading) if upgrading from Beta 26 or earlier. Beta 28 keeps Beta 27’s database format. Open the DMG and drag **Cove.app** to **Applications**.
 3. Launch Cove. For offline chat, open **Settings → On this Mac** and install a chat model. For a cloud account or a running local server, open **Settings → Provider settings**, choose a preset, enter a key if needed, test the connection, select a model and save.
