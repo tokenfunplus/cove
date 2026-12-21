@@ -1,4 +1,5 @@
 import { runVisualReplies, visualReplyFixture } from "./visual-replies.mjs";
+import { runIntentInstallAcceptance, runLocalSuggestionsAcceptance } from "./local-suggestions.mjs";
 import { runBrowserAppsAcceptance } from "./browser-apps.mjs";
 import { runLibrarySettings } from "./library-settings.mjs";
 import { miniAppFixtures, fixtureInstaller } from "./mini-app-fixtures.mjs";
@@ -11,7 +12,7 @@ import { runLocalCapabilitiesAcceptance } from "./local-capabilities.mjs";
 import { runProjectsAcceptance } from "./projects.mjs";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import {
@@ -78,6 +79,7 @@ const mathAnswer = [
   "$$" + Array.from({length: 16}, (_, i) => `\\frac{a_{${i}}+b_{${i}}}{1+c_{${i}}^2}`).join(" + ") + "$$",
   "Code `$x_i$`, escaped \\$5, ordinary $5 and $10.",
 ].join("\n\n");
+const taskChat = process.env.COVE_BROWSER_SCENARIO === "tasks" && !process.env.COVE_BROWSER_TASK_PACKAGES;
 const renderSingle = process.env.COVE_BROWSER_SCENARIO === "stream-render-single";
 const renderProbe = renderSingle || process.env.COVE_BROWSER_SCENARIO === "stream-render";
 const visualReplies = process.env.COVE_BROWSER_SCENARIO === "visual-replies";
@@ -280,6 +282,11 @@ const provider = http.createServer(async (request, response) => {
     setTimeout(() => response.end('data: {"choices":[],"usage":{"prompt_tokens":128,"completion_tokens":128}}\n\ndata: [DONE]\n\n'), 1800);
     return;
   }
+  if (taskChat && prompt.includes("Compare trains and buses")) {
+    const content = "Trains are generally faster. Buses offer a wider choice of stops.";
+    response.end("data: " + JSON.stringify({choices:[{delta:{content}}]}) + "\n\ndata: [DONE]\n\n");
+    return;
+  }
   if (prompt.includes("Math fixture")) {
     const split = mathAnswer.indexOf("\\]");
     const delta = content => response.write("data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\n\n");
@@ -356,6 +363,21 @@ const provider = http.createServer(async (request, response) => {
 });
 await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
 try {
+  // These scenarios exercise an installed model. Reuse the pinned module's
+  // test weights in the disposable profile without making a live download.
+  if (["tasks", "local-suggestions"].includes(process.env.COVE_BROWSER_SCENARIO)) {
+    const moduleDir = execFileSync(path.join(repoRoot, "scripts/go"),
+      ["list", "-m", "-f", "{{.Dir}}", "github.com/tokenfunplus/cove-intent"],
+      { cwd: path.join(repoRoot, "services/local-service"), encoding: "utf8" }).trim();
+    const release = path.join(moduleDir, "release");
+    const { sha256 } = JSON.parse(await readFile(path.join(release, "manifest.json"), "utf8"));
+    const model = await readFile(path.join(release, "model.json"));
+    await writeFile(path.join(temp, "cove-intent.model"), Buffer.concat([Buffer.from(sha256 + "\n"), model]), { mode: 0o600 });
+  }
+  const taskModels = process.env.COVE_BROWSER_SCENARIO === "tasks" && process.env.COVE_TASK_MODEL_DIR
+    ? await import("./task-models.mjs")
+    : undefined;
+  if (taskModels) await taskModels.copyTaskModels(process.env.COVE_TASK_MODEL_DIR, temp);
   service = spawn(
     process.env.COVE_BROWSER_SERVICE_BIN ?? ".artifacts/cove-local-service",
     [
@@ -420,7 +442,7 @@ try {
   const settings = await api("/api/settings");
   await api("/api/settings", "PATCH", {
     ...settings,
-    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (renderSingle || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
+    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
       provider_id: profile.id,
       model_id,
     })),
@@ -570,10 +592,11 @@ try {
     );
     return result.result.value;
   }
-  async function until(expression) {
-    for (let i = 0; i < 100; i++) {
+  async function until(expression, timeoutMs = 10000) {
+    const intervalMs = 100;
+    for (let elapsed = 0; elapsed < timeoutMs; elapsed += intervalMs) {
       if (await evaluate(expression)) return;
-      await pause(100);
+      await pause(intervalMs);
     }
     await snapshot("failure");
     throw new Error("Browser condition timed out: " + expression);
@@ -750,7 +773,34 @@ try {
     );
     await cdp("Input.insertText", { text: value });
   }
-  if (visualReplies) {
+  if (process.env.COVE_BROWSER_SCENARIO === "tasks") {
+    const { runTasks } = await import("./tasks.mjs");
+    try {
+      const ocrFixtures = taskModels
+        ? await taskModels.runTaskModels({ api, cdp, evaluate, evidenceDir })
+        : process.env.COVE_TASK_OCR_FIXTURES;
+      await runTasks({
+        api, origin, headers, cdp, click, until, evaluate, fill, snapshot,
+        requests, loadPage, dataDir: temp, ocrFixtures,
+      });
+    } catch (error) {
+      await snapshot("task-failure");
+      throw error;
+    }
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Local task acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "intent-install") {
+    await runIntentInstallAcceptance({ api, cdp, click, until, fill, snapshot, evaluate, requests, pause });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Cove Intent installation and removal passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "local-suggestions") {
+    await runLocalSuggestionsAcceptance({ api, cdp, evaluate, until, click, fill, snapshot, origin, headers, requests });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Local suggestion and memory acceptance passed.");
+  } else if (visualReplies) {
     const axeSource = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
     await runVisualReplies({ api, cdp, evaluate, until, click, fill, snapshot, assertLayout, reloadPage, requests, pause, axeSource });
     assert.equal(exceptions.length, 0);
@@ -1257,6 +1307,13 @@ try {
   }
   await click('.generation-composer button[aria-label="Tools"]');
   await until(`!!document.querySelector('[aria-label="Chat tools"]')`);
+  await clickText("Tasks", '[aria-label="Chat tools"]');
+  await until(`!!document.querySelector('[aria-label="Task views"]')`);
+  await click('button[aria-label="Close tasks"]');
+  await until(`!document.querySelector('[aria-label="Task views"]')`);
+  assert.equal(await evaluate("document.querySelector('#generation-input').value"), "Keep this Focus draft");
+  await click('.generation-composer button[aria-label="Tools"]');
+  await until(`!!document.querySelector('[aria-label="Chat tools"]')`);
   assert(await evaluate(`['Attach files','Read webpage','Review context'].every(label=>[...document.querySelectorAll('[aria-label="Chat tools"] button')].some(button=>button.textContent.trim()===label))`), "Focus must retain attachment and context actions in Tools");
   await evaluate(`[...document.querySelectorAll('[aria-label="Chat tools"] button')].find(button=>button.textContent.trim()==='Review context').click()`);
   await until(`!!document.querySelector('[data-slot="dialog-content"]') && document.querySelector('[data-slot="dialog-content"]').textContent.includes('Review context')`);
@@ -1756,14 +1813,36 @@ try {
   // of letting the old page's already-rendered answers satisfy the condition.
   await evaluate("globalThis.__coveSourceReloadPending = true");
   await reloadPage();
-  await until(
-    `globalThis.__coveSourceReloadPending !== true && document.querySelector('.model-selector')?.dataset.catalogStatus === 'ready' && document.querySelectorAll('.model-answer-card').length === 4 && !![...document.querySelectorAll('button')].find(b=>b.textContent==='source.pdf, P1' && b.getBoundingClientRect().width > 0)`,
-  );
+  // Each answer cites the same PDF. Clicking the first match can scroll it
+  // into view just as the conversation restores its position at the bottom.
+  // Use a citation that stays under the pointer through layout and resize.
+  await until(`(async () => {
+    if (globalThis.__coveSourceReloadPending || document.querySelector('.model-selector')?.dataset.catalogStatus !== 'ready') return false;
+    const list = document.querySelector('.message-list');
+    if (!list || list.querySelectorAll('.model-answer-card').length !== 4) return false;
+    const citations = [...list.querySelectorAll('.model-answer-card button')].filter(b => b.textContent === 'source.pdf, P1');
+    if (citations.length !== 4) return false;
+    await document.fonts.ready;
+    if (list.scrollHeight - list.clientHeight - list.scrollTop > 1) return false;
+    const hit = button => {
+      const rect = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    };
+    const button = citations.find(hit);
+    if (!button) return false;
+    const before = button.getBoundingClientRect();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const after = button.getBoundingClientRect();
+    if (before.top !== after.top || before.left !== after.left || !hit(button)) return false;
+    button.setAttribute('data-fixture-pdf-citation', '');
+    return true;
+  })()`);
   const snapshotReads = () => evaluate(`performance.getEntriesByType("resource")
     .filter(e => e.name.includes("/attachments/") && e.name.endsWith("/snapshot"))
     .map(e => ({path: new URL(e.name).pathname, bytes: e.decodedBodySize, ms: Math.round(e.duration)}))`);
   assert.deepEqual(await snapshotReads(), [], "Reload fetched source text before opening it");
-  await clickText("source.pdf, P1");
+  await click("[data-fixture-pdf-citation]");
   await until(
     `document.querySelector('[role=dialog]')?.textContent.includes('Synthetic PDF source')`,
   );

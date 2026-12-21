@@ -1,7 +1,35 @@
 import type { LocalModel } from "./local-model-types";
 
+// The catalog describes the reviewed release. The optional installer checks
+// for the latest compatible revision only on an explicit install or update.
+export const coveIntentModel: LocalModel = {
+  id: "cove-intent",
+  name: "Cove Intent",
+  publisher: "Cove",
+  purpose: "classify",
+  role: "Tool",
+  availability: "ready",
+  benefit: "Suggest actions as you type",
+  example: "A lightbulb in chat suggests tools, installed apps and saved memories.",
+  limitation: "Matching runs on this Mac. Downloads use GitHub and Hugging Face.",
+  languages: ["en", "zh"],
+  languageLabel: "English and Chinese",
+  weightMB: 0.156387,
+  format: "JSON",
+  runtime: "Cove Local Service",
+  license: "MIT",
+  licenseUrl: "https://github.com/tokenfunplus/cove-intent/blob/3a9694dec50b65417454d48d1a2bb57b207d4797/LICENSE",
+  files: ["model.json"],
+  setup: "Install to enable local draft suggestions. Manage updates and removal under Installed.",
+  modelUrl: "https://huggingface.co/italic-jinxin/cove-intent",
+  filesUrl: "https://huggingface.co/italic-jinxin/cove-intent/tree/1b9a2e2f9e09641c995104b58390a9cf1e053b4b",
+  source: "Publisher",
+  revision: "1b9a2e2f9e09641c995104b58390a9cf1e053b4b",
+};
+
 // Curated discovery metadata. Only entries marked ready have Cove installers.
 export const curatedLocalModels = [
+  coveIntentModel,
   {
     "id": "mini-pixel-art-m-p1",
     "name": "mini-pixel-art M-P1",

@@ -134,10 +134,22 @@ export function SettingsDialogContent({
     setActiveSection(section);
     onSectionChange?.(section);
   }
-  function jumpTo({ section, anchor }: SettingDestination) {
-    selectSection(section);
-    // The combobox restores input focus as it closes. Focus the destination afterwards.
-    requestAnimationFrame(() => {
+  const [destination, setDestination] = useState<SettingDestination>();
+  function jumpTo(item: SettingDestination) {
+    selectSection(item.section);
+    setDestination({ ...item });
+  }
+  useLayoutEffect(() => {
+    if (!destination) return;
+    const { section, anchor } = destination;
+    // Wait for the new section to mount and the combobox to return focus.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(focusDestination);
+    });
+    function focusDestination() {
+      setDestination(undefined);
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && !focused.matches("[data-settings-search], [role=option]")) return;
       const root = contentRef.current;
       if (!root || root.dataset.activeSettingsSection !== section) return;
       const target = anchor && root.querySelector<HTMLElement>(`[data-setting="${anchor}"]`);
@@ -148,8 +160,9 @@ export function SettingsDialogContent({
         root.scrollTop = 0;
         tabRefs.current[sections.findIndex(item => item.id === section)]?.focus();
       }
-    });
-  }
+    }
+    return () => cancelAnimationFrame(frame);
+  }, [destination]);
   return (
     <>
       <header className={settingsStyles.settingsDialog_header}>

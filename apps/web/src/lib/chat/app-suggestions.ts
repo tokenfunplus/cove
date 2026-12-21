@@ -12,6 +12,7 @@ export interface SuggestedText {
 }
 
 export interface AppSuggestionInput {
+  submitted?: { conversationId: string; projectId?: string; submittedAt: string };
   instruction: string;
   source?: SuggestedText;
   passage?: { batchId: string; documentId: string; origin: "passage" };
@@ -24,7 +25,7 @@ const instructionLine =
 
 // A named launch uses the installed copy's display name and opens only its panel.
 export function requestedAppName(instruction: string) {
-  return /^(?:(?:please\s+)?(?:open|launch)\s+|(?:\u8bf7|\u8acb)?(?:\u6253\u5f00|\u6253\u958b|\u542f\u52a8|\u555f\u52d5)\s*)(.+?)[.!?\u3002\uff01\uff1f]?$/iu
+  return /^(?:(?:please\s+)?(?:open|launch|bring\s+up)\s+|(?:\u8bf7|\u8acb)?(?:\u6253\u5f00|\u6253\u958b|\u542f\u52a8|\u555f\u52d5)\s*)(.+?)[.!?\u3002\uff01\uff1f]?$/iu
     .exec(instruction.trim())?.[1]?.trim().toLowerCase();
 }
 
@@ -88,7 +89,7 @@ export function appSuggestionInput(
   return input;
 }
 
-export function suggestionForAnswer(
+export function completedPrompt(
   batch: GenerationBatch,
   answer: Message,
 ) {
@@ -109,9 +110,7 @@ export function suggestionForAnswer(
     generation.configuration_snapshot.mini_app
   )
     return;
-  if (batch.submitted_prompt) {
-    return appSuggestionInput(batch.submitted_prompt, answer.body, batch.attachments ?? [], batch.id);
-  }
+  return batch.submitted_prompt?.trim() || undefined;
 }
 
 export function suggestedPanels(apps: BrowserApp[]) {

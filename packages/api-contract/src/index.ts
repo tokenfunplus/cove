@@ -479,6 +479,7 @@ export interface AttachmentSnapshot {
   /** The complete sections are available from the batch snapshot endpoint. */
   deferred?: boolean;
   section_ranges?: [string, string][];
+ memory?: { id: string; scope: MemoryScope; revision: number };
  app_context?: AppReference;
   retrieval?: { project_id?: string; model_id: string; model_sha256: string; index_version: string };
   /** File content hash, or the identity of an immutable webpage capture. */
@@ -505,6 +506,51 @@ export interface PreparedWebSource {
   source_token: string;
   expires_at?: string;
   snapshot: AttachmentSnapshot;
+}
+
+export interface IntentModelStatus {
+  revision: number;
+  installed: boolean;
+}
+
+export type IntentKind = "skill" | "app" | "memory";
+export type MemoryScope = "global" | "project" | "conversation";
+export interface LocalMemory {
+  id: string;
+  revision: number;
+  scope: MemoryScope;
+  text: string;
+}
+export interface LocalSuggestions {
+  matches: { kind: IntentKind; id: string; name: string; description: string }[];
+  memories: LocalMemory[];
+  correction_count: number;
+  semantic_available: boolean;
+  semantic_used: boolean;
+}
+
+export interface InlineSuggestions {
+  suppressed?: boolean;
+  matches: { kind: "app" | "skill"; id: string; name: string }[];
+  memory_count: number;
+  proposals: string[];
+}
+
+export const taskSteps = ["ocr", "transcribe", "translate", "summarize", "todos",
+  "flashcard", "recall", "custom", "receipt", "reading", "calendar", "japanese",
+  "calculate", "memory", "draft", "cutout", "illustrate"] as const;
+export type TaskStep = typeof taskSteps[number];
+export interface PersonalSkill {
+  id: string;
+  revision: number;
+  name: string;
+  trigger: string;
+  instruction: string;
+  steps: TaskStep[];
+}
+export interface LocalRecall {
+  chats: ConversationSearchResult[];
+  memories: LocalMemory[];
 }
 
 export interface LocalModelStatus {

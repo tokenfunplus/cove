@@ -2,6 +2,7 @@ import { ChromeExtensionSettings } from "./ChromeExtensionSettings";
 import { setAppSuggestionsPreference, useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SkinPicker } from "@/components/settings/SkinPicker";
+import { IntentModelSettings } from "./IntentModelSettings";
 import { ChatAppearanceSettings } from "./ChatAppearanceSettings";
 import { settingsStyles } from "@/styles/settings";
 import { cn } from "@/lib/utils";
@@ -182,6 +183,7 @@ export function WorkspaceSettingsPanel({
           <Checkbox id="chat-app-suggestions" data-setting="suggestions" aria-describedby="app-suggestions-detail"
             className="size-5" checked={suggestApps} onCheckedChange={checked => setAppSuggestionsPreference(checked === true)} />
         </div>
+        <IntentModelSettings />
         <label className={settingsStyles.workspaceSettings_prompt}>
           <span className="flex items-center justify-between gap-2">
             {copy.systemPrompt}

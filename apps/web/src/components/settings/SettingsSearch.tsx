@@ -16,6 +16,7 @@ const destinations: SettingDestination[] = [
   { section: "general", label: "Theme", terms: "appearance light dark system", anchor: "theme" },
   { section: "general", label: "Workspace skin", terms: "appearance colors continuum blueprint studio grove", anchor: "skin" },
   { section: "general", label: "Language", terms: "english interface", anchor: "language" },
+  { section: "general", label: "Cove Intent", terms: "offline local suggestions skills memory app model install download update uninstall", anchor: "intent-model" },
   { section: "general", label: "App suggestions", terms: "mini apps chat", anchor: "suggestions" },
   { section: "general", label: "Chat appearance", terms: "reading width narrow standard wide answer font sans serif mono my messages bubbles tinted mint neutral visual replies follow up follow-up suggestions background plain mist dots motion animations", anchor: "chat-appearance" },
   { section: "general", label: "System Prompt", terms: "instructions chat defaults", anchor: "prompt" },

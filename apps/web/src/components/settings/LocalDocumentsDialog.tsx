@@ -43,9 +43,9 @@ function resultExcerpt(text: string, mediaType: AttachmentSnapshot["media_type"]
   return excerpt.join("\n");
 }
 
-export function LocalDocumentsDialog({onClose,onUseSources,projectId,initialModel}:{onClose:()=>void;onUseSources?:(sources:PreparedWebSource[])=>boolean;projectId?:string;initialModel?:string}) {
+export function LocalDocumentsDialog({onClose,onUseSources,projectId,initialModel,initialQuery=""}:{initialQuery?:string;onClose:()=>void;onUseSources?:(sources:PreparedWebSource[])=>boolean;projectId?:string;initialModel?:string}) {
   const library=useLocalDocuments(projectId);const models=useLocalModels();const cache=useQueryClient();
-  const [selected,setSelected]=useState<string[]>([]);const [query,setQuery]=useState("");const [results,setResults]=useState<LocalSearchResults>();
+  const [selected,setSelected]=useState<string[]>([]);const [query,setQuery]=useState(initialQuery);const [results,setResults]=useState<LocalSearchResults>();
   const [minimum,setMinimum]=useState(0);
   const [rerank, setRerank] = useState(false);
   const rankerReady = models.data?.some(m => m.role === "rerank" && m.state === "installed" && m.runtime_ready);

@@ -35,7 +35,7 @@ cove_sensitive="$(find "$cove_source" -type f \( -name '*.sqlite' -o -name '*.sq
 [ -z "$cove_sensitive" ] || fail 'The source app contains local state or credential files'
 cove_minimum="$(plist_value "$cove_info" LSMinimumSystemVersion)"
 cove_quick_look="Contents/PlugIns/CoveQuickLook.appex"
-for cove_executable in Contents/MacOS/Cove Contents/Resources/cove-local-service Contents/MacOS/coveapp Contents/Helpers/cove "$cove_quick_look/Contents/MacOS/CoveQuickLook"; do
+for cove_executable in Contents/MacOS/Cove Contents/Resources/cove-local-service Contents/MacOS/coveapp Contents/Helpers/cove Contents/Resources/cove-reader "$cove_quick_look/Contents/MacOS/CoveQuickLook"; do
   [ -x "$cove_source/$cove_executable" ] || fail "Missing executable: $cove_executable"
   case "$(file -b "$cove_source/$cove_executable")" in
     *arm64*) ;;
@@ -66,47 +66,12 @@ cove_app="$cove_stage/Cove.app"
 cove_dmg="$cove_output/Cove-$cove_version-arm64.dmg"
 ditto "$cove_source" "$cove_app"
 
-if [ -d "$cove_app/Contents/Resources/diffusion" ]; then
-  find "$cove_app/Contents/Resources/diffusion" -type f \( -name '*.dylib' -o -name cove-image-worker \) -exec codesign --force --options runtime --timestamp --sign "$cove_identity" {} +
-fi
-if [ -d "$cove_app/Contents/Resources/inference" ]; then
-  find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --options runtime --timestamp --sign "$cove_identity" {} +
-fi
-if [ -d "$cove_app/Contents/Resources/speech" ]; then
-  find "$cove_app/Contents/Resources/speech" -type f \( -name '*.dylib' -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_identity" {} +
-fi
-codesign --force --options runtime --timestamp \
-  --identifier io.github.tokenfunplus.cove.local-service \
-  --sign "$cove_identity" "$cove_app/Contents/Resources/cove-local-service"
-codesign --force --options runtime --timestamp --sign "$cove_identity" "$cove_app/Contents/MacOS/coveapp"
-codesign --force --options runtime --timestamp --sign "$cove_identity" "$cove_app/Contents/Helpers/cove"
-codesign --force --options runtime --timestamp --entitlements "$cove_root/apps/macos/QuickLook/Preview.entitlements" \
-  --sign "$cove_identity" "$cove_app/$cove_quick_look"
-codesign --force --options runtime --timestamp --entitlements "$cove_root/apps/macos/Resources/Cove.entitlements" \
-  --sign "$cove_identity" "$cove_app"
-codesign --verify --deep --strict "$cove_app"
-
-notarize() {
-  cove_submission="$1"
-  cove_result="$2"
-  xcrun notarytool submit "$cove_submission" --keychain-profile "$cove_profile" --wait --output-format json > "$cove_result"
-  cove_status="$(plutil -extract status raw -o - "$cove_result")"
-  [ "$cove_status" = Accepted ] || fail "Notarization was not accepted; inspect $cove_result"
-}
-
-ditto -c -k --keepParent "$cove_app" "$cove_stage/Cove.zip"
-notarize "$cove_stage/Cove.zip" "$cove_output/app-notarization.json"
-xcrun stapler staple "$cove_app"
-xcrun stapler validate "$cove_app"
-spctl --assess --type execute --verbose "$cove_app"
+. "$cove_root/scripts/macos-distribution.sh"
+sign_distribution_app "$cove_app" "$cove_identity"
+notarize_distribution_app "$cove_app" "$cove_output" "$cove_profile"
 
 "$cove_root/scripts/create-macos-dmg.sh" "$cove_app" "$cove_dmg"
-codesign --force --timestamp --sign "$cove_identity" "$cove_dmg"
-notarize "$cove_dmg" "$cove_output/dmg-notarization.json"
-xcrun stapler staple "$cove_dmg"
-xcrun stapler validate "$cove_dmg"
-codesign --verify --strict "$cove_dmg"
-spctl --assess --type open --context context:primary-signature --verbose "$cove_dmg"
+notarize_distribution_image "$cove_dmg" "$cove_output" "$cove_profile" "$cove_identity"
 (cd "$cove_output" && shasum -a 256 "$(basename "$cove_dmg")" > "$(basename "$cove_dmg").sha256")
 node "$cove_root/scripts/write-update-manifest.mjs" "$cove_version" \
   "https://github.com/tokenfunplus/cove/releases/download/v$cove_version/$(basename "$cove_dmg")" \

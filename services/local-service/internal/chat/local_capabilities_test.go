@@ -242,3 +242,40 @@ func TestTemporaryChatLocalTranscriptOnly(t *testing.T) {
 		t.Fatal("saved temporary conversation", err)
 	}
 }
+
+func TestTaskSamplingDoesNotChangeTemporaryChat(t *testing.T) {
+	ctx := t.Context()
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	profile := testProfile()
+	profile.ID, profile.Kind = localmodels.ProviderID, provider.KindLocal
+	upstream := &fakeProvider{}
+	service := NewService(store, fakeProviderSource{profile: profile}, upstream)
+	stream := func() {
+		upstream.stream = &fakeStream{events: []provider.Event{{Type: provider.EventDelta, Delta: "Result"}, {Type: provider.EventCompleted}}}
+	}
+	stream()
+	if _, err = service.TemporaryChat(ctx, localmodels.Gemma3ID, []string{"First"}); err != nil {
+		t.Fatal(err)
+	}
+	original := upstream.input.GenerationParameters.Temperature
+	stream()
+	zero := 0.0
+	if _, err = service.localExchange(ctx, localmodels.Gemma3ID, []provider.ProviderMessage{{Role: "user", Content: "Task"}}, localExchangeOptions{temperature: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	if temp := upstream.input.GenerationParameters.Temperature; temp == nil || *temp != 0 {
+		t.Fatal("task override was ignored")
+	}
+	stream()
+	if _, err = service.TemporaryChat(ctx, localmodels.Gemma3ID, []string{"Second"}); err != nil {
+		t.Fatal(err)
+	}
+	got := upstream.input.GenerationParameters.Temperature
+	if (original == nil) != (got == nil) || original != nil && *original != *got {
+		t.Fatal("task changed chat sampling")
+	}
+}

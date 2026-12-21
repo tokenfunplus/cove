@@ -7,8 +7,13 @@ import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { AppDraftScope, AppWorkspaceProvider, useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
 import { setAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
+import { localSuggestions } from "@/api/local-suggestions";
 import { AnswerActions } from "./AnswerActions";
 import { setupControlTests } from "@/test/control-helpers";
+
+vi.mock("@/api/hooks/useIntentModel", () => ({
+  useIntentModel: () => ({ model: { installed: true, revision: 1 } }),
+}));
 
 setupControlTests();
 
@@ -23,11 +28,17 @@ const receiver = { ...panel, id: "second", name: "Recipe notes",
   manifest: { ...panel.manifest, views: { ...panel.manifest.views, accepts: ["text/plain"] } } };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); setAppSuggestionsPreference(true); });
 
-function renderIdeas(apps: BrowserApp[], suggestion: AppSuggestionInput = input) {
+function renderIdeas(
+  apps: BrowserApp[],
+  suggestion: AppSuggestionInput = input,
+  result: Awaited<ReturnType<typeof localSuggestions.inline>> = { matches: [], memory_count: 0, proposals: [] },
+  semantic = [0],
+) {
   const cache = new QueryClient();
   cache.setQueryData(["browser-apps"], { enabled: true, apps });
   const list = vi.spyOn(browserApps, "list").mockResolvedValue({enabled: true, apps});
-  const match = vi.spyOn(browserApps, "suggestPanels").mockResolvedValue([0]);
+  const inline = vi.spyOn(localSuggestions, "inline").mockResolvedValue(result);
+  const match = vi.spyOn(browserApps, "suggestPanels").mockResolvedValue(semantic);
   const bind = vi.fn(() => vi.fn());
   function CurrentPanel() {
     const workspace = useAppWorkspace()!;
@@ -40,7 +51,7 @@ function renderIdeas(apps: BrowserApp[], suggestion: AppSuggestionInput = input)
     </AnswerActions>
     <CurrentPanel />
   </AppDraftScope></AppWorkspaceProvider></QueryClientProvider>);
-  return { cache, match, bind, list };
+  return { cache, match, bind, list, inline };
 }
 
 test("the conversation stays quiet without a compatible installed panel", () => {
@@ -153,4 +164,73 @@ test("a failed inventory check keeps the draft and allows retrying", async () =>
   expect(bind).not.toHaveBeenCalled();
   await userEvent.click(send);
   expect(JSON.parse(screen.getByLabelText("Current panel").textContent!).handoff.source).toEqual(source);
+});
+
+test("a receipt suggestion shows only the submitted expense until an app is chosen", async () => {
+  const ledger = {
+    ...panel, name: "Travel log", manifest: { ...panel.manifest, publisher: "fixture", app: "travel",
+      actions: [{name: "receipt.add", description: "Add expense", inputSchema: { type:"object",
+        properties: Object.fromEntries(["merchant", "amount", "date", "currency", "category", "notes"].map(k=>[k, {type:"string"}])),
+      }}],
+    },
+  } as BrowserApp;
+  const { bind } = renderIdeas([ledger, {...ledger, name:"Home",id:"home"}], {
+    instruction: "Log this expense at Blue Cafe yesterday for USD 12",
+    source:{origin:"answer", text:"The generated answer suggests USD 500."},
+    submitted: {conversationId:"c1",submittedAt:"2026-04-08T12:00:00"},
+  });
+  const bulb = await screen.findByRole("button", {name:"Review expense"});
+  expect(screen.queryByText("Save expense")).toBeNull();
+  await userEvent.click(bulb);
+  await userEvent.click(await screen.findByText("Home"));
+  expect(screen.getByText("USD 12")).toBeTruthy();
+  expect(screen.getByText(/2026-04-07/)).toBeTruthy();
+  expect(screen.queryByText(/500/)).toBeNull();
+  expect(screen.getByLabelText("Change app: Home")).toBeTruthy();
+  expect(bind).not.toHaveBeenCalled();
+  expect(document.querySelector("iframe")).toBeNull();
+});
+
+const submitted = { conversationId: "chat", submittedAt: "2026-04-08T12:00:00" };
+test("ordinary chat feedback suppresses panel matching on a saved answer too", async () => {
+  const { cache, inline, match } = renderIdeas([panel], { ...input, submitted }, {
+    suppressed: true, matches: [], proposals: [], memory_count: 0,
+  });
+  await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
+  expect(inline).toHaveBeenCalledOnce();
+  expect(match).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("an unfamiliar panel can match a local example without the sentence model", async () => {
+  const { bind } = renderIdeas([panel], { ...input, submitted }, {
+    matches: [{ kind: "app", id: panel.id, name: panel.name }], proposals: [], memory_count: 0,
+  }, []);
+  const button = await screen.findByRole("button", { name: "Open Pantry" });
+  expect(bind).not.toHaveBeenCalled();
+  await userEvent.click(button);
+  expect(JSON.parse(screen.getByLabelText("Current panel").textContent!)).not.toHaveProperty("handoff");
+});
+
+test("an incompatible task cannot reappear as Send to app for the same request", async () => {
+  const incompatible = {
+    ...receiver,
+    manifest: {
+      ...receiver.manifest,
+      actions: [{ name: "receipt.add", description: "Save", inputSchema: { type: "object", properties: {} } }],
+    },
+  } as BrowserApp;
+  const { cache } = renderIdeas([incompatible], {
+    submitted, instruction: "Log this expense at Blue Cafe yesterday for USD 12", source,
+  });
+  await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("a casual purchase remains quiet after Send even when a panel would match", async () => {
+  const { cache } = renderIdeas([receiver], {
+    submitted, instruction: "\u6628\u5929\u5728\u661f\u5df4\u514b\u82b1\u4e8638\u5143", source,
+  });
+  await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
+  expect(screen.queryByRole("button")).toBeNull();
 });

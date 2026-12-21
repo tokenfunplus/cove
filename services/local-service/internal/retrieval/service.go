@@ -266,11 +266,7 @@ func (service *Service) SearchRanked(ctx context.Context, ids []string, query st
 			}
 			candidates = append(candidates, chunks...)
 		}
-		prefix := "\u4e3a\u8fd9\u4e2a\u53e5\u5b50\u751f\u6210\u8868\u793a\u4ee5\u7528\u4e8e\u68c0\u7d22\u76f8\u5173\u6587\u7ae0\uff1a"
-		if service.model.ID == localmodels.MultilingualEmbeddingID {
-			prefix = "Instruct: Given a search query, retrieve relevant passages that answer the query\nQuery: "
-		}
-		vectors, err := service.embed(ctx, []string{prefix + query})
+		vectors, err := service.embed(ctx, []string{QueryText(service.model.ID, query)})
 		if err != nil {
 			return err
 		}
@@ -414,4 +410,13 @@ func (service *Service) selectSections(source documents.Prepared, chunks []persi
 	source.Characters = characters
 	source.Retrieval = &documents.Retrieval{ModelID: service.model.ID, ModelSHA256: service.ModelHash(), IndexVersion: IndexVersion}
 	return source
+}
+
+// QueryText applies the retrieval instruction expected by a pinned embedding model.
+func QueryText(modelID, query string) string {
+	prefix := "\u4e3a\u8fd9\u4e2a\u53e5\u5b50\u751f\u6210\u8868\u793a\u4ee5\u7528\u4e8e\u68c0\u7d22\u76f8\u5173\u6587\u7ae0\uff1a"
+	if modelID == localmodels.MultilingualEmbeddingID {
+		prefix = "Instruct: Given a search query, retrieve relevant passages that answer the query\nQuery: "
+	}
+	return prefix + query
 }
