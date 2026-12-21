@@ -9,6 +9,7 @@ const taskState = document.getElementById("taskState");
 const review = document.getElementById("review");
 const allowed = new Set(["sql.dataVersion", "sql.query", "sql.execute", "sql.transaction", "sql.migrate", "ai.generate", "ai.generateLocal", "ai.cancel", "chat.addToDraft"]);
 const hostMethods = ["ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.stop"];
+for (const method of ["media.get", "media.put", "media.remove", "media.usage"]) allowed.add(method);
 for (const method of hostMethods) allowed.add(method);
 const bytes = text => new TextEncoder().encode(text).length;
 
@@ -173,8 +174,9 @@ addEventListener("message", async event => {
   if (data.type !== "request" || typeof data.id !== "string" || data.id.length > 80 || !allowed.has(data.method)) return;
   const isHostTool = hostMethods.includes(data.method);
   const localGeneration = data.method === "ai.generateLocal";
-  const tiedToDocument = isHostTool || localGeneration;
-  if ((localGeneration || (isHostTool && data.documentId !== undefined)) &&
+  const photo = data.method.startsWith("media.");
+  const tiedToDocument = isHostTool || localGeneration || photo;
+  if ((localGeneration || photo || (isHostTool && data.documentId !== undefined)) &&
       (typeof data.documentId !== "string" || data.documentId !== hostDocument)) return;
   const requestDocumentEpoch = hostDocumentEpoch;
   const source = event.source, owner = frame, boundGeneration = generation;
@@ -191,7 +193,7 @@ addEventListener("message", async event => {
     else value = await api("/api/rpc", { ...data.params, method: data.method, generation: boundGeneration });
   } catch (failure) { error = failure.message ?? "App request failed."; }
   if (frame === owner && (!tiedToDocument || requestDocumentEpoch === hostDocumentEpoch))
-    source.postMessage({ namespace: "cove-spike", type: "response", id: data.id, value, error }, "*");
+    source.postMessage({ namespace: "cove-spike", type: "response", id: data.id, value, error, ...(photo && {documentId: data.documentId}) }, "*");
 });
 document.getElementById("runAction").addEventListener("click", async () => {
   const name = document.getElementById("action").value, owner = frame, boundGeneration = generation;

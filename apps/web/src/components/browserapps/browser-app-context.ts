@@ -62,6 +62,7 @@ export function publishAppContext({
     type: "host-context",
     value: {
       methods,
+      ...(methods.includes("camera.capture") && {cameraLooks: true}),
       ...(methods.includes("speech.read") && {speechOutputLevelAvailable: true, speechNarrationAvailable: true}),
       ...(methods.includes("speech.stop") ? {
         speechPlayback: tools.playback.current,

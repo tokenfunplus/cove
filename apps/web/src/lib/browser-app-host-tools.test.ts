@@ -47,6 +47,20 @@ test("camera capture defaults and bounds apply to the entire set of stills", () 
   ]) expect(() => parseHostTool(method, input)).toThrow();
 });
 
+test("preview takes a copy of bounded numbers and cannot be combined with portrait processing", () => {
+  const method = "camera.capture";
+  const look = {zoom:2, warmth:-60, contrast:150, exposure:.7};
+  const parsed = parseHostTool(method,{count:3,look,timerSeconds:10,highResolution:true});
+  look.zoom = 20;
+  expect(parsed).toMatchObject({count:3,timerSeconds:10,highResolution:true,
+    look:{zoom:2,warmth:-60,contrast:150,exposure:.7,saturation:100,grain:0,vignette:0,fade:0}});
+  for (const input of [
+    {look}, {look:null}, {look:[]}, {look:{shader:"x"}}, {look:{warmth:"2"}}, {look:{contrast:NaN}},
+    {look:{zoom:.9}}, {look:{grain:-1}}, {look:{exposure:Infinity}}, {look:{},effect:"snow"},
+    {look:{},faceMasks:[1,2]}, {timerSeconds:1}, {timerSeconds:"3"}, {highResolution:1},
+  ]) expect(() => parseHostTool(method,input)).toThrow();
+});
+
 test("camera review freezes the two sets of levels and the local backdrop", () => {
   const beauty = [[20,30,0,10],[1,2,3,100]];
   const backdrop = new Uint8ClampedArray(960*640*4);

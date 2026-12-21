@@ -4,7 +4,9 @@ This extends the sandbox in [ADR 0074](0074-run-app-owned-mini-app-interfaces.md
 and the host tools in [ADR 0079](0079-add-user-mediated-app-host-tools.md).
 The host can now take a bounded series of stills for one installed App.
 The existing restrictions on direct device access, inline documents, and
-paired phones remain in effect.
+paired phones remain in effect for Mac capture sequences.
+[ADR 0111](0111-review-one-photo-on-a-paired-phone.md) supersedes the
+phone exclusion below for one reviewed still on the phone.
 
 ## Consent for a sequence
 

@@ -42,6 +42,29 @@ When updating `modernc.org/sqlite`, match `modernc.org/libc` to the exact versio
 
 For project-specific browser acceptance, use `COVE_BROWSER_SCENARIO=projects make test-web-browser`. The scenario checks creation, fixed-file upload, conversation moves, comparison inputs, immutable snapshots, preserved revision-conflict drafts, and reference-safe deletion with disposable data.
 
+## Paired phone camera checks
+
+Run `node --test scripts/browser-sdk.test.mjs` from the repository root,
+`../../scripts/go test -race ./internal/appruntime ./internal/phone ./internal/phoneweb`
+from `services/local-service`, and `swift test --filter PhoneAccessTests`
+from `apps/macos`.
+
+For the optional browser check, run a matching Cove Web test site with
+a disposable mailbox on IPv4 loopback. Set `COVE_TEST_PHONE_SITE` to its
+`http://127.0.0.1` origin including the port and `COVE_TEST_PHONE_APPS`
+to the absolute path of its `tests/phone-interactive.mjs`. From
+`services/local-service`, run
+`../../scripts/go test -race -count=1 -run '^TestPhoneBrowserInteractive$' ./internal/phone`.
+The Go test uses temporary copies and sends its one-time invitation
+through a private pipe. Keep the URL and comparison code out of logs.
+
+Before release, try a synthetic photo on iPhone Safari and Android Chrome
+in both pairing modes. Verify camera denial, cancellation, switching
+cameras, review and retake, the native picker, and disconnect during review.
+Confirm **Allow All** leaves camera access off and a camera-only grant
+cannot save a record. Pair again with **Add and edit records** to test
+a save and reopen the copy on the Mac.
+
 ## Brand assets
 
 The editable wave mark is `apps/web/public/assets/cove-mark.svg`. Run `node scripts/generate-brand-assets.mjs` on macOS after editing it to refresh the SVG/PNG favicon, the macOS application icon source, and the monochrome menu-bar templates. The Chat Surface uses the same mark across the sidebar, welcome surface, empty state, and settings. Packaging derives the application icon's resolution variants from `apps/macos/Resources/AppIcon.svg`.

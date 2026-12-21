@@ -14,7 +14,7 @@ public struct PhoneStatus: Decodable {
         public let id, name: String
         public private(set) var generation: String?
         public private(set) var speech: Bool?
-        public private(set) var health: Bool?
+        public private(set) var health, camera: Bool?
         public private(set) var vision, ocr, transcription: String?
     }
 
@@ -83,7 +83,7 @@ public struct PhoneControl: Encodable {
     fileprivate let action: String
     fileprivate var attempt, interface, code, model: String?
     fileprivate var apps: [String]?
-    fileprivate var healthApps: [String]?
+    fileprivate var healthApps, cameraApps: [String]?
     fileprivate var visionApps, ocrApps, transcriptionApps: [String]?
     fileprivate var editApps, deleteApps: [String]?
     fileprivate var generationApps, speechApps: [String]?
@@ -101,10 +101,11 @@ public struct PhoneAccessSelection {
     public struct App: Identifiable {
         public let id, name: String
         public let generationModel: String?
-        public let canSpeak, canReceive: Bool
+        public let canSpeak, canReceive, canCapture: Bool
         public var allowEdit = false { didSet { if !allowEdit { allowDelete = false } } }
         public var allowDelete = false
         public var allowHealth = false
+        public var allowCamera = false
         public var vision, ocr, transcription: String?
         public var allowVision = false, allowOCR = false, allowTranscription = false
         public var allowGeneration = false
@@ -116,6 +117,7 @@ public struct PhoneAccessSelection {
                     allowGeneration = false
                     allowSpeech = false
                     allowHealth = false
+                    allowCamera = false
                     allowVision = false
                     allowOCR = false
                     allowTranscription = false
@@ -136,14 +138,16 @@ public struct PhoneAccessSelection {
         apps = (comparison?.apps ?? []).map { choice in
             let model = choice.generation?.trimmingCharacters(in: .whitespacesAndNewlines)
             return App(id: choice.id, name: choice.name, generationModel: model?.isEmpty == false ? model : nil,
-                       canSpeak: choice.speech == true, canReceive: choice.health == true, vision: choice.vision, ocr: choice.ocr,
-                       transcription: choice.transcription)
+                       canSpeak: choice.speech == true, canReceive: choice.health == true, canCapture: choice.camera == true,
+                       vision: choice.vision, ocr: choice.ocr, transcription: choice.transcription)
         }
     }
 
     // Explicit single-copy action. Do not carry over any custom grants.
     public func quickSelection(for status: PhoneStatus, allowGeneration: Bool = false) -> Self? {
-        guard apps.count == 1, status.apps?.count == 1, status.mode == .local else { return nil }
+        // Show the separate phone camera and record editing choices for camera Apps.
+        guard apps.count == 1, !apps[0].canCapture, status.apps?.count == 1,
+              status.apps?.first?.camera != true, status.mode == .local else { return nil }
         var choice = Self(comparison: status)
         guard choice.apps[0].id == apps[0].id, choice.apps[0].name == apps[0].name,
               choice.apps[0].generationModel == apps[0].generationModel,
@@ -168,10 +172,10 @@ public struct PhoneAccessSelection {
         }
         var selected: [String] = [], generation: [String] = [], speech: [String] = []
         var edits: [String] = [], deletions: [String] = []
-        var health: [String] = []
+        var health: [String] = [], camera: [String] = []
         var vision: [String] = [], ocr: [String] = [], transcription: [String] = []
         for app in apps where app.selected || app.allowGeneration || app.allowSpeech ||
-            app.allowHealth || app.allowVision || app.allowOCR || app.allowTranscription {
+            app.allowHealth || app.allowCamera || app.allowVision || app.allowOCR || app.allowTranscription {
             guard app.selected, !app.id.isEmpty, let current = available.removeValue(forKey: app.id),
                   current.name == app.name else { return nil }
             guard !app.allowDelete || app.allowEdit else { return nil }
@@ -181,6 +185,10 @@ public struct PhoneAccessSelection {
             if app.allowHealth {
                 guard app.canReceive, current.health == true, status.mode == .local else { return nil }
                 health.append(app.id)
+            }
+            if app.allowCamera {
+                guard app.canCapture, current.camera == true else { return nil }
+                camera.append(app.id)
             }
             if app.allowVision {
                 guard let name = app.vision, !name.isEmpty, name == current.vision else { return nil }
@@ -208,6 +216,7 @@ public struct PhoneAccessSelection {
         guard !model.isEmpty || !selected.isEmpty else { return nil }
         return PhoneControl(action: "approve", attempt: attempt, code: code, model: model, apps: selected,
                             healthApps: health.isEmpty ? nil : health,
+                            cameraApps: camera.isEmpty ? nil : camera,
                             visionApps: vision.isEmpty ? nil : vision,
                             ocrApps: ocr.isEmpty ? nil : ocr,
                             transcriptionApps: transcription.isEmpty ? nil : transcription,

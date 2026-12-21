@@ -311,6 +311,7 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Generation uint64                          `json:"generation"`
 		Method     string                          `json:"method"`
+		Media      *persistence.AppMediaRequest    `json:"media,omitempty"`
 		Statement  persistence.AppSQLStatement     `json:"statement,omitempty"`
 		Statements []persistence.AppSQLStatement   `json:"statements,omitempty"`
 		Steps      [][]persistence.AppSQLStatement `json:"steps,omitempty"`
@@ -344,6 +345,8 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch in.Method {
+	case "media.usage", "media.get", "media.put", "media.remove":
+		value, err = host.Database.Media(r.Context(), in.Generation, in.Method, in.Media, "")
 	case "sql.dataVersion":
 		value, err = host.Database.DataVersion(r.Context(), in.Generation)
 	case "sql.query", "sql.execute":

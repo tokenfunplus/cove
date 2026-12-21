@@ -298,6 +298,7 @@ type Request struct {
 	Revision       uint64                          `json:"revision,omitempty"`
 	Generation     uint64                          `json:"generation"`
 	Method         string                          `json:"method"`
+	Media          *persistence.AppMediaRequest    `json:"media,omitempty"`
 	Statement      persistence.AppSQLStatement     `json:"statement,omitempty"`
 	Statements     []persistence.AppSQLStatement   `json:"statements,omitempty"`
 	Steps          [][]persistence.AppSQLStatement `json:"steps,omitempty"`
@@ -395,6 +396,11 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 		return nil, err
 	}
 	switch in.Method {
+	case "media.usage", "media.get", "media.put", "media.remove":
+		if in.viewLifetime != nil {
+			return nil, errors.New("open this Mini App on your Mac to access its photo library")
+		}
+		return db.Media(ctx, in.Generation, in.Method, in.Media, "")
 	case "sql.dataVersion":
 		return db.DataVersion(ctx, in.Generation)
 	case "sql.query", "sql.execute":
