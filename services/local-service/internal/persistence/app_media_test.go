@@ -154,6 +154,32 @@ func TestAppMediaValidationAndCleanup(t *testing.T) {
 	}
 }
 
+func TestAppMediaCleanupOnlyRemovesUnfinishedFiles(t *testing.T) {
+	dir := t.TempDir()
+	photos := filepath.Join(dir, "photos")
+	if err := os.MkdirAll(filepath.Join(photos, ".upload-folder"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	saved := strings.Repeat("e", 64)
+	for _, name := range []string{saved, ".upload-stale", "other"} {
+		if err := os.WriteFile(filepath.Join(photos, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(saved, filepath.Join(photos, ".upload-link")); err != nil {
+		t.Fatal(err)
+	}
+	photoDB(t, dir)
+	if _, err := os.Lstat(filepath.Join(photos, ".upload-stale")); !os.IsNotExist(err) {
+		t.Fatal("unfinished photo survived restart", err)
+	}
+	for _, name := range []string{saved, ".upload-folder", ".upload-link", "other"} {
+		if _, err := os.Lstat(filepath.Join(photos, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestAppMediaRejectsSymlinkDirectory(t *testing.T) {
 	dir, other := t.TempDir(), t.TempDir()
 	if err := os.Symlink(other, filepath.Join(dir, "photos")); err != nil {

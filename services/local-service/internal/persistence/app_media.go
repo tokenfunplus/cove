@@ -64,14 +64,28 @@ type appMediaWriter struct {
 
 // Interrupted uploads are never published or kept for replay after restart.
 func clearInterruptedPhotos(directory string) {
-	dir := filepath.Join(directory, "photos")
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+	instance, err := os.OpenRoot(directory)
+	if err != nil {
 		return
 	}
-	entries, _ := os.ReadDir(dir)
+	defer instance.Close()
+	info, err := instance.Lstat("photos")
+	if err != nil || !info.IsDir() {
+		return
+	}
+	// Pin the checked directory for both enumeration and removal.
+	photos, err := instance.OpenRoot("photos")
+	if err != nil {
+		return
+	}
+	defer photos.Close()
+	if opened, err := photos.Stat("."); err != nil || !os.SameFile(info, opened) {
+		return
+	}
+	entries, _ := fs.ReadDir(photos.FS(), ".")
 	for _, entry := range entries {
 		if entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), ".upload-") {
-			_ = os.Remove(filepath.Join(dir, entry.Name()))
+			_ = photos.Remove(entry.Name())
 		}
 	}
 }
