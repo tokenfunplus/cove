@@ -42,7 +42,7 @@ type Model struct {
 	transcriptionEngine string
 }
 
-var Registry = []Model{
+var Registry = append([]Model{
 	{ID: EmbeddingID, Name: "BGE Small Chinese v1.5", Role: "embedding", Revision: "5bf683e6a1bd454bbb60ba051088c50731d63fcb", SHA256: "5a88d266870fbd27c6f329df60de80e2d4cf3bbd5e6f080bd5c1b2e5abb12039", Bytes: 26472640, Filename: "bge-small-zh-v1.5-q8_0.gguf", URL: "https://huggingface.co/CompendiumLabs/bge-small-zh-v1.5-gguf/resolve/5bf683e6a1bd454bbb60ba051088c50731d63fcb/bge-small-zh-v1.5-q8_0.gguf"},
 	{ID: MultilingualEmbeddingID, Name: "Qwen3 Embedding 0.6B", Role: "embedding", Revision: "370f27d7550e0def9b39c1f16d3fbaa13aa67728", SHA256: "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439", Bytes: 639150592, Filename: "Qwen3-Embedding-0.6B-Q8_0.gguf", URL: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf"},
 	{ID: ChatID, Name: "Qwen2.5 0.5B Instruct", Role: "chat", Revision: "9217f5db79a29953eb74d5343926648285ec7e67", SHA256: "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db", Bytes: 491400032, Filename: "qwen2.5-0.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"},
@@ -51,7 +51,7 @@ var Registry = []Model{
 	{ID: QwenCoder15BID, Name: "Qwen2.5 Coder 1.5B Instruct", Role: "chat", Revision: "f86cb2c1fa58255f8052cc32aeede1b7482d4361", SHA256: "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046", Bytes: 1117320768, Filename: "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c1fa58255f8052cc32aeede1b7482d4361/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"},
 	{ID: Gemma3ID, Name: "Gemma 3 1B IT", Role: "chat", Revision: "116f76234503685a98f572982177b11d44ec8ff1", SHA256: "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d", Bytes: 806058496, Filename: "google_gemma-3-1b-it-Q4_K_M.gguf", URL: "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/116f76234503685a98f572982177b11d44ec8ff1/google_gemma-3-1b-it-Q4_K_M.gguf"},
 	smolVLM, internVL, sdTurbo, dreamShaper, miniPixel, ubaNova, pixel32, pixelPartyXL, whisperSmall, whisperTiny, whisperBase, whisperMedium, senseVoice, paddleOCR, biRefNet,
-}
+}, toolModels...)
 
 func IsChatModel(id string) bool {
 	model, err := Lookup(id)
@@ -157,6 +157,9 @@ func (manager *Manager) runtimeFor(m Model) (bool, string) {
 	}
 	if m.SpriteSize > 0 {
 		return platformSupported() && executableReady(manager.pixelExecutable), "Cove pixel worker 1"
+	}
+	if m.ID == EmbedID {
+		return platformSupported() && executableReady(manager.pixelExecutable) && executableReady(manager.processingExecutable), "ONNX Runtime 1.28.2"
 	}
 	if len(m.processing) > 0 {
 		version := "ONNX Runtime 1.28.2"

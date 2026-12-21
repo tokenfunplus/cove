@@ -123,7 +123,7 @@ run(cmake, ["--build", processingBuild, "--target", "cove-processing-worker", "-
 await copyFile(path.join(processingBuild, "cove-processing-worker"), path.join(destination, "cove-processing-worker"));
 await copyFile(path.join(whisperSource, "LICENSE"), path.join(destination, "WHISPER_LICENSE.txt"));
 await copyFile(whisperArchive, path.join(sourceDirectory, "whisper.cpp-1.9.6.tar.gz"));
-for (const name of ["processing-worker.mm", "CMakeLists.txt"]) {
+for (const name of ["processing-worker.mm", "audio-tools.hpp", "vision-tools.hpp", "document-tools.hpp", "CMakeLists.txt"]) {
   await copyFile(path.join(nativeSource, name), path.join(sourceDirectory, name));
 }
 for (const [source, name] of [["LICENSE", "ONNX_LICENSE.txt"], ["ThirdPartyNotices.txt", "ONNX_THIRD_PARTY_NOTICES.txt"]]) {

@@ -96,3 +96,63 @@ func (server *Server) browserProcessing(writer http.ResponseWriter, request *htt
 	}
 	browserReply(writer, result, err)
 }
+
+type localToolRunner interface {
+	RunLocalTool(context.Context, string, localmodels.ToolInput) (localmodels.ToolResult, error)
+}
+
+func (s *Server) runLocalTool(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	method := r.PathValue("operation")
+	id, ok := localmodels.ToolModel(method)
+	if !ok {
+		writeError(w, 404, "not_found", "Unknown local tool.")
+		return
+	}
+	service, ok := s.chat.(localToolRunner)
+	if !ok {
+		writeError(w, 503, "unavailable", "Local tools are unavailable.")
+		return
+	}
+	var input struct {
+		localmodels.ToolInput
+		Generation uint64 `json:"generation,omitempty"`
+		Revision   uint64 `json:"revision,omitempty"`
+	}
+	limit := int64(23 << 20)
+	if id == localmodels.RerankID {
+		limit = 256 << 10
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if decodeJSON(r, &input) != nil {
+		writeError(w, 400, "validation", "Invalid local tool parameters or file size.")
+		return
+	}
+	copyID := r.PathValue("copy")
+	authorize := func() bool {
+		if copyID == "" {
+			return true
+		}
+		if s.browserAppsRuntime == nil {
+			writeError(w, 503, "unavailable", "App tools are unavailable.")
+			return false
+		}
+		if err := s.browserAppsRuntime.CheckHostReview(copyID, input.Generation, input.Revision, method); err != nil {
+			browserReply(w, nil, err)
+			return false
+		}
+		return true
+	}
+	if !authorize() {
+		return
+	}
+	result, err := service.RunLocalTool(r.Context(), method, input.ToolInput)
+	if !authorize() {
+		return
+	}
+	if err != nil {
+		writeError(w, 400, "local_processing", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}

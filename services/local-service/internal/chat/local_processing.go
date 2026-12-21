@@ -28,3 +28,10 @@ func (service *Service) scanPDF(ctx context.Context, input documents.Input) (doc
 	}
 	return documents.FromOCR(ctx, input, output.Pages)
 }
+
+func (service *Service) RunLocalTool(ctx context.Context, method string, input localmodels.ToolInput) (localmodels.ToolResult, error) {
+	if service.localModels == nil {
+		return localmodels.ToolResult{}, errors.New("Local tools are unavailable.")
+	}
+	return service.localModels.RunTool(ctx, method, input)
+}

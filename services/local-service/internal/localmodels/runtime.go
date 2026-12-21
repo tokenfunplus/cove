@@ -96,7 +96,9 @@ func (manager *Manager) startWorker(ctx context.Context, id string) (*worker, er
 		return nil, err
 	}
 	args := []string{"--model", path, "--alias", id, "--host", socketPath, "--api-key-file", keyPath, "--parallel", "1", "--no-webui", "--no-warmup", "--ctx-size", "512", "--batch-size", "512", "--ubatch-size", "512", "--gpu-layers", "0"}
-	if m.Role == "embedding" {
+	if m.Role == "rerank" {
+		args = append(args, "--rerank", "--ctx-size", "4096", "--batch-size", "2048", "--ubatch-size", "2048")
+	} else if m.Role == "embedding" {
 		pooling := "cls"
 		if id == MultilingualEmbeddingID {
 			pooling = "last"

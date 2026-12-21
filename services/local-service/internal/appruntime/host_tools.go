@@ -10,6 +10,9 @@ import (
 // User-mediated effects run in the trusted browser host. Admission still checks
 // the enabled copy, current generation and grant in the Local Service.
 func hostToolCapability(method string) (string, bool) {
+	if _, ok := localmodels.ToolModel(method); ok {
+		return method, true
+	}
 	switch method {
 	case "ui.confirm", "ui.toast":
 		return "", true
@@ -28,6 +31,9 @@ func hostToolCapability(method string) (string, bool) {
 }
 
 func isHostReview(method string) bool {
+	if _, ok := localmodels.ToolModel(method); ok {
+		return true
+	}
 	switch method {
 	case "camera.capture", "web.readPage", "images.recognize", "images.generate", "speech.read", "speech.setAutoplay", "speech.autoplay",
 		"speech.transcribe", "speech.record", "images.generatePixel", "images.extractText", "images.removeBackground":

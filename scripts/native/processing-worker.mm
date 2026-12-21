@@ -137,6 +137,23 @@ static void writeData(NSData *data) {
   require(data != nil && std::fwrite(data.bytes, 1, data.length, stdout) == data.length);
 }
 
+static void writePNG(const Image &image) {
+  Owned<CGDataProviderRef, CGDataProviderRelease> data(
+      CGDataProviderCreateWithData(nullptr, image.pixels.data(), image.pixels.size(), nullptr));
+  Owned<CGColorSpaceRef, CGColorSpaceRelease> color(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
+  Owned<CGImageRef, CGImageRelease> result(
+      CGImageCreate(image.width, image.height, 8, 32, image.width * 4, color.get(),
+                    rgbaLayout, data.get(), nullptr, false, kCGRenderingIntentDefault));
+  require(bool(result));
+  NSMutableData *png = [NSMutableData data];
+  Owned<CGImageDestinationRef, CFRelease> destination(
+      CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png, CFSTR("public.png"), 1, nullptr));
+  require(bool(destination));
+  CGImageDestinationAddImage(destination.get(), result.get(), nullptr);
+  require(CGImageDestinationFinalize(destination.get()));
+  writeData(png);
+}
+
 static void removeBackground(Ort::Env &env, const std::string &model, NSURL *url) {
   Image image = loadImage(url);
   Network network(env, model + "/model.onnx");
@@ -158,20 +175,7 @@ static void removeBackground(Ort::Env &env, const std::string &model, NSURL *url
       }
     }
   }
-  Owned<CGDataProviderRef, CGDataProviderRelease> data(
-      CGDataProviderCreateWithData(nullptr, image.pixels.data(), image.pixels.size(), nullptr));
-  Owned<CGColorSpaceRef, CGColorSpaceRelease> color(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
-  Owned<CGImageRef, CGImageRelease> result(
-      CGImageCreate(image.width, image.height, 8, 32, image.width * 4, color.get(),
-                    rgbaLayout, data.get(), nullptr, false, kCGRenderingIntentDefault));
-  require(bool(result));
-  NSMutableData *png = [NSMutableData data];
-  Owned<CGImageDestinationRef, CFRelease> destination(
-      CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png, CFSTR("public.png"), 1, nullptr));
-  require(bool(destination));
-  CGImageDestinationAddImage(destination.get(), result.get(), nullptr);
-  require(CGImageDestinationFinalize(destination.get()));
-  writeData(png);
+  writePNG(image);
 }
 
 struct Box { int left, top, right, bottom; };
@@ -234,7 +238,7 @@ static std::vector<float> recognitionTensor(const Image &image, Box box, int &wi
   return tensor;
 }
 
-static NSString *readText(Network &detector, Network &recognizer, NSArray<NSString *> *dictionary, const Image &image) {
+static NSString *readText(Network &detector, Network &recognizer, NSArray<NSString *> *dictionary, const Image &image, NSMutableArray *positions = nil) {
   double ratio = std::min(1., 1920. / std::max(image.width, image.height));
   int width = std::max(32, int(std::round(image.width * ratio / 32)) * 32);
   int height = std::max(32, int(std::round(image.height * ratio / 32)) * 32);
@@ -263,7 +267,11 @@ static NSString *readText(Network &detector, Network &recognizer, NSArray<NSStri
       if (index != 0 && index != previous) [text appendString:dictionary[index - 1]];
       previous = index;
     }
-    if (text.length > 0) [lines addObject:text];
+    if (text.length > 0) {
+      [lines addObject:text];
+      if (positions) [positions addObject:@{@"text": text, @"box": @[@(double(box.left)/image.width), @(double(box.top)/image.height),
+        @(double(box.right)/image.width), @(double(box.bottom)/image.height)]}];
+    }
   }
   return [lines componentsJoinedByString:@"\n"];
 }
@@ -319,7 +327,7 @@ static void transcribeBlocks(NSURL *url, auto decode) {
   require(std::fwrite(transcript.data(), 1, transcript.size(), stdout) == transcript.size());
 }
 
-static void transcribe(NSURL *url, const SherpaOnnxOfflineModelConfig &modelConfig) {
+static void transcribe(auto consume, const SherpaOnnxOfflineModelConfig &modelConfig) {
   SherpaOnnxOfflineRecognizerConfig config{};
   config.feat_config.sample_rate = 16000;
   config.feat_config.feature_dim = 80;
@@ -330,7 +338,7 @@ static void transcribe(NSURL *url, const SherpaOnnxOfflineModelConfig &modelConf
   Owned<const SherpaOnnxOfflineRecognizer *, SherpaOnnxDestroyOfflineRecognizer> recognizer(
       SherpaOnnxCreateOfflineRecognizer(&config));
   require(bool(recognizer));
-  transcribeBlocks(url, [&](const float *samples, int frames) {
+  consume( [&](const float *samples, int frames) {
     Owned<const SherpaOnnxOfflineStream *, SherpaOnnxDestroyOfflineStream> stream(
         SherpaOnnxCreateOfflineStream(recognizer.get()));
     require(bool(stream));
@@ -343,7 +351,7 @@ static void transcribe(NSURL *url, const SherpaOnnxOfflineModelConfig &modelConf
   });
 }
 
-static void transcribeWhisperCpp(NSURL *url, const char *model, const char *language) {
+static void transcribeWhisperCpp(auto consume, const char *model, const char *language) {
   auto options = whisper_context_default_params();
   options.use_gpu = false;
   Owned<whisper_context *, whisper_free> context(whisper_init_from_file_with_params(model, options));
@@ -353,7 +361,7 @@ static void transcribeWhisperCpp(NSURL *url, const char *model, const char *lang
   params.n_threads = 4;
   params.no_context = true;
   params.print_realtime = params.print_progress = params.print_timestamps = false;
-  transcribeBlocks(url, [&](const float *samples, int frames) {
+  consume( [&](const float *samples, int frames) {
     require(whisper_full(context.get(), params, samples, frames) == 0);
     std::string text;
     for (int i = 0; i < whisper_full_n_segments(context.get()); ++i) {
@@ -363,14 +371,25 @@ static void transcribeWhisperCpp(NSURL *url, const char *model, const char *lang
   });
 }
 
+#include "audio-tools.hpp"
+#include "vision-tools.hpp"
+
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     try {
       require(argc >= 4);
       std::string task = argv[1], model = argv[2];
       NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[3]]];
-      if (task == "whisper.cpp" && argc == 6) {
-        transcribeWhisperCpp(url, argv[5], argv[4]);
+      auto blocks = [&](auto decode) { transcribeBlocks(url, decode); };
+      if (task.starts_with("local.") && argc == 5) {
+        NSData *data = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[4]]];
+        require(data != nil);
+        NSDictionary *config = [NSJSONSerialization JSONObjectWithData:data options:0 error:nullptr];
+        require(config != nil);
+        if (task == "local.denoise" || task == "local.segments") runAudioTool(task, model, url, config);
+        else runVisionTool(task, model, url, config);
+      } else if (task == "whisper.cpp" && argc == 6) {
+        transcribeWhisperCpp(blocks, argv[5], argv[4]);
       } else if (task == "whisper" || task == "sensevoice") {
         SherpaOnnxOfflineModelConfig asr{};
         if (task == "whisper") {
@@ -387,7 +406,7 @@ int main(int argc, const char *argv[]) {
           asr.sense_voice.use_itn = 1;
           asr.tokens = argv[6];
         }
-        transcribe(url, asr);
+        transcribe(blocks, asr);
       } else {
         Ort::Env env(ORT_LOGGING_LEVEL_ERROR, "cove-processing");
         if (task == "ocr" && argc == 6) {

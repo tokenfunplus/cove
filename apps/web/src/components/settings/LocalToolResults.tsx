@@ -1,0 +1,84 @@
+import { useEffect, useState, type RefObject } from "react";
+import type { LocalToolResult } from "@cove/api-contract";
+import { AudioPlayer } from "@/components/ui/audio-player";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { TextLink } from "@/components/ui/text-link";
+import { tableCSV } from "@/lib/local-tools";
+
+export function AudioPreview({ source, player }: { source: string; player?: RefObject<HTMLAudioElement | null> }) {
+  const [url, setURL] = useState("");
+  useEffect(() => {
+    const [header, bytes] = source.split(",", 2);
+    const blob = new Blob([Uint8Array.from(atob(bytes!), c => c.charCodeAt(0))], { type: header!.slice(5).split(";")[0] });
+    const objectURL = URL.createObjectURL(blob);
+    setURL(objectURL);
+    return () => URL.revokeObjectURL(objectURL);
+  }, [source]);
+  return url ? <AudioPlayer key={url} audioRef={player} src={url} label={player ? "Input audio" : "Cleaned audio"} volume={1} playbackRate={1} preview /> : null;
+}
+
+function Download({ name, url, children }: { name: string; url: string; children: string }) {
+  return <TextLink className="w-fit text-sm font-medium text-primary underline" download={name} href={url}>{children}</TextLink>;
+}
+
+export function LocalToolResults({ result, update, seek, passages, match, busy }: {
+  result: LocalToolResult;
+  update: (result: LocalToolResult) => void;
+  seek: (seconds: number) => void;
+  passages: string[];
+  match?: number;
+  busy: boolean;
+}) {
+  const { cells, regions, vector, segments, dataUrl, ranking, angle } = result;
+  const audio = dataUrl?.startsWith("data:audio/");
+  return <section aria-label="Local result" className="grid min-w-0 gap-3 border-t border-border pt-3">
+    {angle !== undefined && <p>{angle === 0 ? "No rotation needed" : `Rotated ${angle} degrees counterclockwise`}</p>}
+    {dataUrl && <>
+      {audio ? <AudioPreview source={dataUrl}/> :
+        <img alt="Processed result" className="mx-auto max-h-72 max-w-full rounded-lg bg-muted object-contain" src={dataUrl} />}
+      <Download url={dataUrl} name={audio ? "processed.wav" : "processed.png"}>{audio ? "Save WAV" : "Save PNG"}</Download>
+    </>}
+    {vector && <>
+      {match !== undefined && <p className="font-medium">Image and text similarity · {match.toFixed(4)}</p>}
+      <p>Normalized vector · {vector.length} values</p>
+      <Textarea readOnly aria-label="Embedding values" value={JSON.stringify(vector)} />
+    </>}
+    {cells && <>
+      <p>{cells.length} cells · Check values before export.</p>
+      <div className="grid max-h-72 min-w-0 gap-1 overflow-auto p-1">
+        {cells.map((cell, index) => {
+          const {row, column, rowSpan, columnSpan} = cell;
+          return <Input key={index} className="h-full min-h-9 min-w-32" disabled={busy}
+            style={{gridColumn: `${column + 1} / span ${columnSpan}`, gridRow: `${row + 1} / span ${rowSpan}`}}
+            aria-label={`Row ${row + 1}, column ${column + 1}`} value={cell.text}
+            onChange={event => update({...result, cells: cells.map((c,i) => i === index ? {...c, text:event.target.value} : c)})} />;
+        })}
+      </div>
+      {cells.length > 0 && <Download name="table.csv" url={"data:text/csv;charset=utf-8," + encodeURIComponent(tableCSV(cells))}>Save CSV</Download>}
+    </>}
+    {regions && <div className="grid max-h-80 gap-2 overflow-y-auto">
+      <p>{regions.length} page regions</p>
+      {regions.map((region,index) => <div key={index}>
+        <p>{region.label} · {Math.round(region.score * 100)}% · {region.box.map(v => v.toFixed(2)).join(", ")}</p>
+        {region.text !== undefined && <Textarea aria-label={`Region ${index + 1}`} disabled={busy} value={region.text}
+          onChange={event => update({...result, regions: regions.map((r,i) => i === index ? {...r,text:event.target.value} : r)})} />}
+      </div>)}
+    </div>}
+    {segments && <div className="grid max-h-80 gap-2 overflow-y-auto">
+      <p>{segments.length} speech segments</p>
+      {segments.map((segment,index) => <div key={index} className="flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => seek(segment.start)}>{segment.start.toFixed(2)} – {segment.end.toFixed(2)} s</Button>
+        {segment.text !== undefined && <Textarea aria-label={`Segment ${index + 1}`} disabled={busy} value={segment.text}
+          onChange={event => update({...result, segments: segments.map((s,i) => i === index ? {...s,text:event.target.value} : s)})} />}
+      </div>)}
+    </div>}
+    {ranking && <ol className="grid max-h-80 list-decimal gap-2 overflow-y-auto pl-5">
+      {ranking.map(({index,score}) => <li key={index} className="whitespace-pre-wrap break-words">
+        <span className="text-muted-foreground">Passage {index+1} · {score.toFixed(4)} </span>{passages[index]}
+      </li>)}
+    </ol>}
+    {!dataUrl && <Download name="result.json" url={"data:application/json," + encodeURIComponent(JSON.stringify(result))}>Save JSON</Download>}
+  </section>;
+}

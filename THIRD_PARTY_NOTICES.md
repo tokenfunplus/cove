@@ -29,6 +29,16 @@ Cove continues the supplied Secure Chat / TBD codebase. Historical architecture 
 The separately invoked speech adapters and runtimes include sherpa-onnx (Apache-2.0), ONNX Runtime (MIT), Pocket TTS (MIT), and eSpeak NG (GPL-3.0-or-later). Cove's combined speech IPC adapter is GPL-3.0-or-later as identified in its source; the remaining Cove application retains its existing license. Native packages retain the GPL text, source/build references, and eSpeak source. Model licenses are separate: Kokoro/Kitten Apache-2.0, Melo MIT, and Pocket preset weights CC-BY-4.0, and Supertonic 3 Open RAIL-M. See [speech notices](scripts/native/SPEECH_NOTICES.md) and [local speech](docs/local-speech.md).
 
 
+## Reviewed local tools
+
+Optional downloads include PaddlePaddle PP-LCNet Doc Ori, SLANet Plus,
+PP-DocLayoutV3 and UVDoc, Meta SAM 2.1 Hiera Tiny, Depth Anything V2 Small,
+Google SigLIP 2 Base and Qwen3 Reranker 0.6B (Apache-2.0), plus GTCRN and
+Silero VAD (MIT). The [catalog](docs/local-model-catalog.md) links to the
+exact publisher and community exports and their license information.
+The Mac package contains the processing runtimes. Users install weights
+separately.
+
 ## Local image generation and vision
 
 The Mac package includes the MIT-licensed stable-diffusion.cpp library and ggml notices in `Contents/Resources/diffusion`. The archive and matching C header are pinned in `scripts/prepare-image-runtime.mjs`. [Upstream runtime release](https://github.com/leejet/stable-diffusion.cpp/releases/tag/master-694-276025e)

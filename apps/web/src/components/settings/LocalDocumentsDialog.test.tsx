@@ -96,7 +96,7 @@ test("search sends only selected documents and prepares selected original source
   await user.click(await screen.findByRole("checkbox",{name:/guide.txt/}));
   await user.type(screen.getByRole("textbox",{name:"What are you looking for?"}),"How long is the recovery copy kept?");
   await user.click(screen.getByRole("button",{name:"Search selected documents"}));
-  const hit=await screen.findByRole("article");expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"How long is the recovery copy kept?",expect.any(AbortSignal),0,"bge-small-zh");
+  const hit=await screen.findByRole("article");expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"How long is the recovery copy kept?",expect.any(AbortSignal),0,"bge-small-zh",false);
   await user.click(within(hit).getByRole("checkbox"));await user.click(screen.getByRole("button",{name:"Use selected results in chat"}));
   expect(api.prepareLocalSources).toHaveBeenCalledWith([{document_id:source.id,ordinal:1,extraction_version:source.extraction_version}],expect.any(AbortSignal),"bge-small-zh");
   expect(useSources).toHaveBeenCalledWith([prepared]);expect(close).toHaveBeenCalled();cache.clear();
@@ -123,7 +123,7 @@ test("a similarity cutoff is sent and empty results explain how to recover",asyn
  const slider=screen.getByRole("slider",{name:"Minimum similarity"});slider.focus();await user.keyboard("{End}");
  await user.click(screen.getByRole("button",{name:"Search selected documents"}));
  await screen.findByText(/No passages meet the current similarity filter/);
- expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"unrelated question",expect.any(AbortSignal),1,"bge-small-zh");
+ expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"unrelated question",expect.any(AbortSignal),1,"bge-small-zh",false);
 });
 
 test("the compact PDF card keeps the original page available for preview and copying", async () => {
@@ -219,5 +219,31 @@ test.each(["succeeds", "fails"])("Project search refreshes reindexed PDF metadat
 
   await screen.findByText("42 characters · 2 indexed chunks");
   expect(screen.queryAllByRole("button", { name: "Index again" })).toHaveLength(outcome === "fails" ? 1 : 0);
+  cache.clear();
+});
+
+test("optional ranking keeps original results when the local ranker becomes unavailable", async () => {
+  vi.mocked(api.getLocalModels).mockResolvedValue([
+    {id:"bge-small-zh",state:"installed",runtime_ready:true},
+    {id:"qwen3-reranker-06b",role:"rerank",state:"installed",runtime_ready:true},
+  ] as never);
+  vi.mocked(api.getLocalDocuments).mockResolvedValue([{id:source.id,name:source.name,characters:50,chunks:2}] as never);
+  vi.mocked(api.searchLocalDocuments).mockResolvedValue({
+    hits:[{document_id:source.id,ordinal:1,score:0.8,text:source.sections[0].text,source}],
+    elapsed_ms:1,model_sha256:"fixture",index_version:"fixture",rerank_unavailable:true,
+  });
+  const cache = new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
+  const user = userEvent.setup();
+  render(<QueryClientProvider client={cache}><LocalDocumentsDialog onClose={() => {}}/></QueryClientProvider>);
+  await user.click(await screen.findByRole("checkbox",{name:/guide.txt/}));
+  await user.type(screen.getByRole("textbox",{name:"What are you looking for?"}),"recovery");
+  await user.click(screen.getByRole("button",{name:"Filters"}));
+  const rank = screen.getByRole("checkbox",{name:/Rerank up to 20/});
+  expect(rank.getAttribute("aria-checked")).toBe("false");
+  await user.click(rank);
+  await user.click(screen.getByRole("button",{name:"Search selected documents"}));
+  await screen.findByText(/Reranking unavailable/);
+  expect(screen.getByRole("article")).toBeTruthy();
+  expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"recovery",expect.any(AbortSignal),0,"bge-small-zh",true);
   cache.clear();
 });

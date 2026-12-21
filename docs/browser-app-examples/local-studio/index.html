@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Studio</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0 auto; max-width: 46rem; padding: clamp(1rem,4vw,3rem); background:var(--cove-bg,#f6f6f1); color:var(--cove-text,#262f2c); font: .92rem/1.5 var(--cove-font,system-ui) }
+  header, section, footer { padding: 1.1rem 0; border-bottom: 1px solid var(--cove-border,#bcc8be) }
+  h1 { margin: 0; font: 2.5rem/1.1 Georgia,serif; letter-spacing:-.04em }
+  h2 { font-size:1.05rem; margin:0 0 .5rem }
+  p { margin:.5rem 0 }
+  label { display:block; margin-top: .65rem }
+  button, textarea, input { font:inherit; border-radius:.6rem; padding:.5rem .8rem; border:1px solid var(--cove-border,#b9c5ba); background:var(--cove-surface,#fff); color:inherit }
+  textarea, input { display:block; width:100%; margin:.35rem 0 .65rem }
+  button { cursor:pointer; font-weight:550 }
+  button:hover { border-color:currentColor }
+  button:disabled { cursor:default; opacity:.48 }
+  button.primary { background:#185f50; color:#fff; border-color:transparent }
+  .actions { display:flex; gap:.45rem; flex-wrap:wrap; align-items:center }
+  img { display:block; max-width:100%; max-height:18rem; margin:.9rem auto; border-radius:.6rem }
+  audio { width:100%; margin:.75rem auto }
+  output { display:block; white-space:pre-wrap; overflow-wrap:anywhere; margin-top:.6rem; font-variant-numeric:tabular-nums }
+  [hidden] { display:none }
+</style>
+<header>
+  <h1>Local Studio</h1>
+  <p>Pick a step. Review it in Cove. Use the shared result for the next step.</p>
+  <output id="status" role="status">Connecting to Cove…</output>
+</header>
+<section>
+  <h2>Page &amp; photo</h2>
+  <p id="source">Start with any image tool to choose a file.</p>
+  <img id="image" hidden alt="Latest shared image">
+  <div class="actions">
+    <button data-op="orient" class="primary">Rotate page</button>
+    <button data-op="unwarp">Flatten</button>
+    <button data-op="layout">Read regions</button>
+    <button data-op="table">Read cells</button>
+    <button data-op="cutout">Cut out</button>
+    <button data-op="depth">Depth map</button>
+    <button id="clear-image">Clear image</button>
+  </div>
+  <label>Image description<input id="description" maxlength="400" placeholder="A red circle on white"></label>
+  <button data-op="embed">Compare image with description</button>
+  <output id="score"></output>
+</section>
+<section>
+  <h2>Voice memo</h2>
+  <div class="actions">
+    <button class="primary" data-op="denoise">Clean up audio</button>
+    <button data-op="segments">Find speech and transcribe</button>
+    <button id="clear-audio">Clear audio</button>
+  </div>
+  <audio id="audio" controls hidden></audio>
+  <output id="times"></output>
+</section>
+<section>
+  <h2>Find a passage</h2>
+  <label>Reviewed page text, table rows or transcript
+    <textarea id="passages" rows="6" placeholder="You can also paste passages here, separated by blank lines."></textarea>
+  </label>
+  <label>Question<input id="query" maxlength="400" placeholder="What is the renewal date?"></label>
+  <button class="primary" data-op="rerank">Rank passages</button>
+  <output id="ranking"></output>
+</section>
+<footer>
+  Results stay in this view. Closing it clears your work. Each step needs its own permission in App settings.
+</footer>
+<script src="/cove-sdk.js"></script>
+<script type="module">
+  const el = id => document.getElementById(id);
+  const show = text => { el("status").textContent = text; };
+  const buttons = [...document.querySelectorAll("button")];
+  let image, audio;
+  function setImage(result) {
+    image = result?.dataUrl;
+    el("image").hidden = !image;
+    if (image) el("image").src = image;
+    else el("image").removeAttribute("src");
+    el("score").textContent = "";
+    el("source").textContent = image
+      ? `Using the last shared image · ${result.width} × ${result.height}. Clear it to choose a new file.`
+      : "Start with any image tool to choose a file.";
+  }
+  function setAudio(result) {
+    audio = result?.dataUrl;
+    el("audio").hidden = !audio;
+    if (audio) el("audio").src = audio;
+    else el("audio").removeAttribute("src");
+    el("times").textContent = "";
+  }
+  function append(items) {
+    const text = items.filter(Boolean).join("\n\n");
+    if (text) el("passages").value = [el("passages").value.trim(),text].filter(Boolean).join("\n\n");
+    el("ranking").textContent = "";
+  }
+  el("clear-image").onclick = () => setImage(null);
+  el("clear-audio").onclick = () => setAudio(null);
+  el("passages").oninput = el("query").oninput = () => { el("ranking").textContent = ""; };
+  el("description").oninput = () => { el("score").textContent = ""; };
+  async function run(op) {
+    const picture = image ? {image} : {};
+    const sound = audio ? {audio} : {};
+    if (op === "embed") {
+      const query = el("description").value.trim();
+      if (!query) throw new Error("Enter an image description.");
+      const photo = await cove.local.embed(picture);
+      if (!photo) return null;
+      const text = await cove.local.embed({query});
+      if (!text) return null;
+      const score = photo.vector.reduce((sum,x,i) => sum + x * text.vector[i],0);
+      el("score").textContent = "Cosine similarity · " + score.toFixed(4);
+      return "Compared two reviewed vectors.";
+    }
+    if (op === "rerank") {
+      const passages = el("passages").value.trim().split(/\n\s*\n/).filter(Boolean);
+      const query = el("query").value.trim();
+      const result = await cove.local.rerank({query, passages});
+      if (!result) return null;
+      el("ranking").textContent = result.ranking.map(({index,score}) =>
+        `${score.toFixed(3)}   ${passages[index]}`).join("\n\n");
+      return "Ranked the passages below.";
+    }
+    if (op === "segments") {
+      const result = await cove.local.segments({...sound,transcribe:true});
+      if (!result) return null;
+      el("times").textContent = result.segments.map(s => `${s.start.toFixed(2)}–${s.end.toFixed(2)} s`).join(" · ");
+      append(result.segments.map(s => s.text));
+      return `${result.segments.length} intervals. Shared transcripts appear below.`;
+    }
+    if (op === "denoise") {
+      const result = await cove.local.denoise(sound);
+      if (!result) return null;
+      setAudio(result);
+      return "The next speech step will use the cleaned audio.";
+    }
+    if (op === "table") {
+      const result = await cove.local.table({...picture,readText:true});
+      if (!result) return null;
+      const rows = [];
+      for (const cell of result.cells) (rows[cell.row] ??= [])[cell.column] = cell.text;
+      append(rows.map(row => row.join(" | ")));
+      return `${result.cells.length} cells. Check the rows below.`;
+    }
+    if (op === "layout") {
+      const result = await cove.local.layout({...picture,readText:true});
+      if (!result) return null;
+      append(result.regions.map(r => r.text));
+      return `${result.regions.length} regions. Shared text appears below.`;
+    }
+    const result = await ({
+      orient: () => cove.local.orient(picture),
+      unwarp: () => cove.local.unwarp(picture),
+      depth: () => cove.local.depth(picture),
+      cutout: () => cove.local.cutout(picture),
+    })[op]();
+    if (!result) return null;
+    setImage(result);
+    return "Image ready for the next step.";
+  }
+  function enable(busy) {
+    for (const button of buttons)
+      button.disabled = busy || (!!button.dataset.op && !cove.supports("local." + button.dataset.op));
+  }
+  enable(true);
+  await cove.ready;
+  enable(false);
+  show(cove.supports("local.orient") ? "Ready on this Mac." : "Open in a Cove page or panel with SDK 1.23.");
+  for (const button of buttons.filter(b => b.dataset.op)) {
+    button.onclick = async () => {
+      enable(true);
+      show("Waiting for your review in Cove…");
+      try { show(await run(button.dataset.op) ?? "Cancelled. Previous results kept."); }
+      catch (e) { show(e.message); }
+      finally { enable(false); }
+    };
+  }
+</script>
+</html>

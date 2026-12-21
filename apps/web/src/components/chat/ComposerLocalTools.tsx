@@ -1,4 +1,4 @@
-import { LocalDocumentsDialog, LocalFileToolsDialog } from "@/components/settings/LocalTools";
+import { LocalDocumentsDialog, LocalFileToolsDialog, LocalToolDialog } from "@/components/settings/LocalTools";
 import { writingActions } from "./DraftActions";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { englishConversationCopy as copy } from "@/messages";
@@ -54,6 +54,7 @@ export function ComposerLocalTools({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState<{ project?: string }>();
+  const [toolOpen, setToolOpen] = useState(false);
   const [fileTool, setFileTool] = useState<LocalFileTool>();
   const localToolsLabel = useId();
   const afterClose = useRef<(() => void) | undefined>(undefined);
@@ -109,6 +110,7 @@ export function ComposerLocalTools({
             </div>
           </div>}
           <div role="group" aria-labelledby={localToolsLabel}>
+            <ToolRow icon={SlidersHorizontal} onClick={() => launch(() => setToolOpen(true))}>Local tools</ToolRow>
             <p id={localToolsLabel} className={groupLabel}>Documents · On this Mac</p>
             <ToolRow icon={FileSearch} onClick={() => launch(() => setSearch({}))}>Search local documents</ToolRow>
             {projectId && (
@@ -141,6 +143,7 @@ export function ComposerLocalTools({
           onUseSources={attachments.addRetrievedSources}
         />
       )}
+      {toolOpen && <LocalToolDialog onUseText={onUseText} onClose={() => setToolOpen(false)} />}
       {fileTool && <LocalFileToolsDialog tool={fileTool} onUseText={onUseText} onClose={() => setFileTool(undefined)} />}
     </>
   );
