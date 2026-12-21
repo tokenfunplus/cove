@@ -11,6 +11,7 @@ import (
 
 type BrowserStorage struct {
 	Database int64 `json:"database"`
+	Photos   int64 `json:"photos"`
 	Backups  int64 `json:"backups"`
 	Package  int64 `json:"package"`
 }
@@ -35,6 +36,13 @@ func (store *BrowserApps) BrowserStorage(id string) (BrowserStorage, error) {
 		}
 		if err != nil {
 			return result, errors.New("cannot measure app data")
+		}
+		if info.IsDir() && entry.Name() == "photos" {
+			usage, err := mediaUsage(filepath.Join(directory, entry.Name()))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return result, errors.New("cannot measure app photos")
+			}
+			result.Photos = usage.Used
 		}
 		if !info.Mode().IsRegular() {
 			continue

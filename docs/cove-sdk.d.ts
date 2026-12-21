@@ -107,6 +107,17 @@ interface CoveBrowserSession {
 interface CovePhoneImage {
     image: string;
 }
+/** Numeric preview controls. Unspecified values default to neutral. */
+interface CoveCameraLook {
+    saturation?: number;
+    contrast?: number;
+    warmth?: number;
+    grain?: number;
+    vignette?: number;
+    fade?: number;
+    exposure?: number;
+    zoom?: number;
+}
 interface CoveContext {
     /** Present only for the chosen receiver during an Ask Cove side-panel delivery. */
     browserSelection?: CoveBrowserSelection;
@@ -125,6 +136,12 @@ interface CoveContext {
     readOnly?: boolean;
     phone?: boolean;
     connected?: boolean;
+    /** The Mac permits adding photos and editing records for this paired copy. */
+    phoneCanEdit?: boolean;
+    /** Also check supports("camera.capture") on the current phone page. */
+    camera?: boolean;
+    /** Live preview controls, large stills, timer and three-photo phone review. */
+    cameraLooks?: boolean;
     imageInput?: boolean;
     modelRoles?: readonly string[];
     speechRoles?: ReadonlyArray<{
@@ -359,15 +376,67 @@ interface CoveSDK {
             downloaded: boolean;
         }>;
     };
+    /** Check supports() for each method before accessing the installed copy's library. */
+    media: {
+        /** Byte counts for the 512 MiB local library. */
+        usage(): Promise<{
+            used: number;
+            limit: number;
+            count: number;
+        }>;
+        /** JPEG or PNG up to 24 MiB and 50 megapixels. Paired phones need editing access. */
+        put(options: {
+            dataUrl: string;
+        }): Promise<{
+            id: string;
+            bytes: number;
+            used: number;
+            limit: number;
+            count: number;
+        }>;
+        get(options: {
+            id: string;
+        }): Promise<{
+            dataUrl: string;
+        } | null>;
+        /** Mac only. Delete after removing the final reference to this deduplicated photo. */
+        remove(options: {
+            id: string;
+        }): Promise<{
+            removed: boolean;
+        }>;
+        /** Reviewed download via files.save. One JPEG, PNG or PDF up to 32 MiB, or a ZIP of up to 36 photos and 96 MiB. */
+        export(options: {
+            name: string;
+            dataUrl: string;
+            files?: never;
+        } | {
+            name: string;
+            files: {
+                name: string;
+                dataUrl: string;
+            }[];
+            dataUrl?: never;
+        }): Promise<{
+            downloaded: boolean;
+        }>;
+    };
     camera: {
         /** Call from a click in an active installed page or panel. Declare camera.capture and
-         * check supports("camera.capture"). The user starts one sequence in Cove.
-         * Cancellation returns null. Each JPEG data URL
-         * represents up to 1 MiB of image data with a longest edge of at most 1600 pixels.
+         * check supports("camera.capture"). On Mac, the user starts one sequence in Cove.
+         * On a paired phone, request one reviewed still with {count: 1} or omit options.
+         * When cameraLooks is true, phones also accept count: 3, look, timerSeconds and
+         * highResolution. Other options are Mac-only. Saving requires independent approval.
+         * Cancellation returns null. Each JPEG defaults to at most 1 MiB and 1600 pixels.
          */
         capture(options?: {
             /** Defaults to one photo. */
             count?: 1 | 2 | 3 | 4;
+            /** Preview only. The App receives the uncropped frame and final settings. */
+            look?: CoveCameraLook;
+            timerSeconds?: 0 | 3 | 10;
+            /** Up to 4 MiB and 4096 pixels per photo, subject to camera availability. */
+            highResolution?: boolean;
             /** Whole milliseconds from 0 to 10000. Defaults to 3000. The shortest countdown is 900 ms. */
             intervalMs?: number;
             /** Reflect photos horizontally. Defaults to false. */
@@ -398,6 +467,7 @@ interface CoveSDK {
                 width: number;
                 height: number;
             }>;
+            look?: Required<CoveCameraLook>;
             /** Included only if the user chose Adjust first. */
             beauty?: [[number, number, number, number], [number, number, number, number]];
         } | null>;

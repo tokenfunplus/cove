@@ -56,7 +56,8 @@ export function createAppRpcDispatcher(host: Host) {
       return;
     }
     const localTool = routesTo(method, "tool") && method.startsWith("local.");
-    const requiresDocument = localTool || method === "camera.capture" || method === "ui.openChromeSetup" || routesTo(method, "transfer") ||
+    const photo = typeof method === "string" && method.startsWith("media.");
+    const requiresDocument = localTool || photo || method === "camera.capture" || method === "ui.openChromeSetup" || routesTo(method, "transfer") ||
       method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
     const bound = requiresDocument || routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
     // Older SDKs omitted document IDs on some host requests.
@@ -136,7 +137,7 @@ export function createAppRpcDispatcher(host: Host) {
         throw new Error("Unsupported app operation");
       }
       // The trusted container checks this tag again before forwarding photo bytes.
-      if (isCurrent()) host.send({ type: "response", id, value, ...((localTool || method === "camera.capture") && { documentId }) });
+      if (isCurrent()) host.send({ type: "response", id, value, ...((localTool || photo || method === "camera.capture") && { documentId }) });
     } catch (error) {
       if (isCurrent()) host.send({
         type: "response", id,

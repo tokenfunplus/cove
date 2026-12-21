@@ -40,7 +40,7 @@ func TestPhoneAssets(t *testing.T) {
 				"Location":                   "",
 			}
 			if asset.name == "index.html" {
-				headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
+				headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()"
 			}
 			if asset.name == "app.html" {
 				headers["Content-Security-Policy"] = appPolicy

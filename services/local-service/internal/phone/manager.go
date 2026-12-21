@@ -29,6 +29,7 @@ const DefaultOrigin = "https://www.hicove.io"
 type Control struct {
 	Reason            string   `json:"reason,omitempty"`
 	HealthApps        []string `json:"healthApps,omitempty"`
+	CameraApps        []string `json:"cameraApps,omitempty"`
 	VisionApps        []string `json:"visionApps,omitempty"`
 	OCRApps           []string `json:"ocrApps,omitempty"`
 	TranscriptionApps []string `json:"transcriptionApps,omitempty"`
@@ -48,6 +49,7 @@ type Control struct {
 }
 type Choice struct {
 	Health bool   `json:"health,omitempty"`
+	Camera bool   `json:"camera,omitempty"`
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	appruntime.PhoneModels
@@ -206,7 +208,8 @@ func (m *Manager) Control(c Control) Status {
 		}
 		permissions := m.apps.PhoneModelsForCopies(s.copies)
 		for _, a := range s.copies {
-			s.status.Apps = append(s.status.Apps, Choice{ID: a.ID, Name: a.Name, Health: config.Local != nil && a.CanReceive, PhoneModels: permissions[a.ID]})
+			s.status.Apps = append(s.status.Apps, Choice{ID: a.ID, Name: a.Name, Health: config.Local != nil && a.CanReceive,
+				Camera: a.CanCapture, PhoneModels: permissions[a.ID]})
 		}
 		models, _ := m.chat.LocalModels()
 		for _, v := range models {
@@ -253,9 +256,12 @@ func (m *Manager) Control(c Control) Status {
 		(c.Model != "" || len(c.Apps) > 0) && contains(s.status.Models, c.Model) && validSelection(s.status.Apps, c) {
 		s.status.State = "approving"
 		c.Apps = slices.Clone(c.Apps)
+		c.EditApps = slices.Clone(c.EditApps)
+		c.DeleteApps = slices.Clone(c.DeleteApps)
 		c.GenerationApps = slices.Clone(c.GenerationApps)
 		c.SpeechApps = slices.Clone(c.SpeechApps)
 		c.HealthApps = slices.Clone(c.HealthApps)
+		c.CameraApps = slices.Clone(c.CameraApps)
 		c.VisionApps = slices.Clone(c.VisionApps)
 		c.OCRApps = slices.Clone(c.OCRApps)
 		c.TranscriptionApps = slices.Clone(c.TranscriptionApps)
@@ -271,7 +277,7 @@ func validSelection(choices []Choice, approval Control) bool {
 		available[choice.ID] = choice
 	}
 	editable, deletable := map[string]bool{}, map[string]bool{}
-	health := map[string]bool{}
+	health, camera := map[string]bool{}, map[string]bool{}
 	vision, ocr, transcription := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	text, voice := make(map[string]bool), make(map[string]bool)
 	for _, id := range approval.Apps {
@@ -282,6 +288,7 @@ func validSelection(choices []Choice, approval Control) bool {
 		editable[id] = true
 		deletable[id] = slices.Contains(approval.EditApps, id)
 		health[id] = app.Health
+		camera[id] = app.Camera
 		vision[id], ocr[id], transcription[id] = app.Vision != "", app.OCR != "", app.Transcription != ""
 		text[id], voice[id] = app.Generation != "", app.Speech
 		delete(available, id)
@@ -295,7 +302,10 @@ func validSelection(choices []Choice, approval Control) bool {
 		}
 		return true
 	}
-	return subset(approval.EditApps, editable) && subset(approval.DeleteApps, deletable) && subset(approval.HealthApps, health) && subset(approval.VisionApps, vision) && subset(approval.OCRApps, ocr) && subset(approval.TranscriptionApps, transcription) && subset(approval.GenerationApps, text) && subset(approval.SpeechApps, voice)
+	return subset(approval.EditApps, editable) && subset(approval.DeleteApps, deletable) &&
+		subset(approval.HealthApps, health) && subset(approval.CameraApps, camera) &&
+		subset(approval.VisionApps, vision) && subset(approval.OCRApps, ocr) &&
+		subset(approval.TranscriptionApps, transcription) && subset(approval.GenerationApps, text) && subset(approval.SpeechApps, voice)
 }
 
 func contains(choices []Choice, id string) bool {

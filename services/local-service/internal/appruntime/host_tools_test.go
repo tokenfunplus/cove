@@ -39,7 +39,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		return copy
 	}
 	denied, allowed := install(nil), install(caps)
-	for _, method := range append([]string{"ui.confirm", "ui.toast", "speech.read", "speech.stop", "speech.setAutoplay", "images.generatePixel"}, caps...) {
+	for _, method := range append([]string{"ui.confirm", "ui.toast", "speech.read", "media.export", "speech.stop", "speech.setAutoplay", "images.generatePixel"}, caps...) {
 		_, err := service.RPC(ctx, "owner", allowed.ID, Request{Generation: allowed.Generation, Revision: allowed.Revision, Method: method})
 		if err != nil {
 			t.Fatalf("%s rejected: %v", method, err)
@@ -53,7 +53,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 			t.Fatalf("stale generation admitted for %s", method)
 		}
 	}
-	reviews := map[string]string{"camera.capture": "camera.capture", "web.readPage": "web.readPage", "images.generate": "images.generate", "images.generatePixel": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
+	reviews := map[string]string{"media.export": "files.save", "camera.capture": "camera.capture", "web.readPage": "web.readPage", "images.generate": "images.generate", "images.generatePixel": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
 		"speech.setAutoplay": "speech.speak", "speech.transcribe": "speech.transcribe", "speech.record": "speech.record", "images.extractText": "images.extractText", "images.removeBackground": "images.removeBackground"}
 	for _, method := range tools {
 		reviews[method] = method

@@ -47,6 +47,11 @@ SOFTWARE.
     "files.save": review,
     "web.readPage": review,
     "camera.capture": review,
+    "media.usage": bound,
+    "media.put": bound,
+    "media.get": bound,
+    "media.remove": bound,
+    "media.export": review,
     "browser.openSource": review,
     "browser.requestSession": review,
     "browser.pick": review,
@@ -161,10 +166,159 @@ SOFTWARE.
     };
   }
 
+  // src/modules/photo-album.ts
+  async function photoAlbum(files) {
+    if (!Array.isArray(files) || files.length < 1 || files.length > 36) throw new Error("Choose 1\u201336 photos.");
+    const crc = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let n = i;
+      for (let bit = 0; bit < 8; bit++) n = n >>> 1 ^ (n & 1 ? 3988292384 : 0);
+      crc[i] = n;
+    }
+    const blocks = [], index = [], seen = /* @__PURE__ */ new Set();
+    let size = 0, offset = 0, indexBytes = 0;
+    for (const { name, dataUrl } of files) {
+      const normalized = typeof name === "string" && name.normalize("NFKC").toLowerCase();
+      if (!normalized || /^[. ]|[\\/:\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(normalized) || !/\.(jpe?g|png)$/.test(normalized) || seen.has(normalized))
+        throw new Error("Choose distinct plain photo filenames.");
+      seen.add(normalized);
+      const filename = new TextEncoder().encode(name);
+      const prefix = "data:image/" + (normalized.endsWith(".png") ? "png" : "jpeg") + ";base64,";
+      if (filename.length > 180 || typeof dataUrl !== "string" || !dataUrl.startsWith(prefix) || dataUrl.length - prefix.length > 44739244)
+        throw new Error("Use PNG or JPEG files up to 32 MiB.");
+      const binary = atob(dataUrl.slice(prefix.length));
+      size += binary.length;
+      if (binary.length > 32 * 1048576 || size > 96 * 1048576) throw new Error("Export a smaller album.");
+      let sum = 4294967295;
+      const bytes = new Uint8Array(binary.length);
+      for (let j = 0; j < binary.length; j++) {
+        const byte = binary.charCodeAt(j);
+        bytes[j] = byte;
+        sum = sum >>> 8 ^ crc[(sum ^ byte) & 255];
+      }
+      const entry = new Uint8Array(30 + filename.length), v = new DataView(entry.buffer);
+      v.setUint32(0, 67324752, true);
+      v.setUint16(4, 20, true);
+      v.setUint16(6, 2048, true);
+      v.setUint16(12, 33, true);
+      v.setUint32(14, ~sum, true);
+      v.setUint32(18, bytes.length, true);
+      v.setUint32(22, bytes.length, true);
+      v.setUint16(26, filename.length, true);
+      entry.set(filename, 30);
+      const record = new Uint8Array(46 + filename.length), r = new DataView(record.buffer);
+      r.setUint32(0, 33639248, true);
+      r.setUint16(4, 20, true);
+      record.set(entry.subarray(4, 30), 6);
+      r.setUint32(42, offset, true);
+      record.set(filename, 46);
+      blocks.push(entry, bytes);
+      index.push(record);
+      offset += entry.length + bytes.length;
+      indexBytes += record.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 101010256, true);
+    end.setUint16(8, index.length, true);
+    end.setUint16(10, index.length, true);
+    end.setUint32(12, indexBytes, true);
+    end.setUint32(16, offset, true);
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error("Could not prepare the album."));
+      };
+      reader.onerror = () => reject(new Error("Could not prepare the album."));
+      reader.readAsDataURL(new Blob([...blocks, ...index, end], { type: "application/zip" }));
+    });
+  }
+
+  // src/modules/photos.ts
+  var chunkSize = 224 * 1024;
+  var maxEncoded = 32 * 1024 * 1024;
+  function createPhotoLibrary(rpc, context2, phone) {
+    function requireAccess(method) {
+      if (!context2.supports("media." + method) || phone && !context2.getContext().connected) {
+        throw new Error("Open this Mini App in a compatible Cove workspace.");
+      }
+    }
+    let next = 0;
+    function delay() {
+      if (phone) return 0;
+      const now = globalThis.performance?.now() ?? Date.now();
+      next = Math.max(next, now - 200) + 25;
+      return next - now;
+    }
+    return Object.freeze({
+      async usage() {
+        requireAccess("usage");
+        return rpc("media.usage");
+      },
+      async put({ dataUrl }) {
+        requireAccess("put");
+        const prefix = typeof dataUrl === "string" && /^data:(image\/(?:jpeg|png));base64,/.exec(dataUrl);
+        if (!prefix || dataUrl.length <= prefix[0].length || dataUrl.length - prefix[0].length > maxEncoded)
+          throw new Error("Choose a JPEG or PNG up to 24 MiB.");
+        let interrupted = false;
+        const unsubscribe = phone ? context2.onContextChange((value) => {
+          if (!value.connected) interrupted = true;
+        }) : void 0;
+        try {
+          let id = "";
+          for (let offset = prefix[0].length, part = 0; ; offset += chunkSize, part++) {
+            const wait = delay();
+            if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+            if (interrupted) throw new Error("Photo transfer interrupted. Check the Mac before retrying.");
+            const final = offset + chunkSize >= dataUrl.length;
+            const result = await rpc("media.put", {
+              media: { id, part, mime: prefix[1], final, chunk: dataUrl.slice(offset, offset + chunkSize) }
+            });
+            if (final) return result;
+            if (!result?.id) throw new Error("Photo transfer was interrupted.");
+            id = result.id;
+          }
+        } finally {
+          unsubscribe?.();
+        }
+      },
+      async get({ id }) {
+        requireAccess("get");
+        const pieces = [];
+        for (let part = 0; part * chunkSize < maxEncoded; part++) {
+          const wait = delay();
+          if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+          requireAccess("get");
+          const item = await rpc("media.get", { media: { id, part } });
+          if (!item && !part) return null;
+          if (!item?.chunk) throw new Error("Photo transfer was interrupted.");
+          if (!part) pieces.push("data:" + item.mime + ";base64,");
+          pieces.push(item.chunk);
+          if (item.final) return { dataUrl: pieces.join("") };
+        }
+        throw new Error("Photo is too large.");
+      },
+      async remove({ id }) {
+        requireAccess("remove");
+        return rpc("media.remove", { media: { id } });
+      },
+      async export({ name, dataUrl, files }) {
+        requireAccess("export");
+        if (files !== void 0) {
+          if (dataUrl !== void 0) throw new Error("Use a single file or an album.");
+          dataUrl = await photoAlbum(files);
+          requireAccess("export");
+        }
+        return rpc("media.export", { name, dataUrl });
+      }
+    });
+  }
+
   // src/modules/index.ts
   function createModules(rpc, context2, phone) {
     return {
       ...createMedia(rpc, phone),
+      media: createPhotoLibrary(rpc, context2, phone),
       browser: createBrowser(rpc),
       ui: Object.freeze({
         getContext: context2.getContext,
@@ -254,8 +408,14 @@ SOFTWARE.
     }
     function supports(method) {
       if (typeof method !== "string" || !current.methods?.includes(method)) return false;
+      const paired = phone === "mock" ? current.phone === true : phone;
+      if (paired && method === "media.remove") return false;
+      if (paired && method === "media.put" && current.phoneCanEdit === false) return false;
+      if (paired && method === "camera.capture") {
+        return current.surface === "page" && current.phone === true && current.connected === true && current.camera === true;
+      }
       if (method === "camera.capture" || method.startsWith("local.")) {
-        return !phone && !current.phone && current.surface !== "inline";
+        return !paired && !current.phone && current.surface !== "inline";
       }
       return true;
     }
@@ -294,6 +454,15 @@ SOFTWARE.
   // src/request-options.ts
   function checkOptions(method, options, { getContext, supports }) {
     const context2 = getContext();
+    if (method === "camera.capture" && context2.phone && options !== void 0) {
+      const looks = context2.cameraLooks === true;
+      const keys = looks ? ["count", "look", "timerSeconds", "highResolution"] : ["count"];
+      if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some((key) => !keys.includes(key)) || "count" in options && options.count !== 1 && !(looks && options.count === 3)) {
+        throw new Error(
+          looks ? "Use one or three photos and compatible phone options." : "The phone camera supports one photo per request. Use {count: 1}."
+        );
+      }
+    }
     if (context2.phone && context2.connected === false) {
       throw new Error("Connection interrupted. Wait for Wi-Fi and try again.");
     }
@@ -318,18 +487,25 @@ SOFTWARE.
       return request;
     }
     async function rpc(method, params = {}) {
-      checkOptions(method, params, context2);
       const error = unavailable(method, context2);
       if (error) throw new Error(error);
+      checkOptions(method, params, context2);
       if (pending.size >= 32) throw new Error("Too many pending App requests.");
       const id = crypto.randomUUID();
       const { document: bound2, timeout } = requests[method];
-      const ms = phone && method.startsWith("sql.") ? 5e4 : timeout;
+      const pairedStorage = method.startsWith("sql.") || method.startsWith("media.") && method !== "media.export";
+      const ms = phone && pairedStorage ? 5e4 : timeout;
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           take(id)?.reject(new Error("Request interrupted. Inspect saved data before retrying."));
         }, ms);
-        pending.set(id, { resolve: (value) => resolve(value), reject, timer, bound: bound2 });
+        pending.set(id, {
+          resolve: (value) => resolve(value),
+          reject,
+          timer,
+          bound: bound2,
+          phoneCamera: phone && method === "camera.capture"
+        });
         try {
           send2({ type: "request", id, method, params, ...bound2 && { documentId: documentId2 } });
         } catch (error2) {
@@ -338,6 +514,7 @@ SOFTWARE.
       });
     }
     function receive2(data) {
+      if (pending.get(data.id)?.phoneCamera && data.documentId !== documentId2) return;
       const request = take(data.id);
       if (!request) return;
       if (data.error) request.reject(Object.assign(new Error(data.error), { code: data.code }));
@@ -352,6 +529,7 @@ SOFTWARE.
   }
   function unavailable(method, { supports }) {
     if (supports(method)) return;
+    if (method.startsWith("media.")) return "Open this Mini App in a compatible Cove workspace.";
     if (method.startsWith("browser.") || method === "ui.acceptBrowserTable") {
       return "Open a compatible Mini App in the Ask Cove side panel.";
     }
@@ -419,7 +597,7 @@ SOFTWARE.
     switch (data.type) {
       case "host-context": {
         if (!data.value || typeof data.value !== "object") return;
-        const scoped = data.documentId !== void 0 || documentFields.some((key) => Object.hasOwn(data.value, key));
+        const scoped = data.documentId !== void 0 || port && (data.value.camera === true || data.value.cameraLooks === true) || documentFields.some((key) => Object.hasOwn(data.value, key));
         if (scoped && data.documentId !== documentId) return;
         contextReceived = true;
         finishReady();

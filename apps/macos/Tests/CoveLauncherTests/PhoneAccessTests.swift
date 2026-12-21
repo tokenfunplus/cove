@@ -166,6 +166,38 @@ final class PhoneAccessTests: XCTestCase {
         XCTAssertNil(selection.approval(for: status(models: nil, apps: ["a"])))
     }
 
+    func testCameraIsPerCopyAndSeparateFromEditingAndModels() throws {
+        let input = """
+        {"attempt":"first","state":"compare","mode":"local","url":"","code":"012345","conversation":"",
+         "apps":[{"id":"a","name":"Notes","camera":true}],"expires":1234}
+        """
+        let comparison = try JSONDecoder().decode(PhoneStatus.self, from: Data(input.utf8))
+        var selection = PhoneAccessSelection(comparison: comparison)
+        XCTAssertTrue(selection.apps[0].canCapture)
+        XCTAssertNil(selection.quickSelection(for: comparison))
+        selection.apps[0].selected = true
+        XCTAssertNil(try request(selection.approval(for: comparison))["cameraApps"])
+        selection.apps[0].allowCamera = true
+        var fields = try request(selection.approval(for: comparison))
+        XCTAssertEqual(fields["cameraApps"] as? [String], ["a"])
+        XCTAssertNil(fields["editApps"])
+        XCTAssertNil(fields["visionApps"])
+        selection.apps[0].allowEdit = true
+        fields = try request(selection.approval(for: comparison))
+        XCTAssertEqual(fields["editApps"] as? [String], ["a"])
+        XCTAssertNil(fields["deleteApps"])
+        XCTAssertNil(selection.approval(for: status(models: nil, apps: ["a"])))
+        selection.apps[0].selected = false
+        selection.apps[0].selected = true
+        fields = try request(selection.approval(for: comparison))
+        XCTAssertNil(fields["cameraApps"])
+        XCTAssertNil(fields["editApps"])
+        var ineligible = PhoneAccessSelection(comparison: status(models: nil))
+        ineligible.apps[0].selected = true
+        ineligible.apps[0].allowCamera = true
+        XCTAssertNil(ineligible.approval(for: comparison))
+    }
+
     func testAllowAllWithChatIsLimitedToTheDisplayedCopies() throws {
         let comparison = status()
         var selection = PhoneAccessSelection(comparison: comparison)
@@ -183,7 +215,7 @@ final class PhoneAccessTests: XCTestCase {
         let input = """
         {"attempt":"first","state":"compare","url":"","code":"012345","conversation":"","expires":1234,
          "models":null,"apps":[
-            {"id":"both","name":"Tide","vision":"Vision","ocr":"Reader","transcription":"Voice","generation":"\(model)","speech":\(speech)},
+            {"id":"both","name":"Tide","camera":true,"vision":"Vision","ocr":"Reader","transcription":"Voice","generation":"\(model)","speech":\(speech)},
             {"id":"voice","name":"Reader","speech":true,"generation":""},
             {"id":"text","name":"Writer","generation":"Other Model","speech":false},
             {"id":"neither","name":"Notes"}
@@ -204,6 +236,7 @@ final class PhoneAccessTests: XCTestCase {
         XCTAssertEqual(body["apps"] as? [String], ["both", "voice", "text", "neither"])
         XCTAssertNil(body["generationApps"])
         XCTAssertNil(body["speechApps"])
+        XCTAssertNil(body["cameraApps"])
         XCTAssertNil(body["visionApps"])
         XCTAssertNil(body["ocrApps"])
         XCTAssertNil(body["transcriptionApps"])

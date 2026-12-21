@@ -35,16 +35,25 @@ func notesFixture(t *testing.T) *session {
 	noise := make([]byte, 160<<10)
 	_, _ = rand.Read(noise)
 	pkg, err := appruntime.FromFiles(map[string][]byte{
-		"manifest.json": []byte(`{"format":"cove.browser-app/1","publisher":"test","app":"notes","name":"Notes","version":"1.0.0","entry":"index.html"}`),
-		"index.html":    []byte(`<!doctype html><html><head><link rel="stylesheet" href="style.css"><script src="/cove-sdk.js"></script><script type="module" src="app.js"></script></head><body><input id="note"><button id="save">Save</button><output id="saved"></output></body></html>`),
-		"style.css":     []byte("input {color: green}"),
-		"large.png":     noise,
-		"values.js":     []byte(`export const schema = "` + notesSchema + `";`),
+		"manifest.json": []byte(`{"format":"cove.browser-app/1","publisher":"test","app":"notes","name":"Notes","version":"1.0.0","entry":"index.html","capabilities":["camera.capture"]}`),
+		"index.html": []byte(`<!doctype html><html><head><link rel="stylesheet" href="style.css"><script src="/cove-sdk.js"></script><script type="module" src="app.js"></script></head>
+			<body><input id="note"><button id="save">Save</button><output id="saved"></output>
+			<button id="photo">Take photo</button><output id="photoResult"></output></body></html>`),
+		"style.css": []byte("input {color: green}"),
+		"large.png": noise,
+		"values.js": []byte(`export const schema = "` + notesSchema + `";`),
 		"app.js": []byte(`import {schema} from "./values.js";
 			await cove.ready;
 			await cove.sql.migrate([[{sql:schema}]]);
 			const note = document.querySelector("#note");
 			note.value = (await cove.sql.query("SELECT body FROM notes"))[0].body;
+			const photo = document.querySelector("#photo");
+			photo.disabled = !cove.supports("camera.capture");
+			photo.onclick = async () => {
+				const result = await cove.camera.capture({count: 1});
+				document.querySelector("#photoResult").textContent = result === null ? "Cancelled" :
+					result.photos.length === 1 && result.photos[0].dataUrl.startsWith("data:image/jpeg;base64,") ? "Reviewed" : "Failed";
+			};
 			document.querySelector("#save").onclick = async () => {
 				await cove.sql.execute("UPDATE notes SET body=?", [note.value]);
 				document.querySelector("#saved").textContent = note.value;
@@ -58,7 +67,11 @@ func notesFixture(t *testing.T) *session {
 		if err != nil {
 			t.Fatal(err)
 		}
-		row, err := svc.Install(t.Context(), "owner", preview.ID, "", name+" notes", nil, nil)
+		var grants []string
+		if name == "First" {
+			grants = []string{"camera.capture"}
+		}
+		row, err := svc.Install(t.Context(), "owner", preview.ID, "", name+" notes", grants, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +89,7 @@ func notesFixture(t *testing.T) *session {
 	s := &session{ctx: ctx, cancel: cancel, apps: svc, copies: svc.PhoneCopies(), approve: make(chan Control, 1), done: make(chan struct{}), lease: time.Now().Add(time.Minute),
 		status: Status{State: "starting", Attempt: "test", Expires: time.Now().Add(time.Minute).Unix()}}
 	for _, copy := range s.copies {
-		s.status.Apps = append(s.status.Apps, Choice{ID: copy.ID, Name: copy.Name})
+		s.status.Apps = append(s.status.Apps, Choice{ID: copy.ID, Name: copy.Name, Camera: copy.CanCapture})
 	}
 	if len(s.copies) != 3 {
 		t.Fatal("expected three copies")
@@ -209,7 +222,8 @@ func TestPhoneBrowserInteractive(t *testing.T) {
 	}
 	compare := await("compare")
 	manager := Manager{current: s}
-	manager.Control(Control{Action: "approve", Attempt: compare.Attempt, Code: compare.Code, Apps: []string{s.copies[0].ID, s.copies[2].ID}})
+	manager.Control(Control{Action: "approve", Attempt: compare.Attempt, Code: compare.Code, Apps: []string{s.copies[0].ID, s.copies[2].ID},
+		CameraApps: []string{s.copies[0].ID}, EditApps: []string{s.copies[0].ID}})
 	if cmd.Wait() != nil {
 		t.Fatal("interactive browser failed")
 	}
@@ -325,5 +339,87 @@ func TestPerCopyDatabaseApproval(t *testing.T) {
 	a.EditApps = []string{"a"}
 	if !validSelection(choices, a) {
 		t.Fatal("expected opt-in delete")
+	}
+}
+
+func TestPhoneCameraIsOptInForOneCopyAndChannel(t *testing.T) {
+	s := notesFixture(t)
+	a, b := s.copies[0].ID, s.copies[1].ID
+	c := connection{session: s, out: io.Discard}
+	all := Control{Apps: []string{a, b}}
+	var msg response
+	if !c.grantApps(all, &msg) || msg.Apps[0].Camera || msg.Apps[1].Camera || msg.Apps[0].CameraLooks || msg.Apps[1].CameraLooks {
+		t.Fatal("Allow All included camera access")
+	}
+	for _, bad := range []Control{
+		{Apps: []string{b}, CameraApps: []string{a}},
+		{Apps: all.Apps, CameraApps: []string{b}},
+		{Apps: all.Apps, CameraApps: []string{a, a}},
+		{Apps: all.Apps, CameraApps: []string{"*"}},
+	} {
+		if validSelection(s.status.Apps, bad) {
+			t.Fatal("invalid camera subset accepted")
+		}
+	}
+	s.status.State, s.status.Code = "compare", "123456"
+	manager := Manager{current: s}
+	control := Control{Action: "approve", Attempt: s.status.Attempt, Code: s.status.Code,
+		Apps: all.Apps, CameraApps: []string{a}, EditApps: []string{b}}
+	if manager.Control(control).State != "approving" {
+		t.Fatal("approval without a model failed")
+	}
+	manager.Control(Control{Action: "approve", Attempt: s.status.Attempt, Code: s.status.Code,
+		Apps: all.Apps, EditApps: all.Apps, DeleteApps: all.Apps})
+	if len(s.approve) != 1 {
+		t.Fatal("second approval expanded the selection")
+	}
+	control.CameraApps[0], control.EditApps[0] = b, a
+	msg = response{}
+	if !c.grantApps(<-s.approve, &msg) || len(msg.Apps) != 2 {
+		t.Fatal("selection was not frozen at approval")
+	}
+	first, second := msg.Apps[0], msg.Apps[1]
+	if !first.Camera || !first.CameraLooks || first.Edit || first.Vision || second.Camera || second.CameraLooks || !second.Edit ||
+		c.grants[first.ID].edit || !c.grants[second.ID].edit {
+		t.Fatal("camera, edit or recognition permissions crossed copy boundaries")
+	}
+	if c.grants[second.ID].copy != s.copies[1] {
+		t.Fatal("edit approval changed the copy pinned by model grants")
+	}
+	wire, err := json.Marshal(first)
+	if err != nil || !bytes.Contains(wire, []byte(`"edit":false`)) || !bytes.Contains(wire, []byte(`"camera":true`)) ||
+		!bytes.Contains(wire, []byte(`"cameraLooks":true`)) || bytes.Contains(wire, []byte(`"photoExport"`)) {
+		t.Fatal("missing camera or read-only indication")
+	}
+	write := func(handle, sql string) bool {
+		t.Helper()
+		var out bytes.Buffer
+		c.out = &out
+		c.view = &appView{handle: handle, id: uuid.NewString(), verified: true}
+		body := base64.StdEncoding.EncodeToString([]byte(`{"method":"sql.execute","statement":{"sql":"` + sql + `"}}`))
+		if err := c.appCommand(request{Kind: "app-call", App: handle, ID: c.view.id, Seq: 1, Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		var reply response
+		if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply.Kind == "app-data"
+	}
+	if write(first.ID, "UPDATE notes SET body='draft'") || !write(second.ID, "UPDATE notes SET body='draft'") ||
+		write(second.ID, "DELETE FROM notes") {
+		t.Fatal("the database did not enforce the approved permissions")
+	}
+	fresh := connection{session: s, out: io.Discard}
+	msg = response{}
+	if !fresh.grantApps(all, &msg) || msg.Apps[0].Camera || msg.Apps[1].Edit || msg.Apps[0].ID == first.ID {
+		t.Fatal("new channel inherited camera, editing or handles")
+	}
+	installed := s.copies[0]
+	if _, err := s.apps.Configure(a, installed.Revision, installed.Name, true, nil, false, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if c.grantsValid() || fresh.grantApps(Control{Apps: all.Apps, CameraApps: []string{a}}, &response{}) {
+		t.Fatal("a revoked camera remained available")
 	}
 }
