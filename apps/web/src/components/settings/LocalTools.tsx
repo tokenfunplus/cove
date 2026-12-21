@@ -10,3 +10,8 @@ export const LocalFileToolsDialog = lazyPanel(
   async () => (await import("./LocalFileToolsDialog")).LocalFileToolsDialog,
   props => props.onClose(),
 );
+export const LocalToolDialog = lazyPanel(
+  "local tools",
+  async () => (await import("./LocalToolDialog")).LocalToolDialog,
+  props => props.onClose(),
+);

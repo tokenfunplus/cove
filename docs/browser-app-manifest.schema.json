@@ -59,7 +59,17 @@
           "images.recognize",
           "images.generate",
           "images.extractText",
-          "images.removeBackground"
+          "images.removeBackground",
+          "local.orient",
+          "local.table",
+          "local.denoise",
+          "local.segments",
+          "local.cutout",
+          "local.layout",
+          "local.unwarp",
+          "local.depth",
+          "local.embed",
+          "local.rerank"
         ]
       }
     },

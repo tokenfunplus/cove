@@ -17,6 +17,8 @@ const optional = {
   "examples/page-list/index.html": `${pageList}/index.html`,
   "examples/page-list/list.js": `${pageList}/list.js`,
   "examples/page-list/cove-optional-inputs.json": `${pageList}/cove-optional-inputs.json`,
+  "examples/local-studio/manifest.json": "docs/browser-app-examples/local-studio/manifest.json",
+  "examples/local-studio/index.html": "docs/browser-app-examples/local-studio/index.html",
   "examples/local-images/manifest.json": "docs/browser-app-examples/local-images/manifest.json",
   "examples/local-images/index.html": "docs/browser-app-examples/local-images/index.html",
   "cove-sdk.d.ts": "docs/cove-sdk.d.ts",
@@ -65,6 +67,7 @@ export async function exportAuthorKit({ root = project, output, ref } = {}) {
     if (name.endsWith(".md")) {
       bytes = Buffer.from(bytes.toString()
         .replaceAll(`](../${pageList}/`, "](examples/page-list/")
+        .replaceAll("](browser-app-examples/local-studio/)", "](examples/local-studio/)")
         .replaceAll("docs/browser-app-examples/local-images", "examples/local-images").replaceAll("](browser-app-examples/local-images/)", "](examples/local-images/)").replaceAll("](development.md)",
         `](https://github.com/tokenfunplus/cove/blob/${revision}/docs/development.md)`));
     }

@@ -1,3 +1,5 @@
+import { LocalToolDialog } from "@/components/settings/LocalTools";
+import { isLocalToolMethod, isToolRequest } from "@/lib/local-tools";
 import { hostGrant } from "@/lib/browser-app-contract";
 import { FilePicker } from "@/components/ui/file-input";
 import { BrowserAppImageReview, isReadyPixelModel, type GeneratedImage } from "./BrowserAppImageReview";
@@ -45,6 +47,7 @@ export function useBrowserAppHostTools(
 ) {
   const owner = useRef(Symbol("App host tools"));
   const workspaceActive = useWorkspaceActive();
+  const activeWorkspace = useRef(workspaceActive);
   const current = useRef(app); current.current = app;
   const pending = useRef<Pending | undefined>(undefined);
   const alive = useRef(false);
@@ -206,6 +209,10 @@ export function useBrowserAppHostTools(
   useEffect(() => {
     updatePixelApproval({appID: app.id, model: app.pixelModelId ?? "", revision: app.pixelModelRevision ?? 0});
   }, [app.id, app.pixelModelId, app.pixelModelRevision]);
+  useLayoutEffect(() => {
+    activeWorkspace.current = workspaceActive;
+    if (!workspaceActive && pending.current?.request.method.startsWith("local.")) settle(null);
+  }, [workspaceActive]);
   const cameraAllowed = workspaceActive && app.enabled && app.grants.includes("camera.capture");
   useLayoutEffect(() => {
     if (!cameraAllowed && pending.current?.request.method === "camera.capture") settle(null);
@@ -223,7 +230,7 @@ export function useBrowserAppHostTools(
     };
     const visibility = () => {
       if (document.visibilityState === "hidden") {
-        if (pending.current?.request.method === "camera.capture") settle(null);
+        if (pending.current?.request.method === "camera.capture" || pending.current?.request.method.startsWith("local.")) settle(null);
         stopSpeech(!callActive.current);
         endCall();
         cancelRecording();
@@ -322,6 +329,8 @@ export function useBrowserAppHostTools(
       return startAutomaticReading(request, frozen);
     const permissionVersion = autoplayRevision.current;
     await authorize(method);
+    if (isToolRequest(request) && (!activeWorkspace.current || document.visibilityState !== "visible" ||
+      (surface !== "page" && surface !== "panel"))) throw new Error("Open this App in an active page or panel.");
     const approval = pixelApproval.current;
     if (request.method === "images.generatePixel" && approval.appID === frozen.id && approval.model && (!request.model || request.model === approval.model)) {
       const result = await generateApprovedPixel(frozen, request.prompt, approval);
@@ -348,7 +357,7 @@ export function useBrowserAppHostTools(
     dialogOwner = owner.current;
     return new Promise((resolve, reject) => {
       const method = request.method;
-      const isImageReview = method.startsWith("images.") || isBrowserFileTool(method);
+      const isImageReview = method.startsWith("images.") || isBrowserFileTool(method) || isLocalToolMethod(method);
       const timeout = method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000;
       const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), timeout);
       const imageReviewChanged = isImageReview || method === "web.readPage" || method === "camera.capture" ? onImageReviewChange : undefined;
@@ -457,7 +466,7 @@ export function useBrowserAppHostTools(
   function cancel() {
     pending.current?.controller?.abort();
     const method = pending.current?.request.method;
-    settle(method === "speech.setAutoplay" ? {enabled: false} : method === "ui.confirm" ? {confirmed: false} : (method === "web.readPage" || method === "files.open" || method?.startsWith("images.") || method === "speech.transcribe") ? null : method === "files.save" ? {downloaded: false} : method === "speech.read" ? {accepted: false} : {started: false});
+    settle(method === "speech.setAutoplay" ? {enabled: false} : method === "ui.confirm" ? {confirmed: false} : (method === "web.readPage" || method === "files.open" || method?.startsWith("images.") || method?.startsWith("local.") || method === "speech.transcribe") ? null : method === "files.save" ? {downloaded: false} : method === "speech.read" ? {accepted: false} : {started: false});
   }
   async function approveAutoplay(_request: HostToolRequest, item: Pending) {
     const audio = typeof AudioContext === "function" ? new AudioContext() : undefined;
@@ -625,6 +634,15 @@ export function useBrowserAppHostTools(
   const view = <>
     {notice && <div role="status" className="rounded-lg border border-border bg-muted p-3 text-sm"><strong>{app.name}</strong><p className="whitespace-pre-wrap">{notice}</p></div>}
     {showHostStop && <Button className="absolute right-3 top-3 z-10" variant="outline" size="sm" onClick={() => stopAppSpeech(owner.current)}>Stop reading</Button>}
+    {dialogItem && dialog && isToolRequest(dialog) && <LocalToolDialog onClose={cancel} app={{
+      request: dialog, copy: dialogItem.app,
+      async share(result) {
+        if (pending.current !== dialogItem) throw new Error("App request changed.");
+        await authorize(dialog.method);
+        if (pending.current !== dialogItem) throw new Error("App request changed.");
+        settle(result);
+      },
+    }} />}
     {fileMethod && <LocalFileToolsDialog tool={browserFileTools[fileMethod]} onClose={cancel} app={{
       name: app.name,
       async run(file, signal, language, model) {
@@ -651,7 +669,7 @@ export function useBrowserAppHostTools(
           else settle(null);
         }}
         onError={error => { if (pending.current === dialogItem) settle(undefined, error); }} />}
-    <Dialog open={!!dialog && !fileMethod && dialog.method !== "camera.capture"} onClose={() => { if (!savingApproval) cancel(); }} layer="confirmation" className="fixed inset-0">
+    <Dialog open={!!dialog && !fileMethod && !isToolRequest(dialog) && dialog.method !== "camera.capture"} onClose={() => { if (!savingApproval) cancel(); }} layer="confirmation" className="fixed inset-0">
       <DialogOverlay />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogContent className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6">

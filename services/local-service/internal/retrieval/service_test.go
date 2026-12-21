@@ -229,3 +229,52 @@ func TestSearchDeduplicatesOriginalSectionsAndAllowsAnEmptyFilteredResult(t *tes
 		t.Fatal(err)
 	}
 }
+
+type rankFixture struct {
+	fixtureEngine
+	fail  bool
+	calls int
+}
+
+func (r *rankFixture) Rerank(_ context.Context, _ string, passages []string) ([]localmodels.Rank, error) {
+	r.calls++
+	if r.fail || len(passages) != 2 {
+		return nil, errors.New("unavailable")
+	}
+	return []localmodels.Rank{{Index: 1, Score: 0.8}, {Index: 0, Score: 0.2}}, nil
+}
+
+func TestOptionalRerankKeepsOriginalCitationsAndScores(t *testing.T) {
+	ctx := t.Context()
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	engine := &rankFixture{}
+	service := New(store, engine)
+	var ids []string
+	for _, v := range []string{"orchard", "apple"} {
+		source, err := documents.Parse(ctx, documents.Input{Name: v + ".txt", Data: []byte(v)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = service.Import(ctx, source); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, source.ID)
+	}
+	first, err := service.SearchRanked(ctx, ids, "orchard", 0, true)
+	if err != nil || len(first.Hits) != 2 || !first.Reranked || first.RerankUnavailable || first.Hits[0].DocumentID != ids[1] || first.Hits[0].Score != 0 || first.Hits[1].Score != 1 {
+		t.Fatal("reranking lost provenance or replaced the embedding score", err)
+	}
+	filtered, err := service.SearchRanked(ctx, ids, "orchard", 0.5, true)
+	if err != nil || len(filtered.Hits) != 1 || filtered.Hits[0].DocumentID != ids[0] || filtered.Reranked || filtered.RerankUnavailable || engine.calls != 1 {
+		t.Fatal("reranker bypassed the cutoff", err)
+	}
+	engine.fail = true
+	fallback, err := service.SearchRanked(ctx, ids, "orchard", 0, true)
+	if err != nil || len(fallback.Hits) != 2 || fallback.Reranked || !fallback.RerankUnavailable || fallback.Hits[0].DocumentID != ids[0] {
+		t.Fatal("unavailable ranker should retain search results", err)
+	}
+}

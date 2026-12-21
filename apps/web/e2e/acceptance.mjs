@@ -592,10 +592,11 @@ try {
     );
     return result.result.value;
   }
-  async function until(expression) {
-    for (let i = 0; i < 100; i++) {
+  async function until(expression, timeoutMs = 10000) {
+    const intervalMs = 100;
+    for (let elapsed = 0; elapsed < timeoutMs; elapsed += intervalMs) {
       if (await evaluate(expression)) return;
-      await pause(100);
+      await pause(intervalMs);
     }
     await snapshot("failure");
     throw new Error("Browser condition timed out: " + expression);

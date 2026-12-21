@@ -154,9 +154,9 @@ func (service *Service) SearchLocalDocuments(ctx context.Context, ids []string, 
 	if len(minimum) > 0 {
 		cutoff = minimum[0]
 	}
-	return service.SearchLocalDocumentsWithModel(ctx, ids, query, cutoff, "")
+	return service.SearchLocalDocumentsWithModel(ctx, ids, query, cutoff, "", false)
 }
-func (service *Service) SearchLocalDocumentsWithModel(ctx context.Context, ids []string, query string, minimum float64, model string) (retrieval.Results, error) {
+func (service *Service) SearchLocalDocumentsWithModel(ctx context.Context, ids []string, query string, minimum float64, model string, rerank bool) (retrieval.Results, error) {
 	if service.retrieval == nil {
 		return retrieval.Results{}, errors.New("Local documents are unavailable.")
 	}
@@ -164,7 +164,7 @@ func (service *Service) SearchLocalDocumentsWithModel(ctx context.Context, ids [
 	if err != nil {
 		return retrieval.Results{}, err
 	}
-	return engine.SearchAbove(ctx, ids, query, minimum)
+	return engine.SearchRanked(ctx, ids, query, minimum, rerank)
 }
 func (service *Service) PrepareLocalSources(ctx context.Context, owner string, selections []retrieval.Selection) ([]PreparedWebSource, error) {
 	return service.PrepareLocalSourcesWithModel(ctx, owner, selections, "")

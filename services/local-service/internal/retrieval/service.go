@@ -47,10 +47,12 @@ type Hit struct {
 	Source documents.Snapshot `json:"source"`
 }
 type Results struct {
-	Hits         []Hit  `json:"hits"`
-	ElapsedMS    int64  `json:"elapsed_ms"`
-	ModelSHA256  string `json:"model_sha256"`
-	IndexVersion string `json:"index_version"`
+	Reranked          bool   `json:"reranked,omitempty"`
+	RerankUnavailable bool   `json:"rerank_unavailable,omitempty"`
+	Hits              []Hit  `json:"hits"`
+	ElapsedMS         int64  `json:"elapsed_ms"`
+	ModelSHA256       string `json:"model_sha256"`
+	IndexVersion      string `json:"index_version"`
 }
 
 func New(store Store, engine Embedder) *Service {
@@ -223,6 +225,12 @@ func (service *Service) Search(ctx context.Context, ids []string, query string) 
 
 // SearchAbove applies a user-selected ranking cutoff, never a confidence estimate.
 func (service *Service) SearchAbove(ctx context.Context, ids []string, query string, minimum float64) (Results, error) {
+	return service.SearchRanked(ctx, ids, query, minimum, false)
+}
+
+// SearchRanked keeps the embedding cutoff and original scores. A failed
+// optional reranker leaves the original order intact, except on cancellation.
+func (service *Service) SearchRanked(ctx context.Context, ids []string, query string, minimum float64, rerank bool) (Results, error) {
 	started := time.Now()
 	result := Results{Hits: []Hit{}, ModelSHA256: service.ModelHash(), IndexVersion: IndexVersion}
 	err := service.Exclusive(ctx, func() error {
@@ -284,6 +292,34 @@ func (service *Service) SearchAbove(ctx context.Context, ids []string, query str
 			rankedChunks = append(rankedChunks, ranked{chunk, score})
 		}
 		sort.SliceStable(rankedChunks, func(i, j int) bool { return rankedChunks[i].score > rankedChunks[j].score })
+		if rerank {
+			var texts []string
+			for _, item := range rankedChunks {
+				if len(texts) == 20 || item.score < minimum {
+					break
+				}
+				texts = append(texts, item.chunk.Text)
+			}
+			if len(texts) > 1 {
+				result.RerankUnavailable = true
+				if ranker, ok := service.engine.(interface {
+					Rerank(context.Context, string, []string) ([]localmodels.Rank, error)
+				}); ok && service.engine.Installed(localmodels.RerankID) {
+					ranks, e := ranker.Rerank(ctx, query, texts)
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					if e == nil && len(ranks) == len(texts) {
+						ordered := make([]ranked, len(ranks))
+						for i, r := range ranks {
+							ordered[i] = rankedChunks[r.Index]
+						}
+						copy(rankedChunks, ordered)
+						result.Reranked, result.RerankUnavailable = true, false
+					}
+				}
+			}
+		}
 		covered := map[string]bool{}
 		for _, item := range rankedChunks {
 			if item.score < minimum || len(result.Hits) == 5 {

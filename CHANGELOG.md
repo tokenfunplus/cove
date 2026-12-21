@@ -10,6 +10,7 @@
 
 ### Added
 
+- Install Cove Intent from **Settings → General** to see optional draft suggestions for tools, skills, installed Mini Apps and saved memories.
 - Review local tasks, save reusable skills, search related chats and prepare fields for compatible Mini Apps in Chat and Quick Panel.
 - Manage shared memories in Studio or Tasks. Clearing chat history also removes chat-only memories and local suggestion examples.
 

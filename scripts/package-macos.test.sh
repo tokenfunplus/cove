@@ -106,6 +106,8 @@ cove_kit="$cove_app/Contents/Resources/mini-apps"
 "$cove_app/Contents/MacOS/coveapp" validate "$cove_kit/examples/starter" >/dev/null
 "$cove_app/Contents/MacOS/coveapp" pack "$cove_kit/examples/starter" "$cove_package_dir/starter.coveapp" >/dev/null
 "$cove_app/Contents/MacOS/coveapp" validate "$cove_package_dir/starter.coveapp" >/dev/null
+"$cove_app/Contents/MacOS/coveapp" validate "$cove_kit/examples/local-studio" >/dev/null
+grep -Fq "](examples/local-studio/)" "$cove_kit/authoring.md"
 "$cove_app/Contents/MacOS/coveapp" validate "$cove_kit/examples/page-list" >/dev/null
 for file in manifest.json index.html list.js cove-optional-inputs.json; do
   test -f "$cove_kit/examples/page-list/$file"

@@ -426,7 +426,7 @@ test("host SDK functions and author declarations match the method registry", asy
     members && typeof members === "object"
       ? Object.keys(members).filter(key => typeof members[key] === "function").map(key => group + "." + key)
       : []);
-  assert.equal(cove.sdkVersion, "1.22.0");
+  assert.equal(cove.sdkVersion, "1.23.0");
   assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
 
   // Parse the author kit separately so its global `cove` never enters the host's type environment.
@@ -554,4 +554,35 @@ test("the host container limits requests and suspends only the noisy document", 
   assert.equal(stopped, 1);
   assert.equal(sent.filter(x => x === "request").length, 240);
   assert.equal(sent.at(-1), "host-suspended");
+});
+
+test("local tools compose reviewed results and stay bound to the active App", async () => {
+  const f = await fixture();
+  const methods = ["local.orient", "local.table", "local.denoise", "local.segments"];
+  const documentId = f.sent[0].documentId;
+  for (const surface of ["inline", "page"]) {
+    await f.emit({type: "host-context", value: {surface, methods, phone: surface === "page"}});
+    assert.equal(f.cove.supports("local.orient"), false);
+    await assert.rejects(f.cove.local.orient(), /Mac/);
+  }
+  await f.emit({type: "host-context", value: {surface: "panel", methods, phone: false}});
+  assert.equal(f.cove.supports("local.orient"), true);
+  await assert.rejects(f.cove.local.depth(), /Mac/);
+  const pending = f.cove.local.orient();
+  const first = f.sent.at(-1);
+  assert.equal(first.documentId, documentId);
+  assert.equal(first.method, "local.orient");
+  const image = "data:image/png;base64,AAAA";
+  await f.emit({type: "response", id: first.id, documentId: "stale", value: null});
+  await f.emit({type: "response", id: first.id, documentId, value: {dataUrl: image, angle: 90}});
+  const second = f.cove.local.table({image: (await pending).dataUrl, readText: true});
+  const request = f.sent.at(-1);
+  assert.equal(request.documentId, documentId);
+  assert.equal(request.method, "local.table");
+  assert.deepEqual(request.params, {image, readText:true});
+  await f.emit({type: "response", id:request.id, documentId, value: null});
+  assert.equal(await second, null);
+  const audio = f.cove.local.denoise();
+  f.listeners.get("pagehide")();
+  await assert.rejects(audio, /cancelled/);
 });

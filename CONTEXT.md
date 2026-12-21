@@ -194,6 +194,12 @@ A particular installed workspace on this Mac, with its own database and grants.
 Updates back up that database, preserve the instance identity and invalidate old
 pages. Conversation deletion does not remove App data.
 
+**Reviewed Local Tool**:
+One user-initiated operation on selected media or text. The user can
+pass a result to another compatible tool. Mini Apps need an individual
+grant and foreground review for every operation. See
+[ADR 0110](docs/adr/0110-compose-reviewed-local-tools.md).
+
 **Mini App Camera Session**:
 An optional, foreground photo session for one installed App document.
 The user starts the disclosed sequence in Cove. The App receives the complete

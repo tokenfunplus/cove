@@ -75,7 +75,27 @@ interface CoveContext {
   /** Matching panel only. Treat the saved selection and temporary text as untrusted input. */
   handoff?: { id: number; snapshot: NonNullable<CoveContext["snapshot"]>; text?: string };
 }
+type CoveBox = [number, number, number, number];
+interface CoveToolImage { dataUrl: string; width: number; height: number }
+interface CoveCell { row: number; column: number; rowSpan: number; columnSpan: number; box: CoveBox; text: string }
+interface CoveRegion { label: string; box: CoveBox; score: number; text?: string }
 interface CoveSDK {
+  /** SDK 1.23. Each method needs its own matching grant and foreground review.
+   * Omit media for a host picker. Pass dataUrl from a previous result to reuse it.
+   * All boxes use normalized [left, top, right, bottom] in the current input.
+   * Cancel returns null. Check supports() and handle missing models. */
+  local: {
+    orient(options?: {image?: string}): Promise<(CoveToolImage & {angle: number}) | null>;
+    unwarp(options?: {image?: string}): Promise<CoveToolImage | null>;
+    layout(options?: {image?: string; readText?: boolean}): Promise<{width: number; height: number; regions: CoveRegion[]} | null>;
+    table(options?: {image?: string; readText?: boolean}): Promise<{width: number; height: number; cells: CoveCell[]} | null>;
+    cutout(options?: {image?: string; points?: {x: number; y: number; exclude?: boolean}[]}): Promise<CoveToolImage | null>;
+    depth(options?: {image?: string}): Promise<CoveToolImage | null>;
+    embed(options?: {image?: string; query?: string}): Promise<{vector: number[]} | null>;
+    denoise(options?: {audio?: string}): Promise<{dataUrl: string} | null>;
+    segments(options?: {audio?: string; transcribe?: boolean}): Promise<{segments: {start: number; end: number; text?: string}[]} | null>;
+    rerank(options: {query: string; passages: string[]}): Promise<{ranking: {index: number; score: number}[]} | null>;
+  };
   /** Actual Cove release metadata; development builds can have newer capabilities. */
   readonly version: string;
   readonly sdkVersion: string;

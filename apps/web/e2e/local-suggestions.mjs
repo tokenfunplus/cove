@@ -208,7 +208,8 @@ export async function runIntentInstallAcceptance({ api, cdp, click, until, fill,
   await until("document.body.innerText.includes('Install Cove Intent')");
   await snapshot("intent-not-installed");
   await button("Install Cove Intent");
-  await until("document.body.innerText.includes('Installed · Revision')");
+  // Allow the service's 20-second download budget, including mirror fallback.
+  await until("document.body.innerText.includes('Installed · Revision')", 25000);
   assert((await status()).installed);
   await snapshot("intent-installed");
   await close();

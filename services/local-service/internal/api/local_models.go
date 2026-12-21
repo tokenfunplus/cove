@@ -17,7 +17,7 @@ import (
 type projectLocalChat interface {
 	ListProjectDocuments(context.Context, string) ([]persistence.LocalDocument, error)
 	ReindexProjectDocumentWithModel(context.Context, string, string, string) error
-	SearchProjectDocumentsWithModel(context.Context, string, []string, string, float64, string) (retrieval.Results, error)
+	SearchProjectDocumentsWithModel(context.Context, string, []string, string, float64, string, bool) (retrieval.Results, error)
 	PrepareProjectSourcesWithModel(context.Context, string, string, []retrieval.Selection, string) ([]chat.PreparedWebSource, error)
 	SetProjectSourceUsage(context.Context, string, string, int64, string) (persistence.Project, error)
 }
@@ -31,7 +31,7 @@ type localChat interface {
 	ImportLocalDocumentWithModel(context.Context, documents.Input, string, bool) error
 	ReindexLocalDocumentWithModel(context.Context, string, string) error
 	DeleteLocalDocument(context.Context, string) error
-	SearchLocalDocumentsWithModel(context.Context, []string, string, float64, string) (retrieval.Results, error)
+	SearchLocalDocumentsWithModel(context.Context, []string, string, float64, string, bool) (retrieval.Results, error)
 	PrepareLocalSourcesWithModel(context.Context, string, []retrieval.Selection, string) ([]chat.PreparedWebSource, error)
 }
 
@@ -123,6 +123,7 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 			Documents []string `json:"document_ids"`
 			Query     string   `json:"query"`
 			Minimum   float64  `json:"minimum_similarity"`
+			Rerank    bool     `json:"rerank,omitempty"`
 		}
 		if decodeJSON(request, &input) != nil {
 			writeError(writer, 400, "validation", "The document search request is invalid.")
@@ -130,9 +131,9 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 		}
 		var result retrieval.Results
 		if project != "" {
-			result, err = projectService.SearchProjectDocumentsWithModel(request.Context(), project, input.Documents, input.Query, input.Minimum, model)
+			result, err = projectService.SearchProjectDocumentsWithModel(request.Context(), project, input.Documents, input.Query, input.Minimum, model, input.Rerank)
 		} else {
-			result, err = service.SearchLocalDocumentsWithModel(request.Context(), input.Documents, input.Query, input.Minimum, model)
+			result, err = service.SearchLocalDocumentsWithModel(request.Context(), input.Documents, input.Query, input.Minimum, model, input.Rerank)
 		}
 		if err == nil {
 			writeJSON(writer, 200, result)
