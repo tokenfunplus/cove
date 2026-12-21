@@ -523,13 +523,13 @@ test("A failed install releases the review only after leaving", async () => {
   expect(discard).toHaveBeenCalledWith("review");
 });
 
-test("the camera grant identifies a limited photo session and can be revoked in App settings", async () => {
+test("the camera grant identifies Mac and phone photo limits and can be revoked in App settings", async () => {
   const grants = ["camera.capture"];
   const app = { ...ledger, grants, manifest: { ...ledger.manifest, capabilities: grants } };
   const save = vi.spyOn(browserApps, "configure").mockResolvedValue({ ...app, grants: [] });
   renderLibrary([app]);
   await cardAction("Manage");
-  const access = await screen.findByRole("checkbox", { name: /Receive up to four still photos/ });
+  const access = await screen.findByRole("checkbox", { name: /Receive up to four still photos per Mac camera session or one photo I review on a paired phone/ });
   expect(access.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(access);
   fireEvent.click(screen.getByRole("button", { name: "Save settings" }));

@@ -122,7 +122,10 @@ addEventListener("message", function mount(event) {
     const gestures = event.ports[1];
     if (gestures) {
       const notify = gestures.postMessage.bind(gestures);
-      const report = e => { if (e.isTrusted && !document.hidden) notify(true); };
+      const report = e => {
+        // Scrolling and editing count as activity, but cannot open the camera dialog.
+        if (e.isTrusted && !document.hidden) notify(e.type === "pointerdown" || e.type === "keydown");
+      };
       for (const type of ["pointerdown","keydown","input","wheel"]) {
         addEventListener(type,report,{capture:true,passive:true});
       }

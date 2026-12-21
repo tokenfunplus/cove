@@ -209,7 +209,7 @@ function pauseConnection(quiet=false) {
   // Freeze writes immediately, but keep the viewport steady on a quick return.
   if (quiet && recoveryTime()>2500) quietCheck=setTimeout(showInterruption,900);
   else showInterruption();
-  phoneApps.connection?.(false);
+  phoneApps.connection?.(false,quiet);
   main.classList.add("interrupted");
   $("send").disabled = true;
   const remaining = Math.max(0,recoveryTime());
@@ -444,6 +444,8 @@ function collectApps(items) {
     copies.set(app.id, {
       id:app.id, name:app.name, view:app.view, attach:app.attach === true,
       ...(app.protocol === 2 && {protocol:2, health:app.health === true,stepsShortcut:app.health === true && app.stepsShortcut === true}),
+      ...(app.protocol === 2 && app.camera === true && {camera:true}),
+      ...(app.protocol === 2 && typeof app.edit === "boolean" && {edit:app.edit}),
       ...(app.imageInput === true && app.vision === true && {imageInput:true}),
       ...(app.vision === true && {vision:true}), ...(app.ocr === true && {ocr:true}),
       ...(app.transcription === true && {transcription:true}),
@@ -461,7 +463,8 @@ function renderPicker() {
     const row = document.createElement("li");
     const button = document.createElement("button");
     const label = document.createElement("small");
-    const permissions = ["Read & write"];
+    const permissions = [app.edit === undefined ? "App data" : app.edit ? "Read & write" : "Read only"];
+    if (app.camera) permissions.push("Camera");
     if (app.generation) permissions.push("Local AI");
     if (app.speech) permissions.push("Voice");
     if (app.vision) permissions.push("Photos");
@@ -636,6 +639,7 @@ function requestPage(target) {
   if (!send(request) && !closed) appError("Waiting for a connection to your Mac.");
 }
 function appError(body) {
+  if (selected?.view === "interactive") phoneApps.close();
   leaveFullscreen();
   loadingPage = null;
   $("appStatus").textContent = body || "This app could not be opened.";

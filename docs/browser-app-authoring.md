@@ -11,7 +11,8 @@ with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
 [SDK 1.15 card and panel features](#continue-from-a-card-in-the-panel).
 
-The development kit includes [reviewed local tools](#compose-local-tools-sdk-123) in SDK 1.23.
+The SDK 1.23 development kit includes [reviewed local tools](#compose-local-tools-sdk-123)
+and [one reviewed photo on a paired phone](#one-photo-on-a-paired-phone).
 
 ## Host and author kit compatibility
 
@@ -37,6 +38,12 @@ When `phone` is true and `connected` becomes false, pause writes. Use
 before offering a retry. Check `cove.supports("sql.dataVersion")` before
 comparing tokens from `await cove.sql.dataVersion()` for changes in the same
 running copy. Discard tokens on restart.
+
+The current pairing page reports `phoneCanEdit` for the approved copy.
+Offer a phone save only when `connected` and `phoneCanEdit` are both true.
+Older pages may omit the field. Editing and deletion have separate grants.
+The Mac checks every write, so handle refusals even when the UI showed
+a save button.
 
 Check each method with `cove.supports` before showing a control. A phone
 can offer `images.recognize`, `images.extractText` or `speech.transcribe`
@@ -590,18 +597,55 @@ async function transcribeMemo() {
 }
 ```
 
+### One photo on a paired phone
+
+The SDK 1.23 development build and a compatible pairing page support
+one still per tap. Declare `camera.capture`, grant it to the installed
+copy, then check **Phone camera** when pairing. The user reviews one
+camera or picker photo in the trusted page before sharing. Camera access
+works independently of model and database permissions.
+
+```js
+await cove.ready;
+cove.ui.onContextChange(context => {
+  takeOne.hidden = !context.phone || !cove.supports("camera.capture");
+});
+takeOne.onclick = async () => {
+  try {
+    const result = await cove.camera.capture({count: 1});
+    if (result) showPreview(result.photos[0]);
+  } catch {
+    showMessage("Check the connection and phone camera permission.");
+  }
+};
+```
+
+Call from a tap in the active page. Omit options or pass only `{count: 1}`.
+The result is `null` on cancellation or a single JPEG in `photos` with
+`dataUrl`, `mimeType`, `width` and `height`. Each still is at most 1 MiB
+before base64 encoding and 1600 pixels on its longest side. Timeout or
+interruption can reject the request. Never retry it automatically.
+
+Sharing hands the image to your App on the phone. Explain any further
+use and offer a separate save action. If you store a photo, budget for
+base64 expansion. Phone SQL limits each batch to 256 KiB including SQL
+and parameters, each query result to 256 KiB and the copy's database to
+16 MiB. Resize, compress or split the image to fit. A single camera result
+can exceed a batch. An edit-only grant excludes `REPLACE` in statements
+and table definitions.
+
 ### Foreground camera (SDK 1.22)
 
 Set `min_host_version` to `0.1.0-beta.27` or later for camera packages.
 Beta 26 and earlier installers reject manifests containing `camera.capture`.
 Declare it in `capabilities` and ask the user to grant it to this installed
 copy. Check support after `cove.ready` and offer manual photo import for
-unsupported surfaces. Standalone author preview, phones and saved inline
-views cannot start a session.
+unsupported surfaces. Standalone author preview and saved inline views
+cannot start a session. The following sequence options apply on Mac only.
 
 ```js
 await cove.ready;
-const supported = cove.supports?.("camera.capture");
+const supported = !cove.ui.getContext().phone && cove.supports?.("camera.capture");
 takeFour.hidden = !supported;
 takeFour.onclick = async () => {
   try {

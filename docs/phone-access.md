@@ -30,6 +30,16 @@ For Tide, enable both permissions, tap **Enable voice**, then **Start**. Text ge
 
 ### Photos, audio and Shortcut transfers
 
+In a development build with the matching phone page, **Phone camera** lets an installed Mini App ask for one photo at a time. It works without a model.
+
+1. On your Mac, grant camera access to the installed copy in its Mini App settings. Start a fresh pairing, select the copy and check **Phone camera**. **Allow All** leaves this off. Enable **Add and edit records** separately if you want the App to save photos on the Mac.
+2. Tap the App's photo control on your phone. Check the App name in the review. Choose **Open camera** and allow camera access if prompted. You can switch cameras before tapping **Take photo**. You can also use **Choose photo**.
+3. Check the preview. **Retake** lets you start over. **Cancel** dismisses the review. **Share photo** gives one JPEG to the named App. The App can then use the photo under its other permissions, including saving it when editing is allowed.
+
+[See the phone review screen with a sample image](images/paired-phone-photo-review.png).
+
+If the camera option is missing, check the copy's permissions and pair again. Standard requires a compatible hosted page. Local HTTPS uses the page bundled with this Mac build. If the connection drops during review, reopen the photo control after reconnection.
+
 When a compatible local model is ready, you can enable **Recognize photos**, **Read image text** or **Transcribe audio** for a selected copy. Review the model beside each switch. For transcription, the phone page can record a short clip or accept a recording. It sends audio to the Mac and returns the transcript to the Mini App. Microphone capture requires browser permission. A Mini App can save photos it submits and text it receives.
 
 With **Local HTTPS**, an eligible copy can also offer **Allow five-minute Wi-Fi transfers from Shortcuts**. Pairing alone gives no access to Apple Health. Install and authorize a compatible shortcut on your iPhone separately. Open the transfer dialog in the App, start the transfer and review the receipt before sharing. Cancel if you do not recognize the request. A new arrival requires a fresh review.

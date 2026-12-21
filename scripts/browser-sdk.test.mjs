@@ -97,10 +97,11 @@ test("SDK requests automatic speech only from a host that offers view approval",
  await assert.rejects(pending, /cancelled/);
 });
 
-test("camera capture is available only on an advertising desktop host, outside inline views", async () => {
+test("camera capture stays off for inline views, old hosts and mismatched phone contexts", async () => {
   const method = "camera.capture";
   const f = await fixture();
-  for (const value of [{surface: "page", methods: []}, {surface: "inline", methods: [method]}]) {
+  for (const value of [{surface: "page", methods: []}, {surface: "inline", methods: [method]},
+    {surface: "page", phone: true, camera: true, connected: true, methods: [method]}]) {
     await f.emit({type: "host-context", value});
     assert.equal(f.cove.supports(method), false);
     await assert.rejects(f.cove.camera.capture(), /camera capture/);
@@ -112,6 +113,43 @@ test("camera capture is available only on an advertising desktop host, outside i
   assert.equal(phone.cove.supports(method), false);
   await assert.rejects(phone.cove.camera.capture(), /camera capture/);
   assert.equal([...f.sent, ...phone.sent].some(message => message.type === "request"), false);
+});
+
+test("a current, connected phone page can return one reviewed photo on its private port", async () => {
+  const f = await fixture(true), documentId = f.sent[0].documentId;
+  const receive = data => f.window.covePhonePort.onmessage({data: {namespace: "cove-spike", ...data}});
+  const method = "camera.capture";
+  const context = {surface: "page", phone: true, connected: true, camera: true, phoneCanEdit: false, methods: [method]};
+  await receive({type: "host-context", value: context});
+  assert.equal(f.cove.supports(method), false);
+  for (const mismatch of [{phone: false}, {surface: "inline"}, {camera: false}, {methods: []}, {connected: false}]) {
+    await receive({type: "host-context", documentId, value: {...context, ...mismatch}});
+    assert.equal(f.cove.supports(method), false);
+    await assert.rejects(f.cove.camera.capture({count: 1}), /camera capture/);
+  }
+  await receive({type: "host-context", documentId, value: context});
+  assert.equal(f.cove.supports(method), true);
+  assert.equal(f.cove.ui.getContext().phoneCanEdit, false);
+  for (const options of [{count: 2}, {count: 1, cues: ["Smile"]}, null, []]) {
+    await assert.rejects(f.cove.camera.capture(options), /one photo/);
+  }
+  assert.equal(f.sent.some(message => message.type === "request"), false);
+  const pending = f.cove.camera.capture({count: 1});
+  const request = f.sent.at(-1);
+  assert.equal(request.documentId, documentId);
+  assert.equal(request.method, method);
+  assert.deepEqual(request.params, {count: 1});
+  const value = {photos: [{dataUrl: "data:image/jpeg;base64,/9j/2Q==", mimeType: "image/jpeg", width: 320, height: 240}]};
+  await receive({type: "response", id: request.id, value: null});
+  await receive({type: "response", id: request.id, documentId: "other", value: null});
+  await receive({type: "response", id: request.id, documentId, value});
+  assert.equal(await pending, value);
+  const cancelled = f.cove.camera.capture();
+  await receive({type: "response", id: f.sent.at(-1).id, documentId, value: null});
+  assert.equal(await cancelled, null);
+  await receive({type: "host-context", value: {connected: false}});
+  assert.equal(f.cove.supports(method), false);
+  assert(!JSON.stringify(f.sent).includes("data:image/"));
 });
 
 test("camera capture binds a single foreground burst to the requesting document for two minutes", async () => {

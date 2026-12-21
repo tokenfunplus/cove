@@ -53,6 +53,10 @@ interface CoveContext {
   readOnly?: boolean;
   phone?: boolean;
   connected?: boolean;
+  /** The Mac approved Add and edit records for this paired copy. Does not grant deletion. */
+  phoneCanEdit?: boolean;
+  /** The paired page can review one photo. Check supports("camera.capture") before use. */
+  camera?: boolean;
   imageInput?: boolean;
   modelRoles?: readonly string[];
   speechRoles?: ReadonlyArray<{id: string; languages: readonly string[]; model: string; voice: string}>;
@@ -148,7 +152,9 @@ interface CoveSDK {
   };
   camera: {
     /** Call from a click in an active installed page or panel. Declare camera.capture and
-     * check supports("camera.capture"). The user starts one sequence in Cove.
+     * check supports("camera.capture"). On Mac, the user starts one sequence in Cove.
+     * On a paired phone, request one reviewed still with {count: 1} or omit options.
+     * Other options are Mac-only. Capture does not save the photo or grant record edits.
      * Cancellation returns null. Each JPEG data URL
      * represents up to 1 MiB of image data with a longest edge of at most 1600 pixels.
      */

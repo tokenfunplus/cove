@@ -107,6 +107,60 @@ func TestPhoneBundleIncludesOnlyPageResourcesAndSDK(t *testing.T) {
 	}
 }
 
+func TestPhoneCameraNeedsAnInstalledGrantButNoModel(t *testing.T) {
+	service, copies := phoneFixture(t, "Notes")
+	if copies[0].CanCapture {
+		t.Fatal("undeclared camera offered")
+	}
+	pkg, err := FromFiles(map[string][]byte{
+		"manifest.json": []byte(`{"format":"cove.browser-app/1","publisher":"personal","app":"photos","name":"Photos","version":"1.0.0","entry":"index.html","capabilities":["camera.capture"]}`),
+		"index.html":    []byte("<title>Photos</title>"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.Preview("owner", pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := service.Install(t.Context(), "owner", preview.ID, "", "Photos", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := func() PhoneCopy {
+		t.Helper()
+		for _, copy := range service.PhoneCopies() {
+			if copy.ID == app.ID {
+				return copy
+			}
+		}
+		t.Fatal("missing camera copy")
+		return PhoneCopy{}
+	}
+	if current().CanCapture {
+		t.Fatal("manifest alone enabled the camera")
+	}
+	app, err = service.Configure(app.ID, app.Revision, app.Name, true, []string{"camera.capture"}, false, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := current()
+	if !c.CanCapture || c.Edit {
+		t.Fatal("wrong camera or edit eligibility")
+	}
+	for _, method := range []string{"camera.capture", "files.open", "files.save"} {
+		if _, err := service.PhoneRPC(t.Context(), c, []byte(`{"method":"`+method+`"}`)); err == nil {
+			t.Fatal("phone grant exposed Mac tool", method)
+		}
+	}
+	if _, err := service.Configure(app.ID, app.Revision, app.Name, true, nil, false, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if service.PhoneCopyValid(c) || current().CanCapture {
+		t.Fatal("revoked camera grant survived")
+	}
+}
+
 func TestPhoneSchemaRequiresMacInitializationAndExactHistory(t *testing.T) {
 	service, copies := phoneFixture(t, "Notes")
 	c := copies[0]

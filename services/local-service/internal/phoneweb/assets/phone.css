@@ -208,12 +208,33 @@ main.interactive {max-width:78rem;overflow-x:clip}
   #status.online {margin-top:-9px}
 }
 
-#healthTransfer, #approval {
+#healthTransfer, #approval, #cameraReview {
   width:min(92vw,26rem); max-height:88dvh; padding:20px; border-radius:22px;
   border:1px solid var(--line); color:var(--ink); background:white;
   box-shadow:0 24px 70px #04262e42; overflow-wrap:anywhere;
 }
-#healthTransfer::backdrop, #approval::backdrop {background:#082c3c85;backdrop-filter:blur(5px)}
+#healthTransfer::backdrop, #approval::backdrop, #cameraLayer {background:#082c3c85;backdrop-filter:blur(5px)}
+#cameraLayer {position:fixed;inset:0;z-index:2;display:grid;place-items:center}
+#cameraReview {padding:16px;overflow:auto;overscroll-behavior:contain}
+#cameraTitle {font-size:20px}
+#cameraReview p {margin-block:10px;font-size:14px;color:var(--muted)}
+#cameraReview #cameraStatus {color:var(--sea);font-weight:600}
+#cameraStatus:empty {display:none}
+#cameraLive,#cameraStill {
+  display:block;width:100%;height:clamp(10rem,calc(88dvh - 17rem),28rem);
+  object-fit:contain;border-radius:14px;background:var(--ink);margin-block:12px;
+}
+#cameraReview > div {display:flex;flex-wrap:wrap;gap:8px}
+#cameraReview button {flex:1 0 auto;padding-inline:10px}
+#cameraOpen,#cameraTake,#cameraShare {background:var(--sea);color:white;border-color:var(--sea)}
+#cameraCancel {width:100%;margin-top:8px}
+@media (orientation:landscape) and (min-width:640px) {
+  #cameraReview:is(:has(video:not([hidden])),:has(canvas:not([hidden]))) {
+    width:min(92vw,48rem);display:grid;grid-template-columns:1fr 1fr;column-gap:16px;align-items:center;
+    & :is(video,canvas) {grid-area:1/1/7/2;height:min(76dvh,25rem);margin:0}
+    & :is(h2,p,div,button) {grid-column:2}
+  }
+}
 #approvalTitle {font-size:20px}
 #approvalHint {color:var(--muted);font-size:14px;margin-top:7px}
 #approvalText {

@@ -16,8 +16,17 @@
   };
   // A phone view owns a private port that disappears on document navigation.
   const port = typeof MessagePort !== "undefined" && window.covePhonePort instanceof MessagePort ? window.covePhonePort : null;
-  const supports = method => typeof method === "string" && (hostContext.methods ?? []).includes(method) &&
-    ((method !== "camera.capture" && !method.startsWith("local.")) || (!port && !hostContext.phone && hostContext.surface !== "inline"));
+  const supports = method => {
+    if (typeof method !== "string" || !(hostContext.methods ?? []).includes(method)) return false;
+    if (port && method === "camera.capture") {
+      // Older pairing pages have no foreground camera review.
+      return hostContext.surface === "page" && hostContext.phone === true &&
+        hostContext.connected === true && hostContext.camera === true;
+    }
+    if (method === "camera.capture" || method.startsWith("local."))
+      return !port && !hostContext.phone && hostContext.surface !== "inline";
+    return true;
+  };
   const send = data => {
     const message = { namespace: "cove-spike", ...data };
     if (port) port.postMessage(message);
@@ -55,12 +64,16 @@
       return Promise.reject(new Error("Open this App in a Cove host with automatic reading."));
     if ((method === "speech.record" || method === "speech.stopRecording" || method === "speech.endCall") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with microphone recording."));
+    const phoneCamera = port && method === "camera.capture";
+    if (phoneCamera && (!params || typeof params !== "object" || Array.isArray(params) ||
+        Object.keys(params).some(key => key !== "count" || params.count !== 1)))
+      return Promise.reject(new Error("The phone camera supports one photo per request. Use {count: 1}."));
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal";
       const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && method.startsWith("sql.") ? 50000 : 10000);
-      pending.set(id, { resolve, reject, timer, hostTool });
+      pending.set(id, { resolve, reject, timer, hostTool, phoneCamera });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
   }
@@ -70,6 +83,7 @@
     if (data.type === "host-context") {
       if (!data.value || typeof data.value !== "object") return;
       const needsDocument = data.documentId !== undefined ||
+        (port && data.value.camera === true) ||
         Object.hasOwn(data.value, "browserTable") || Object.hasOwn(data.value, "browserSession") ||
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
         Object.hasOwn(data.value, "handoff");
@@ -93,6 +107,7 @@
     if (data.type !== "response" || typeof data.id !== "string") return;
     if (data.documentId !== undefined && data.documentId !== documentId) return;
     const request = pending.get(data.id); if (!request) return;
+    if (request.phoneCamera && data.documentId !== documentId) return;
     pending.delete(data.id); clearTimeout(request.timer);
     if (data.error) {const error=new Error(data.error);error.code=data.code;request.reject(error);} else request.resolve(data.value);
   };

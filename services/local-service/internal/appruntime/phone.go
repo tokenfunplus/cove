@@ -18,6 +18,7 @@ type PhoneCopy struct {
 	ID, Name, Release     string
 	Generation, Revision  uint64
 	CanAttach, CanReceive bool
+	CanCapture            bool
 	Edit, Delete          bool
 }
 
@@ -40,8 +41,11 @@ func (s *Service) PhoneCopies() []PhoneCopy {
 			name = app.Manifest.Name + " · " + row.Name
 		}
 		names[name]++
+		allowed := func(method string) bool {
+			return HasCapability(app.Manifest, method) && slices.Contains(row.Grants, method)
+		}
 		copies = append(copies, PhoneCopy{ID: row.ID, Name: name, Release: row.ReleaseID, Generation: row.Generation, Revision: row.Revision,
-			CanReceive: !row.CloudEnabled, CanAttach: HasCapability(app.Manifest, "chat.attach") && slices.Contains(row.Grants, "chat.attach")})
+			CanReceive: !row.CloudEnabled, CanAttach: allowed("chat.attach"), CanCapture: allowed("camera.capture")})
 	}
 	for i, c := range copies {
 		if names[c.Name] > 1 {

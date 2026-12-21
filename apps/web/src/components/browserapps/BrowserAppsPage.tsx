@@ -48,7 +48,7 @@ const capabilityLabels: Record<string, string> = {
   "chat.attach": "Add reference text to my Chat draft",
   "ai.generate": "Use Cove's selected AI model",
   "web.readPage": "Read public webpages I approve",
-  "camera.capture": "Receive up to four still photos each time I start a camera session in Cove",
+  "camera.capture": "Receive up to four still photos per Mac camera session or one photo I review on a paired phone",
   "local.orient": "Receive the rotated page image I approve",
   "local.table": "Receive a reviewed table and optional cell text",
   "local.denoise": "Receive a cleaned copy of audio I approve",

@@ -252,7 +252,7 @@ function phoneTasks(view,bundle,reply,interrupt) {
     }
   }
   function capture(method,params,done) {
-    if (!review || closed || input || document.hidden || view.paused ||
+    if (!review || closed || input || view.camera || document.hidden || view.paused ||
         document.querySelector("dialog[open]")) return done(null,"Finish the active review first.");
     const audio = method === "speech.transcribe";
     const header = {method};

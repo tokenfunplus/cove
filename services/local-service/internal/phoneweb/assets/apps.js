@@ -8,6 +8,7 @@ const phoneApps = (() => {
   function close() {
     const view = current;
     if (!view) return;
+    view.camera?.cancel();
     view.health?.close();
     current = null;
     cancelApproval();
@@ -295,6 +296,225 @@ const phoneApps = (() => {
     dialog.oncancel = e => { e.preventDefault(); void finish(false); };
     try { dialog.showModal(); } catch { void finish(false,"Could not display transfer."); }
   }
+  // Camera review stays on the phone. Only the current App port can receive
+  // the reviewed JPEG. Saving via a separate grant is up to the App.
+  function cameraDialog(view,{id,documentId,params = {}}) {
+    const respond = (value,error) => reply(view,{type:"response",id,documentId,value,error});
+    const foreground = () => current === view && !view.paused && view.grants.camera === true &&
+      view.documentId === documentId && view.frame.isConnected && view.frame.clientWidth > 0 &&
+      view.frame.clientHeight > 0 && !document.hidden && document.hasFocus();
+    if (!params || Object.getPrototypeOf(params) !== Object.prototype ||
+        Object.keys(params).some(k => k !== "count") || (Object.hasOwn(params,"count") && params.count !== 1))
+      return respond(null,"On a phone, request one photo with no other camera options.");
+    if (typeof documentId !== "string" || !documentId || !foreground() || view.pressed === undefined ||
+        performance.now()-view.pressed > 3000 || view.camera || document.querySelector("dialog[open]"))
+      return respond(null,"Request a photo from a tap in the active Mini App.");
+    view.pressed = undefined;
+
+    const node = name => document.getElementById("camera" + name);
+    const layer = node("Layer"), dialog = node("Review"), video = node("Live"), canvas = node("Still");
+    // Keep the overlay inside the trusted fullscreen panel. Disable only its
+    // background, including the requesting frame, until the review closes.
+    const background = [];
+    for (let target = layer; target !== document.body; target = target.parentElement) {
+      for (const sibling of target.parentElement.children) {
+        if (sibling !== target && !sibling.inert) background.push(sibling);
+      }
+    }
+    for (const el of background) el.inert = true;
+    layer.hidden = false;
+    const session = new AbortController(), {signal} = session;
+    const deadline = Date.now()+115000;
+    const timer = setTimeout(() => finish(null,"Photo request expired."),115000);
+    let phase, stream, picker, probeTimer, photo, facing = "environment";
+    let live = !!navigator.mediaDevices?.getUserMedia;
+    function stopCamera() {
+      stream?.getTracks().forEach(track => track.stop());
+      stream = null;
+      video.srcObject = null;
+    }
+    function clearPicker() {
+      picker?.remove();
+      picker = null;
+    }
+    function finish(value = null,error) {
+      if (signal.aborted) return;
+      session.abort();
+      clearTimeout(timer);
+      clearTimeout(probeTimer);
+      stopCamera();
+      clearPicker();
+      photo = view.camera = null;
+      canvas.width = canvas.height = 0;
+      node("Owner").textContent = node("Status").textContent = "";
+      layer.hidden = true;
+      for (const el of background) el.inert = false;
+      if (current === view && !document.hidden) view.frame.focus({preventScroll:true});
+      respond(value,error);
+    }
+    function active() {
+      if (signal.aborted) return false;
+      if (foreground() && !layer.hidden && Date.now() < deadline) return true;
+      finish();
+      return false;
+    }
+    function show(step,message = "") {
+      phase = step;
+      node("Status").textContent = message;
+      node("Open").textContent = live ? "Open camera" : "Use phone camera";
+      node("Sources").hidden = step !== "sources";
+      node("Controls").hidden = step !== "live";
+      node("Actions").hidden = canvas.hidden = step !== "review";
+      video.hidden = step !== "live" && step !== "opening";
+      node("Cancel").focus({preventScroll:true});
+      dialog.scrollTop = 0;
+    }
+    async function start() {
+      stopCamera();
+      show("opening","Opening camera…");
+      try {
+        const input = await navigator.mediaDevices.getUserMedia({
+          audio:false,video:{facingMode:{ideal:facing},width:{ideal:1600}},
+        });
+        if (!active()) return input.getTracks().forEach(track => track.stop());
+        stream = input;
+        const [track] = input.getVideoTracks();
+        if (!track || track.readyState !== "live") throw Error();
+        track.addEventListener("ended",() => {
+          if (stream === input) finish(null,"Camera disconnected. No photo was shared.");
+        },{signal});
+        video.srcObject = input;
+        await video.play();
+        if (!active()) return;
+        const actual = track.getSettings().facingMode;
+        show("live",actual && actual !== facing ? "Showing the available camera." : "");
+        facing = actual || facing;
+      } catch {
+        if (!active()) return;
+        stopCamera();
+        live = false;
+        show("sources","Live preview unavailable. Use your phone camera or choose a photo.");
+      }
+    }
+    async function preview(source,w,h) {
+      if (!w || !h) throw Error();
+      const scale = Math.min(1,1600/Math.max(w,h));
+      const width = canvas.width = Math.max(1,Math.round(w*scale));
+      const height = canvas.height = Math.max(1,Math.round(h*scale));
+      const context = canvas.getContext("2d",{alpha:false});
+      context.drawImage(source,0,0,width,height);
+      stopCamera();
+      show("preparing","Preparing photo…");
+      // Re-encode files too, so no name, metadata or original bytes are shared.
+      const mimeType = "image/jpeg";
+      for (const quality of [.9,.76,.56]) {
+        const blob = await new Promise(resolve => canvas.toBlob(resolve,mimeType,quality));
+        if (!active()) return;
+        if (!blob?.size || blob.type !== mimeType) break;
+        if (blob.size > 1024*1024) continue;
+        const reader = new FileReader();
+        const dataUrl = await new Promise((resolve,reject) => {
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        if (!active()) return;
+        const still = await createImageBitmap(blob);
+        try {
+          if (!active()) return;
+          context.drawImage(still,0,0);
+        } finally { still.close(); }
+        photo = {dataUrl,mimeType,width,height};
+        show("review");
+        return;
+      }
+      throw Error();
+    }
+    function failed() {
+      if (!active()) return;
+      stopCamera();
+      canvas.width = canvas.height = 0;
+      show("sources","Could not prepare this photo. Try again or choose a smaller image.");
+    }
+    async function readPicker() {
+      const file = picker?.files[0];
+      if (!file || document.hidden || !document.hasFocus() || view.paused || !active()) return;
+      clearPicker();
+      if (file.size > 32*1024*1024 || !/^image\/(jpeg|png|webp|heic|heif|avif|gif)$/i.test(file.type)) return failed();
+      show("preparing","Preparing photo…");
+      try {
+        const bitmap = await createImageBitmap(file);
+        try {
+          if (active()) await preview(bitmap,bitmap.width,bitmap.height);
+        } finally { bitmap.close(); }
+      } catch { failed(); }
+    }
+    function pick(camera) {
+      // Create a fresh input so a late result cannot enter a later request.
+      const input = picker = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/*";
+      input.hidden = true;
+      if (camera) input.setAttribute("capture","environment");
+      input.oncancel = () => { if (picker === input) clearPicker(); };
+      input.onchange = readPicker;
+      dialog.append(input);
+      input.click();
+    }
+    function tap(name,step,action) {
+      node(name).addEventListener("click",event => {
+        if (!event.isTrusted || phase !== step || !active()) return;
+        clearPicker();
+        action();
+      },{signal});
+    }
+    tap("Open","sources",() => live ? start() : pick(true));
+    tap("Choose","sources",() => pick(false));
+    tap("Flip","live",() => {
+      facing = facing === "environment" ? "user" : "environment";
+      void start();
+    });
+    tap("Take","live",() => {
+      const [track] = stream.getVideoTracks();
+      if (video.readyState < 2 || track.muted || track.readyState !== "live") return failed();
+      void preview(video,video.videoWidth,video.videoHeight).catch(failed);
+    });
+    tap("Retake","review",() => {
+      photo = null;
+      canvas.width = canvas.height = 0;
+      show("sources");
+    });
+    tap("Share","review",() => finish({photos:[photo]}));
+    const cancel = () => finish();
+    // The system photo picker can suspend the browser. Wait for the normal
+    // foreground probe before reading its selection. Never resume a stream.
+    view.camera = {cancel,connection(connected,quiet) {
+      clearTimeout(probeTimer);
+      if (connected) void readPicker();
+      else if (picker && quiet) probeTimer = setTimeout(cancel,1000);
+      else cancel();
+    }};
+    node("Cancel").addEventListener("click",cancel,{signal});
+    dialog.addEventListener("keydown",event => {
+      if (event.key !== "Escape" && event.key !== "Tab") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") return cancel();
+      const buttons = [...dialog.querySelectorAll("button")].filter(b => b.getClientRects().length);
+      const index = buttons.indexOf(document.activeElement) + (event.shiftKey ? -1 : 1);
+      buttons[(index+buttons.length)%buttons.length].focus();
+    },{signal});
+    view.frame.addEventListener("load",cancel,{signal});
+    window.addEventListener("pagehide",cancel,{signal});
+    window.addEventListener("focus",readPicker,{signal});
+    window.addEventListener("blur",() => { if (phase === "opening" || phase === "live") cancel(); },{signal});
+    document.addEventListener("visibilitychange",() => {
+      if (document.hidden && !picker) cancel();
+      else if (!document.hidden) void readPicker();
+    },{signal});
+    node("Owner").textContent = view.grants.name;
+    show("sources");
+  }
   function request(view, data) {
     if (view !== current) return;
     if (data?.type === "failed") return fail(view,"Could not load this Mini App.");
@@ -306,11 +526,16 @@ const phoneApps = (() => {
     if (data?.namespace !== "cove-spike") return;
     if (data.type === "sdk-pagehide") return fail(view);
     if (data.type === "sdk-ready") {
+      if (view.ready && view.documentId !== data.documentId) return fail(view);
+      view.documentId = data.documentId;
       if (!view.ready) { clearTimeout(view.timer); view.waiting = false; }
       view.ready = true;
       reply(view,{type:"host-context",documentId:data.documentId,value:{
         surface:"page",phone:true,connected:!view.paused,width:view.frame.clientWidth,height:view.frame.clientHeight,
+        phoneCanEdit:view.grants.edit === true,
+        ...(view.grants.camera === true && {camera:true}),
         ...view.tools.context([...methods,
+          ...(view.grants.camera === true ? ["camera.capture"] : []),
           ...(view.grants.health ? ["health.receive"] : []),
           ...(view.grants.protocol === 2 ? ["sql.dataVersion"] : []),
           ...(view.previewDraft ? ["chat.addToDraft"] : [])]),
@@ -320,8 +545,12 @@ const phoneApps = (() => {
     }
     if (data.type !== "request" || typeof data.id !== "string" || !view.ready) return;
     const {id,method,params} = data;
-    const reject = error => reply(view,{type:"response",id,error});
+    const reject = error => reply(view,{type:"response",id,error,
+      ...(method === "camera.capture" && {documentId:data.documentId})});
     if (view.paused) return reject("Connection interrupted. Wait for Wi-Fi and try again.");
+    if (method === "camera.capture" && view.grants.camera === true) return cameraDialog(view,data);
+    if (view.camera && ["health.receive","chat.addToDraft","ui.confirm"].includes(method))
+      return reject("Finish the current photo first.");
     if (method === "health.receive" && view.grants.health) {
       if (view.health || view.finishing) return reject("Finish the current transfer first.");
       return healthDialog(view,id);
@@ -369,6 +598,7 @@ const phoneApps = (() => {
       const frame = view.frame = document.createElement("iframe");
       frame.title = "Mini App";
       frame.sandbox = "allow-scripts";
+      frame.allow = "camera 'none'; microphone 'none'";
       frame.referrerPolicy = "no-referrer";
       frame.src = "/phone/app.html";
       const channel = new MessageChannel();
@@ -381,8 +611,10 @@ const phoneApps = (() => {
         view.gestures = gestures.port1;
         ports.push(gestures.port2);
         let last = -Infinity;
-        view.gestures.onmessage = () => {
-          if (current !== view || view.paused || document.hidden || performance.now()-last < 5000) return;
+        view.gestures.onmessage = event => {
+          if (current !== view || view.paused || document.hidden) return;
+          if (event.data === true) view.pressed = performance.now();
+          if (performance.now()-last < 5000) return;
           last = performance.now();
           view.send({kind:"app-activity",app:view.app,id:view.id});
         };
@@ -434,13 +666,15 @@ const phoneApps = (() => {
   }
   // Keep the document and unsaved form values during brief Wi-Fi changes.
   // Reject new requests locally. Never replay requests sent before the loss.
-  function connection(connected) {
+  function connection(connected,quiet = false) {
     if (!current) return;
     const view = current;
     view.paused = !connected;
+    view.camera?.connection(connected,quiet);
     view.tools?.connection(connected);
     if (view.ready) reply(view,{type:"host-context",value:{connected}});
     if (!connected) {
+      view.pressed = undefined;
       view.health?.pauseTransfer();
       clearTimeout(view.timer);
       // Preserve a fully sent call for its one reply. Unsent calls and

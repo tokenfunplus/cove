@@ -108,6 +108,28 @@
     </div>
     <small id="view"></small>
     <p id="appStatus" role="status"></p>
+    <div id="cameraLayer" hidden>
+      <div id="cameraReview" role="dialog" aria-modal="true" aria-labelledby="cameraTitle" aria-describedby="cameraNotice">
+        <h2 id="cameraTitle">Photo for <bdi id="cameraOwner"></bdi></h2>
+        <p id="cameraNotice">Review one photo before sharing. This Mini App can use the photo and send it to your Mac with its granted permissions.</p>
+        <video id="cameraLive" aria-label="Live camera preview" muted playsinline disablepictureinpicture hidden></video>
+        <canvas id="cameraStill" role="img" aria-label="Photo to share" hidden></canvas>
+        <p id="cameraStatus" role="status"></p>
+        <div id="cameraSources">
+          <button type="button" id="cameraOpen">Open camera</button>
+          <button type="button" id="cameraChoose">Choose photo</button>
+        </div>
+        <div id="cameraControls" hidden>
+          <button type="button" id="cameraFlip">Switch camera</button>
+          <button type="button" id="cameraTake">Take photo</button>
+        </div>
+        <div id="cameraActions" hidden>
+          <button type="button" id="cameraShare">Share photo</button>
+          <button type="button" id="cameraRetake">Retake</button>
+        </div>
+        <button type="button" id="cameraCancel">Cancel</button>
+      </div>
+    </div>
     <dialog id="inputReview" aria-labelledby="inputTitle">
       <h2 id="inputTitle"></h2>
       <p id="inputStatus" role="status"></p>
