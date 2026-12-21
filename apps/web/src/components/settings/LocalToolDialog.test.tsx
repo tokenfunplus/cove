@@ -8,7 +8,7 @@ import { chooseOption, setupControlTests } from "@/test/control-helpers";
 import { LocalToolDialog } from "./LocalToolDialog";
 
 vi.mock("@/api/hooks/useLocalModels", () => ({
-  useLocalModels: () => ({data:["slanet-plus","pp-lcnet-doc-ori","pp-ocrv6-small","siglip2-base","qwen3-reranker-06b"]
+  useLocalModels: () => ({data:["slanet-plus","pp-lcnet-doc-ori","pp-ocrv6-small","siglip2-base","qwen3-reranker-06b","gtcrn"]
     .map(id => ({id,name:id,state:"installed",runtime_ready:true}))}),
 }));
 vi.mock("@/api/local-models", () => ({ runLocalTool: vi.fn() }));
@@ -45,6 +45,19 @@ test("feed the oriented PNG to the next model without reselecting the source", a
   await chooseOption(user,await screen.findByRole("combobox",{name:"Use result in"}),"Extract a table");
   await user.click(await screen.findByRole("button",{name:"Run locally"}));
   expect(run).toHaveBeenLastCalledWith("local.table",{file:{name:"input.png",data:"AAAA"}},expect.any(AbortSignal),undefined);
+});
+
+test("audio previews use a fixed media type even when the file reports a different one", async () => {
+  const user = userEvent.setup();
+  const create = vi.fn((_blob: Blob) => "blob:preview");
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = create;
+    static revokeObjectURL = vi.fn();
+  });
+  render(<LocalToolDialog onClose={vi.fn()} initialMethod="local.denoise"/>);
+  const file = new File(["audio"], "clip.m4a", {type:"audio/unknown"});
+  await user.upload(screen.getByLabelText("Local input"), file);
+  await vi.waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({type:"audio/mp4"})));
 });
 
 test("closing the review aborts an in-flight operation", async () => {

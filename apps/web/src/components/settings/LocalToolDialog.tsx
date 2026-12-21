@@ -25,6 +25,12 @@ type Props = {
 
 const isAudio = (method: LocalToolMethod) => method === "local.segments" || method === "local.denoise";
 const choices = methods.map(value => ({value, label: localTools[value].title}));
+// Only host-defined MIME types can appear in a picked file's preview URL.
+const previewTypes = new Map([
+  ["png", "image/png"], ["jpg", "image/jpeg"], ["jpeg", "image/jpeg"],
+  ["wav", "audio/wav"], ["m4a", "audio/mp4"], ["mp3", "audio/mpeg"],
+  ["aac", "audio/aac"], ["aiff", "audio/aiff"], ["caf", "audio/x-caf"], ["flac", "audio/flac"],
+]);
 
 export function LocalToolDialog(props: Props) {
   const [step, setStep] = useState({method: props.app?.request.method ?? props.initialMethod ?? methods[0], source: ""});
@@ -115,8 +121,8 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
       setFile({name:"input." + ext, data});
       setPoints(request?.points ?? []);
       setExclude(false);
-      const mime = audio ? (input.type.startsWith("audio/") ? input.type : "audio/" + ext) : ext === "png" ? "image/png" : "image/jpeg";
-      if (ext !== "pdf") setPreview(`data:${mime};base64,${data}`);
+      const mime = previewTypes.get(ext);
+      if (mime) setPreview(`data:${mime};base64,${data}`);
     });
   }
 
