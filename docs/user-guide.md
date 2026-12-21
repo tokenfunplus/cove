@@ -227,6 +227,10 @@ Escape returns to the current view.
 
 ### Review local tasks
 
+To enable automatic draft suggestions, choose **Settings → General → Cove Intent → Install Cove Intent**.
+The model works offline after installation. **Uninstall** stops matching and
+keeps your saved examples. Manual tasks and saved memories remain available.
+
 Open **Tasks** in Chat or Quick Panel. In Focus mode, use **Tools → Tasks**.
 Start with a draft or selected text,
 choose a task, then review the working text and destination. Check the

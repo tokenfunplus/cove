@@ -1,5 +1,5 @@
 import { runVisualReplies, visualReplyFixture } from "./visual-replies.mjs";
-import { runLocalSuggestionsAcceptance } from "./local-suggestions.mjs";
+import { runIntentInstallAcceptance, runLocalSuggestionsAcceptance } from "./local-suggestions.mjs";
 import { runBrowserAppsAcceptance } from "./browser-apps.mjs";
 import { runLibrarySettings } from "./library-settings.mjs";
 import { miniAppFixtures, fixtureInstaller } from "./mini-app-fixtures.mjs";
@@ -12,7 +12,7 @@ import { runLocalCapabilitiesAcceptance } from "./local-capabilities.mjs";
 import { runProjectsAcceptance } from "./projects.mjs";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import {
@@ -363,6 +363,17 @@ const provider = http.createServer(async (request, response) => {
 });
 await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
 try {
+  // These scenarios exercise an installed model. Reuse the pinned module's
+  // test weights in the disposable profile without making a live download.
+  if (["tasks", "local-suggestions"].includes(process.env.COVE_BROWSER_SCENARIO)) {
+    const moduleDir = execFileSync(path.join(repoRoot, "scripts/go"),
+      ["list", "-m", "-f", "{{.Dir}}", "github.com/tokenfunplus/cove-intent"],
+      { cwd: path.join(repoRoot, "services/local-service"), encoding: "utf8" }).trim();
+    const release = path.join(moduleDir, "release");
+    const { sha256 } = JSON.parse(await readFile(path.join(release, "manifest.json"), "utf8"));
+    const model = await readFile(path.join(release, "model.json"));
+    await writeFile(path.join(temp, "cove-intent.model"), Buffer.concat([Buffer.from(sha256 + "\n"), model]), { mode: 0o600 });
+  }
   const taskModels = process.env.COVE_BROWSER_SCENARIO === "tasks" && process.env.COVE_TASK_MODEL_DIR
     ? await import("./task-models.mjs")
     : undefined;
@@ -778,6 +789,11 @@ try {
     assert.equal(exceptions.length, 0);
     socket.close();
     console.log("Local task acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "intent-install") {
+    await runIntentInstallAcceptance({ api, cdp, click, until, fill, snapshot, evaluate, requests, pause });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Cove Intent installation and removal passed.");
   } else if (process.env.COVE_BROWSER_SCENARIO === "local-suggestions") {
     await runLocalSuggestionsAcceptance({ api, cdp, evaluate, until, click, fill, snapshot, origin, headers, requests });
     assert.equal(exceptions.length, 0);

@@ -245,7 +245,7 @@ func (s *Service) suggestionInputs(ctx context.Context, scope SuggestionScope, o
 	out.CorrectionCount = len(corrections)
 	base := state.base
 	if base == nil {
-		base = intent.Bundled()
+		return nil, nil
 	}
 	// Apply corrections without blocking Send. Ignore work from an old model or scope.
 	s.startMu.Unlock()
@@ -293,6 +293,10 @@ func (s *Service) InspectSuggestions(ctx context.Context, scope SuggestionScope,
 	model, err := s.suggestionInputs(ctx, scope, &out, true, revision)
 	if err != nil {
 		return LocalSuggestions{}, err
+	}
+	// Manual memory management stays available without an intent model.
+	if model == nil {
+		return out, nil
 	}
 	query = strings.TrimSpace(query)
 	embedding := s.suggestionEmbedding()

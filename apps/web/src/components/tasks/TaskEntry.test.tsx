@@ -34,6 +34,10 @@ function withApps(children: ReactNode, enabled = true) {
   });
 }
 
+vi.mock("@/api/hooks/useIntentModel", () => ({
+  useIntentModel: () => ({ model: { installed: true, revision: 1 } }),
+}));
+
 vi.mock("@/api/local-suggestions", () => ({ localSuggestions: { skills: vi.fn(), inline: vi.fn() } }));
 vi.mock("@/api/client", () => ({ browserSessionHeaders: () => ({ "X-Cove-Session-Token": "fixture" }) }));
 afterEach(() => {

@@ -10,6 +10,10 @@ import { chooseOption, setupControlTests } from "@/test/control-helpers";
 import { LocalSuggestionsDialog } from "./LocalSuggestionsDialog";
 
 setupControlTests();
+vi.mock("@/api/hooks/useIntentModel", () => ({
+  useIntentModel: () => ({ model: { installed: true, revision: 1 } }),
+}));
+
 vi.mock("@/api", () => ({ releaseWebSource: vi.fn() }));
 vi.mock("@/api/local-suggestions", () => ({
   localSuggestions: {

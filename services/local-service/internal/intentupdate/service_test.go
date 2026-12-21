@@ -36,17 +36,17 @@ func mock(s *Service, t *testing.T, get func(string) []byte) {
 	}
 }
 
-func TestInstallRestartRestore(t *testing.T) {
+func TestInstallRestartRemove(t *testing.T) {
 	root := t.TempDir()
 	store := persistence.IntentModelFile{Root: root}
 	network := downloadnetwork.New(persistence.DownloadNetworkFile{Root: root}, nil)
 	var active *intent.Model
 	open := func() *Service { return New(store, network, func(m *intent.Model) { active = m }) }
 	s := open()
-	if active != nil || !s.Status().Bundled {
+	if active != nil || s.Status().Installed {
 		t.Fatal("should start offline")
 	}
-	data, m, err := intent.Export(intent.BundledRevision() + 1)
+	data, m, err := intent.Export(1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,9 +66,15 @@ func TestInstallRestartRestore(t *testing.T) {
 			return nil
 		}
 	})
-	got, err := s.Update(t.Context())
-	if err != nil || got.Bundled || got.Revision != m.Revision || active == nil || calls != 3 {
+	if _, err := s.Update(t.Context()); !errors.Is(err, ErrState) || calls != 0 {
+		t.Fatal("unexpected update without install")
+	}
+	got, err := s.Install(t.Context())
+	if err != nil || !got.Installed || got.Revision != m.Revision || active == nil || calls != 3 {
 		t.Fatal(got, err, calls)
+	}
+	if _, err := s.Install(t.Context()); !errors.Is(err, ErrState) || calls != 3 {
+		t.Fatal("unexpected duplicate installation")
 	}
 	if next, err := s.Update(t.Context()); err != nil || next != got || calls != 4 {
 		t.Fatal("redundant download")
@@ -78,8 +84,11 @@ func TestInstallRestartRestore(t *testing.T) {
 	if s.Status() != got || active == nil {
 		t.Fatal("cache lost on restart")
 	}
-	if _, err = s.Restore(); err != nil || active != intent.Bundled() || !open().Status().Bundled {
-		t.Fatal("restore failed", err)
+	if _, err = s.Remove(); err != nil || active != nil || open().Status().Installed {
+		t.Fatal("remove failed", err)
+	}
+	if _, err = s.Update(t.Context()); !errors.Is(err, ErrState) {
+		t.Fatal("update reinstalled a removed model")
 	}
 	if err = store.Save(t.Context(), data); err != nil {
 		t.Fatal(err)
@@ -92,7 +101,7 @@ func TestInstallRestartRestore(t *testing.T) {
 	if err = os.WriteFile(path, append([]byte("bad digest\n"), data...), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if !open().Status().Bundled {
+	if open().Status().Installed {
 		t.Fatal("used corrupted cache")
 	}
 }
@@ -154,8 +163,8 @@ func TestBadReleasesNeverReplaceActiveModel(t *testing.T) {
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
-	if _, err := s.Restore(); !errors.Is(err, ErrBusy) {
-		t.Fatal("racing restore")
+	if _, err := s.Remove(); !errors.Is(err, ErrBusy) {
+		t.Fatal("racing removal")
 	}
 	if _, err := s.Update(context.Background()); !errors.Is(err, ErrBusy) {
 		t.Fatal("racing update")
@@ -200,11 +209,11 @@ func TestVerifiedMirrorNeedsDurableSaveBeforeActivation(t *testing.T) {
 			return nil
 		}
 	})
-	if _, err := s.Update(t.Context()); err == nil || active != nil || !s.Status().Bundled {
+	if _, err := s.Install(t.Context()); err == nil || active != nil || s.Status().Installed {
 		t.Fatal("installed after write failure")
 	}
 	s.store = original
-	if got, err := s.Update(t.Context()); err != nil || got.Revision != manifest.Revision || active == nil {
+	if got, err := s.Install(t.Context()); err != nil || got.Revision != manifest.Revision || active == nil {
 		t.Fatal("verified model was not activated", err)
 	}
 }

@@ -28,11 +28,11 @@ export function useAppSuggestions(
   const panels = groups.map(group => group.examples);
   // Respect the same local corrections after Send. A lexical match can
   // still offer a panel on machines without an installed sentence model.
-  const { automatic } = useSuggestionPreferences();
+  const { automatic, revision } = useSuggestionPreferences();
   const scope = input.submitted;
   const check = !!scope && automatic && installed.some((app) => app.enabled);
   const local = useQuery({
-    queryKey: ["submitted-app-suggestions", messageId, scope?.projectId,
+    queryKey: ["submitted-app-suggestions", messageId, scope?.projectId, revision,
       installed.map((app) => [app.id, app.releaseId, app.revision, app.enabled])],
     queryFn: async ({ signal }) => {
       if (!scope) return null;

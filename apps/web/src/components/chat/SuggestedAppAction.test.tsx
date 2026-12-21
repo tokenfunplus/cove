@@ -11,6 +11,10 @@ import { localSuggestions } from "@/api/local-suggestions";
 import { AnswerActions } from "./AnswerActions";
 import { setupControlTests } from "@/test/control-helpers";
 
+vi.mock("@/api/hooks/useIntentModel", () => ({
+  useIntentModel: () => ({ model: { installed: true, revision: 1 } }),
+}));
+
 setupControlTests();
 
 const source = { origin: "passage" as const, text: "Buy rice for the recipe." };

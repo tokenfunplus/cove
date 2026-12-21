@@ -3,12 +3,12 @@ package chat
 import (
 	"context"
 	"errors"
-	intent "github.com/tokenfunplus/cove-intent"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	intent "github.com/tokenfunplus/cove-intent"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -35,7 +35,9 @@ func newInlineTestService(t *testing.T) (*Service, *inlineTestStore) {
 	}
 	t.Cleanup(func() { db.Close() })
 	store := &inlineTestStore{SQLiteStore: db}
-	return NewService(store, nil, nil), store
+	s := NewService(store, nil, nil)
+	s.SetIntentModel(intent.Bundled())
+	return s, store
 }
 
 func TestSuggestInlineDisabledAndExtractionOnly(t *testing.T) {
@@ -186,5 +188,20 @@ func TestSuggestInlineRejectsChangesDuringDiscovery(t *testing.T) {
 				t.Fatal("stale or canceled result escaped", err)
 			}
 		})
+	}
+}
+
+func TestInlineRequiresInstalledModel(t *testing.T) {
+	s, store := newInlineTestService(t)
+	s.SetIntentModel(nil)
+	s.SetSuggestionApps(catalogHook(func() { t.Fatal("queried catalog without an installed model") }))
+	for _, flags := range [][2]bool{{true, true}, {true, false}, {false, true}} {
+		got, err := s.SuggestInline(t.Context(), SuggestionScope{}, "I prefer green tea.", flags[0], flags[1])
+		if err != nil || len(got.Matches)+len(got.Proposals)+got.MemoryCount != 0 {
+			t.Fatal(got, err)
+		}
+	}
+	if store.memoryReads+store.correctionReads != 0 {
+		t.Fatal("read personal data before installation")
 	}
 }

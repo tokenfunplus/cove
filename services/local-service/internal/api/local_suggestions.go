@@ -51,7 +51,7 @@ func (s *Server) localSuggestions(w http.ResponseWriter, r *http.Request) {
 	var err error
 	ctx, scope := r.Context(), input.SuggestionScope
 	switch r.PathValue("action") {
-	case "intent-status", "intent-update", "intent-restore":
+	case "intent-status", "intent-install", "intent-update", "intent-remove":
 		if s.intentUpdates == nil {
 			writeError(w, 503, "service_unavailable", "Cove Intent updates are unavailable.")
 			return
@@ -61,8 +61,10 @@ func (s *Server) localSuggestions(w http.ResponseWriter, r *http.Request) {
 		} else if !input.Confirmed {
 			writeError(w, 400, "validation", "Confirm the Cove Intent change.")
 			return
-		} else if r.PathValue("action") == "intent-restore" {
-			result, err = s.intentUpdates.Restore()
+		} else if r.PathValue("action") == "intent-install" {
+			result, err = s.intentUpdates.Install(ctx)
+		} else if r.PathValue("action") == "intent-remove" {
+			result, err = s.intentUpdates.Remove()
 		} else {
 			result, err = s.intentUpdates.Update(ctx)
 		}
@@ -109,6 +111,8 @@ func (s *Server) localSuggestions(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case err == nil:
 		writeJSON(w, http.StatusOK, result)
+	case errors.Is(err, intentupdate.ErrState):
+		writeError(w, 409, "intent_state", "The installation changed. Check the current model and try again.")
 	case errors.Is(err, intentupdate.ErrBusy):
 		writeError(w, 409, "intent_busy", "Cove Intent is already updating.")
 	case errors.Is(err, intentupdate.ErrUnavailable):

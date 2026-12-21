@@ -79,7 +79,7 @@ func TestLocalSuggestionsSessionCSRFAndValidation(t *testing.T) {
 	}
 	anonymous, noProof := b, b
 	anonymous.token, anonymous.csrf, noProof.csrf = "", "", ""
-	for _, action := range []string{"inline", "inspect", "save", "prepare", "delete", "correct", "reset", "skills", "save-skill", "delete-skill", "recall", "transform", "prepare-model", "intent-status", "intent-update", "intent-restore"} {
+	for _, action := range []string{"inline", "inspect", "save", "prepare", "delete", "correct", "reset", "skills", "save-skill", "delete-skill", "recall", "transform", "prepare-model", "intent-status", "intent-install", "intent-update", "intent-remove"} {
 		anonymous.post(action, "{}", 401, nil)
 		noProof.post(action, "{}", 403, nil)
 	}
@@ -116,6 +116,7 @@ func (inlineTestApps) SuggestionApps(context.Context) []intent.Candidate {
 
 func TestLocalSuggestionsInlineResponseLimitsMemoryAndAppDetails(t *testing.T) {
 	b := newSuggestionBrowser(t)
+	b.server.chat.(*chat.Service).SetIntentModel(intent.Bundled())
 	b.server.chat.(*chat.Service).SetSuggestionApps(inlineTestApps{})
 	var entry persistence.Memory
 	b.post("save", `{"memory":{"scope":"global","text":"\u6253\u8f66\u8d39\u5f52\u5165\u4ea4\u901a\u7c7b"}}`, 200, &entry)
@@ -149,6 +150,7 @@ func TestLocalSuggestionsInlineResponseLimitsMemoryAndAppDetails(t *testing.T) {
 
 func TestLocalSuggestionsInlineExtractionRequiresOptIn(t *testing.T) {
 	b := newSuggestionBrowser(t)
+	b.server.chat.(*chat.Service).SetIntentModel(intent.Bundled())
 	const fact = "\u6211\u5e73\u65f6\u559c\u6b22\u7528 Go \u5199\u540e\u7aef\uff0cReact \u5199\u524d\u7aef"
 	var result chat.InlineSuggestions
 	b.post("inline", map[string]any{"query": fact}, 200, &result)
@@ -166,6 +168,7 @@ func TestLocalSuggestionsInlineExtractionRequiresOptIn(t *testing.T) {
 
 func TestLocalSuggestionsCorrectionAndReset(t *testing.T) {
 	b := newSuggestionBrowser(t)
+	b.server.chat.(*chat.Service).SetIntentModel(intent.Bundled())
 	inspect := func(count int, matched bool) {
 		t.Helper()
 		var result chat.LocalSuggestions
@@ -190,6 +193,7 @@ func TestLocalSuggestionsCorrectionAndReset(t *testing.T) {
 
 func TestLocalSuggestionsRequireCurrentProject(t *testing.T) {
 	b := newSuggestionBrowser(t)
+	b.server.chat.(*chat.Service).SetIntentModel(intent.Bundled())
 	ctx := t.Context()
 	p, err := b.store.SaveProject(ctx, "", persistence.ProjectInput{Name: "Planning"})
 	if err != nil {
@@ -241,6 +245,7 @@ func TestLocalSuggestionsRequireCurrentProject(t *testing.T) {
 
 func TestLocalSuggestionsPrepareRequiresExplicitSelectionAndCurrentRevision(t *testing.T) {
 	b := newSuggestionBrowser(t)
+	b.server.chat.(*chat.Service).SetIntentModel(intent.Bundled())
 	c, err := b.store.CreateConversation(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +300,7 @@ func TestLocalSuggestionsPrepareRequiresExplicitSelectionAndCurrentRevision(t *t
 
 func TestStudioAndSuggestionsShareMemoryAndInvalidatePreparedSources(t *testing.T) {
 	b := newSuggestionBrowser(t)
+	b.server.chat.(*chat.Service).SetIntentModel(intent.Bundled())
 	service := b.server.chat.(*chat.Service)
 	ctx := t.Context()
 	c, err := b.store.CreateConversation(ctx, "")
@@ -351,11 +357,13 @@ func TestIntentUpdateRequiresConfirmation(t *testing.T) {
 	b.server.intentUpdates = intentupdate.New(persistence.IntentModelFile{Root: root}, network, b.server.chat.(*chat.Service).SetIntentModel)
 	var status intentupdate.Status
 	b.post("intent-status", "{}", 200, &status)
-	if !status.Bundled || status.Revision != intent.BundledRevision() {
+	if status.Installed || status.Revision != 0 {
 		t.Fatal("unexpected model", status)
 	}
+	b.post("intent-install", "{}", 400, nil)
+	b.post("intent-update", `{"confirmed":true}`, 409, nil)
 	b.post("intent-update", `{"confirmed":false}`, 400, nil)
 	b.post("intent-update", `{"confirmed":true,"url":"https://example.org"}`, 400, nil)
-	b.post("intent-restore", "{}", 400, nil)
-	b.post("intent-restore", `{"confirmed":true}`, 200, &status)
+	b.post("intent-remove", "{}", 400, nil)
+	b.post("intent-remove", `{"confirmed":true}`, 200, &status)
 }

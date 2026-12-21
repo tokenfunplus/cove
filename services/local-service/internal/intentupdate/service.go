@@ -26,6 +26,7 @@ const (
 
 var (
 	ErrInvalid     = errors.New("invalid intent release")
+	ErrState       = errors.New("intent installation state changed")
 	ErrBusy        = errors.New("intent update already in progress")
 	ErrUnavailable = errors.New("intent update unavailable")
 )
@@ -37,8 +38,8 @@ type Store interface {
 }
 
 type Status struct {
-	Revision uint32 `json:"revision"`
-	Bundled  bool   `json:"bundled"`
+	Revision  uint32 `json:"revision"`
+	Installed bool   `json:"installed"`
 }
 
 type Service struct {
@@ -52,21 +53,21 @@ type Service struct {
 
 // New reads the machine cache once. Startup and chat never access a registry.
 func New(store Store, network *downloadnetwork.Service, activate func(*intent.Model)) *Service {
-	s := &Service{store: store, activate: activate, client: network.Client, status: Status{intent.BundledRevision(), true}}
+	s := &Service{store: store, activate: activate, client: network.Client}
 	if data, err := store.Load(); err == nil {
-		if m, rev, err := intent.Decode(data); err == nil && rev > s.status.Revision {
-			s.install(m, Status{rev, false})
+		if m, rev, err := intent.Decode(data); err == nil {
+			s.activateModel(m, rev)
 		}
 	}
 	return s
 }
 
-func (s *Service) install(m *intent.Model, st Status) Status {
+func (s *Service) activateModel(m *intent.Model, revision uint32) Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.activate(m)
-	s.status = st
-	return st
+	s.status = Status{Revision: revision, Installed: m != nil}
+	return s.status
 }
 
 func (s *Service) Status() Status {
@@ -75,7 +76,7 @@ func (s *Service) Status() Status {
 	return s.status
 }
 
-func (s *Service) Restore() (Status, error) {
+func (s *Service) Remove() (Status, error) {
 	if !s.op.TryLock() {
 		return Status{}, ErrBusy
 	}
@@ -83,7 +84,7 @@ func (s *Service) Restore() (Status, error) {
 	if err := s.store.Remove(); err != nil {
 		return Status{}, err
 	}
-	return s.install(intent.Bundled(), Status{intent.BundledRevision(), true}), nil
+	return s.activateModel(nil, 0), nil
 }
 
 // Hub may redirect a small file to its same-repository commit cache.
@@ -97,11 +98,23 @@ func allowModelCache(r *http.Request, via []*http.Request) error {
 	return nil
 }
 
+func (s *Service) Install(ctx context.Context) (Status, error) {
+	return s.download(ctx, false)
+}
+
 func (s *Service) Update(ctx context.Context) (Status, error) {
+	return s.download(ctx, true)
+}
+
+func (s *Service) download(ctx context.Context, updating bool) (Status, error) {
 	if !s.op.TryLock() {
 		return Status{}, ErrBusy
 	}
 	defer s.op.Unlock()
+	// A stale update request must never reinstall a model after removal.
+	if s.Status().Installed != updating {
+		return Status{}, ErrState
+	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	client, closeClient, err := s.client(&http.Client{CheckRedirect: allowModelCache})
@@ -147,7 +160,7 @@ func (s *Service) Update(ctx context.Context) (Status, error) {
 	if err := s.store.Save(ctx, data); err != nil {
 		return Status{}, err
 	}
-	return s.install(model, Status{revision, false}), nil
+	return s.activateModel(model, revision), nil
 }
 
 func fetch(ctx context.Context, client *http.Client, url string, limit int64) ([]byte, error) {

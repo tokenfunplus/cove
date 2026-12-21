@@ -23,13 +23,13 @@ type Scope = { draft: string; conversationId: string; projectId?: string };
 export function useInlineSuggestions({ draft, conversationId, projectId }: Scope, paused: boolean) {
   const active = useWorkspaceActive();
   const visible = useSyncExternalStore(subscribeVisibility, () => !document.hidden);
-  const { automatic, extraction } = useSuggestionPreferences();
+  const { automatic, extraction, revision } = useSuggestionPreferences();
   const [dismissed, setDismissed] = useState(false);
   const [ignored, setIgnored] = useState<string[]>([]);
   const enabled = !paused && !dismissed && active && visible && (automatic || extraction);
   const request = useMemo(() => enabled && eligible(draft)
-    ? { draft, conversationId, projectId, automatic, extraction }
-    : undefined, [enabled, draft, conversationId, projectId, automatic, extraction]);
+    ? { draft, conversationId, projectId, automatic, extraction, revision }
+    : undefined, [enabled, draft, conversationId, projectId, automatic, extraction, revision]);
   const [reply, setReply] = useState<{ request: typeof request; data?: Results }>();
 
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { useIntentModel } from "@/api/hooks/useIntentModel";
 import { useSyncExternalStore } from "react";
 
 const changed = "cove:suggestion-preferences";
@@ -40,9 +41,13 @@ const automatic = preference("automatic", true);
 const extraction = preference("extraction", false);
 
 export function useSuggestionPreferences() {
+  const { model } = useIntentModel();
+  const enabled = useSyncExternalStore(subscribe, automatic.read);
+  const extract = useSyncExternalStore(subscribe, extraction.read);
   return {
-    automatic: useSyncExternalStore(subscribe, automatic.read),
-    extraction: useSyncExternalStore(subscribe, extraction.read),
+    revision: model?.installed ? model.revision : 0,
+    automatic: !!model?.installed && enabled,
+    extraction: !!model?.installed && extract,
     setAutomatic: automatic.set,
     setExtraction: extraction.set,
   };

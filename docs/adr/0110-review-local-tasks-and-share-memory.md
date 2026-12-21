@@ -6,7 +6,11 @@ in [ADR 0105](0105-save-canvas-versions-and-explicit-memories.md) and ADR 0106.
 
 ## Decision
 
-- Offer local tool and installed Mini App suggestions by default. After a
+- Require explicit installation of Cove Intent before offering automatic
+  tool, memory or Mini App task suggestions. This replaces the earlier
+  default of matching drafts on every installation. Removing the model
+  disables matching and retains saved corrections. Manual Tasks and memory
+  management remain available. After installation and a
   pause in full Chat, match complete drafts of up to 512 characters. Return
   only a count for memory matches. The inline path starts no model worker.
   Suggesting new memories from a draft is a separate browser preference,

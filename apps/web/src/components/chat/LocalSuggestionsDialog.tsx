@@ -1,3 +1,5 @@
+import { useIntentModel } from "@/api/hooks/useIntentModel";
+import { IntentModelControls } from "../settings/IntentModelSettings";
 import { useStudio } from "../studio/StudioContext";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Bookmark, LayoutGrid, Plus, Wrench, X } from "lucide-react";
@@ -81,6 +83,7 @@ function Suggestions({
   proposedMemories = [],
   onDismissProposal,
 }: Props) {
+  const { model } = useIntentModel();
   const characters = Array.from(draft.trim());
   const query = characters.slice(0, 512).join("");
   const scope = projectId ? "this project" : "all chats outside projects";
@@ -142,9 +145,14 @@ function Suggestions({
   }
 
   useLayoutEffect(() => {
-    if (page !== "settings") inspect();
+    if (page !== "settings" && page !== "memories" && !model?.installed) {
+      setData(undefined);
+      setBusy("");
+    } else if (page !== "settings") {
+      inspect();
+    }
     return () => active.current?.abort();
-  }, []);
+  }, [model?.revision]);
 
   function close() {
     active.current?.abort();
@@ -235,7 +243,7 @@ function Suggestions({
                   disabled={locked}
                   onClick={() => {
                     changePage(key);
-                    if (!data && key !== "settings") inspect();
+                    if (!data && (key === "memories" || (key !== "settings" && model?.installed))) inspect();
                   }}
                 >
                   {pages[key]}
@@ -268,8 +276,14 @@ function Suggestions({
           key={editing ? "editor" : page}
           className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-3 py-4 [overflow-wrap:anywhere] sm:px-5 [@media(max-height:300px)]:flex-none"
         >
-          {page === "settings" && <SuggestionSettings />}
-          {data && page === "matches" && (
+          {!model?.installed && page !== "memories" && (
+            <section className="space-y-2" aria-label="Cove Intent">
+              <h3 className="font-medium">Cove Intent</h3>
+              <IntentModelControls />
+            </section>
+          )}
+          {model?.installed && page === "settings" && <SuggestionSettings />}
+          {model?.installed && data && page === "matches" && (
             <>
               {query && (
                 <p className="line-clamp-3 whitespace-pre-wrap rounded-xl bg-muted px-3 py-2 leading-relaxed">
@@ -468,7 +482,7 @@ function Suggestions({
                 ))}
               </>
             ))}
-          {data && page === "train" && (
+          {model?.installed && data && page === "train" && (
             <CorrectionEditor
               text={query}
               count={data.correction_count}

@@ -166,6 +166,7 @@ func TestSuggestionInvalidationDuringRanking(t *testing.T) {
 	}
 	defer store.Close()
 	s := NewService(store, nil, nil)
+	s.SetIntentModel(intent.Bundled())
 	project, err := s.SaveProject(ctx, "", persistence.ProjectInput{Name: "Test project"})
 	if err != nil {
 		t.Fatal(err)

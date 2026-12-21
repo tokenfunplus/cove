@@ -183,3 +183,44 @@ export async function runLocalSuggestionsAcceptance({
     assert(!JSON.stringify(request.messages).includes(edited), "A saved but unselected memory was sent");
   }
 }
+
+// Only the explicitly selected intent-install scenario contacts the live registry.
+export async function runIntentInstallAcceptance({ api, cdp, click, until, fill, snapshot, evaluate, requests, pause }) {
+  const status = () => api("/api/local-suggestions/intent-status", "POST", {});
+  const prompt = "Transcribe this voice memo";
+  const inlineCount = () => evaluate("performance.getEntriesByType('resource').filter(r => r.name.endsWith('/local-suggestions/inline')).length");
+  async function settings() {
+    await click('button[aria-label="Settings"]');
+    await click('[data-setting="intent-model"]');
+  }
+  async function button(label) {
+    assert(await markVisibleAction(cdp, "#settings-general button", label, "data-intent-action"), "Missing " + label);
+    await click("[data-intent-action]");
+    await evaluate("document.querySelector('[data-intent-action]')?.removeAttribute('data-intent-action')");
+  }
+  const close = () => click('button[aria-label="Close settings"]');
+  assert.deepEqual(await status(), { installed: false, revision: 0 });
+  await fill("#generation-input", prompt);
+  await pause(750);
+  assert.equal(await inlineCount(), 0);
+  assert.equal(await evaluate("document.body.innerText.includes('Install Cove Intent')"), false);
+  await settings();
+  await until("document.body.innerText.includes('Install Cove Intent')");
+  await snapshot("intent-not-installed");
+  await button("Install Cove Intent");
+  await until("document.body.innerText.includes('Installed · Revision')");
+  assert((await status()).installed);
+  await snapshot("intent-installed");
+  await close();
+  await until("performance.getEntriesByType('resource').some(r => r.name.endsWith('/local-suggestions/inline'))");
+  await settings();
+  await button("Uninstall");
+  await until("document.body.innerText.includes('Install Cove Intent')");
+  assert.equal((await status()).installed, false);
+  await close();
+  const count = await inlineCount();
+  await fill("#generation-input", prompt + " please");
+  await pause(750);
+  assert.equal(await inlineCount(), count);
+  assert.equal(requests.length, 0);
+}

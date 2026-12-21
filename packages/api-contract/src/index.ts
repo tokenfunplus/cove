@@ -510,7 +510,7 @@ export interface PreparedWebSource {
 
 export interface IntentModelStatus {
   revision: number;
-  bundled: boolean;
+  installed: boolean;
 }
 
 export type IntentKind = "skill" | "app" | "memory";

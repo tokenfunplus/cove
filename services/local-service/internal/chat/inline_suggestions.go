@@ -31,11 +31,21 @@ func (s *Service) SuggestInline(ctx context.Context, scope SuggestionScope, quer
 	if (!automatic && !extraction) || strings.TrimSpace(query) == "" || utf8.RuneCountInString(query) > 512 {
 		return out, nil
 	}
+	// Older or stale clients cannot opt into inference by sending a draft.
+	s.startMu.Lock()
+	installed := s.suggestions.base != nil
 	revision := s.suggestions.vectors.revision()
+	s.startMu.Unlock()
+	if !installed {
+		return out, nil
+	}
 	var inputs LocalSuggestions
 	model, err := s.suggestionInputs(ctx, scope, &inputs, automatic, revision)
 	if err != nil {
 		return InlineSuggestions{}, err
+	}
+	if automatic && model == nil {
+		return out, nil
 	}
 	if automatic && model.SuppressesSuggestions(query) {
 		out.Suppressed = true

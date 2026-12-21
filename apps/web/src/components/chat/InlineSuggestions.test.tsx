@@ -9,6 +9,10 @@ import { useSuggestionPreferences } from "@/lib/suggestion-preferences";
 import { WorkspaceActiveContext } from "@/lib/workspace-active";
 import { InlineSuggestions, useInlineSuggestions } from "./InlineSuggestions";
 
+vi.mock("@/api/hooks/useIntentModel", () => ({
+  useIntentModel: () => ({ model: { installed: true, revision: 1 } }),
+}));
+
 vi.mock("@/api/local-suggestions", () => ({ localSuggestions: { inline: vi.fn() } }));
 
 const lookup = vi.mocked(localSuggestions.inline);
