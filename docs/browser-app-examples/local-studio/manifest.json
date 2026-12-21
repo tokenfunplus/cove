@@ -6,6 +6,7 @@
   "description": "Combine reviewed images, audio, page text and passage scores on this Mac.",
   "version": "1.0.0",
   "entry": "index.html",
+  "min_host_version": "0.1.0-beta.28",
   "capabilities": [
     "local.orient",
     "local.table",
