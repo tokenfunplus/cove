@@ -529,7 +529,7 @@ test("the camera grant identifies Mac and phone photo limits and can be revoked 
   const save = vi.spyOn(browserApps, "configure").mockResolvedValue({ ...app, grants: [] });
   renderLibrary([app]);
   await cardAction("Manage");
-  const access = await screen.findByRole("checkbox", { name: /Receive up to four still photos per Mac camera session or one photo I review on a paired phone/ });
+  const access = await screen.findByRole("checkbox", { name: /Receive up to four still photos per Mac camera session or up to three photos I review on a paired phone/ });
   expect(access.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(access);
   fireEvent.click(screen.getByRole("button", { name: "Save settings" }));

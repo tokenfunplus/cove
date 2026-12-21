@@ -3,6 +3,7 @@
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
   const interactive = new Set(["local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank", "browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
+  interactive.add("media.export");
   const hostTools = new Set([...interactive, "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -65,14 +66,21 @@
     if ((method === "speech.record" || method === "speech.stopRecording" || method === "speech.endCall") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with microphone recording."));
     const phoneCamera = port && method === "camera.capture";
-    if (phoneCamera && (!params || typeof params !== "object" || Array.isArray(params) ||
-        Object.keys(params).some(key => key !== "count" || params.count !== 1)))
-      return Promise.reject(new Error("The phone camera supports one photo per request. Use {count: 1}."));
+    if (phoneCamera) {
+      const looks = hostContext.cameraLooks === true;
+      const keys = looks ? ["count","look","timerSeconds","highResolution"] : ["count"];
+      if (!params || typeof params !== "object" || Array.isArray(params) ||
+          Object.keys(params).some(key => !keys.includes(key)) ||
+          ("count" in params && params.count !== 1 && !(looks && params.count === 3)))
+        return Promise.reject(new Error(looks
+          ? "Use one or three photos and compatible phone options."
+          : "The phone camera supports one photo per request. Use {count: 1}."));
+    }
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
-      const hostTool = hostTools.has(method) || method === "ai.generateLocal";
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && method.startsWith("sql.") ? 50000 : 10000);
+      const hostTool = hostTools.has(method) || method === "ai.generateLocal" || method.startsWith("media.");
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
       pending.set(id, { resolve, reject, timer, hostTool, phoneCamera });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
@@ -113,6 +121,110 @@
   };
   if (port) port.onmessage = receive;
   else addEventListener("message", receive);
+  // Chunk both transports below the preview RPC and paired phone frame limits.
+  // Do not resume an in-progress upload after a connection transition.
+  const photoChunk = 224 * 1024;
+  // Allow eight initial chunks then forty per second. The host admits 64
+  // requests/second across all methods. Keep room for SQL and UI traffic.
+  let photoSchedule = 0;
+  function photoDelay() {
+    if (port) return 0;
+    const now = globalThis.performance?.now() ?? Date.now();
+    photoSchedule = Math.max(photoSchedule, now - 200) + 25;
+    return photoSchedule - now;
+  }
+  function mediaAccess(method) {
+    if (!supports(method) || (port && !hostContext.connected))
+      throw new Error("Open this Mini App in a compatible Cove workspace.");
+  }
+  async function putPhoto({dataUrl}) {
+    mediaAccess("media.put");
+    const mime = typeof dataUrl === "string" && /^data:(image\/(?:jpeg|png));base64,/.exec(dataUrl);
+    if (!mime || dataUrl.length <= mime[0].length || dataUrl.length - mime[0].length > 32 * 1048576)
+      throw new Error("Choose a JPEG or PNG up to 24 MiB.");
+    let interrupted = false, id = "";
+    const observe = context => { if (context.connected === false) interrupted = true; };
+    if (port) contextListeners.add(observe);
+    try {
+      for (let offset = mime[0].length, part = 0; offset < dataUrl.length; offset += photoChunk, part++) {
+        const delay = photoDelay();
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+        if (interrupted) throw new Error("Photo transfer interrupted. Check the Mac before retrying.");
+        const final = offset + photoChunk >= dataUrl.length;
+        const result = await rpc("media.put", {media:{id, part, mime:mime[1], final, chunk:dataUrl.slice(offset,offset+photoChunk)}});
+        if (final) return result;
+        id = result.id;
+      }
+    } finally { contextListeners.delete(observe); }
+  }
+  async function getPhoto({id}) {
+    mediaAccess("media.get");
+    const pieces = [];
+    for (let part = 0; part * photoChunk < 32 * 1048576; part++) {
+      const delay = photoDelay();
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+      mediaAccess("media.get");
+      const item = await rpc("media.get",{media:{id,part}});
+      if (!item && !part) return null;
+      if (!item || !item.chunk) throw new Error("Photo transfer was interrupted.");
+      if (!part) pieces.push("data:" + item.mime + ";base64,");
+      pieces.push(item.chunk);
+      if (item.final) return {dataUrl:pieces.join("")};
+    }
+    throw new Error("Photo is too large.");
+  }
+  // Flat ZIP with stored entries. Recompression cannot help JPEG and PNG.
+  async function photoAlbum(files) {
+    if (!Array.isArray(files) || files.length < 1 || files.length > 36) throw new Error("Choose 1–36 photos.");
+    const crc = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let n = i;
+      for (let bit = 0; bit < 8; bit++) n = (n >>> 1) ^ (n & 1 ? 0xedb88320 : 0);
+      crc[i] = n;
+    }
+    const blocks = [], index = [], seen = new Set();
+    let size = 0, offset = 0, indexBytes = 0;
+    for (const {name,dataUrl} of files) {
+      const normalized = typeof name === "string" && name.normalize("NFKC").toLowerCase();
+      if (!normalized || /^[. ]|[\\/:\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(normalized) ||
+          !/\.(jpe?g|png)$/.test(normalized) || seen.has(normalized)) throw new Error("Choose distinct plain photo filenames.");
+      seen.add(normalized);
+      const filename = new TextEncoder().encode(name);
+      const prefix = "data:image/" + (normalized.endsWith(".png") ? "png" : "jpeg") + ";base64,";
+      if (filename.length > 180 || typeof dataUrl !== "string" || !dataUrl.startsWith(prefix) ||
+          dataUrl.length - prefix.length > 44739244) throw new Error("Use PNG or JPEG files up to 32 MiB.");
+      const binary = atob(dataUrl.slice(prefix.length));
+      size += binary.length;
+      if (binary.length > 32*1048576 || size > 96*1048576) throw new Error("Export a smaller album.");
+      let sum = 0xffffffff;
+      const bytes = new Uint8Array(binary.length);
+      for (let j = 0; j < binary.length; j++) {
+        bytes[j] = binary.charCodeAt(j);
+        sum = (sum >>> 8) ^ crc[(sum ^ bytes[j]) & 255];
+      }
+      const entry = new Uint8Array(30 + filename.length), v = new DataView(entry.buffer);
+      v.setUint32(0,0x04034b50,true); v.setUint16(4,20,true); v.setUint16(6,2048,true);
+      v.setUint16(12,33,true); v.setUint32(14,~sum,true);
+      v.setUint32(18,bytes.length,true); v.setUint32(22,bytes.length,true);
+      v.setUint16(26,filename.length,true); entry.set(filename,30);
+      const record = new Uint8Array(46 + filename.length), r = new DataView(record.buffer);
+      r.setUint32(0,0x02014b50,true); r.setUint16(4,20,true); record.set(entry.subarray(4,30),6);
+      r.setUint32(42,offset,true); record.set(filename,46);
+      blocks.push(entry,bytes); index.push(record);
+      offset += entry.length + bytes.length;
+      indexBytes += record.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0,0x06054b50,true);
+    end.setUint16(8,index.length,true); end.setUint16(10,index.length,true);
+    end.setUint32(12,indexBytes,true); end.setUint32(16,offset,true);
+    return new Promise((resolve,reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Could not prepare the album."));
+      reader.readAsDataURL(new Blob([...blocks,...index,end],{type:"application/zip"}));
+    });
+  }
   const cove = {
     version: "__COVE_HOST_VERSION__",
     sdkVersion: "1.23.0",
@@ -168,6 +280,20 @@
       close: id => rpc("browser.close", {id}),
     }),
     web: Object.freeze({readPage: options => rpc("web.readPage", options)}),
+    media: Object.freeze({
+      usage: async () => { mediaAccess("media.usage"); return rpc("media.usage"); },
+      put: putPhoto, get: getPhoto,
+      remove: async ({id}) => { mediaAccess("media.remove"); return rpc("media.remove",{media:{id}}); },
+      export: async ({name,dataUrl,files}) => {
+        mediaAccess("media.export");
+        if (files !== undefined) {
+          if (dataUrl !== undefined) throw new Error("Use a single file or an album.");
+          dataUrl = await photoAlbum(files);
+          mediaAccess("media.export");
+        }
+        return rpc("media.export",{name,dataUrl});
+      },
+    }),
     files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
     camera: Object.freeze({capture: options => supports("camera.capture")
       ? rpc("camera.capture", options) : Promise.reject(new Error("Open this App in a Cove host with camera capture."))}),

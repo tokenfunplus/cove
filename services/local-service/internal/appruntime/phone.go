@@ -19,7 +19,9 @@ type PhoneCopy struct {
 	Generation, Revision  uint64
 	CanAttach, CanReceive bool
 	CanCapture            bool
+	CanExport             bool
 	Edit, Delete          bool
+	PhotoSession          string
 }
 
 func (s *Service) PhoneCopies() []PhoneCopy {
@@ -45,6 +47,7 @@ func (s *Service) PhoneCopies() []PhoneCopy {
 			return HasCapability(app.Manifest, method) && slices.Contains(row.Grants, method)
 		}
 		copies = append(copies, PhoneCopy{ID: row.ID, Name: name, Release: row.ReleaseID, Generation: row.Generation, Revision: row.Revision,
+			CanExport:  allowed("files.save"),
 			CanReceive: !row.CloudEnabled, CanAttach: allowed("chat.attach"), CanCapture: allowed("camera.capture")})
 	}
 	for i, c := range copies {
@@ -131,6 +134,7 @@ func (s *Service) PhonePage(ctx context.Context, c PhoneCopy, deferMedia bool, m
 }
 
 type phoneSQLRequest struct {
+	Media      *persistence.AppMediaRequest    `json:"media,omitempty"`
 	Method     string                          `json:"method"`
 	Statement  *persistence.AppSQLStatement    `json:"statement,omitempty"`
 	Statements []persistence.AppSQLStatement   `json:"statements,omitempty"`
@@ -147,6 +151,9 @@ func (s *Service) PhoneRPC(ctx context.Context, c PhoneCopy, raw []byte) (any, e
 	if err := decodeStrict(raw, &in); err != nil {
 		return nil, invalid
 	}
+	if in.Media != nil && !strings.HasPrefix(in.Method, "media.") {
+		return nil, invalid
+	}
 	s.Store.Changes.Lock()
 	defer s.Store.Changes.Unlock()
 	if !s.PhoneCopyValid(c) {
@@ -157,6 +164,12 @@ func (s *Service) PhoneRPC(ctx context.Context, c PhoneCopy, raw []byte) (any, e
 		return nil, err
 	}
 	switch in.Method {
+	case "media.get", "media.usage", "media.put":
+		if in.Statement != nil || in.Statements != nil || in.Steps != nil || c.PhotoSession == "" ||
+			(in.Method == "media.put" && !c.Edit) {
+			return nil, invalid
+		}
+		return db.Media(ctx, c.Generation, in.Method, in.Media, c.PhotoSession)
 	case "sql.dataVersion":
 		if in.Statement != nil || in.Statements != nil || in.Steps != nil {
 			return nil, invalid

@@ -532,14 +532,14 @@ private struct PhoneAccessView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Selected apps start read-only. Editing can overwrite data. Approve each extra permission separately. Disconnect to revoke access.")
+                    Text("Selected apps can read their saved records and photos. Editing can overwrite data. Approve each extra permission separately. Disconnect to revoke access.")
                         .fixedSize(horizontal: false, vertical: true)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach($panel.selection.apps) { $app in
                                 Toggle(isOn: $app.selected) { Text(app.name) }
                                 if app.selected {
-                                    Toggle("Add and edit records", isOn: $app.allowEdit).padding(.leading, 20)
+                                    Toggle("Add photos and edit records", isOn: $app.allowEdit).padding(.leading, 20)
                                     if app.allowEdit {
                                         Toggle("Delete records", isOn: $app.allowDelete).padding(.leading, 40)
                                     }

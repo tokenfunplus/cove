@@ -11,8 +11,10 @@ with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
 [SDK 1.15 card and panel features](#continue-from-a-card-in-the-panel).
 
-The SDK 1.23 development kit includes [reviewed local tools](#compose-local-tools-sdk-123)
-and [one reviewed photo on a paired phone](#one-photo-on-a-paired-phone).
+The SDK 1.23 development kit includes [reviewed local tools](#compose-local-tools-sdk-123),
+[phone capture](#one-photo-on-a-paired-phone),
+[live camera looks](#live-camera-looks) and
+[photo storage and export](#photo-storage-and-export).
 
 ## Host and author kit compatibility
 
@@ -597,6 +599,63 @@ async function transcribeMemo() {
 }
 ```
 
+### Live camera looks
+
+Check both the method and the current context. Compatible Mac and paired
+phone hosts accept the same numeric look. Older phone pages accept only
+the single-photo form.
+
+```js
+await cove.ready;
+capture.onclick = async () => {
+  if (!cove.supports("camera.capture")) return showImport();
+  const {cameraLooks} = cove.ui.getContext();
+  try {
+    const result = await cove.camera.capture(cameraLooks ? {
+      count: 3, timerSeconds: 3, highResolution: true,
+      look: {saturation: 85, warmth: 12, grain: 8}
+    } : {count: 1});
+    if (result) develop(result.photos, result.look);
+  } catch {
+    showMessage("Check camera access or try one photo.");
+  }
+};
+```
+
+The preview uses simulated exposure and white balance and a digital
+crop. The App receives uncropped, unfiltered JPEGs and the final
+`result.look` settings, including any adjustments made by the user.
+Apply the settings in the App to render a print. No live frames,
+camera identifiers or scripts cross between the App and the preview.
+Use a look separately from face masks, portrait levels, backdrops and
+animated effects.
+
+All fields of `look` are optional finite numbers. The neutral values are
+100 for saturation, 1 for zoom and 0 for everything else.
+
+| Control | Range |
+| --- | --- |
+| `saturation` | 0 to 300 |
+| `contrast` | −100 to 150 |
+| `warmth` | −120 to 120 |
+| `grain` | 0 to 160 |
+| `vignette` | 0 to 120 |
+| `fade` | 0 to 100 |
+| `exposure` | −4 to 4 EV |
+| `zoom` | 1 to 5 |
+
+`timerSeconds` sets the delay before the first exposure to 0, 3 or
+10 seconds. Without it, the Mac uses the sequence interval and the
+phone takes the first shot immediately. With `highResolution: true`,
+each image may be up to 4096 pixels on its longest edge and 4 MiB
+before base64, depending on the camera.
+
+On Mac, **Open camera** opens the live preview for a look. **Start**
+takes the sequence and returns the photos automatically. On phone the
+user reviews one or three photos and shares the whole set at once.
+Three photos require a live camera. A picker is available only for one
+photo. The App should offer a single-photo fallback on the next tap.
+
 ### One photo on a paired phone
 
 The SDK 1.23 development build and a compatible pairing page support
@@ -620,19 +679,71 @@ takeOne.onclick = async () => {
 };
 ```
 
-Call from a tap in the active page. Omit options or pass only `{count: 1}`.
+Call from a tap in the active page. For compatibility with all supporting
+phone pages, omit options or pass only `{count: 1}`.
 The result is `null` on cancellation or a single JPEG in `photos` with
 `dataUrl`, `mimeType`, `width` and `height`. Each still is at most 1 MiB
 before base64 encoding and 1600 pixels on its longest side. Timeout or
 interruption can reject the request. Never retry it automatically.
 
 Sharing hands the image to your App on the phone. Explain any further
-use and offer a separate save action. If you store a photo, budget for
-base64 expansion. Phone SQL limits each batch to 256 KiB including SQL
-and parameters, each query result to 256 KiB and the copy's database to
-16 MiB. Resize, compress or split the image to fit. A single camera result
-can exceed a batch. An edit-only grant excludes `REPLACE` in statements
-and table definitions.
+use and offer a separate save action. Phone SQL limits each batch to
+256 KiB including SQL and parameters, each query result to 256 KiB and
+the copy's database to 16 MiB. Keep IDs and metadata in SQL and save
+photo bytes separately. An edit-only grant excludes `REPLACE` in
+statements and table definitions.
+
+### Photo storage and export
+
+Check support for each method after `await cove.ready`. An installed
+copy has a private library of up to 4096 JPEG or PNG files and 512 MiB
+on the Mac. Each original may be up to 24 MiB before base64 and 50
+megapixels. Developer preview has its own library. A paired page can
+read photos for its approved copy. Saving to the Mac requires the
+channel's editing grant. Never upload a camera result automatically.
+
+```js
+// Run from the user's Save to Mac action after migrating the database.
+async function keepPhoto(dataUrl) {
+  if (!cove.supports("media.put")) return showReadOnlyNotice();
+  const {id} = await cove.media.put({dataUrl});
+  await cove.sql.execute("INSERT INTO shots(photo) VALUES(?)", [id]);
+  return id;
+}
+```
+
+| Method | Result |
+| --- | --- |
+| `cove.media.usage()` | `{used,limit,count}`. Sizes are in bytes. |
+| `cove.media.put({dataUrl})` | `{id,bytes,used,limit,count}`. Identical bytes reuse an ID. |
+| `cove.media.get({id})` | `{dataUrl}` or `null` if the photo is missing. |
+| `cove.media.remove({id})` | `{removed:boolean}`. Mac only. Remove after deleting the last reference. |
+
+Save photos sequentially. The SDK chunks transfer automatically. On
+interruption, check the saved state before retrying. SQL edits commit
+separately. Database backups omit photo bytes. Upgrades and database
+restores leave the library in place. Deleting the copy removes all its
+photos. Handle missing files when someone restores a database elsewhere.
+
+To export from an installed copy, declare and grant `files.save`. Check
+`cove.supports("media.export")` and request export from a user action.
+The trusted page asks the user before downloading or sharing. Supply a
+plain filename with a matching extension and base64 data URL. A single
+JPEG, PNG or PDF can be up to 32 MiB. A ZIP can contain 1 to 36 named
+JPEG or PNG photos up to 32 MiB each and 96 MiB total. Each name must
+be unique and at most 180 UTF-8 bytes. The SDK creates the archive.
+
+```js
+const shot = {name: "Print.jpg", dataUrl};
+const {downloaded} = await cove.media.export(shot);
+// For a separate batch action, use the same file shape for each photo.
+const exportAlbum = files => cove.media.export({name: "Roll.zip", files});
+```
+
+`downloaded` means the host initiated the export. The browser or
+operating system controls the final save. Cancellation returns
+`{downloaded:false}`. A permission change or interruption can reject
+the request.
 
 ### Foreground camera (SDK 1.22)
 
@@ -756,7 +867,7 @@ at most 160 UTF-8 bytes, confirmation messages 4 KiB and notices 512 bytes.
 Notices last five seconds and are rate limited to one every two seconds per
 frame. Use them for occasional feedback, not progress updates or persistent UI.
 
-File operations open a trusted Cove dialog. The user selects a file or clicks
+Text file operations open a trusted Cove dialog. The user selects a file or clicks
 Download there; the App cannot choose a path or silently read a directory.
 Only `.txt`, `.md`, `.csv`, `.tsv` and `.json` UTF-8 files up to **1 MiB** are
 supported. Binary/NUL-containing and invalid UTF-8 input is rejected. `open()`

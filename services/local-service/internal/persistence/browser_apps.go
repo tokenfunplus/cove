@@ -505,6 +505,7 @@ func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, gra
 		}
 		return old, err
 	}
+	db.discardUploads()
 	db.generation = row.Generation
 	if !preserveRecovery && old.PreviousBackup != "" {
 		_ = os.Remove(filepath.Join(db.directory, old.PreviousBackup))
@@ -572,6 +573,7 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string, expecte
 		return old, err
 	}
 
+	db.discardUploads()
 	db.generation = row.Generation
 	delete(store.ready, id)
 	_ = os.Remove(filepath.Join(db.directory, old.PreviousBackup))
@@ -707,6 +709,7 @@ func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, expecte
 		return old, err
 	}
 
+	db.discardUploads()
 	db.generation = row.Generation
 	delete(store.ready, id)
 	return cloneBrowserInstance(row), nil

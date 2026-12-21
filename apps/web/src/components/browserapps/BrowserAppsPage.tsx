@@ -48,7 +48,7 @@ const capabilityLabels: Record<string, string> = {
   "chat.attach": "Add reference text to my Chat draft",
   "ai.generate": "Use Cove's selected AI model",
   "web.readPage": "Read public webpages I approve",
-  "camera.capture": "Receive up to four still photos per Mac camera session or one photo I review on a paired phone",
+  "camera.capture": "Receive up to four still photos per Mac camera session or up to three photos I review on a paired phone",
   "local.orient": "Receive the rotated page image I approve",
   "local.table": "Receive a reviewed table and optional cell text",
   "local.denoise": "Receive a cleaned copy of audio I approve",
@@ -66,7 +66,7 @@ const capabilityLabels: Record<string, string> = {
   "speech.record": "Record microphone audio and transcribe it on this Mac",
   "images.extractText": "Receive text I approve from an image or PDF",
   "images.removeBackground": "Receive a transparent PNG I approve",
-  "files.save": "Offer text files for me to download",
+  "files.save": "Offer text, photo, PDF or photo archive downloads for review",
   "speech.speak": "Read text aloud on this Mac",
 };
 
@@ -693,15 +693,16 @@ function AppSettings({
           </Button>
         )}
         <Button variant="outline" disabled={storage.busy} onClick={() => void storage.run(async () => {
-            if (await ask({ title: "Delete app copy?", confirmLabel: "Delete app copy", destructive: true, description: "Delete this app copy, its local database and backups? Export your data first." })) await remove();
+            if (await ask({ title: "Delete app copy?", confirmLabel: "Delete app copy", destructive: true, description: "Delete this app copy, its local photos, database and backups? Export any photos separately before deleting." })) await remove();
           })}>
           Delete app copy
         </Button>
       </div>
       {storage.error && <p role="alert">{storage.error}</p>}
       <p>
-        Updates back up this copy before switching versions. Deleting a copy
-        removes its database and local backups.
+        Updates back up the database before switching versions. Local photos
+        stay with this copy and require a separate export. Deleting the copy
+        removes its photos, database and local backups.
       </p>
     </section>
   );

@@ -15,6 +15,9 @@ type appChoice struct {
 	StepsShortcut bool `json:"stepsShortcut,omitempty"`
 	Health        bool `json:"health,omitempty"`
 	Camera        bool `json:"camera,omitempty"`
+	CameraLooks   bool `json:"cameraLooks,omitempty"`
+	PhotoExport   bool `json:"photoExport,omitempty"`
+	PhotoStore    bool `json:"photoStore,omitempty"`
 	Edit          bool `json:"edit"`
 	Protocol      int  `json:"protocol,omitempty"`
 	ImageInput    bool `json:"imageInput,omitempty"`
@@ -78,6 +81,7 @@ func (c *connection) grantApps(approval Control, msg *response) bool {
 			camera := copy.CanCapture && slices.Contains(approval.CameraApps, copy.ID)
 			c.grants[id] = appGrant{health: health, edit: edit, allowDelete: allowDelete, copy: copy, models: models}
 			msg.Apps = append(msg.Apps, appChoice{Protocol: 2, Health: health, StepsShortcut: health && stepsDigest != "", ID: id, Name: copy.Name, View: "interactive", Attach: c.model != "" && copy.CanAttach,
+				CameraLooks: camera, PhotoExport: copy.CanExport, PhotoStore: true,
 				Camera: camera, Edit: edit,
 				Vision: models.Vision != "", ImageInput: models.Vision != "", OCR: models.OCR != "", Transcription: models.Transcription != "", Media: true, Generation: models.Generation != "", Speech: models.Speech})
 		}
@@ -221,6 +225,7 @@ func (c *connection) appCommand(m request) error {
 					// Model grants pin the exact invitation copy. Apply the channel's
 					// record permissions only to the database request.
 					copy.Edit, copy.Delete = grant.edit, grant.allowDelete
+					copy.PhotoSession = v.id
 					result, err = c.apps.PhoneRPC(c.ctx, copy, v.in)
 				}
 				if err == nil {

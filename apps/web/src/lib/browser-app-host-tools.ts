@@ -1,8 +1,10 @@
+import { parseMediaExport, type ReviewedExport } from "./browser-app-export";
 import type { BrowserSpeechVoice } from "@/api/browser-apps";
 import { sdkMethods, type HostToolMethod } from "./browser-app-contract";
 import { isLocalToolMethod, parseLocalTool, type LocalToolRequest } from "./local-tools";
 import type { BrowserFileTool } from "./local-file-tools";
 import { waitForBrowserAudio } from "./browser-audio";
+import { cameraLook, type CameraLook } from "./camera-look";
 
 // Device streams stay in the trusted host. Camera approval covers one set of stills.
 const cameraLanguages = ["zh-CN", "ja-JP", "en-US"] as const;
@@ -33,9 +35,13 @@ export type CameraCaptureRequest = {
   widePortrait?: boolean;
   sound?: boolean;
   effect?: typeof cameraEffects[number];
+  timerSeconds?: 0 | 3 | 10;
+  highResolution?: boolean;
+  look?: CameraLook;
 };
 export type CameraCaptureResult = {
   beauty?: CameraBeauty;
+  look?: CameraLook;
   photos: {dataUrl: string; mimeType: "image/jpeg"; width: number; height: number}[];
 };
 export function canCapturePhotos() {
@@ -45,6 +51,7 @@ export function canCapturePhotos() {
 
 export type { HostToolMethod };
 export type HostToolRequest =
+  | ReviewedExport
   | LocalToolRequest
   | CameraCaptureRequest
   | { method: "images.recognize" | "images.generate"; prompt: string; image?: string }
@@ -118,7 +125,17 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       if (sound !== undefined && typeof sound !== "boolean") throw new Error("Choose whether to play the shutter sound.");
       const effect = cameraEffects.find(option => option === params.effect);
       if (params.effect !== undefined && !effect) throw new Error("Choose a supported camera effect.");
+      const { highResolution, timerSeconds } = params;
+      const look = params.look === undefined ? undefined : cameraLook(params.look);
+      if (look && (faceMasks || beauty || backdrop || effect && effect !== "none"))
+        throw new Error("Use a camera look or portrait effects separately.");
+      if (highResolution !== undefined && typeof highResolution !== "boolean")
+        throw new Error("Choose whether to capture larger photos.");
+      if (timerSeconds !== undefined && timerSeconds !== 0 && timerSeconds !== 3 && timerSeconds !== 10)
+        throw new Error("Choose a delay of 0, 3 or 10 seconds.");
       return { method, count, intervalMs, mirror, ...(cues !== undefined && { cues: [...cues] }),
+        ...(look && {look}), ...(timerSeconds !== undefined && {timerSeconds}),
+        ...(highResolution !== undefined && {highResolution}),
         ...(beauty && { beauty }), ...(backdrop && { backdrop: backdrop.slice() }),
         ...(widePortrait !== undefined && { widePortrait }),
         ...(voiceEngine && { voiceEngine }), ...(faceMasks && { faceMasks: [faceMasks[0], faceMasks[1]] as [number, number] }),
@@ -168,6 +185,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       if (mode !== undefined && mode !== "call" && mode !== "continue") throw new Error("Choose a supported recording mode.");
       return mode ? {method, language, mode} : {method, language};
     }
+    case "media.export": return parseMediaExport(params.name, params.dataUrl);
     case "files.save": {
       if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");
       return {method, name: textFileName(params.name), text: params.text};

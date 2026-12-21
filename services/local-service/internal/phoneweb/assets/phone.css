@@ -231,8 +231,8 @@ main.interactive {max-width:78rem;overflow-x:clip}
 @media (orientation:landscape) and (min-width:640px) {
   #cameraReview:is(:has(video:not([hidden])),:has(canvas:not([hidden]))) {
     width:min(92vw,48rem);display:grid;grid-template-columns:1fr 1fr;column-gap:16px;align-items:center;
-    & :is(video,canvas) {grid-area:1/1/7/2;height:min(76dvh,25rem);margin:0}
-    & :is(h2,p,div,button) {grid-column:2}
+    & > :is(video,canvas) {grid-area:1/1/7/2;height:min(76dvh,25rem);margin:0}
+    & > :is(h2,p,div,button) {grid-column:2}
   }
 }
 #approvalTitle {font-size:20px}
@@ -301,3 +301,54 @@ main.interrupted #status:not(.online) {
     & :is(#chat,#apps) {grid-row:4}
   }
 }
+
+/* Film controls live in the trusted page, outside the Mini App's iframe. */
+#cameraReview[data-film] {
+  --paper:#faf6ed;--ink:#292521;--mark:#be3a23;--hair:#ccc5b9;
+  background:var(--paper);border-radius:8px;box-shadow:inset 0 3px var(--mark),0 12px 44px #0004;
+  max-height:95dvh;width:min(96vw,30rem);color:var(--ink);
+}
+#cameraReview[data-film] h2 {font:700 20px/1.2 Georgia,serif}
+#cameraReview[data-film] p {margin:6px 0;color:#49413c;font-size:13px}
+#cameraReview[data-film] #cameraStatus {color:var(--mark)}
+#cameraReview[data-film]:has(#cameraFilm:not([hidden])) #cameraNotice {display:none}
+#cameraReview[data-film] button {
+  border:1px solid var(--hair);border-radius:5px;background:transparent;color:var(--ink);
+  font-size:14px;font-weight:600;padding:9px;min-height:40px;
+}
+#cameraReview[data-film] :is(#cameraTake,#cameraShare,#cameraOpen,button[aria-pressed=true]){
+  color:#fff;background:var(--mark);border-color:var(--mark);
+}
+#cameraReview[data-film] #cameraTake:before {content:"";display:inline-block;vertical-align:middle;width:10px;height:10px;background:currentColor;border-radius:50%;margin-right:7px}
+#cameraReview #cameraLive.preview-source {position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#cameraReview[data-film] :is(#cameraFilm,#cameraStill){
+  display:block;object-fit:contain;width:100%;margin:10px 0;height:clamp(130px,calc(94dvh - 21rem),30rem);background:#201f1b;border-radius:5px;
+}
+#cameraReview[data-film] #cameraStill {height:clamp(120px,calc(94dvh - 22rem),30rem)}
+#cameraDials, #cameraStrip {margin-bottom:8px}
+#cameraReview #cameraDials button {font-size:13px;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#cameraAdjust {display:grid;grid-template-columns:repeat(3,1fr);gap:10px;flex-basis:100%;min-width:0}
+#cameraAdjust>div {display:grid;grid-template-columns:repeat(2,1fr);gap:3px}
+#cameraAdjust span {font:600 12px/1.4 ui-monospace,monospace;grid-column:1/-1;text-align:center}
+#cameraReview #cameraAdjust button {font-size:20px;padding:0;min-width:0}
+#cameraReview #cameraStrip button {padding:2px;flex:1 0 0}
+#cameraStrip canvas {display:block;width:100%;height:48px;object-fit:contain;background:#282723}
+#cameraStrip [aria-pressed=true] canvas {outline:2px solid var(--mark)}
+@media (orientation:landscape) and (min-width:640px) {
+  #cameraReview[data-film]:is(:has(#cameraFilm:not([hidden])),:has(#cameraStill:not([hidden]))) {
+    width:min(96vw,56rem);grid-template-columns:1fr minmax(16rem,1fr);
+    & :is(#cameraFilm,#cameraStill) {grid-area:1/1/10/2;height:min(78dvh,25rem);margin:0}
+    & #cameraStrip canvas {height:36px}
+  }
+}
+@media(max-height:700px){
+  #cameraReview[data-film] {padding:12px}
+  #cameraReview[data-film] p {font-size:12px}
+  #cameraReview[data-film] #cameraDials button {min-height:35px}
+}
+#exportLayer {position:fixed;inset:0;z-index:2;display:grid;place-items:center;background:#082c3c85;backdrop-filter:blur(5px)}
+#exportReview {padding:18px;border-radius:10px;background:#faf6ed;color:#292521;max-height:90dvh;width:min(92vw,26rem);overflow:auto;overflow-wrap:anywhere;border-top:3px solid #be3a23}
+#exportReview h2 {font:700 20px/1.2 Georgia,serif}
+#exportReview p {margin:12px 0}
+#exportReview button {border-radius:5px;min-height:44px;min-width:6em;margin:4px 0}
+#exportSave {background:#be3a23;color:white}

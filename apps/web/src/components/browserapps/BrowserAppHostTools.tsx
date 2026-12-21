@@ -466,7 +466,7 @@ export function useBrowserAppHostTools(
   function cancel() {
     pending.current?.controller?.abort();
     const method = pending.current?.request.method;
-    settle(method === "speech.setAutoplay" ? {enabled: false} : method === "ui.confirm" ? {confirmed: false} : (method === "web.readPage" || method === "files.open" || method?.startsWith("images.") || method?.startsWith("local.") || method === "speech.transcribe") ? null : method === "files.save" ? {downloaded: false} : method === "speech.read" ? {accepted: false} : {started: false});
+    settle(method === "speech.setAutoplay" ? {enabled: false} : method === "ui.confirm" ? {confirmed: false} : (method === "web.readPage" || method === "files.open" || method?.startsWith("images.") || method?.startsWith("local.") || method === "speech.transcribe") ? null : (method === "files.save" || method === "media.export") ? {downloaded: false} : method === "speech.read" ? {accepted: false} : {started: false});
   }
   async function approveAutoplay(_request: HostToolRequest, item: Pending) {
     const audio = typeof AudioContext === "function" ? new AudioContext() : undefined;
@@ -627,7 +627,7 @@ export function useBrowserAppHostTools(
     if (active() && !finished) setPlayback("playing", request.controls !== "app");
     return {started: true};
   }
-  const title = dialog?.method === "images.generatePixel" ? "Remember a pixel model?" : dialog?.method === "speech.setAutoplay" ? "Allow automatic reading?" : dialog?.method === "web.readPage" ? "Read a public webpage" : dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
+  const title = dialog?.method === "images.generatePixel" ? "Remember a pixel model?" : dialog?.method === "speech.setAutoplay" ? "Allow automatic reading?" : dialog?.method === "web.readPage" ? "Read a public webpage" : dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "media.export" ? "Save media from this App?" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
   const fileMethod = dialog && isBrowserFileTool(dialog.method) ? dialog.method : undefined;
   const cameraSpeaker = dialog?.method === "camera.capture" && dialog.voiceLanguage &&
     app.grants.includes("speech.speak") && dialogItem?.app.grants.includes("speech.speak") ? dialogItem.app : undefined;
@@ -688,6 +688,7 @@ export function useBrowserAppHostTools(
               if (file) void act(() => readTextFile(file));
             }} />
           </div>}
+          {dialog?.method === "media.export" && <><p className="my-3 break-all text-sm">{dialog.name}</p><p className="text-sm text-muted-foreground">{dialog.file.type} · {(dialog.file.size / 1048576).toFixed(2)} MiB. Your browser controls the save location.</p></>}
           {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
           {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : dialog.language ? "Cove will read this on your Mac using a voice for the selected language." : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.language ?? (dialog.role ? undefined : "ja")}>{[dialog.text, ...(dialog.continuation ?? [])].join("\n\n")}</pre></>}
@@ -702,9 +703,9 @@ export function useBrowserAppHostTools(
               return browserApps.readWebpage(item.app, dialog.url, item.controller.signal);
             })}>{readingPage ? "Reading…" : "Read and share"}</Button>}
             {dialog?.method === "ui.confirm" && <Button onClick={() => void act(() => ({confirmed: true}))}>Confirm</Button>}
-            {dialog?.method === "files.save" && <Button onClick={() => void act(request => {
-              if (request.method !== "files.save") throw new Error("Export request changed.");
-              const url = URL.createObjectURL(new Blob([request.text], {type: "text/plain;charset=utf-8"}));
+            {(dialog?.method === "files.save" || dialog?.method === "media.export") && <Button onClick={() => void act(request => {
+              if (request.method !== "files.save" && request.method !== "media.export") throw new Error("Export request changed.");
+              const url = URL.createObjectURL(request.method === "media.export" ? request.file : new Blob([request.text], {type: "text/plain;charset=utf-8"}));
               const link = document.createElement("a"); link.href = url; link.download = request.name;
               document.body.append(link);
               try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }

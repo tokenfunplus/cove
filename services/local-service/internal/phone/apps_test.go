@@ -348,7 +348,7 @@ func TestPhoneCameraIsOptInForOneCopyAndChannel(t *testing.T) {
 	c := connection{session: s, out: io.Discard}
 	all := Control{Apps: []string{a, b}}
 	var msg response
-	if !c.grantApps(all, &msg) || msg.Apps[0].Camera || msg.Apps[1].Camera {
+	if !c.grantApps(all, &msg) || msg.Apps[0].Camera || msg.Apps[1].Camera || msg.Apps[0].CameraLooks || msg.Apps[1].CameraLooks {
 		t.Fatal("Allow All included camera access")
 	}
 	for _, bad := range []Control{
@@ -379,7 +379,7 @@ func TestPhoneCameraIsOptInForOneCopyAndChannel(t *testing.T) {
 		t.Fatal("selection was not frozen at approval")
 	}
 	first, second := msg.Apps[0], msg.Apps[1]
-	if !first.Camera || first.Edit || first.Vision || second.Camera || !second.Edit ||
+	if !first.Camera || !first.CameraLooks || first.Edit || first.Vision || second.Camera || second.CameraLooks || !second.Edit ||
 		c.grants[first.ID].edit || !c.grants[second.ID].edit {
 		t.Fatal("camera, edit or recognition permissions crossed copy boundaries")
 	}
@@ -387,7 +387,8 @@ func TestPhoneCameraIsOptInForOneCopyAndChannel(t *testing.T) {
 		t.Fatal("edit approval changed the copy pinned by model grants")
 	}
 	wire, err := json.Marshal(first)
-	if err != nil || !bytes.Contains(wire, []byte(`"edit":false`)) || !bytes.Contains(wire, []byte(`"camera":true`)) {
+	if err != nil || !bytes.Contains(wire, []byte(`"edit":false`)) || !bytes.Contains(wire, []byte(`"camera":true`)) ||
+		!bytes.Contains(wire, []byte(`"cameraLooks":true`)) || bytes.Contains(wire, []byte(`"photoExport"`)) {
 		t.Fatal("missing camera or read-only indication")
 	}
 	write := func(handle, sql string) bool {

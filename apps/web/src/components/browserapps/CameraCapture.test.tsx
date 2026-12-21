@@ -7,6 +7,7 @@ import { LocalServiceError } from "@/api/client";
 import * as models from "@/api/speech";
 import { cameraModels } from "./CameraCaptureVoices";
 import type { CameraCaptureRequest } from "@/lib/browser-app-host-tools";
+import { cameraLook } from "@/lib/camera-look";
 import * as reader from "@/lib/read-file-base64";
 import * as effects from "./camera-effect-art";
 import { CameraCapture } from "./CameraCapture";
@@ -215,6 +216,25 @@ test("revoking only the speech grant stops the current cue and all later cues", 
   await advance(2000);
   expect(speech.speak).toHaveBeenCalledOnce();
   expect(b.finish).toHaveBeenCalledOnce();
+});
+
+test("a live look waits for Start and returns clean full-size stills and the chosen settings", async () => {
+  const look = cameraLook({zoom:1.25});
+  const b = booth({look, highResolution:true, timerSeconds:3});
+  await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Open camera"})); });
+  await advance(3100);
+  expect(b.encode).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Increase warmth"}));
+  fireEvent.click(screen.getByRole("button",{name:"Decrease exposure"}));
+  await start();
+  await advance(2999);
+  expect(b.encode).not.toHaveBeenCalled();
+  await advance(125);
+  expect(b.finish).toHaveBeenCalledExactlyOnceWith({
+    photos:[expect.objectContaining({width:2400,height:1800})],
+    look:{...look,warmth:5,exposure:-.3},
+  });
+  expect(b.track.stop).toHaveBeenCalledOnce();
 });
 
 test("effects follow only the active preview and stay out of the JPEG", async () => {
