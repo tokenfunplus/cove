@@ -83,7 +83,7 @@ See the [Beta 27 release notes](docs/releases/0.1.0-beta.27.md) for new features
 
 - Open [Studio](docs/user-guide.md#open-studio) with **Command-K** to search chats, restore canvas versions, review saved memories or compare answers with model names hidden.
 - Try [interactive replies](docs/user-guide.md#explore-interactive-replies) with linked charts and sliders. Pin scenarios or save a separate Mini App on your Mac.
-- [Pair a phone](docs/phone-access.md) to chat or use selected Mini Apps on Wi-Fi. Approve local photo recognition, text extraction and transcription separately for each copy.
+- [Pair a phone](docs/phone-access.md) to chat or use selected Mini Apps on Wi-Fi. Approve local photo recognition, text extraction and transcription separately for each copy. Development builds also support [sharing one reviewed phone photo](docs/phone-access.md#photos-audio-and-shortcut-transfers).
 - Enable **Quick Panel Shortcut** under **Launcher Settings**, then press **Control-Option-C**. Ask a short question, paste text, or drop a supported file. Pin the panel for reference or continue the same conversation in the browser.
 - Choose **Capture Area to Quick Panel…** from the menu bar and drag over any part of the screen. Review the screenshot and edit the recognized text before sending. [Screen capture guide](docs/user-guide.md#capture-a-screen-area)
 - Type `@` in browser Chat to open an installed Mini App beside the conversation. Review its guide and choose which records to attach to your draft. See [Use a Mini App](docs/user-guide.md#use-a-mini-app).

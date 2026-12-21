@@ -367,7 +367,7 @@ private struct PhoneAccessView: View {
                         for: status, allowGeneration: textAttempt == status.attempt
                     ), !customize {
                         let app = quick.apps[0]
-                        Text("Read and change " + app.name + " data on this Mac. Chat stays off.")
+                        Text("Read " + app.name + " data on this Mac. Chat stays off.")
                         if let model = app.generationModel {
                             Toggle("Local AI text · " + model, isOn: Binding(
                                 get: { textAttempt == status.attempt },
@@ -414,6 +414,7 @@ private struct PhoneAccessView: View {
                                                 Text("Text generation on this Mac · " + model)
                                             }
                                             if app.allowHealth { Text("Receive Wi-Fi transfers from Shortcuts") }
+                                            if app.allowCamera { Text("Phone camera · Review each photo on your phone") }
                                             if app.allowVision { Text("Recognize photos on this Mac") }
                                             if app.allowOCR { Text("Read image text on this Mac") }
                                             if app.allowTranscription { Text("Transcribe audio on this Mac") }
@@ -531,20 +532,25 @@ private struct PhoneAccessView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Selected apps start read-only. Editing can overwrite data. Grant deletion and local AI tools separately. Disconnect to revoke access.")
+                    Text("Selected apps can read their saved records and photos. Editing can overwrite data. Approve each extra permission separately. Disconnect to revoke access.")
                         .fixedSize(horizontal: false, vertical: true)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach($panel.selection.apps) { $app in
                                 Toggle(isOn: $app.selected) { Text(app.name) }
                                 if app.selected {
-                                    Toggle("Add and edit records", isOn: $app.allowEdit).padding(.leading, 20)
+                                    Toggle("Add photos and edit records", isOn: $app.allowEdit).padding(.leading, 20)
                                     if app.allowEdit {
                                         Toggle("Delete records", isOn: $app.allowDelete).padding(.leading, 40)
                                     }
                                 }
                                 if app.selected && app.canReceive {
                                     Toggle("Allow five-minute Wi-Fi transfers from Shortcuts", isOn: $app.allowHealth)
+                                        .padding(.leading, 20)
+                                }
+                                if app.selected && app.canCapture {
+                                    Toggle("Phone camera · Review each photo on your phone", isOn: $app.allowCamera)
+                                        .accessibilityLabel(Text(app.name + " · Phone camera · Review each photo on your phone"))
                                         .padding(.leading, 20)
                                 }
                                 if app.selected, let model = app.generationModel {
@@ -585,7 +591,7 @@ private struct PhoneAccessView: View {
                 Spacer()
                 if !panel.selection.apps.isEmpty {
                     Toggle("Allow All", sources: $panel.selection.apps, isOn: \.selected)
-                        .accessibilityHint("Select or clear listed apps. Text generation and speech need separate approval.")
+                        .accessibilityHint("Select or clear listed apps. Editing, camera access and other tools need separate approval.")
                 }
             }
         }

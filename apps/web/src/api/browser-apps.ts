@@ -139,7 +139,7 @@ export const browserApps = {
   list: () => request<{ enabled: boolean; apps: BrowserApp[] }>(base),
   status: () => request<Record<string, LibraryStatus>>(base + "/status"),
   updates: () => request<Record<string, AppUpdate>>(base + "/updates", { method: "POST" }),
-  storage: (id: string) => request<{ database: number; backups: number; package: number }>(
+  storage: (id: string) => request<{ database: number; photos?: number; backups: number; package: number }>(
     base + "/instances/" + id + "/storage",
   ),
   activity: (id: string, generation: number, frame: string, state: "ready" | "approval" | "failed" | "closed") =>

@@ -13,7 +13,7 @@ The Mac runs local models and stores each Mini App's data. The phone uses its ca
 
 ## What Mini Apps can do
 
-Each checked copy grants **read-only** access by default. Add and edit records and Delete records are opt-in per copy. Editing can overwrite values. Statements or schemas containing REPLACE require deletion permission. Disconnect to revoke all access immediately, then pair again for a different selection. Only approve a phone you trust. Each session starts with no checked copies. **Allow All** has no effect on future installations. When **Mini Apps** is empty, disconnect and scan a fresh code to change the selection.
+Each checked copy grants **read-only** access to its records and saved photos by default. **Add photos and edit records** and **Delete records** are opt-in per copy. Editing can overwrite values. Statements or schemas containing REPLACE require deletion permission. The phone cannot delete photos from the copy's photo storage. Disconnect to stop new requests on the Mac, then pair again for a different selection. A phone can still complete a local photo review or start an export until it detects the change. Close the phone page as well if you have the phone. Only approve a phone you trust. Each session starts with no checked copies. **Allow All** has no effect on future installations. When **Mini Apps** is empty, disconnect and scan a fresh code to change the selection.
 
 The phone runs the installed interface in an isolated frame. Changes saved there go directly to the selected Mac database. Reopen a desktop view to see the latest data. Avoid concurrent edits to the same record. If the connection drops during a save, reopen the copy and inspect the record before trying again. Saves are never retried automatically.
 
@@ -29,6 +29,19 @@ Select a copy to see its optional permissions. **Allow All** selects copies with
 For Tide, enable both permissions, tap **Enable voice**, then **Start**. Text generation supplies the guidance and the speech model reads each sentence. Breathing and packaged background music also work without either permission. If model settings change, reconnect to review them again.
 
 ### Photos, audio and Shortcut transfers
+
+In a development build with the matching phone page, **Phone camera** lets an installed Mini App ask for a photo or a set of three. It works without a model.
+
+1. On your Mac, grant camera access to the installed copy in its Mini App settings. Start a fresh pairing, select the copy and check **Phone camera**. **Allow All** leaves this off. Enable **Add photos and edit records** separately if you want the App to save photos on the Mac.
+2. Tap the App's photo control on your phone. Check the App name in the review. Choose **Open camera** and allow camera access if prompted. For a single photo, you can also use **Choose photo**.
+3. Switch cameras if needed. When the App requests a look, adjust exposure, warmth and zoom in the preview. Press and hold **Hold original** to compare. If supported, **Light** toggles the camera light. Tap **Take photo** or **Take 3 photos**.
+4. Check the unfiltered photos. Tap each thumbnail to see it larger. **Retake** starts over and **Cancel** discards the set. **Share photo** or **Share all 3** gives the JPEGs and any preview settings to the named App. It can then use them under its other permissions, including saving them when editing is allowed.
+
+To save a print on your phone, use a compatible App's export control. Check the filename and App in Cove, then choose **Download** or **Share** where available. This requires file saving permission in the installed copy's settings. Once the system share sheet opens, closing Cove's review cannot cancel that transfer. If the review times out or the connection drops, check the destination before retrying.
+
+[See the phone review screen with a sample image](images/paired-phone-photo-review.png).
+
+If the camera option is missing, check the copy's permissions and pair again. Standard requires a compatible hosted page. Local HTTPS uses the page bundled with this Mac build. If the connection drops during review, reopen the photo control after reconnection.
 
 When a compatible local model is ready, you can enable **Recognize photos**, **Read image text** or **Transcribe audio** for a selected copy. Review the model beside each switch. For transcription, the phone page can record a short clip or accept a recording. It sends audio to the Mac and returns the transcript to the Mini App. Microphone capture requires browser permission. A Mini App can save photos it submits and text it receives.
 

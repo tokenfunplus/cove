@@ -14,6 +14,11 @@ import (
 type appChoice struct {
 	StepsShortcut bool `json:"stepsShortcut,omitempty"`
 	Health        bool `json:"health,omitempty"`
+	Camera        bool `json:"camera,omitempty"`
+	CameraLooks   bool `json:"cameraLooks,omitempty"`
+	PhotoExport   bool `json:"photoExport,omitempty"`
+	PhotoStore    bool `json:"photoStore,omitempty"`
+	Edit          bool `json:"edit"`
 	Protocol      int  `json:"protocol,omitempty"`
 	ImageInput    bool `json:"imageInput,omitempty"`
 	Vision        bool `json:"vision,omitempty"`
@@ -30,9 +35,9 @@ type appChoice struct {
 }
 
 type appGrant struct {
-	health bool
-	copy   appruntime.PhoneCopy
-	models appruntime.PhoneModels
+	health, edit, allowDelete bool
+	copy                      appruntime.PhoneCopy
+	models                    appruntime.PhoneModels
 }
 
 // A grant is the intersection of the invitation snapshot and the explicit
@@ -69,11 +74,15 @@ func (c *connection) grantApps(approval Control, msg *response) bool {
 	for _, copy := range c.copies {
 		if models, ok := selected[copy.ID]; ok {
 			id := uuid.NewString()
-			copy.Edit = slices.Contains(approval.EditApps, copy.ID)
-			copy.Delete = copy.Edit && slices.Contains(approval.DeleteApps, copy.ID)
+			edit := slices.Contains(approval.EditApps, copy.ID)
+			allowDelete := edit && slices.Contains(approval.DeleteApps, copy.ID)
 			health := copy.CanReceive && slices.Contains(approval.HealthApps, copy.ID)
-			c.grants[id] = appGrant{health, copy, models}
+			// Only the trusted phone page uses this grant. No camera RPC reaches the Mac.
+			camera := copy.CanCapture && slices.Contains(approval.CameraApps, copy.ID)
+			c.grants[id] = appGrant{health: health, edit: edit, allowDelete: allowDelete, copy: copy, models: models}
 			msg.Apps = append(msg.Apps, appChoice{Protocol: 2, Health: health, StepsShortcut: health && stepsDigest != "", ID: id, Name: copy.Name, View: "interactive", Attach: c.model != "" && copy.CanAttach,
+				CameraLooks: camera, PhotoExport: copy.CanExport, PhotoStore: true,
+				Camera: camera, Edit: edit,
 				Vision: models.Vision != "", ImageInput: models.Vision != "", OCR: models.OCR != "", Transcription: models.Transcription != "", Media: true, Generation: models.Generation != "", Speech: models.Speech})
 		}
 	}
@@ -213,6 +222,10 @@ func (c *connection) appCommand(m request) error {
 					}
 					result, err = c.transfer(grant, op.Method, in.Receipt)
 				default:
+					// Model grants pin the exact invitation copy. Apply the channel's
+					// record permissions only to the database request.
+					copy.Edit, copy.Delete = grant.edit, grant.allowDelete
+					copy.PhotoSession = v.id
 					result, err = c.apps.PhoneRPC(c.ctx, copy, v.in)
 				}
 				if err == nil {

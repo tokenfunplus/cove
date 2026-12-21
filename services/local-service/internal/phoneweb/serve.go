@@ -71,7 +71,7 @@ func Serve(w http.ResponseWriter, r *http.Request) bool {
 	h.Set("X-Robots-Tag", "noindex, nofollow")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	if r.URL.Path == "/phone/index.html" {
-		h.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
+		h.Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
 	} else {
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	}

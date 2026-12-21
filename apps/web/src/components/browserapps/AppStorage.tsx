@@ -93,10 +93,12 @@ export function AppStorage({ app, restored }: { app: BrowserApp; restored: () =>
       {storage.data ? (
         <dl className="grid grid-cols-[1fr_auto] gap-2 rounded-xl bg-muted p-4 tabular-nums">
           <dt>Database and journals</dt><dd>{fileSize(storage.data.database)}</dd>
+          {!!storage.data.photos && <><dt>Local photos</dt><dd>{fileSize(storage.data.photos)}</dd></>}
           <dt>Local backups</dt><dd>{fileSize(storage.data.backups)}</dd>
           <dt>App package (may be shared)</dt><dd>{fileSize(storage.data.package)}</dd>
         </dl>
       ) : <p>{storage.isError ? "Storage usage is unavailable." : "Measuring storage…"}</p>}
+      {!!storage.data?.photos && <p className="text-muted-foreground">Database backups exclude local photos. Export photos from the app before deleting this copy.</p>}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={busy} onClick={() => void download("database")}>Back up database</Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void download("package")}>Export app</Button>

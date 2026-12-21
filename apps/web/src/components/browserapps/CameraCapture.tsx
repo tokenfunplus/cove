@@ -15,6 +15,7 @@ import { cameraLanguages, useCameraVoices } from "./CameraCaptureVoices";
 import { CameraEffect } from "./CameraEffect";
 import { CameraFaces } from "./CameraFaces";
 import { CameraPortraitControls } from "./CameraPortraitControls";
+import { CameraLookControls, LiveLook } from "./CameraLookControls";
 
 type Props = {
   appName: string;
@@ -26,8 +27,6 @@ type Props = {
   onError: (error: Error) => void;
 };
 
-const maxPhotoBytes = 1024 * 1024;
-const maxEdge = 1600;
 const foreground = () => document.visibilityState === "visible" && document.hasFocus();
 
 function wait(ms: number, signal: AbortSignal) {
@@ -42,7 +41,7 @@ function wait(ms: number, signal: AbortSignal) {
   });
 }
 
-function snapshot(video: HTMLVideoElement, mirror: boolean) {
+function snapshot(video: HTMLVideoElement, mirror: boolean, maxEdge: number) {
   const {videoWidth: w, videoHeight: h} = video;
   if (!w || !h || video.readyState < 2) throw new Error("Camera frame unavailable.");
   const image = document.createElement("canvas");
@@ -56,10 +55,11 @@ function snapshot(video: HTMLVideoElement, mirror: boolean) {
   return image;
 }
 
-async function encode(image: HTMLCanvasElement, signal: AbortSignal): Promise<CameraCaptureResult["photos"][number]> {
+async function encode(image: HTMLCanvasElement, signal: AbortSignal, large: boolean): Promise<CameraCaptureResult["photos"][number]> {
   const mimeType = "image/jpeg";
+  const maxPhotoBytes = (large ? 4 : 1) * 1024 * 1024;
   try {
-    for (const quality of [0.9, 0.76, 0.56]) {
+    for (const quality of (large ? [.97,.91,.82,.69,.54,.4] : [0.9, 0.76, 0.56])) {
       signal.throwIfAborted();
       const blob = await new Promise<Blob | null>(resolve => image.toBlob(resolve, mimeType, quality));
       if (!blob?.size || blob.type !== mimeType) break;
@@ -110,12 +110,17 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
   const [levels, setLevels] = useState(request.beauty);
   const beginSequence = useRef<(() => void) | undefined>(undefined);
   const selected = useRef(request.beauty);
+  const [look,setLook] = useState(request.look);
+  const finalLook = useRef(request.look);
+  const [original,setOriginal] = useState(false);
   const [progress, setProgress] = useState({shot: 0, seconds: 0});
   const [readCues, setReadCues] = useState(true);
   const [voiceNotice, setVoiceNotice] = useState("");
   const {count, cues, mirror = false, voiceLanguage} = request;
   const voices = useCameraVoices(request, authorizeSpeech ? speechApp : undefined, phase === "review", signal);
   const interval = Math.max(900, request.intervalMs);
+  const initialDelay = request.timerSeconds === undefined ? interval : request.timerSeconds*1000;
+  const maxEdge = request.highResolution ? 4096 : 1600;
 
   useLayoutEffect(() => { callbacks.current = {onFinish, onError}; });
   useLayoutEffect(() => {
@@ -235,7 +240,7 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
       timer = window.setTimeout(timeout, 50_000);
       setPhase("shooting");
       const photos: CameraCaptureResult["photos"] = [];
-      let next = performance.now() + interval;
+      let next = performance.now() + initialDelay;
       for (let shot = 0; shot < count; shot++) {
         voice?.cue(cues?.[shot], next);
         let lastNumber = 4;
@@ -253,7 +258,7 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
         if (tracks.some(track => track.muted || track.readyState !== "live")) { lost(); return; }
         if (shot === count - 1) voice?.close();
         else voice?.stop();
-        const image = snapshot(preview, mirror);
+        const image = snapshot(preview, mirror, maxEdge);
         next = performance.now() + interval;
         if (shot === count - 1) release();
         setProgress({shot: shot + 1, seconds: 0});
@@ -261,7 +266,7 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
           flash.current?.animate?.([{opacity: 0.42}, {opacity: 0}], {duration: 180, easing: "ease-out"});
         }
         try { click?.(); } catch { /* Optional audio must not discard a capture. */ }
-        photos.push(await encode(image, live));
+        photos.push(await encode(image, live, !!request.highResolution));
         live.throwIfAborted();
       }
       setPhase("finishing");
@@ -269,7 +274,9 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
       clearTimeout(timer);
       if (!foreground()) { cancel(); return; }
       // The host rechecks the grant before delivery. Keep Cancel active until it settles.
-      if (!live.aborted) callbacks.current.onFinish({photos, ...(tune && {beauty: selected.current})});
+      if (!live.aborted) callbacks.current.onFinish({photos,
+        ...(tune && selected.current && {beauty: selected.current}),
+        ...(finalLook.current && {look: finalLook.current})});
     } catch (error) {
       if (live.aborted) return;
       const denied = error instanceof DOMException && ["NotAllowedError", "SecurityError"].includes(error.name);
@@ -302,7 +309,9 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
         {review && <p id={consentId} className="mb-4 text-sm leading-relaxed">
           Select Start to take <strong>{count === 1 ? "one photo" : `${count} photos`}</strong> automatically.
           Cove will share {count === 1 ? "it" : "the full set"} with <strong className="break-words"><bdi>{appName}</bdi></strong> without another prompt.
-          {request.beauty ? "The app receives stills and any portrait levels you adjust." : "The app receives still photos only."} Your microphone stays off.
+          {request.look ? "Open camera starts a live preview. The app receives uncropped stills and your final preview settings."
+            : request.beauty ? "The app receives stills and any portrait levels you adjust." : "The app receives still photos only."} Your microphone stays off.
+          {request.highResolution && " Larger photos requested, up to 4096 pixels and 4 MiB each."}
           {(request.faceMasks?.some(Boolean) || request.beauty?.some(row => row.some(Boolean))) &&
             " On-device effects follow up to two faces in the preview."}
           {request.backdrop && " The app receives original photos including your real background."}
@@ -312,8 +321,10 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
           ? "h-[min(28dvh,14rem)] bg-muted" : phase === "tuning"
           ? "h-[min(39dvh,20rem)] bg-neutral-950 text-white" : "h-[min(48dvh,25rem)] bg-neutral-950 text-white"}`}>
           <VideoPreview ref={video} mirror={mirror} label="Camera preview" className="absolute inset-0" />
+          {look && (phase === "shooting" || (phase === "tuning" && !original)) && completed < count &&
+            <LiveLook video={video} look={look} mirror={mirror} />}
           {(phase === "shooting" || phase === "tuning") && completed < count &&
-            (request.faceMasks?.some(Boolean) || request.backdrop || levels?.some(row => row.some(Boolean)) || phase === "tuning") &&
+            (request.faceMasks?.some(Boolean) || request.backdrop || levels?.some(row => row.some(Boolean)) || (phase === "tuning" && levels)) &&
             <CameraFaces faceMasks={request.faceMasks} mirror={mirror} beauty={levels}
               backdrop={request.backdrop} widePortrait={request.widePortrait} />}
           {(phase === "shooting" || phase === "tuning") && completed < count &&
@@ -323,7 +334,8 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
               <CameraOff className="size-6 text-muted-foreground" strokeWidth={1.6} />
             </span>
             <span className="font-medium">Camera off</span>
-            <span className="text-xs text-muted-foreground">{interval / 1000}s {count === 1 ? "timer" : "per photo"}{mirror && " · Mirrored"}</span>
+            <span className="text-xs text-muted-foreground">{initialDelay / 1000}s {count === 1 || initialDelay !== interval ? "timer" : "per photo"}
+              {count > 1 && initialDelay !== interval && " · "+(interval/1000)+"s between photos"}{mirror && " · Mirrored"}</span>
           </div> : <div className="absolute inset-0 flex items-center justify-center">
             {phase === "opening" && <LoaderCircle className="size-7 motion-safe:animate-spin" />}
             {phase === "shooting" && completed < count && <>
@@ -365,6 +377,8 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
         {voiceLanguage && (!authorizeSpeech || voiceNotice) && <p role="status" className="mt-2 text-xs text-muted-foreground">
           {voiceNotice || "Voice off. Speech access is unavailable."}
         </p>}
+        {phase === "tuning" && look && <CameraLookControls look={look} video={video} onOriginal={setOriginal}
+          onChange={next => { finalLook.current = next; setLook(next); }} />}
         {phase === "tuning" && levels && <CameraPortraitControls levels={levels} onChange={value => {
           selected.current = value;
           setLevels(value);
@@ -385,7 +399,7 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
         <Button ref={cancelButton} variant="outline" onClick={() => cancel()}>Cancel</Button>
         {review && request.beauty && <Button variant="outline" onClick={() => void start(true)}>Adjust first</Button>}
         {phase === "tuning" && <Button onClick={() => beginSequence.current?.()}><Camera />Start</Button>}
-        {review && <Button onClick={() => void start()}><Camera />Start</Button>}
+        {review && <Button onClick={() => void start(!!request.look)}><Camera />{request.look ? "Open camera" : "Start"}</Button>}
       </div>
     </DialogContent>
   </Dialog>;

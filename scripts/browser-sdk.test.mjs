@@ -3,16 +3,24 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import vm from "node:vm";
+import {parseMediaExport} from "../apps/web/src/lib/browser-app-export.ts";
 
-async function fixture(phone = false, schedule = setTimeout) {
+async function fixture(phone = false, schedule = setTimeout, clock = undefined) {
  const source=await readFile(new URL("../services/local-service/internal/appruntime/assets/cove-sdk.js",import.meta.url),"utf8");
  const listeners=new Map(), listenerOptions=new Map(), sent=[]; let tick;
  const parent={postMessage:message=>sent.push(message)};
  const document={documentElement:{dataset:{},style:{setProperty(){}}}};
  class MessagePort { postMessage(message){sent.push(message)} }
  const window=phone?{covePhonePort:new MessagePort()}:{};
- vm.runInNewContext(source,{window,parent,document,MessagePort,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
- return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>listeners.get("message")({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
+ class FileReader {
+   async readAsDataURL(blob) {
+     this.result = "data:"+blob.type+";base64,"+Buffer.from(await blob.arrayBuffer()).toString("base64");
+     this.onload();
+   }
+ }
+ vm.runInNewContext(source,{window,parent,document,MessagePort,Blob,FileReader,TextEncoder,atob,performance:clock,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
+ const receive = phone ? window.covePhonePort.onmessage : listeners.get("message");
+ return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>receive({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
 }
 test("SDK requests context before load, retries and resolves only after context and theme",async()=>{
  const f=await fixture();assert.equal(f.sent[0].type,"sdk-ready");f.tick();assert.equal(f.sent.length,2);
@@ -64,6 +72,91 @@ test("SDK host tools preserve the RPC envelope and return user choices",async()=
  }
 });
 
+test("media transfer uses bounded messages and reconstructs the original photo", async () => {
+  const f = await fixture();
+  await f.emit({type:"host-context",value:{methods:["media.put", "media.get"]}});
+  const dataUrl = "data:image/jpeg;base64," + Buffer.alloc(168*1024+2, 255).toString("base64");
+  const stored = f.cove.media.put({dataUrl});
+  const head = f.sent.at(-1);
+  assert.equal(head.method, "media.put");
+  assert.ok(JSON.stringify(head).length < 256*1024);
+  assert.equal(head.params.media.final, false);
+  await f.emit({type:"response",id:head.id,value:{id:"upload"}});
+  const tail = f.sent.at(-1);
+  assert.equal(tail.params.media.id, "upload");
+  assert.equal(tail.params.media.part, 1);
+  assert.equal(tail.params.media.final, true);
+  await f.emit({type:"response",id:tail.id,value:{id:"photo"}});
+  assert.equal((await stored).id, "photo");
+  const loaded = f.cove.media.get({id:"photo"});
+  for (const {params:{media}} of [head, tail]) {
+    const req = f.sent.at(-1);
+    assert.equal(req.method, "media.get");
+    assert.equal(req.params.media.id, "photo");
+    assert.equal(req.params.media.part, media.part);
+    await f.emit({type:"response",id:req.id,value:media});
+  }
+  assert.equal((await loaded).dataUrl, dataUrl);
+});
+
+test("large photo reads fit the shared 64 requests per second budget", async () => {
+  let now = 1000;
+  const f = await fixture(false,(fn,ms) => {
+    if (ms >= 10000) return;
+    now += ms;
+    queueMicrotask(fn);
+  },{now:()=>now});
+  await f.emit({type:"host-context",value:{methods:["media.get"]}});
+  const read = f.cove.media.get({id:"photo"});
+  for (let part = 0; part < 65; part++) {
+    await new Promise(setImmediate);
+    const req = f.sent.at(-1);
+    assert.equal(req.params.media.part,part);
+    assert.equal(req.documentId,f.sent[0].documentId);
+    await f.emit({type:"response",id:req.id,value:{mime:"image/jpeg",chunk:"AAAA",final:part===64}});
+  }
+  await read;
+  assert.ok(now >= 2000);
+});
+
+test("a phone transfer cannot resume across a connection change", async () => {
+  const f = await fixture(true);
+  const connect = connected => f.emit({type:"host-context",value:{phone:true,methods:["media.put"],connected}});
+  await connect(true);
+  const upload = f.cove.media.put({dataUrl:"data:image/png;base64," + "A".repeat(224*1024+4)});
+  const request = f.sent.at(-1);
+  await connect(false);
+  await connect(true);
+  await f.emit({type:"response",id:request.id,value:{id:"upload"}});
+  await assert.rejects(upload,/interrupted/);
+  assert.equal(f.sent.at(-1),request);
+});
+
+test("SDK albums export only flat, matching photo entries under review", async () => {
+  const f = await fixture(true);
+  await f.emit({type:"host-context",value:{phone:true,connected:true,methods:["media.export"]}});
+  const entry = {name:"one.png",dataUrl:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="};
+  await assert.rejects(f.cove.media.export({name:"photos.zip",files:[entry,{...entry,name:"ONE.PNG"}]}),/distinct/);
+  const promise = f.cove.media.export({name:"photos.zip",files:[entry,{...entry,name:"two.png"}]});
+  await new Promise(setImmediate);
+  const req = f.sent.at(-1);
+  assert.equal(req.method,"media.export");
+  assert.equal(req.documentId,f.sent[0].documentId);
+  const result = parseMediaExport(req.params.name,req.params.dataUrl);
+  assert.equal(result.file.type,"application/zip");
+  const zip = Buffer.from(await result.file.arrayBuffer());
+  assert.ok(zip.includes(Buffer.from(entry.dataUrl.split(",")[1],"base64")));
+  zip[30] = "/".charCodeAt(0);
+  const damaged = () => parseMediaExport("photos.zip","data:application/zip;base64,"+zip.toString("base64"));
+  assert.throws(damaged,/match/);
+  zip[zip.lastIndexOf("one.png")] = zip[30];
+  assert.throws(damaged,/match/);
+  assert.throws(() => parseMediaExport("../shot.png",entry.dataUrl),/filename/);
+  assert.throws(() => parseMediaExport("shot.pdf",entry.dataUrl),/format/);
+  await f.emit({type:"response",id:req.id,documentId:req.documentId,value:{downloaded:true}});
+  assert.equal((await promise).downloaded,true);
+});
+
 test("SDK cancels pending host tools on pagehide and reannounces the document after cache restoration", async () => {
  const f = await fixture();
  const documentId = f.sent[0].documentId;
@@ -97,10 +190,11 @@ test("SDK requests automatic speech only from a host that offers view approval",
  await assert.rejects(pending, /cancelled/);
 });
 
-test("camera capture is available only on an advertising desktop host, outside inline views", async () => {
+test("camera capture stays off for inline views, old hosts and mismatched phone contexts", async () => {
   const method = "camera.capture";
   const f = await fixture();
-  for (const value of [{surface: "page", methods: []}, {surface: "inline", methods: [method]}]) {
+  for (const value of [{surface: "page", methods: []}, {surface: "inline", methods: [method]},
+    {surface: "page", phone: true, camera: true, connected: true, methods: [method]}]) {
     await f.emit({type: "host-context", value});
     assert.equal(f.cove.supports(method), false);
     await assert.rejects(f.cove.camera.capture(), /camera capture/);
@@ -112,6 +206,62 @@ test("camera capture is available only on an advertising desktop host, outside i
   assert.equal(phone.cove.supports(method), false);
   await assert.rejects(phone.cove.camera.capture(), /camera capture/);
   assert.equal([...f.sent, ...phone.sent].some(message => message.type === "request"), false);
+});
+
+test("a current, connected phone page can return one reviewed photo on its private port", async () => {
+  const f = await fixture(true), documentId = f.sent[0].documentId;
+  const receive = data => f.window.covePhonePort.onmessage({data: {namespace: "cove-spike", ...data}});
+  const method = "camera.capture";
+  const context = {surface: "page", phone: true, connected: true, camera: true, phoneCanEdit: false, methods: [method]};
+  await receive({type: "host-context", value: context});
+  assert.equal(f.cove.supports(method), false);
+  for (const mismatch of [{phone: false}, {surface: "inline"}, {camera: false}, {methods: []}, {connected: false}]) {
+    await receive({type: "host-context", documentId, value: {...context, ...mismatch}});
+    assert.equal(f.cove.supports(method), false);
+    await assert.rejects(f.cove.camera.capture({count: 1}), /camera capture/);
+  }
+  await receive({type: "host-context", documentId, value: context});
+  assert.equal(f.cove.supports(method), true);
+  assert.equal(f.cove.ui.getContext().phoneCanEdit, false);
+  for (const options of [{count: 2}, {count: 1, cues: ["Smile"]}, null, []]) {
+    await assert.rejects(f.cove.camera.capture(options), /one photo/);
+  }
+  assert.equal(f.sent.some(message => message.type === "request"), false);
+  const pending = f.cove.camera.capture({count: 1});
+  const request = f.sent.at(-1);
+  assert.equal(request.documentId, documentId);
+  assert.equal(request.method, method);
+  assert.deepEqual(request.params, {count: 1});
+  const value = {photos: [{dataUrl: "data:image/jpeg;base64,/9j/2Q==", mimeType: "image/jpeg", width: 320, height: 240}]};
+  await receive({type: "response", id: request.id, value: null});
+  await receive({type: "response", id: request.id, documentId: "other", value: null});
+  await receive({type: "response", id: request.id, documentId, value});
+  assert.equal(await pending, value);
+  const cancelled = f.cove.camera.capture();
+  await receive({type: "response", id: f.sent.at(-1).id, documentId, value: null});
+  assert.equal(await cancelled, null);
+  await receive({type: "host-context", value: {connected: false}});
+  assert.equal(f.cove.supports(method), false);
+  assert(!JSON.stringify(f.sent).includes("data:image/"));
+});
+
+test("phone camera looks require explicit capability negotiation and return on the requesting port", async () => {
+  const f = await fixture(true), documentId = f.sent[0].documentId;
+  const receive = data => f.window.covePhonePort.onmessage({data:{namespace:"cove-spike",documentId,...data}});
+  const context = {surface:"page",phone:true,connected:true,camera:true,methods:["camera.capture"]};
+  const options = {count:3,timerSeconds:3,look:{zoom:2},highResolution:true};
+  await receive({type:"host-context",value:context});
+  await assert.rejects(f.cove.camera.capture(options),/one photo/);
+  await receive({type:"host-context",value:{...context,cameraLooks:true}});
+  assert.equal(f.cove.ui.getContext().cameraLooks,true);
+  for (const params of [{count:2},{count:4},{effect:"film"},{audio:true}])
+    await assert.rejects(f.cove.camera.capture(params),/one or three/);
+  const pending = f.cove.camera.capture(options);
+  const request = f.sent.at(-1);
+  assert.deepEqual(request.params,options);
+  const value = {photos:Array(3).fill({dataUrl:"data:image/jpeg;base64,/9j/2Q=="}),look:{zoom:3}};
+  await receive({type:"response",id:request.id,value});
+  assert.equal(await pending,value);
 });
 
 test("camera capture binds a single foreground burst to the requesting document for two minutes", async () => {
@@ -458,16 +608,16 @@ test("each SDK request uses its registered wire name and document binding", asyn
   for (const [name, entry] of Object.entries(sdkMethods)) {
     if (entry.route === "context" || entry.route === "action") continue;
     const [group, method] = name.split(".");
-    const response = f.cove[group][method]({});
+    const response = f.cove[group][method](name === "media.put" ? {dataUrl:"data:image/jpeg;base64,/9j/"} : {});
     const message = f.sent.at(-1);
     assert.equal(message.type, "request", name);
     assert.equal(message.method, name);
-    const bound = ["tool", "extension", "review", "inline", "transfer"].includes(entry.route) || name === "ai.generateLocal" || name === "ui.openChromeSetup";
+    const bound = ["tool", "extension", "review", "inline", "transfer"].includes(entry.route) || name.startsWith("media.") || name === "ai.generateLocal" || name === "ui.openChromeSetup";
     assert.equal(message.documentId, bound ? documentId : undefined, name);
     if (entry.route === "service") {
       assert.deepEqual(Object.keys(message.params), entry.service.fields, name);
     }
-    await f.emit({ type: "response", id: message.id, value: {} });
+    await f.emit({ type: "response", id: message.id, value: name === "media.get" ? null : {} });
     await response;
   }
 });

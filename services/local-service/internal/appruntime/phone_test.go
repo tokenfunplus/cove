@@ -107,6 +107,68 @@ func TestPhoneBundleIncludesOnlyPageResourcesAndSDK(t *testing.T) {
 	}
 }
 
+func TestPhoneCameraNeedsAnInstalledGrantButNoModel(t *testing.T) {
+	service, copies := phoneFixture(t, "Notes")
+	if copies[0].CanCapture || copies[0].CanExport {
+		t.Fatal("undeclared camera or export offered")
+	}
+	pkg, err := FromFiles(map[string][]byte{
+		"manifest.json": []byte(`{"format":"cove.browser-app/1","publisher":"personal","app":"photos","name":"Photos","version":"1.0.0","entry":"index.html","capabilities":["camera.capture","files.save"]}`),
+		"index.html":    []byte("<title>Photos</title>"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.Preview("owner", pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := service.Install(t.Context(), "owner", preview.ID, "", "Photos", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := func() PhoneCopy {
+		t.Helper()
+		for _, copy := range service.PhoneCopies() {
+			if copy.ID == app.ID {
+				return copy
+			}
+		}
+		t.Fatal("missing camera copy")
+		return PhoneCopy{}
+	}
+	if current().CanCapture || current().CanExport {
+		t.Fatal("manifest alone enabled the camera or exports")
+	}
+	app, err = service.Configure(app.ID, app.Revision, app.Name, true, []string{"camera.capture"}, false, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := current()
+	if !c.CanCapture || c.CanExport || c.Edit {
+		t.Fatal("wrong camera or edit eligibility")
+	}
+	app, err = service.Configure(app.ID, app.Revision, app.Name, true, []string{"files.save"}, false, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.PhoneCopyValid(c) || current().CanCapture || !current().CanExport {
+		t.Fatal("camera and local file export grants must be independent")
+	}
+	c = current()
+	for _, method := range []string{"camera.capture", "media.export", "files.open", "files.save"} {
+		if _, err := service.PhoneRPC(t.Context(), c, []byte(`{"method":"`+method+`"}`)); err == nil {
+			t.Fatal("phone grant exposed Mac tool", method)
+		}
+	}
+	if _, err := service.Configure(app.ID, app.Revision, app.Name, true, nil, false, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if service.PhoneCopyValid(c) || current().CanExport {
+		t.Fatal("revoked file export grant survived")
+	}
+}
+
 func TestPhoneSchemaRequiresMacInitializationAndExactHistory(t *testing.T) {
 	service, copies := phoneFixture(t, "Notes")
 	c := copies[0]
@@ -341,5 +403,54 @@ func TestPreparedPhoneCopy(t *testing.T) {
 	}
 	if _, err = db.VerifyPhoneSchema(t.Context(), row.Generation, [][]persistence.AppSQLStatement{{{SQL: "CREATE TABLE notes(body TEXT)"}}}); err != nil {
 		t.Fatal("migration applied on update", err)
+	}
+}
+
+func TestPhonePhotoStoreHonorsChannelsAndEdit(t *testing.T) {
+	service, copies := phoneFixture(t, "Photos")
+	copy := copies[0]
+	openPhoneFixtureOnMac(t, service, copy)
+	const chunk = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	const put = `{"method":"media.put","media":{"mime":"image/png","chunk":"` + chunk + `","final":true}}`
+	phone := func(body string) (any, error) {
+		return service.PhoneRPC(t.Context(), copy, []byte(body))
+	}
+	copy.Edit = true
+	if _, err := phone(put); err == nil {
+		t.Fatal("accepted media without a phone view")
+	}
+	copy.PhotoSession = "view"
+	copy.Edit = false
+	if _, err := phone(put); err == nil {
+		t.Fatal("accepted media without edit")
+	}
+	copy.Edit = true
+	result, err := phone(put)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := result.(persistence.AppMediaResult).ID
+	copy.Edit = false
+	copy.Delete = true
+	for _, body := range []string{
+		`{"method":"media.remove","media":{"id":"` + id + `"}}`,
+		`{"method":"media.usage","statement":{"sql":"SELECT 1"}}`,
+		`{"method":"sql.query","media":{"id":"` + id + `"},"statement":{"sql":"SELECT 1"}}`,
+	} {
+		if _, err := phone(body); err == nil {
+			t.Fatal("phone accepted invalid request", body)
+		}
+	}
+	req := `{"method":"media.get","media":{"id":"` + id + `"}}`
+	if got, err := phone(req); err != nil || got.(persistence.AppMediaRequest).Chunk != chunk {
+		t.Fatal("paired view lost access", err)
+	}
+	mac := Request{Method: "media.get", Generation: copy.Generation, Media: &persistence.AppMediaRequest{ID: id}}
+	if got, err := service.RPC(t.Context(), "owner", copy.ID, mac); err != nil || got.(persistence.AppMediaRequest).Chunk != chunk {
+		t.Fatal("Mac could not read photo", err)
+	}
+	copy.Generation++
+	if _, err := phone(req); err == nil {
+		t.Fatal("stale phone copy could read the photo")
 	}
 }

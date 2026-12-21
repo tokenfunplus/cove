@@ -37,6 +37,8 @@ type AppDatabase struct {
 	observerDB *sql.DB
 	observer   *sql.Conn
 	epoch      string
+	closed     bool
+	uploads    [2]*appMediaWriter
 }
 
 type AppSQLStatement struct {
@@ -54,6 +56,7 @@ func OpenAppDatabase(directory string) (*AppDatabase, error) {
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
 	}
+	clearInterruptedPhotos(directory)
 	appDriverOnce.Do(func() { sql.Register("cove-app-sqlite", &sqlite.Driver{}) })
 	db, err := sql.Open("cove-app-sqlite", filepath.Join(directory, "data.sqlite"))
 	if err != nil {
@@ -83,6 +86,8 @@ func OpenAppDatabase(directory string) (*AppDatabase, error) {
 func (app *AppDatabase) Close() error {
 	app.mu.Lock()
 	defer app.mu.Unlock()
+	app.closed = true
+	app.discardUploads()
 	if app.observer != nil {
 		app.observer.Close()
 		app.observer = nil
@@ -544,6 +549,7 @@ func (app *AppDatabase) migrate(ctx context.Context, generation uint64, steps []
 func (app *AppDatabase) Invalidate() {
 	app.mu.Lock()
 	defer app.mu.Unlock()
+	app.discardUploads()
 	app.generation++
 }
 
@@ -621,6 +627,7 @@ func (app *AppDatabase) Restore(ctx context.Context) error {
 	if err = copyAppDatabase(ctx, conn, source, true); err != nil {
 		return err
 	}
+	app.discardUploads()
 	app.generation++
 	return nil
 }

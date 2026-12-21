@@ -194,6 +194,11 @@ package files, instance SQLite databases and pre-update backups. Chat owns model
 lifecycles and credentials. A trusted container scopes frame navigation to one
 release; the App document has its own CSP sandbox and an opaque origin.
 Manual Chat actions run in the visible frame, returning bounded text/items.
+`internal/persistence` keeps original photos beside each copy's database.
+`internal/appruntime` gates media requests on the current generation and
+phone grants. Trusted Mac and phone pages review file exports. See
+[Mini App photo libraries](adr/0113-store-photos-in-installed-copies.md).
+
 `cove-apps` owns first-party browser App sources, scenarios, release and media
 metadata, immutable package identities and its publication index. Generated
 `.coveapp` packages use immutable paths in a private Blob store, while
