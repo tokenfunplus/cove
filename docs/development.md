@@ -126,7 +126,7 @@ automatically.
 | 35 | Personal and project canvases, saved versions and memories | [ADR 0105](adr/0105-save-canvas-versions-and-explicit-memories.md) describes independent retention. Back up before upgrading from Beta 25. |
 | 36 | Explicit visual reply snapshots and independent copies in Mini Apps | [ADR 0108](adr/0108-extend-visual-replies-and-save-local-views.md) describes revision checks and deletion rules. Existing replies start with their original values. |
 | 37 | Segmented history and attachment headers | First launch builds a prompt index and fills in attachment headers. Returning to Beta 26 requires a pre-upgrade backup. |
-| 38 | Reviewed tasks and shared memory | Import preview task records and keep personal and project memories in Studio. Returning to Beta 27 requires a pre-upgrade backup. |
+| 38 | Reviewed tasks and shared memory | Import preview task records and keep personal and project memories in Studio. Returning to Beta 28 or earlier requires a pre-upgrade backup. |
 
 Migrations run transactionally under persistence. An older service rejects a database with a newer schema. See ADRs [0032](adr/0032-add-answer-tools-and-generation-measurements.md), [0033](adr/0033-separate-provider-reasoning-from-answer-text.md), and [0035](adr/0035-improve-model-selection-reading-and-edited-prompt-branches.md).
 
