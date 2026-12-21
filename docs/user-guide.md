@@ -4,11 +4,11 @@ For continuous multi-model discussions, see [Debate mode](debate.md).
 
 Cove is a local-first AI chat application for Apple Silicon Macs running macOS 13 or later. Its menu-bar Launcher starts a Local Service and opens the Chat Surface in your browser or the Quick Panel. The interface is English. Messages, titles, and prompts support Unicode content.
 
-See the [Beta 27 release notes](releases/0.1.0-beta.27.md) for what changed in this version.
+See the [Beta 28 release notes](releases/0.1.0-beta.28.md) for what changed in this version.
 
 ## Install and upgrade
 
-**Back up every data directory before opening Beta 27.** The upgrade from Beta 26 moves the database from schema 36 to 37 for segmented history and attachment headers. The first launch may take longer for large libraries. Beta 26 and earlier cannot open an upgraded database.
+Beta 28 keeps Beta 27’s database format. **Back up every data directory before upgrading from Beta 26 or earlier.** The upgrade from Beta 26 moves the database from schema 36 to 37 for segmented history and attachment headers. The first launch may take longer for large libraries. Beta 26 and earlier cannot open an upgraded database.
 
 1. Quit Cove. Quitting the Mac app leaves separately started services running. Run `make stop-local` in **every checkout** where you used `make start-local`. Each checkout stops only its own service. Stop any manually launched services too.
 2. Confirm in Activity Monitor that all relevant `cove-local-service` processes have exited before copying or restoring data. If a stop fails, wait for exit and retry before proceeding.
@@ -16,7 +16,7 @@ See the [Beta 27 release notes](releases/0.1.0-beta.27.md) for what changed in t
 
 To return to an older release, repeat steps 1 and 2. Move each upgraded folder aside to preserve newer conversations and settings. Restore the matching pre-upgrade backup to each original path before starting the older version.
 
-Download [0.1.0-beta.27](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.27), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
+Download [0.1.0-beta.28](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.28), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
 
 Existing Cove history and settings remain in the local data directory. Provider Keys remain in macOS Keychain. Under Check for Updates, Check Stable Releases follows the stable channel; Check Beta Releases explicitly checks for newer betas, release candidates, or final versions. Builds before beta.4 can download beta updates from GitHub Releases.
 
@@ -96,7 +96,7 @@ Select **Use this image** to return the PNG. **Cancel** discards the request.
 
 Choose **Pair a Phone…** on the Mac. Select **Standard** to pair through the Cove website or **Local HTTPS** to pair offline using the certificate shown on your Mac. Choose **Show QR Code**, scan with your phone camera and compare the six digits. Choose a local chat model, check individual Mini Apps or use **Allow All** for every listed copy. Each selected copy starts with read access to its own records and photos. To let the phone make changes, enable **Add photos and edit records** for that copy. Enable **Delete records** separately if needed. Review the permissions before choosing **Allow Once**. Both modes need direct Wi-Fi connectivity. See [phone setup and certificate instructions](phone-access.md).
 
-In a matching development build, check **Phone camera** for a compatible Mini App to [review and share a photo](phone-access.md#photos-audio-and-shortcut-transfers) on your phone. Saving it on your Mac requires **Add photos and edit records**.
+Check **Phone camera** for a compatible Mini App to [review and share one photo or a burst of three](phone-access.md#photos-audio-and-shortcut-transfers) on your phone. Saving photos on your Mac requires **Add photos and edit records**. Export photos before deleting an installed copy. Mini App database backups exclude the photo files.
 
 ## Use the Quick Panel
 
@@ -515,7 +515,7 @@ Deleting a conversation or clearing history removes its saved attachment records
 
 Start with the [FAQ and troubleshooting guide](faq.md) for installation, Keychain access, unavailable models, and Local Service recovery.
 
-Read the [beta release notes](releases/0.1.0-beta.27.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
+Read the [beta release notes](releases/0.1.0-beta.28.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
 
 ## Let a model search the web
 

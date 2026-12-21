@@ -105,7 +105,7 @@ Browser preferences, manual rates, combinations, and bookmarks are not part of a
 
 Quit Cove and confirm all Local Services have exited before [backing up or restoring each data directory](user-guide.md#install-and-upgrade). The default database and exported conversations are unencrypted. Optional [macOS data protection](development.md#encrypted-data-volume) covers the databases. A database backup does not include Keychain credentials or browser bookmarks.
 
-Beta 27 upgrades the database from schema 36 to 37 for segmented history and attachment headers. Back up each data directory before first launch if you plan to return to Beta 26. Existing history is retained. Missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
+Beta 28 keeps the database format introduced in Beta 27. Upgrading from Beta 26 moves the database from schema 36 to 37 for segmented history and attachment headers. Back up each data directory before first launch if you plan to return to Beta 26. Existing history is retained. Missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
 
 ## Development environment variables
 

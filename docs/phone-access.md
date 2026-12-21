@@ -30,7 +30,7 @@ For Tide, enable both permissions, tap **Enable voice**, then **Start**. Text ge
 
 ### Photos, audio and Shortcut transfers
 
-In a development build with the matching phone page, **Phone camera** lets an installed Mini App ask for a photo or a set of three. It works without a model.
+With Beta 28 and a compatible phone page, **Phone camera** lets an installed Mini App ask for a photo or a set of three. It works without a model.
 
 1. On your Mac, grant camera access to the installed copy in its Mini App settings. Start a fresh pairing, select the copy and check **Phone camera**. **Allow All** leaves this off. Enable **Add photos and edit records** separately if you want the App to save photos on the Mac.
 2. Tap the App's photo control on your phone. Check the App name in the review. Choose **Open camera** and allow camera access if prompted. For a single photo, you can also use **Choose photo**.

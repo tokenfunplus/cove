@@ -29,7 +29,9 @@ Without a signing identity, packages are ad-hoc signed. Gatekeeper may require e
 
 For a local distributable build, set `COVE_RELEASE=1`, `COVE_SIGNING_IDENTITY`, `COVE_NOTARIZE=1`, and `COVE_NOTARY_PROFILE`. The identity and profile must already exist in the local keychain. Release mode rejects plaintext secrets and requires signing, notarization, stapling, and Gatekeeper validation.
 
-The GitHub workflow uses repository variable `COVE_REQUIRE_NOTARIZATION` (default `0`). Set it to `1` for Developer ID signing and notarization and configure:
+The Beta 28 branch requires a Developer ID signature, Apple notarization and Gatekeeper verification for both the app and disk image before publication. Run `scripts/verify-macos-distribution.sh path/to/Cove.app path/to/Cove.dmg` on the final package.
+
+The GitHub workflow on this branch uses repository variable `COVE_REQUIRE_NOTARIZATION` (default `0`). Set it to `1` for Developer ID signing and notarization and configure:
 
 - `MACOS_DEVELOPER_ID_CERTIFICATE`: base64-encoded `.p12`
 - `MACOS_DEVELOPER_ID_CERTIFICATE_PASSWORD`
@@ -42,7 +44,7 @@ Without notarization, the workflow still uses Keychain and produces ad-hoc signe
 
 ## Versioning and releases
 
-The current release metadata is `0.1.0-beta.27`, build `27`, with marketing version `0.1.0`. Use `make version VERSION=0.1.0-beta.28` to prepare the next beta. The command synchronizes the root and workspace package versions, the embedded Mini App host version, `CoveReleaseVersion`, `CFBundleShortVersionString`, and `CFBundleVersion`. Omitting `BUILD` increments the existing build number. Use `BUILD=n` to override it. Keep build numbers increasing for subsequent published packages.
+The current release metadata is `0.1.0-beta.28`, build `28`, with marketing version `0.1.0`. Use `make version VERSION=0.1.0-beta.29` to prepare the next beta. The command synchronizes the root and workspace package versions, the embedded Mini App host version, `CoveReleaseVersion`, `CFBundleShortVersionString`, and `CFBundleVersion`. Omitting `BUILD` increments the existing build number. Use `BUILD=n` to override it. Keep build numbers increasing for subsequent published packages.
 
 Use `alpha.N`, `beta.N`, and `rc.N` suffixes for test releases, then the plain version for stable releases. Git tags add a `v` prefix, as in `v0.1.0-beta.16`. A prerelease is published with GitHub's prerelease flag and does not enter the stable `releases/latest` update feed. Updated Launchers offer explicit beta discovery from published GitHub releases, without changing the stable manifest or automatically installing updates. Beta and release-candidate versions are eligible for that action; alpha and draft releases are excluded. Older builds can use the Releases page.
 
