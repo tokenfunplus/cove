@@ -41,7 +41,7 @@ func (service *Service) ReindexProjectDocumentWithModel(ctx context.Context, pro
 	})
 }
 
-func (service *Service) SearchProjectDocumentsWithModel(ctx context.Context, project string, ids []string, query string, minimum float64, model string) (retrieval.Results, error) {
+func (service *Service) SearchProjectDocumentsWithModel(ctx context.Context, project string, ids []string, query string, minimum float64, model string, rerank bool) (retrieval.Results, error) {
 	library, err := service.projectLibrary(project)
 	if err != nil {
 		return retrieval.Results{}, err
@@ -67,7 +67,7 @@ func (service *Service) SearchProjectDocumentsWithModel(ctx context.Context, pro
 			}
 		}
 		var e error
-		result, e = engine.SearchAbove(ctx, ids, query, minimum)
+		result, e = engine.SearchRanked(ctx, ids, query, minimum, rerank)
 		return e
 	})
 	return result, err
@@ -78,7 +78,7 @@ func (service *Service) SearchProjectDocuments(ctx context.Context, project stri
 	if len(minimum) > 0 {
 		cutoff = minimum[0]
 	}
-	return service.SearchProjectDocumentsWithModel(ctx, project, ids, query, cutoff, "")
+	return service.SearchProjectDocumentsWithModel(ctx, project, ids, query, cutoff, "", false)
 }
 
 func (service *Service) PrepareProjectSources(ctx context.Context, project, owner string, selections []retrieval.Selection) ([]PreparedWebSource, error) {

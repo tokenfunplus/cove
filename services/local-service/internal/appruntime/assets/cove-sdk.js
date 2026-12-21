@@ -2,7 +2,7 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
-  const interactive = new Set(["browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
+  const interactive = new Set(["local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank", "browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
   const hostTools = new Set([...interactive, "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -17,7 +17,7 @@
   // A phone view owns a private port that disappears on document navigation.
   const port = typeof MessagePort !== "undefined" && window.covePhonePort instanceof MessagePort ? window.covePhonePort : null;
   const supports = method => typeof method === "string" && (hostContext.methods ?? []).includes(method) &&
-    (method !== "camera.capture" || (!port && !hostContext.phone && hostContext.surface !== "inline"));
+    ((method !== "camera.capture" && !method.startsWith("local.")) || (!port && !hostContext.phone && hostContext.surface !== "inline"));
   const send = data => {
     const message = { namespace: "cove-spike", ...data };
     if (port) port.postMessage(message);
@@ -45,6 +45,8 @@
       return Promise.reject(new Error("Open this App in a Cove host with local-only text generation."));
     if (method === "web.readPage" && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with webpage reading."));
+    if (method.startsWith("local.") && !supports(method))
+      return Promise.reject(new Error("Open this App on a Mac with support for this local tool."));
     if (method.startsWith("images.") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with local image tools."));
     if ((method === "speech.read" || method === "speech.transcribe") && !hostContext.methods?.includes(method))
@@ -57,7 +59,7 @@
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal";
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && method.startsWith("sql.") ? 50000 : 10000);
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && method.startsWith("sql.") ? 50000 : 10000);
       pending.set(id, { resolve, reject, timer, hostTool });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
@@ -98,7 +100,7 @@
   else addEventListener("message", receive);
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.22.0",
+    sdkVersion: "1.23.0",
     ready,
     supports,
     ui: Object.freeze({
@@ -154,6 +156,18 @@
     files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
     camera: Object.freeze({capture: options => supports("camera.capture")
       ? rpc("camera.capture", options) : Promise.reject(new Error("Open this App in a Cove host with camera capture."))}),
+    local: Object.freeze({
+      orient: options => rpc("local.orient", options),
+      table: options => rpc("local.table", options),
+      denoise: options => rpc("local.denoise", options),
+      segments: options => rpc("local.segments", options),
+      cutout: options => rpc("local.cutout", options),
+      layout: options => rpc("local.layout", options),
+      unwarp: options => rpc("local.unwarp", options),
+      depth: options => rpc("local.depth", options),
+      embed: options => rpc("local.embed", options),
+      rerank: options => rpc("local.rerank", options),
+    }),
     images: Object.freeze({
       recognize: options => rpc("images.recognize", options),
       generate: options => rpc("images.generate", options),

@@ -1,5 +1,6 @@
 import type { BrowserSpeechVoice } from "@/api/browser-apps";
 import { sdkMethods, type HostToolMethod } from "./browser-app-contract";
+import { isLocalToolMethod, parseLocalTool, type LocalToolRequest } from "./local-tools";
 import type { BrowserFileTool } from "./local-file-tools";
 import { waitForBrowserAudio } from "./browser-audio";
 
@@ -44,6 +45,7 @@ export function canCapturePhotos() {
 
 export type { HostToolMethod };
 export type HostToolRequest =
+  | LocalToolRequest
   | CameraCaptureRequest
   | { method: "images.recognize" | "images.generate"; prompt: string; image?: string }
   | { method: "images.generatePixel"; prompt: string; model?: string }
@@ -81,6 +83,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
   const params = value as Record<string, unknown>;
   const allowed: readonly string[] = sdkMethods[method].params;
   if (Object.keys(params).some(key => !allowed.includes(key))) throw new Error("Unexpected host tool parameter.");
+  if (isLocalToolMethod(method)) return parseLocalTool(method, params);
   switch (method) {
     case "camera.capture": {
       const { count = 1, intervalMs = 3000, mirror = false, cues, sound } = params;

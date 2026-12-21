@@ -1,6 +1,7 @@
 //! One prompt on stdin, one native-resolution RGBA PNG on stdout.
 mod mini;
 mod pixel32;
+mod siglip;
 mod ubanova;
 
 use anyhow::{Context, Result, ensure};
@@ -37,7 +38,11 @@ fn tokenizer(root: &Path, length: usize, pad_id: u32) -> Result<Tokenizer> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().collect();
-    ensure!(args.len() == 3, "Expected a verified bundle and model ID");
+    let text_mode = args.len() == 4 && args[2] == "siglip-text";
+    ensure!(
+        args.len() == 3 || text_mode,
+        "Expected a verified bundle and model ID"
+    );
     let root = Path::new(&args[1]);
     let executable = std::env::current_exe()?;
     ort::init_from(
@@ -47,6 +52,9 @@ fn main() -> Result<()> {
             .join("libonnxruntime.dylib"),
     )?
     .commit();
+    if text_mode {
+        return siglip::embed(root, Path::new(&args[3]));
+    }
     let mut prompt = String::new();
     io::stdin().take(4001).read_to_string(&mut prompt)?;
     let prompt = prompt.trim();

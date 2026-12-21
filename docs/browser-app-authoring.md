@@ -11,6 +11,8 @@ with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
 [SDK 1.15 card and panel features](#continue-from-a-card-in-the-panel).
 
+The development kit includes [reviewed local tools](#compose-local-tools-sdk-123) in SDK 1.23.
+
 ## Host and author kit compatibility
 
 | First published host | Authoring features introduced |
@@ -498,6 +500,95 @@ the approved result after the user reviews it, or `null` if they cancel.
 Only show or save the result after checking for `null`. These calls take no
 arguments. They require the installed host and are unavailable in saved inline
 views and standalone author preview.
+
+### Compose local tools (SDK 1.23)
+
+The development host includes ten optional methods in `cove.local`.
+The published beta.27 SDK predates these methods and its manifest parser
+does not accept the new grants. Wait for `cove.ready` and check
+`cove.supports("local.table")` for each method you use. Support describes
+the host surface. Grants, runtime availability and installed weights are
+separate checks. Declare only the capabilities in your workflow.
+
+Import [Local Studio](browser-app-examples/local-studio/) as a folder to
+try page, audio, photo and passage workflows. The example also ships in
+the preview author kit. Its state lives in the open view.
+
+Each call opens one review in the active Mac page or panel. Cove can offer
+a missing download. The user chooses Run locally and inspects or edits
+the result before sharing it. Cancellation resolves to `null`. Handle
+rejections for unavailable methods, denied grants, invalid inputs, expiry,
+navigation and settings changes. Await each review before starting the
+next. The host accepts one outstanding review at a time. Review expires
+after ten minutes. Saved views and phone clients lack these methods.
+
+| Capability and SDK method | Input options | Approved result |
+| --- | --- | --- |
+| `local.orient` | `image?` | PNG, width, height and `angle` applied counterclockwise in degrees |
+| `local.unwarp` | `image?` | Flattened PNG, width and height |
+| `local.layout` | `image?`, `readText?` | Width, height and ordered `regions` with label, box, score and optional text |
+| `local.table` | `image?`, `readText?` | Width, height and `cells` with zero-based row and column, rowSpan, columnSpan, box and text |
+| `local.cutout` | `image?`, `points?` | Transparent PNG, width and height |
+| `local.depth` | `image?` | Relative grayscale depth PNG, width and height |
+| `local.embed` | `image?` or `query?` | A normalized 768-value `vector` for one image or short description |
+| `local.denoise` | `audio?` | Mono 16 kHz PCM WAV |
+| `local.segments` | `audio?`, `transcribe?` | `segments` with start and end in seconds, plus optional text |
+| `local.rerank` | `query`, `passages` | `ranking` with original zero-based index and descending relevance score |
+
+All PNG and WAV results carry a `dataUrl`. Supply this string to a compatible
+method to reuse the result. Omitting media opens a host picker. Neither a
+filesystem path nor an HTTP URL is valid. The picker accepts PNG and JPEG
+up to 4 MiB and 16 megapixels. The four page tools also accept a single
+page selected by the user from a PDF up to 4 MiB and 50 pages. An App
+can supply a base64 `image/png` or `image/jpeg` data URL. PNGs up to
+17 MiB with both sides at most 2,048 pixels allow lossless handoff between
+steps. Audio data URLs accept `audio/wav`, `audio/mpeg`, `audio/mp4` and
+`audio/flac` up to 16 MiB and five minutes.
+
+Boxes are `[left, top, right, bottom]` normalized to the current input,
+with the origin at top left. Rotated or flattened pages have their own
+coordinate space. Cutout points are `{x, y, exclude?}` in the same units.
+Start with a foreground point and use up to 16 points. The user can
+refine them in Cove. With `readText: true` Cove offers PP-OCRv6 Small.
+Empty cell text and missing region text are valid. With `transcribe: true`
+the user can select an installed speech recognizer. Speech intervals are
+approximate and do not identify speakers. Both text options are off by
+default and the user can decline them.
+
+Use one to twenty non-empty passages up to 1,024 characters each and a
+query up to 400 characters. SigLIP descriptions use up to 64 tokens.
+Compare visual vectors with a dot product. Treat scores as ordering hints.
+The App receives only the approved result. Display extracted text as text
+and treat transcripts and vectors as sensitive when deciding what to save.
+
+For example, declare `["local.orient", "local.table"]` in `capabilities`.
+Call this function from a visible App button and handle any rejection.
+
+```js
+async function readTable() {
+  await cove.ready;
+  if (!["local.orient", "local.table"].every(name => cove.supports(name))) {
+    throw new Error("Open the App on a Mac with local page tools.");
+  }
+  const page = await cove.local.orient();
+  if (!page) return null;
+  const table = await cove.local.table({image: page.dataUrl, readText: true});
+  return table?.cells ?? null;
+}
+```
+
+With `local.denoise` and `local.segments` granted, a voice memo follows the
+same pattern. A later `local.rerank` request can use reviewed transcript
+strings as passages.
+
+```js
+async function transcribeMemo() {
+  const clean = await cove.local.denoise();
+  if (!clean) return null;
+  const speech = await cove.local.segments({audio: clean.dataUrl, transcribe: true});
+  return speech?.segments ?? null;
+}
+```
 
 ### Foreground camera (SDK 1.22)
 

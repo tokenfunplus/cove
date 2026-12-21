@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { Download, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { Button } from "./button";
 import { Slider } from "./slider";
@@ -9,13 +9,16 @@ function timeLabel(seconds: number) {
   return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 }
 
-export function AudioPlayer({ src, label, volume, playbackRate }: {
+export function AudioPlayer({ src, label, volume, playbackRate, audioRef, preview = false }: {
+  audioRef?: RefObject<HTMLAudioElement | null>;
+  preview?: boolean;
   src: string;
   label: string;
   volume: number;
   playbackRate: number;
 }) {
-  const audio = useRef<HTMLAudioElement>(null);
+  const ownAudio = useRef<HTMLAudioElement>(null);
+  const audio = audioRef ?? ownAudio;
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -34,7 +37,7 @@ export function AudioPlayer({ src, label, volume, playbackRate }: {
         onTimeUpdate={({ currentTarget }) => setPosition(currentTarget.currentTime)}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
         onError={() => setError("Could not load audio.")} />
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={playing ? "Pause reading" : "Play reading"} onClick={() => {
+      <Button type="button" variant="ghost" size="icon-sm" aria-label={preview ? (playing ? "Pause audio" : "Play audio") : (playing ? "Pause reading" : "Play reading")} onClick={() => {
         if (!audio.current) return;
         if (playing) audio.current.pause();
         else { setError(""); void audio.current.play().catch(() => setError("Could not play audio.")); }
@@ -52,7 +55,7 @@ export function AudioPlayer({ src, label, volume, playbackRate }: {
       <FrontSelect ariaLabel="Playback speed" value={String(rate)} className="h-7 w-fit"
         options={[...new Set([0.5, 0.75, 1, 1.25, 1.5, 2, playbackRate])].sort((a, b) => a - b).map(n => ({ value: String(n), label: n + "×" }))}
         onValueChange={next => { if (audio.current) audio.current.playbackRate = Number(next); setRate(Number(next)); }} />
-      <Button asChild variant="ghost" size="icon-sm"><TextLink href={src} download="reading.wav" aria-label="Download audio"><Download /></TextLink></Button>
+      {!preview && <Button asChild variant="ghost" size="icon-sm"><TextLink href={src} download="reading.wav" aria-label="Download audio"><Download /></TextLink></Button>}
       {error && <span role="alert" className="text-destructive">{error}</span>}
     </div>
   );

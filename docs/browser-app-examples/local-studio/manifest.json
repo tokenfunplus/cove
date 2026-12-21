@@ -1,0 +1,21 @@
+{
+  "format": "cove.browser-app/1",
+  "publisher": "examples",
+  "app": "local-studio",
+  "name": "Local Studio",
+  "description": "Combine reviewed images, audio, page text and passage scores on this Mac.",
+  "version": "1.0.0",
+  "entry": "index.html",
+  "capabilities": [
+    "local.orient",
+    "local.table",
+    "local.denoise",
+    "local.segments",
+    "local.cutout",
+    "local.layout",
+    "local.unwarp",
+    "local.depth",
+    "local.embed",
+    "local.rerank"
+  ]
+}

@@ -508,7 +508,7 @@ export interface PreparedWebSource {
 }
 
 export interface LocalModelStatus {
-  id: string; name: string; role: "embedding" | "chat" | "tts" | "text_to_image" | "transcription" | "ocr" | "background_removal";
+  id: string; name: string; role: "embedding" | "chat" | "tts" | "text_to_image" | "transcription" | "ocr" | "background_removal" | "tool" | "rerank";
   sprite_size?: number;
   projector?: { filename: string; sha256: string; bytes: number };
   revision: string; sha256: string;
@@ -541,7 +541,7 @@ export interface LocalDocument {
 }
 export interface LocalSearchSelection { document_id: string; ordinal: number; extraction_version?: string }
 export interface LocalSearchHit extends LocalSearchSelection { score: number; text: string; source: AttachmentSnapshot }
-export interface LocalSearchResults { hits: LocalSearchHit[]; elapsed_ms: number; model_sha256: string; index_version: string }
+export interface LocalSearchResults { reranked?: boolean; rerank_unavailable?: boolean; hits: LocalSearchHit[]; elapsed_ms: number; model_sha256: string; index_version: string }
 
 export type GenerationEventType = "started" | "delta" | "activity" | "web_activity" | "completed" | "stopped" | "failed";
 
@@ -777,3 +777,29 @@ export type ModelUsage = {
   output_ms: number;
 };
 export type UsageReport = { today: string; days: number[]; models: ModelUsage[] };
+
+export interface LocalToolPoint { x: number; y: number; exclude?: boolean }
+export interface LocalToolInput {
+  file?: AttachmentInput;
+  page?: number;
+  points?: LocalToolPoint[];
+  query?: string;
+  passages?: string[];
+  readText?: boolean;
+  transcriber?: string;
+}
+export interface LocalToolCell {
+  row: number; column: number; rowSpan: number; columnSpan: number;
+  box: [number, number, number, number]; text: string;
+}
+export interface LocalToolResult {
+  dataUrl?: string;
+  width?: number;
+  height?: number;
+  angle?: number;
+  cells?: LocalToolCell[];
+  regions?: { label: string; score: number; box: [number, number, number, number]; text?: string }[];
+  segments?: { start: number; end: number; text?: string }[];
+  vector?: number[];
+  ranking?: { index: number; score: number }[];
+}
