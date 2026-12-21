@@ -42,6 +42,47 @@ When updating `modernc.org/sqlite`, match `modernc.org/libc` to the exact versio
 
 For project-specific browser acceptance, use `COVE_BROWSER_SCENARIO=projects make test-web-browser`. The scenario checks creation, fixed-file upload, conversation moves, comparison inputs, immutable snapshots, preserved revision-conflict drafts, and reference-safe deletion with disposable data.
 
+## Update the Mini App SDK
+
+The [JavaScript SDK](https://github.com/tokenfunplus/cove-sdk/tree/main/js)
+owns the host runtime and global declarations. Cove vendors both files for
+offline builds. The package version and host API version are independent.
+Do not edit either generated file or `cove-sdk.lock.json` by hand.
+
+1. Obtain the SDK release assets and the SHA-256 of `manifest.json` from the
+   reviewed release. For local development, run `make release` in the SDK
+   checkout and use its `js/dist/release` directory.
+2. Run `pnpm sync:sdk --from PATH --version PACKAGE_VERSION --sha256 MANIFEST_SHA256`.
+   Review the lock and both generated files together with the host method registry.
+3. Run `make check`, `make test-scripts` and `make test-service`. Rebuild the
+   preview CLI and run the SDK's preview test against that binary.
+
+`pnpm check:sdk` verifies the checked-in artifacts without fetching the SDK.
+Both the web build and repository checks run it. A rollback restores all three
+files from the same revision.
+
+### Test the installed Brief archive
+
+On Apple Silicon, run the SDK's preview test first. Use its generated
+`js/dist/consumer/brief.coveapp` and a local copy of the pinned
+`qwen-small-chat` GGUF from the Cove model catalog. Set
+`COVE_INFERENCE_RUNTIME` to an executable llama-server compatible with
+this Cove build. Set `COVE_BROWSER_BIN` if Chrome is outside the default path.
+
+```sh
+make build-web
+mkdir -p .artifacts
+(cd services/local-service && ../../scripts/go build -o ../../.artifacts/cove-local-service ./cmd/cove-local-service)
+COVE_SDK_APP="$SDK/js/dist/consumer/brief.coveapp" \
+COVE_SDK_MODEL_FILE="$GGUF" COVE_BROWSER_SCENARIO=sdk-brief \
+node apps/web/e2e/acceptance.mjs
+```
+
+The harness copies the weights into a fresh data directory. It verifies that
+local-only generation rejects the external fixture, runs a managed model,
+then edits the result and checks the Chat draft without sending it. Screenshots
+are saved under `.artifacts/frontend-acceptance/`.
+
 ## Brand assets
 
 The editable wave mark is `apps/web/public/assets/cove-mark.svg`. Run `node scripts/generate-brand-assets.mjs` on macOS after editing it to refresh the SVG/PNG favicon, the macOS application icon source, and the monochrome menu-bar templates. The Chat Surface uses the same mark across the sidebar, welcome surface, empty state, and settings. Packaging derives the application icon's resolution variants from `apps/macos/Resources/AppIcon.svg`.

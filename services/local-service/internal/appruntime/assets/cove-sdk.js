@@ -1,210 +1,496 @@
+/*! Generated from tokenfunplus/cove-sdk @cove/sdk@0.1.0. Do not edit.
+MIT License
+
+Copyright (c) 2026 TokenFunPlus
+Copyright (c) 2026 Cove contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+"use strict";
 (() => {
-  "use strict";
-  const pending = new Map(), actions = new Map();
-  const documentId = crypto.randomUUID();
-  const interactive = new Set(["local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank", "browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
-  const hostTools = new Set([...interactive, "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
-  let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
-  const contextListeners = new Set();
-  let contextReceived = false, themeReceived = false, attempts = 0;
-  let resolveReady, rejectReady;
-  const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
-  // A page using only the older API does not need to consume this promise.
-  ready.catch(() => {});
-  const finishReady = () => {
-    if (contextReceived && themeReceived) { clearInterval(greeting); resolveReady(); }
+  // src/methods.ts
+  var api = { sdkVersion: "1.23.0" };
+  var plain = { document: false, timeout: 1e4 };
+  var bound = { document: true, timeout: 1e4 };
+  var review = { document: true, timeout: 12e4 };
+  var media = { document: true, timeout: 63e4 };
+  var requests = {
+    "ui.requestExpand": plain,
+    "ui.openPanel": plain,
+    "ui.reviewContext": bound,
+    "ui.openPanelWithDraft": bound,
+    "ui.setInlineHeight": bound,
+    "ui.acceptBrowserSelection": bound,
+    "ui.acceptBrowserTable": bound,
+    "ui.openChromeSetup": bound,
+    "ui.confirm": review,
+    "ui.toast": bound,
+    "chat.addToDraft": plain,
+    "health.receive": media,
+    "files.open": review,
+    "files.save": review,
+    "web.readPage": review,
+    "camera.capture": review,
+    "browser.openSource": review,
+    "browser.requestSession": review,
+    "browser.pick": review,
+    "browser.nextPage": { document: true, timeout: 21e4 },
+    "browser.extend": review,
+    "browser.highlight": bound,
+    "browser.annotate": bound,
+    "browser.locate": bound,
+    "browser.close": bound,
+    "speech.speak": review,
+    "speech.read": review,
+    "speech.stop": bound,
+    "speech.transcribe": media,
+    "speech.record": media,
+    "speech.stopRecording": bound,
+    "speech.endCall": bound,
+    "speech.setAutoplay": review,
+    "images.recognize": media,
+    "images.generate": media,
+    "images.generatePixel": media,
+    "images.clearPixelModel": media,
+    "images.extractText": media,
+    "images.removeBackground": media,
+    "local.orient": media,
+    "local.unwarp": media,
+    "local.layout": media,
+    "local.table": media,
+    "local.cutout": media,
+    "local.depth": media,
+    "local.embed": media,
+    "local.denoise": media,
+    "local.segments": media,
+    "local.rerank": media,
+    "sql.query": plain,
+    "sql.execute": plain,
+    "sql.transaction": plain,
+    "sql.migrate": plain,
+    "sql.dataVersion": plain,
+    "ai.generate": { document: false, timeout: 18e4 },
+    "ai.generateLocal": { document: true, timeout: 18e4 },
+    "ai.cancel": plain
   };
-  // A phone view owns a private port that disappears on document navigation.
-  const port = typeof MessagePort !== "undefined" && window.covePhonePort instanceof MessagePort ? window.covePhonePort : null;
-  const supports = method => typeof method === "string" && (hostContext.methods ?? []).includes(method) &&
-    ((method !== "camera.capture" && !method.startsWith("local.")) || (!port && !hostContext.phone && hostContext.surface !== "inline"));
-  const send = data => {
-    const message = { namespace: "cove-spike", ...data };
-    if (port) port.postMessage(message);
-    else parent.postMessage(message, "*");
-  };
-  const announce = () => send({type: "sdk-ready", documentId});
-  addEventListener("pagehide", event => {
-    // A cached phone document retains the same private port and host dialog.
-    if (port && event.persisted) return;
-    send({type: "sdk-pagehide", documentId});
-    for (const [id, request] of pending) {
-      if (!request.hostTool) continue;
-      pending.delete(id);
-      clearTimeout(request.timer);
-      request.reject(new Error("App document closed; the host request was cancelled."));
-    }
-  });
-  addEventListener("pageshow", event => { if (event.persisted) announce(); });
-  function rpc(method, params = {}) {
-    if ((method.startsWith("browser.") || method === "ui.acceptBrowserTable") && !hostContext.methods?.includes(method))
-      return Promise.reject(new Error("Open a compatible Mini App in the Ask Cove side panel."));
-    if ((method === "ai.generate" || method === "speech.read") && params?.role !== undefined && !hostContext.modelRoles?.includes(params.role))
-      return Promise.reject(new Error("Unknown model role. Review the roles in App settings."));
-    if (method === "ai.generateLocal" && !hostContext.methods?.includes(method))
-      return Promise.reject(new Error("Open this App in a Cove host with local-only text generation."));
-    if (method === "web.readPage" && !hostContext.methods?.includes(method))
-      return Promise.reject(new Error("Open this App in a Cove host with webpage reading."));
-    if (method.startsWith("local.") && !supports(method))
-      return Promise.reject(new Error("Open this App on a Mac with support for this local tool."));
-    if (method.startsWith("images.") && !hostContext.methods?.includes(method))
-      return Promise.reject(new Error("Open this App in a Cove host with local image tools."));
-    if ((method === "speech.read" || method === "speech.transcribe") && !hostContext.methods?.includes(method))
-      return Promise.reject(new Error("Open this App in a Cove host with managed speech."));
-    if ((method === "speech.setAutoplay" || (method === "speech.read" || method === "speech.speak") && params?.autoplay === true) && !hostContext.methods?.includes("speech.setAutoplay"))
-      return Promise.reject(new Error("Open this App in a Cove host with automatic reading."));
-    if ((method === "speech.record" || method === "speech.stopRecording" || method === "speech.endCall") && !hostContext.methods?.includes(method))
-      return Promise.reject(new Error("Open this App in a Cove host with microphone recording."));
-    if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
-    const id = crypto.randomUUID();
-    return new Promise((resolve, reject) => {
-      const hostTool = hostTools.has(method) || method === "ai.generateLocal";
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && method.startsWith("sql.") ? 50000 : 10000);
-      pending.set(id, { resolve, reject, timer, hostTool });
-      send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
-    });
-  }
-  const receive = async event => {
-    const data = event.data;
-    if ((!port && event.source !== parent) || !data || data.namespace !== "cove-spike") return;
-    if (data.type === "host-context") {
-      if (!data.value || typeof data.value !== "object") return;
-      const needsDocument = data.documentId !== undefined ||
-        Object.hasOwn(data.value, "browserTable") || Object.hasOwn(data.value, "browserSession") ||
-        Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
-        Object.hasOwn(data.value, "handoff");
-      if (needsDocument && data.documentId !== documentId) return;
-      hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});
-      contextReceived = true; finishReady();
-      document.documentElement.dataset.coveSurface = hostContext.surface;
-      for (const listener of contextListeners) { try { listener(hostContext); } catch { /* One listener cannot block protocol responses. */ } }
-      return;
-    }
-    if (data.type === "theme") {
-      document.documentElement.dataset.coveTheme = data.value;
-      for (const [name, value] of Object.entries(data.tokens ?? {})) if (name.startsWith("--cove-") && typeof value === "string") document.documentElement.style.setProperty(name, value);
-      themeReceived = true; finishReady();
-      send({ type: "registered", names: [...actions.keys()] }); return;
-    }
-    if (data.type === "invoke") {
-      try { const handler=actions.get(data.name);if (!handler) throw new Error("This action is not registered. Wait for app startup or reopen it."); const value=await handler(data.input);send({type:"action-result",id:data.id,value}); }
-      catch(error) { send({type:"action-result",id:data.id,error:error instanceof Error?error.message:"App action failed"}); } return;
-    }
-    if (data.type !== "response" || typeof data.id !== "string") return;
-    if (data.documentId !== undefined && data.documentId !== documentId) return;
-    const request = pending.get(data.id); if (!request) return;
-    pending.delete(data.id); clearTimeout(request.timer);
-    if (data.error) {const error=new Error(data.error);error.code=data.code;request.reject(error);} else request.resolve(data.value);
-  };
-  if (port) port.onmessage = receive;
-  else addEventListener("message", receive);
-  const cove = {
-    version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.23.0",
-    ready,
-    supports,
-    ui: Object.freeze({
-      getContext: () => hostContext,
-      onContextChange: listener => {
-        if (typeof listener !== "function") throw new Error("Provide a host context listener");
-        contextListeners.add(listener); listener(hostContext);
-        return () => contextListeners.delete(listener);
-      },
-      acceptBrowserTable: id => rpc("ui.acceptBrowserTable", {id}),
-      acceptBrowserSelection: id => hostContext.methods?.includes("ui.acceptBrowserSelection")
-        ? rpc("ui.acceptBrowserSelection", {id})
-        : Promise.reject(new Error("No browser selection is awaiting acceptance.")),
-      openChromeSetup: () => hostContext.methods?.includes("ui.openChromeSetup")
-        ? rpc("ui.openChromeSetup")
-        : Promise.reject(new Error("Open Chrome extension settings in Cove.")),
-      requestExpand: () => rpc("ui.requestExpand"),
-      openPanel: () => rpc("ui.openPanel"),
-      reviewContext: () => rpc("ui.reviewContext"),
-      openPanelWithDraft: text => rpc("ui.openPanelWithDraft", {text}),
-      setInlineHeight: height => rpc("ui.setInlineHeight", {height}),
-      confirm: options => rpc("ui.confirm", options),
-      toast: message => rpc("ui.toast", {message}),
-    }),
-    health: Object.freeze({receive: () => hostContext.methods?.includes("health.receive")
-      ? rpc("health.receive") : Promise.reject(new Error("Open this App on a Mac with phone transfers."))}),
-    browser: Object.freeze({
+
+  // src/modules/browser.ts
+  function createBrowser(rpc) {
+    const browser = {
       async requestSession(options) {
         const session = await rpc("browser.requestSession", options);
         if (!session) return null;
-        const {id, domain} = session;
+        const { id, domain } = session;
         return Object.freeze({
-          id, domain,
-          pick: () => cove.browser.pick(id),
-          extend: () => cove.browser.extend(id),
-          highlight: anchor => cove.browser.highlight(id, anchor),
-          nextPage: () => cove.browser.nextPage(id),
-          annotate: marks => cove.browser.annotate(id, marks),
-          locate: anchor => cove.browser.locate(id, anchor),
-          close: () => cove.browser.close(id),
+          id,
+          domain,
+          pick: () => browser.pick(id),
+          extend: () => browser.extend(id),
+          highlight: (anchor) => browser.highlight(id, anchor),
+          nextPage: () => browser.nextPage(id),
+          annotate: (marks) => browser.annotate(id, marks),
+          locate: (anchor) => browser.locate(id, anchor),
+          close: () => browser.close(id)
         });
       },
-      pick: id => rpc("browser.pick", {id}),
-      extend: id => rpc("browser.extend", {id}),
-      highlight: (id, anchor) => rpc("browser.highlight", {id, anchor}),
-      nextPage: id => rpc("browser.nextPage", {id}),
-      annotate: (id, marks) => rpc("browser.annotate", {id, marks}),
-      openSource: source => rpc("browser.openSource", {source}),
-      locate: (id, anchor) => rpc("browser.locate", {id, anchor}),
-      close: id => rpc("browser.close", {id}),
-    }),
-    web: Object.freeze({readPage: options => rpc("web.readPage", options)}),
-    files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
-    camera: Object.freeze({capture: options => supports("camera.capture")
-      ? rpc("camera.capture", options) : Promise.reject(new Error("Open this App in a Cove host with camera capture."))}),
-    local: Object.freeze({
-      orient: options => rpc("local.orient", options),
-      table: options => rpc("local.table", options),
-      denoise: options => rpc("local.denoise", options),
-      segments: options => rpc("local.segments", options),
-      cutout: options => rpc("local.cutout", options),
-      layout: options => rpc("local.layout", options),
-      unwarp: options => rpc("local.unwarp", options),
-      depth: options => rpc("local.depth", options),
-      embed: options => rpc("local.embed", options),
-      rerank: options => rpc("local.rerank", options),
-    }),
-    images: Object.freeze({
-      recognize: options => rpc("images.recognize", options),
-      generate: options => rpc("images.generate", options),
-      generatePixel: options => rpc("images.generatePixel", options),
-      clearPixelModel: () => rpc("images.clearPixelModel"),
-      extractText: options => rpc("images.extractText", port ? options : undefined),
-      removeBackground: () => rpc("images.removeBackground")
-    }),
-    speech: Object.freeze({
-      speak: options => rpc("speech.speak", options),
-      read: options => rpc("speech.read", options),
-      stop: () => rpc("speech.stop"),
-      setAutoplay: options => rpc("speech.setAutoplay", options),
-      record: options => rpc("speech.record", options),
-      stopRecording: () => rpc("speech.stopRecording"),
-      endCall: () => rpc("speech.endCall"),
-      transcribe: () => rpc("speech.transcribe")
-    }),
-    sql: Object.freeze({
-      dataVersion: () => rpc("sql.dataVersion"),
-      query: (sql, params = []) => rpc("sql.query", { statement: { sql, params } }).then(result => result.rows ?? []),
-      execute: (sql, params = []) => rpc("sql.execute", { statement: { sql, params } }),
-      transaction: statements => rpc("sql.transaction", { statements }),
-      migrate: steps => rpc("sql.migrate", { steps }),
-    }),
-    ai: Object.freeze({ generate: (prompt, options) => rpc("ai.generate", { prompt, ...(options?.role !== undefined && {role: options.role}) }), generateLocal: prompt => rpc("ai.generateLocal", {prompt}), cancel: () => rpc("ai.cancel") }),
-    chat: Object.freeze({ addToDraft: text => rpc("chat.addToDraft", { text }) }),
-    actions: Object.freeze({
-      thumbnailLimits: Object.freeze({ maxBytes: 49152, maxSide: 768, totalURLBytes: 163840, maxPreviews: 2, maxPreviewBytes: 163840, maxPreviewSide: 2560, totalPreviewURLBytes: 917504, totalPixels: 25165824 }),
-      register(name,handler) {if (typeof name!=="string"||typeof handler!=="function"||actions.has(name)) throw new Error("Register each action once with a function");actions.set(name,handler);send({type:"registered",names:[...actions.keys()]});}}),
+      pick: (id) => rpc("browser.pick", { id }),
+      extend: (id) => rpc("browser.extend", { id }),
+      highlight: (id, anchor) => rpc("browser.highlight", { id, anchor }),
+      nextPage: (id) => rpc("browser.nextPage", { id }),
+      annotate: (id, marks) => rpc("browser.annotate", { id, marks }),
+      openSource: (source) => rpc("browser.openSource", { source }),
+      locate: (id, anchor) => rpc("browser.locate", { id, anchor }),
+      close: (id) => rpc("browser.close", { id })
+    };
+    return Object.freeze(browser);
+  }
+
+  // src/modules/media.ts
+  function createMedia(rpc, phone) {
+    return {
+      camera: Object.freeze({
+        capture: (options) => rpc("camera.capture", options)
+      }),
+      local: Object.freeze({
+        orient: (options) => rpc("local.orient", options),
+        table: (options) => rpc("local.table", options),
+        denoise: (options) => rpc("local.denoise", options),
+        segments: (options) => rpc("local.segments", options),
+        cutout: (options) => rpc("local.cutout", options),
+        layout: (options) => rpc("local.layout", options),
+        unwarp: (options) => rpc("local.unwarp", options),
+        depth: (options) => rpc("local.depth", options),
+        embed: (options) => rpc("local.embed", options),
+        rerank: (options) => rpc("local.rerank", options)
+      }),
+      images: Object.freeze({
+        recognize: (options) => rpc("images.recognize", options),
+        generate: (options) => rpc("images.generate", options),
+        generatePixel: (options) => rpc("images.generatePixel", options),
+        clearPixelModel: () => rpc("images.clearPixelModel"),
+        // A desktop request must always use the reviewed host picker.
+        extractText: (options) => rpc("images.extractText", phone ? options : void 0),
+        removeBackground: () => rpc("images.removeBackground")
+      }),
+      speech: Object.freeze({
+        speak: (options) => rpc("speech.speak", options),
+        read: (options) => rpc("speech.read", options),
+        stop: () => rpc("speech.stop"),
+        setAutoplay: (options) => rpc("speech.setAutoplay", options),
+        record: (options) => rpc("speech.record", options),
+        stopRecording: () => rpc("speech.stopRecording"),
+        endCall: () => rpc("speech.endCall"),
+        transcribe: () => rpc("speech.transcribe")
+      })
+    };
+  }
+
+  // src/modules/index.ts
+  function createModules(rpc, context2, phone) {
+    return {
+      ...createMedia(rpc, phone),
+      browser: createBrowser(rpc),
+      ui: Object.freeze({
+        getContext: context2.getContext,
+        onContextChange: context2.onContextChange,
+        acceptBrowserTable: (id) => rpc("ui.acceptBrowserTable", { id }),
+        acceptBrowserSelection: (id) => rpc("ui.acceptBrowserSelection", { id }),
+        openChromeSetup: () => rpc("ui.openChromeSetup"),
+        requestExpand: () => rpc("ui.requestExpand"),
+        openPanel: () => rpc("ui.openPanel"),
+        reviewContext: () => rpc("ui.reviewContext"),
+        openPanelWithDraft: (text) => rpc("ui.openPanelWithDraft", { text }),
+        setInlineHeight: (height) => rpc("ui.setInlineHeight", { height }),
+        confirm: (options) => rpc("ui.confirm", options),
+        toast: (message) => rpc("ui.toast", { message })
+      }),
+      health: Object.freeze({ receive: () => rpc("health.receive") }),
+      web: Object.freeze({ readPage: (options) => rpc("web.readPage", options) }),
+      files: Object.freeze({
+        open: () => rpc("files.open"),
+        save: (options) => rpc("files.save", options)
+      }),
+      sql: Object.freeze({
+        dataVersion: () => rpc("sql.dataVersion"),
+        query: (sql, params = []) => rpc("sql.query", { statement: { sql, params } }).then((result) => result.rows ?? []),
+        execute: (sql, params = []) => rpc("sql.execute", { statement: { sql, params } }),
+        transaction: (statements) => rpc("sql.transaction", { statements }),
+        migrate: (steps) => rpc("sql.migrate", { steps })
+      }),
+      ai: Object.freeze({
+        generate: (prompt, options) => rpc("ai.generate", { prompt, ...options?.role !== void 0 && { role: options.role } }),
+        generateLocal: (prompt) => rpc("ai.generateLocal", { prompt }),
+        cancel: () => rpc("ai.cancel")
+      }),
+      chat: Object.freeze({ addToDraft: (text) => rpc("chat.addToDraft", { text }) })
+    };
+  }
+
+  // src/phone.ts
+  function phoneBindings(sdk2) {
+    return Object.freeze({
+      ...sdk2,
+      ui: Object.freeze({
+        ...sdk2.ui,
+        async toast(message) {
+          const result = await sdk2.ui.toast(message);
+          return typeof result === "boolean" ? { ok: result } : result;
+        }
+      }),
+      speech: Object.freeze({
+        ...sdk2.speech,
+        async stop() {
+          const result = await sdk2.speech.stop();
+          return typeof result === "boolean" ? { stopped: result } : result;
+        }
+      })
+    });
+  }
+
+  // src/state.ts
+  function createContext(phone) {
+    let current = Object.freeze({ surface: "page", width: 0, height: 0 });
+    const listeners = /* @__PURE__ */ new Set();
+    function update(value) {
+      current = Object.freeze({
+        ...current,
+        ...value.speechPlayback && { speechError: void 0, speechVoice: void 0 },
+        ...value
+      });
+      for (const listener of listeners) {
+        try {
+          listener(current);
+        } catch {
+        }
+      }
+    }
+    function onContextChange(listener) {
+      if (typeof listener !== "function") throw new Error("Provide a host context listener");
+      const alreadyRegistered = listeners.has(listener);
+      listeners.add(listener);
+      try {
+        listener(current);
+      } catch (error) {
+        if (!alreadyRegistered) listeners.delete(listener);
+        throw error;
+      }
+      return () => listeners.delete(listener);
+    }
+    function supports(method) {
+      if (typeof method !== "string" || !current.methods?.includes(method)) return false;
+      if (method === "camera.capture" || method.startsWith("local.")) {
+        return !phone && !current.phone && current.surface !== "inline";
+      }
+      return true;
+    }
+    return { update, supports, onContextChange, getContext: () => current };
+  }
+  function createActions(onChange) {
+    const handlers = /* @__PURE__ */ new Map();
+    const announce2 = () => onChange([...handlers.keys()]);
+    const actions2 = {
+      thumbnailLimits: Object.freeze({
+        maxBytes: 49152,
+        maxSide: 768,
+        totalURLBytes: 163840,
+        maxPreviews: 2,
+        maxPreviewBytes: 163840,
+        maxPreviewSide: 2560,
+        totalPreviewURLBytes: 917504,
+        totalPixels: 25165824
+      }),
+      register(name, handler) {
+        if (typeof name !== "string" || typeof handler !== "function" || handlers.has(name)) {
+          throw new Error("Register each action once with a function");
+        }
+        handlers.set(name, handler);
+        announce2();
+      }
+    };
+    async function invoke(name, input) {
+      const handler = handlers.get(name);
+      if (!handler) throw new Error("This action is not registered. Wait for app startup or reopen it.");
+      return handler(input);
+    }
+    return { actions: Object.freeze(actions2), invoke, announce: announce2 };
+  }
+
+  // src/request-options.ts
+  function checkOptions(method, options, { getContext, supports }) {
+    const context2 = getContext();
+    if (context2.phone && context2.connected === false) {
+      throw new Error("Connection interrupted. Wait for Wi-Fi and try again.");
+    }
+    if (!options || typeof options !== "object") return;
+    if ((method === "ai.generate" || method === "speech.read") && "role" in options && options.role !== void 0 && (typeof options.role !== "string" || !context2.modelRoles?.includes(options.role))) {
+      throw new Error("Unknown model role. Review the roles in App settings.");
+    }
+    if ((method === "speech.speak" || method === "speech.read") && "autoplay" in options && options.autoplay === true && !supports("speech.setAutoplay")) {
+      throw new Error("Open this App in a Cove host with automatic reading.");
+    }
+  }
+
+  // src/host/requests.ts
+  function createRequests(send2, documentId2, phone, context2) {
+    const pending = /* @__PURE__ */ new Map();
+    function take(id) {
+      const request = pending.get(id);
+      if (request) {
+        pending.delete(id);
+        clearTimeout(request.timer);
+      }
+      return request;
+    }
+    async function rpc(method, params = {}) {
+      checkOptions(method, params, context2);
+      const error = unavailable(method, context2);
+      if (error) throw new Error(error);
+      if (pending.size >= 32) throw new Error("Too many pending App requests.");
+      const id = crypto.randomUUID();
+      const { document: bound2, timeout } = requests[method];
+      const ms = phone && method.startsWith("sql.") ? 5e4 : timeout;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          take(id)?.reject(new Error("Request interrupted. Inspect saved data before retrying."));
+        }, ms);
+        pending.set(id, { resolve: (value) => resolve(value), reject, timer, bound: bound2 });
+        try {
+          send2({ type: "request", id, method, params, ...bound2 && { documentId: documentId2 } });
+        } catch (error2) {
+          take(id)?.reject(error2);
+        }
+      });
+    }
+    function receive2(data) {
+      const request = take(data.id);
+      if (!request) return;
+      if (data.error) request.reject(Object.assign(new Error(data.error), { code: data.code }));
+      else request.resolve(data.value);
+    }
+    function cancelDocument() {
+      for (const [id, request] of pending) {
+        if (request.bound) take(id)?.reject(new Error("App document closed; the host request was cancelled."));
+      }
+    }
+    return { rpc, receive: receive2, cancelDocument };
+  }
+  function unavailable(method, { supports }) {
+    if (supports(method)) return;
+    if (method.startsWith("browser.") || method === "ui.acceptBrowserTable") {
+      return "Open a compatible Mini App in the Ask Cove side panel.";
+    }
+    if (method.startsWith("local.")) return "Open this App on a Mac with support for this local tool.";
+    if (method.startsWith("images.")) return "Open this App in a Cove host with local image tools.";
+    switch (method) {
+      case "ui.acceptBrowserSelection":
+        return "No browser selection is awaiting acceptance.";
+      case "ui.openChromeSetup":
+        return "Open Chrome extension settings in Cove.";
+      case "ai.generateLocal":
+        return "Open this App in a Cove host with local-only text generation.";
+      case "camera.capture":
+        return "Open this App in a Cove host with camera capture.";
+      case "health.receive":
+        return "Open this App on a Mac with phone transfers.";
+      case "web.readPage":
+        return "Open this App in a Cove host with webpage reading.";
+      case "speech.read":
+      case "speech.transcribe":
+        return "Open this App in a Cove host with managed speech.";
+      case "speech.setAutoplay":
+        return "Open this App in a Cove host with automatic reading.";
+      case "speech.record":
+      case "speech.stopRecording":
+      case "speech.endCall":
+        return "Open this App in a Cove host with microphone recording.";
+    }
+  }
+
+  // src/host/index.ts
+  var namespace = "cove-spike";
+  var documentId = crypto.randomUUID();
+  var candidate = window.covePhonePort;
+  var port = typeof MessagePort !== "undefined" && candidate instanceof MessagePort ? candidate : null;
+  var send = (data) => {
+    const message = { namespace, ...data };
+    if (port) port.postMessage(message);
+    else parent.postMessage(message, "*");
   };
-  Object.defineProperty(window, "cove", { value: Object.freeze(cove), writable: false });
-  const report = kind => send({ type: "sdk-error", kind });
-  // Resource errors do not bubble. Capture them without forwarding URLs or text.
-  addEventListener("error", event => report(event.target && event.target !== window ? "resource_error" : "script_error"), true);
-  addEventListener("unhandledrejection", () => report("promise_rejection"));
-  const greet = () => {
+  var context = createContext(!!port);
+  var actions = createActions((names) => send({ type: "registered", names }));
+  var requests2 = createRequests(send, documentId, !!port, context);
+  var announce = () => send({ type: "sdk-ready", documentId });
+  var contextReceived = false;
+  var themeReceived = false;
+  var resolveReady;
+  var rejectReady;
+  var ready = new Promise((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  ready.catch(() => {
+  });
+  function finishReady() {
+    if (contextReceived && themeReceived) {
+      clearInterval(greeting);
+      resolveReady();
+    }
+  }
+  var documentFields = ["browserTable", "browserSession", "browserSelection", "suggestedText", "handoff"];
+  async function receive(event) {
+    const data = event.data;
+    if (!port && event.source !== parent || !data || data.namespace !== namespace) return;
+    switch (data.type) {
+      case "host-context": {
+        if (!data.value || typeof data.value !== "object") return;
+        const scoped = data.documentId !== void 0 || documentFields.some((key) => Object.hasOwn(data.value, key));
+        if (scoped && data.documentId !== documentId) return;
+        contextReceived = true;
+        finishReady();
+        document.documentElement.dataset.coveSurface = data.value.surface ?? context.getContext().surface;
+        context.update(data.value);
+        break;
+      }
+      case "theme":
+        document.documentElement.dataset.coveTheme = data.value;
+        for (const [name, value] of Object.entries(data.tokens ?? {})) {
+          if (name.startsWith("--cove-") && typeof value === "string") {
+            document.documentElement.style.setProperty(name, value);
+          }
+        }
+        themeReceived = true;
+        finishReady();
+        actions.announce();
+        break;
+      case "invoke":
+        try {
+          const value = await actions.invoke(data.name, data.input);
+          send({ type: "action-result", id: data.id, value });
+        } catch (error) {
+          send({
+            type: "action-result",
+            id: data.id,
+            error: error instanceof Error ? error.message : "App action failed"
+          });
+        }
+        break;
+      case "response":
+        if (typeof data.id !== "string" || data.documentId !== void 0 && data.documentId !== documentId)
+          return;
+        requests2.receive(data);
+    }
+  }
+  if (port) port.onmessage = receive;
+  else addEventListener("message", receive);
+  addEventListener("pagehide", (event) => {
+    if (port && event.persisted) return;
+    send({ type: "sdk-pagehide", documentId });
+    requests2.cancelDocument();
+  });
+  addEventListener("pageshow", (event) => {
+    if (event.persisted) announce();
+  });
+  addEventListener(
+    "error",
+    (event) => {
+      send({
+        type: "sdk-error",
+        kind: event.target && event.target !== window ? "resource_error" : "script_error"
+      });
+    },
+    true
+  );
+  addEventListener("unhandledrejection", () => send({ type: "sdk-error", kind: "promise_rejection" }));
+  var sdk = {
+    version: "__COVE_HOST_VERSION__",
+    ...api,
+    ready,
+    supports: context.supports,
+    ...createModules(requests2.rpc, context, !!port),
+    actions: actions.actions
+  };
+  Object.defineProperty(window, "cove", {
+    value: port ? phoneBindings(sdk) : Object.freeze(sdk),
+    writable: false
+  });
+  var attempts = 0;
+  function greet() {
     if (contextReceived && themeReceived) return;
     if (++attempts > 40) {
       clearInterval(greeting);
@@ -212,7 +498,7 @@
       return;
     }
     announce();
-  };
-  const greeting = setInterval(greet, 250);
+  }
+  var greeting = setInterval(greet, 250);
   greet();
 })();

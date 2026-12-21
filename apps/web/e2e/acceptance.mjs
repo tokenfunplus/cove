@@ -10,12 +10,14 @@ import { runInteractiveAcceptance } from "./interactive.mjs";
 import { runLocalCapabilitiesAcceptance } from "./local-capabilities.mjs";
 import { runProjectsAcceptance } from "./projects.mjs";
 import http from "node:http";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import {
   mkdtemp,
+  copyFile,
   readFile,
   writeFile,
   rm,
@@ -356,6 +358,16 @@ const provider = http.createServer(async (request, response) => {
 });
 await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
 try {
+  if (process.env.COVE_BROWSER_SCENARIO === "sdk-brief") {
+    const model = process.env.COVE_SDK_MODEL_FILE;
+    assert(model && process.env.COVE_SDK_APP, "Set COVE_SDK_APP and COVE_SDK_MODEL_FILE");
+    const directory = path.join(temp, "models", "qwen-small-chat");
+    await mkdir(directory, { recursive: true });
+    // The service only accepts its pinned digest and verifies the weights before use.
+    const digest = createHash("sha256");
+    for await (const chunk of createReadStream(model)) digest.update(chunk);
+    await copyFile(model, path.join(directory, digest.digest("hex") + ".gguf"));
+  }
   service = spawn(
     process.env.COVE_BROWSER_SERVICE_BIN ?? ".artifacts/cove-local-service",
     [
@@ -762,11 +774,13 @@ try {
     assert.equal(exceptions.length, 0);
     socket.close();
     console.log("App library and Settings acceptance passed.");
-  } else if (process.env.COVE_BROWSER_SCENARIO === "browser-apps") {
+  } else if (["browser-apps", "sdk-brief"].includes(process.env.COVE_BROWSER_SCENARIO)) {
     await runBrowserAppsAcceptance({api,cdp,evaluate,until,click,snapshot,loadPage,origin,headers,requests,debugURL:tab.webSocketDebuggerUrl.replace(/^ws:/,"http:")});
     assert.equal(exceptions.length,0);
     socket.close();
-    console.log("Browser App installation, custom UI, migration and Chat acceptance passed.");
+    console.log(process.env.COVE_BROWSER_SCENARIO === "sdk-brief"
+      ? "SDK archive installation, managed inference and editable Chat draft passed."
+      : "Browser App installation, custom UI, migration and Chat acceptance passed.");
   } else if (process.env.COVE_BROWSER_SCENARIO === "mini-app-scroll-history") {
     await runMiniAppScrollHistory({packageFixtures,installPackageFixture,api,cdp,evaluate,until,click,fill,loadPage,origin,snapshot});
     assert.equal(exceptions.length, 0);
