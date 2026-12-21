@@ -61,6 +61,7 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
   const [preview, setPreview] = useState(supplied ?? source);
   const [file, setFile] = useState<LocalToolInput["file"]>();
   const [page, setPage] = useState("1");
+  const [pageReady, setPageReady] = useState(false);
   const [points,setPoints] = useState<LocalToolPoint[]>(request?.points ?? []);
   const [exclude,setExclude] = useState(false);
   const [query,setQuery] = useState(request?.query ?? "");
@@ -79,12 +80,28 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
 
   const busy = running || sharing;
   const pdf = file?.name === "input.pdf";
+  const validPage = Number.isInteger(+page) && +page >= 1 && +page <= 50;
+  useEffect(() => {
+    if (!pdf || !validPage) return;
+    const job = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const result = await runLocalTool(method, {file, page: +page, previewPage: true}, job.signal, app?.copy);
+        if (job.signal.aborted) return;
+        if (!result.dataUrl?.startsWith("data:image/png;base64,")) throw new Error("Invalid preview.");
+        setPreview(result.dataUrl);
+      } catch {
+        if (!job.signal.aborted) setError("Could not preview this PDF page. Check the page number and file.");
+      }
+    }, 200);
+    return () => { clearTimeout(timer); job.abort(); };
+  }, [pdf, file, page, validPage, method, app?.copy]);
   const passages = request?.passages ?? text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   const asrs = models.data?.filter(m => m.role === "transcription") ?? [];
   const transcriber = asr || asrs.find(m => installed(m.id))?.id || localFileTools.transcription.defaultModel;
   const companion = readText ? localFileTools.ocr.defaultModel : transcribe ? transcriber : "";
   const hasInput = rank ? !!(query.trim() && passages.length) : (!!file || !!preview || (embed && !!query.trim()));
-  const ready = hasInput && (!select || points.length > 0) && (!companion || installed(companion));
+  const ready = hasInput && (!pdf || (validPage && pageReady)) && (!select || points.length > 0) && (!companion || installed(companion));
 
   function clear() {
     setResult(undefined);
@@ -112,6 +129,7 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
     void perform(async signal => {
       setFile(undefined);
       setPreview("");
+      setPageReady(false);
       setPage("1");
       const ext = input.name.split(".").pop()?.toLowerCase();
       if (!ext || !picker.accept.split(",").includes("." + ext) || !input.size || input.size > picker.limit)
@@ -137,7 +155,7 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
       } else {
         input.file = file ?? mediaInput(preview,audio);
         if (pdf) {
-          if (!Number.isInteger(+page) || +page < 1 || +page > 50) throw new Error("Choose a page from 1 to 50.");
+          if (!validPage || !pageReady) throw new Error("Preview a page from 1 to 50 first.");
           input.page = +page;
         }
         if (select) input.points = points;
@@ -199,10 +217,19 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
           </div>
           <p className="text-xs text-muted-foreground">{audio ? "Up to 16 MiB and five minutes." : "PNG or JPEG up to 4 MiB."} {document && "Or one page of a PDF up to 4 MiB."}</p>
         </>}
-        {pdf && <label>PDF page<Input value={page} type="number" min={1} max={50} disabled={busy} onChange={e => {setPage(e.target.value); clear();}}/></label>}
+        {pdf && <>
+          <label>PDF page<Input value={page} type="number" min={1} max={50} disabled={busy} onChange={e => {
+            setPage(e.target.value); setPageReady(false); setPreview(""); clear();
+          }}/></label>
+          {!validPage ? <p role="alert">Choose a page from 1 to 50.</p> :
+            !preview && !error && <p role="status">Preparing page preview…</p>}
+        </>}
         {preview && (audio ? <AudioPreview source={preview} player={player}/> :
           <div className="relative mx-auto w-fit max-w-full">
-            <img className={`block max-h-64 max-w-full rounded-lg ${select ? "cursor-crosshair" : ""}`} src={preview} alt="Input preview" draggable={false}
+            <img className={`block max-h-64 max-w-full rounded-lg ${select ? "cursor-crosshair" : ""}`} src={preview}
+              alt={pdf ? `PDF page ${page} preview` : "Input preview"} draggable={false}
+              onLoad={() => { if (pdf) setPageReady(true); }}
+              onError={() => { if (pdf) { setPageReady(false); setError("Could not display this PDF page."); } }}
               onClick={e => {
                 if (!select || busy || points.length >= 16) return;
                 const bounds = e.currentTarget.getBoundingClientRect();
@@ -212,10 +239,11 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
               style={{left:point.x*100+"%",top:point.y*100+"%"}}/>)}
           </div>)}
         {select && preview && <div className="flex flex-wrap items-center gap-3">
-          <span>Click the subject first · {points.length}/16</span>
+          <span>Click the subject or enter a point · {points.length}/16</span>
           <label className="flex items-center gap-2"><Checkbox disabled={busy || !points.length} checked={exclude}
             onCheckedChange={v => setExclude(v === true)}/>Exclude</label>
           <Button variant="outline" size="sm" disabled={busy || !points.length} onClick={() => changePoints(points.slice(0,-1))}>Undo point</Button>
+          <PointControls disabled={busy || points.length >= 16} add={(x,y) => changePoints([...points,{x,y,exclude}])}/>
         </div>}
       </>}
       {(rank || (embed && (!app || request?.query))) &&
@@ -254,4 +282,17 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </>}
   </>;
+}
+
+function PointControls({disabled, add}: {disabled: boolean; add: (x: number, y: number) => void}) {
+  const [x, setX] = useState("50");
+  const [y, setY] = useState("50");
+  const valid = [x,y].every(v => v !== "" && +v >= 0 && +v <= 100);
+  return <div className="flex w-full flex-wrap items-end gap-2">
+    <label>From left (%)<Input type="number" min={0} max={100} step="any" value={x} disabled={disabled}
+      className="w-24" onChange={e => setX(e.target.value)}/></label>
+    <label>From top (%)<Input type="number" min={0} max={100} step="any" value={y} disabled={disabled}
+      className="w-24" onChange={e => setY(e.target.value)}/></label>
+    <Button variant="outline" disabled={disabled || !valid} onClick={() => add(+x/100,+y/100)}>Add point</Button>
+  </div>;
 }

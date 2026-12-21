@@ -19,6 +19,13 @@ import (
 )
 
 func TestToolBoundary(t *testing.T) {
+	pdf := documents.Input{Name: "sample.pdf", Data: []byte("%PDF-1.4")}
+	if name, err := (ToolInput{File: pdf, Page: 2, PreviewPage: true}).validate(TableID); err != nil || name != "input.pdf" {
+		t.Fatal("valid page preview rejected")
+	}
+	if _, ok := ToolModel(pagePreviewTask); ok {
+		t.Fatal("page preview must use the original tool grant")
+	}
 	for _, tc := range []struct {
 		id    string
 		input ToolInput
@@ -29,6 +36,10 @@ func TestToolBoundary(t *testing.T) {
 		{EmbedID, ToolInput{Query: "query", File: documents.Input{Name: "extra.jpg"}}},
 		{CutoutID, ToolInput{Points: []Point{{X: 2}}}},
 		{SegmentsID, ToolInput{Transcriber: ChatID}},
+		{TableID, ToolInput{File: pdf, PreviewPage: true}},
+		{TableID, ToolInput{File: pdf, Page: 1, PreviewPage: true, ReadText: true}},
+		{EmbedID, ToolInput{File: pdf, Page: 1, PreviewPage: true}},
+		{OrientID, ToolInput{File: pdf, Page: 51, PreviewPage: true}},
 		{TableID, ToolInput{File: documents.Input{Name: "p.pdf", Data: []byte("%PDF-1.4")}, Page: 51}},
 	} {
 		if _, err := tc.input.validate(tc.id); err == nil {

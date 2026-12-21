@@ -24,9 +24,12 @@ type Point struct {
 	Exclude bool    `json:"exclude,omitempty"`
 }
 
+const pagePreviewTask = "local.previewPage"
+
 type ToolInput struct {
 	File        documents.Input `json:"file"`
 	Page        int             `json:"page,omitempty"`
+	PreviewPage bool            `json:"previewPage,omitempty"`
 	Points      []Point         `json:"points,omitempty"`
 	Query       string          `json:"query,omitempty"`
 	Passages    []string        `json:"passages,omitempty"`
@@ -67,6 +70,10 @@ type ToolResult struct {
 
 func (in ToolInput) validate(id string) (string, error) {
 	invalid := errors.New("Invalid options for this local tool.")
+	documentTool := id == LayoutID || id == TableID || id == OrientID || id == UnwarpID
+	if in.PreviewPage && (!documentTool || in.Page < 1 || in.ReadText) {
+		return "", invalid
+	}
 	if in.ReadText && id != TableID && id != LayoutID || in.Transcriber != "" && id != SegmentsID ||
 		len(in.Passages) > 0 && id != RerankID || in.Query != "" && id != RerankID && id != EmbedID ||
 		in.Page < 0 || in.Page > documents.MaxPDFPages || (in.Page > 0 && !strings.EqualFold(filepath.Ext(in.File.Name), ".pdf")) {
@@ -109,7 +116,7 @@ func (in ToolInput) validate(id string) (string, error) {
 			return "input.png", nil
 		}
 	}
-	if id == LayoutID || id == TableID || id == OrientID || id == UnwarpID {
+	if documentTool {
 		return processingInputFilename("ocr", in.File, "")
 	}
 	return processingInputFilename("image", in.File, "")
@@ -146,9 +153,6 @@ func (m *Manager) RunTool(ctx context.Context, method string, in ToolInput) (Too
 		return out, err
 	}
 	defer m.release()
-	for key := range m.workers {
-		m.stopWorker(key)
-	}
 	verify := func(entry Model) (string, error) {
 		b := entry.processingBundle()
 		if err := m.bundles.Verify(ctx, b); err != nil {
@@ -156,9 +160,18 @@ func (m *Manager) RunTool(ctx context.Context, method string, in ToolInput) (Too
 		}
 		return m.bundles.Path(b), nil
 	}
-	root, err := verify(model)
-	if err != nil {
-		return out, err
+	var root string
+	if in.PreviewPage {
+		// Render only the selected page. No model may run before user approval.
+		method, id = pagePreviewTask, pagePreviewTask
+	} else {
+		for key := range m.workers {
+			m.stopWorker(key)
+		}
+		root, err = verify(model)
+		if err != nil {
+			return out, err
+		}
 	}
 	tmp, err := os.MkdirTemp("", "cove-tool-")
 	if err != nil {
@@ -229,7 +242,7 @@ func parseToolOutput(id string, data []byte) (ToolResult, error) {
 		out.DataURL = "data:audio/wav;base64," + base64.StdEncoding.EncodeToString(data)
 		return out, nil
 	}
-	if id == UnwarpID || id == CutoutID || id == DepthID || id == OrientID {
+	if id == UnwarpID || id == CutoutID || id == DepthID || id == OrientID || id == pagePreviewTask {
 		if id == OrientID {
 			if len(data) < 1 || data[0] > 3 {
 				return out, invalid

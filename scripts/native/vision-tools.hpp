@@ -112,7 +112,6 @@ static void imageFeatures(Ort::Env &env, const std::string &root, const Image &i
 #include "document-tools.hpp"
 
 static void runVisionTool(const std::string &task, const std::string &root, NSURL *url, NSDictionary *options) {
-  Ort::Env env(ORT_LOGGING_LEVEL_ERROR,"cove-tools");
   Image image = [&]{
     if (![url.pathExtension isEqual:@"pdf"]) return loadImage(url);
     Owned<CGPDFDocumentRef, CGPDFDocumentRelease> doc(CGPDFDocumentCreateWithURL((__bridge CFURLRef)url));
@@ -121,6 +120,8 @@ static void runVisionTool(const std::string &task, const std::string &root, NSUR
     require(count<=50 && page>=1 && page<=count);
     return renderPage(CGPDFDocumentGetPage(doc.get(),page));
   }();
+  if (task=="local.previewPage") return writePNG(image);
+  Ort::Env env(ORT_LOGGING_LEVEL_ERROR,"cove-tools");
   if (task=="local.cutout") return cutout(env,root,image,options[@"points"]);
   if (task=="local.depth") return depthMap(env,root,image);
   if (task=="local.embed") return imageFeatures(env,root,image);

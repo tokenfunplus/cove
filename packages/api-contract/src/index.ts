@@ -782,6 +782,7 @@ export interface LocalToolPoint { x: number; y: number; exclude?: boolean }
 export interface LocalToolInput {
   file?: AttachmentInput;
   page?: number;
+  previewPage?: boolean;
   points?: LocalToolPoint[];
   query?: string;
   passages?: string[];

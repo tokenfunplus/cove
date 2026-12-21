@@ -133,6 +133,11 @@ can be reviewed and exported. Media results can become the next input.
 Document search and project search also offer optional reranking when
 Qwen3 Reranker is installed. No existing index needs a rebuild.
 
+For a PDF, select a page and wait for its local preview before running the
+tool. Cove renders just that page without invoking a model. To select an
+object by keyboard, enter percentages from the left and top edges and
+choose **Add point**.
+
 ![Review the twelve cells of a sample table before sharing them with Local Studio](images/local-studio-review.png)
 
 On Apple Silicon, prepare the processing, pixel and inference runtimes.
