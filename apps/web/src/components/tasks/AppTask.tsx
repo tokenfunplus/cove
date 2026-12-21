@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import { copyLabel, matching, readyCopies, useInstalled } from "./task-apps";
+import { copyLabel, useInstalled } from "./task-apps";
 import type { LocalMemory } from "@cove/api-contract";
 import { type BrowserApp } from "@/api/browser-apps";
 import { localSuggestions } from "@/api/local-suggestions";
@@ -9,76 +9,32 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { TextLink } from "@/components/ui/text-link";
-import { coveWebAppURL } from "@/lib/coveweb-apps";
-import { Download, ExternalLink, Check, LayoutGrid, ArrowRight } from "lucide-react";
+import { appSteps, targets, fieldLimit, readyCopies, type Destination } from "./task-capabilities";
+import { Download, Check, ArrowRight } from "lucide-react";
 import { labels, type Scope } from "./plan";
 import {
-  targets,
   prepareFields,
   reviewNotice,
   invalidField,
   categoryHint,
-  fieldLimit,
   calendarText,
   download,
-  type Destination,
   type Values,
 } from "./fields";
 
 function AppStatus({ step, apps }: { step: Destination; apps: BrowserApp[] }) {
-  const copies = matching(apps, step);
-  const enabled = copies.filter((app) => app.enabled);
   const ready = readyCopies(apps, step);
-  if (step === "receipt")
-    return (
-      <div className="space-y-1 rounded-xl border bg-muted/30 p-3">
-        <div className="font-medium">Expense tracking</div>
-        <p className="text-xs text-muted-foreground">
-          {ready.length
-            ? ready.map((app) => copyLabel(app, ready)).join(", ")
-            : "No installed app can save these expense details."}
-        </p>
-      </div>
-    );
   const target = targets[step];
   return (
-    <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
-      <div className="flex items-center gap-2 font-medium">
-        <LayoutGrid className="size-4 text-primary" />
-        {target.name}
-        <span className="ml-auto text-xs text-muted-foreground">
-          {ready.length
-            ? "Ready"
-            : !copies.length
-              ? "Not installed"
-              : !enabled.length
-                ? "Disabled"
-                : "Update needed"}
-        </span>
-      </div>
-      <p className="text-xs text-muted-foreground">{target.hint}</p>
-      {!ready.length && (
-        <p className="text-xs">
-          {copies.length && !enabled.length
-            ? "Enable a copy in Mini Apps."
-            : step === "calendar"
-              ? "Import Dayflow 0.1.8 or another version with schedule.prepare."
-              : step === "calculate"
-                ? "Import Calca 0.7.0 or another version with sheets.prepare."
-                : "Review permissions and install a compatible copy from Mini Apps."}
-        </p>
-      )}
-      {!ready.length && (
-        <TextLink
-          className="inline-flex items-center gap-1 text-xs text-primary"
-          target="_blank"
-          rel="noreferrer"
-          href={coveWebAppURL(target.publisher, target.app, target.version)}
-        >
-          View {target.name} on Cove Web <ExternalLink className="size-3" />
-        </TextLink>
-      )}
+    <div className="space-y-1 rounded-xl border bg-muted/30 p-3">
+      <div className="font-medium">{target.name}</div>
+      <p className="break-words text-xs text-muted-foreground">
+        {ready.length
+          ? ready.map((app) => copyLabel(app, ready)).join(", ")
+          : step === "calendar"
+            ? "You can download a calendar file without an app."
+            : "No enabled app on this Mac supports this action."}
+      </p>
     </div>
   );
 }
@@ -94,12 +50,11 @@ export function AppDirectory({ choose }: { choose: (dest: Destination) => void }
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        App links open an external page without your draft. Installation and permissions stay under your
-        control.
+        Check which apps on this Mac can receive reviewed details. You choose where to send them.
       </p>
       {problem || (!apps && "Checking this Mac…")}
       {apps &&
-        (Object.keys(targets) as Destination[]).map((step) => (
+        appSteps.map((step) => (
           <div key={step} className="space-y-1">
             <AppStatus step={step} apps={apps} />
             <Button type="button" size="xs" variant="ghost" onClick={() => choose(step)}>
@@ -232,6 +187,7 @@ function CategoryPicker({
 
 export function AppTask({
   actions,
+  submittedAt,
   step,
   source,
   scope,
@@ -239,6 +195,7 @@ export function AppTask({
   onBusy,
 }: {
   actions: HTMLDivElement | null;
+  submittedAt?: string;
   step: Destination;
   source: string;
   scope: Scope;
@@ -246,8 +203,10 @@ export function AppTask({
   onBusy: (value: boolean) => void;
 }) {
   const { apps, problem, reload } = useInstalled();
-  const [fields, setFields] = useState(() => prepareFields(step, source));
-  const [selected, select] = useState<BrowserApp>();
+  const [fields, setFields] = useState(() =>
+    prepareFields(step, source, submittedAt ? new Date(submittedAt) : undefined),
+  );
+  const [choice, select] = useState<BrowserApp>();
   const [result, setResult] = useState("");
   const [showNotes, expand] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -259,7 +218,18 @@ export function AppTask({
   const blocked = !!issue || pendingReview || busy;
   const ready = readyCopies(apps ?? [], step);
   const locked = busy || !!result;
-  const continueInApp = !!result && !!selected && (step === "calendar" || step === "calculate");
+  // A changed installation needs fresh review. Keep the current frame alive
+  // while an approved request finishes, without switching copies underneath it.
+  const selected = locked
+    ? choice
+    : ready.find(
+        (app) =>
+          app.id === choice?.id &&
+          app.releaseId === choice.releaseId &&
+          app.generation === choice.generation &&
+          app.revision === choice.revision,
+      );
+  const continueInApp = !!result && !!selected && !!target.opensEditor;
   const status = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (continueInApp) status.current?.scrollIntoView({ block: "start" });

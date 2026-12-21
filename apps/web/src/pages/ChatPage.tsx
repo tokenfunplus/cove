@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { Studio } from "@/components/studio/Studio";
 import { ArenaContext } from "@/components/studio/ArenaState";
 import { useNarrowLayout } from "@/hooks/use-media-query";
-import { TaskSelection } from "@/components/tasks/TaskEntry";
+import { TaskSelection } from "@/components/tasks/TaskSelection";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
 import { answerToolsStyles } from "@/styles/answer-tools";

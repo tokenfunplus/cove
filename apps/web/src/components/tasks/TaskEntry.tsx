@@ -3,17 +3,14 @@ import { InlineSuggestions, useInlineSuggestions } from "../chat/InlineSuggestio
 import { LocalDocumentsDialog, LocalFileToolsDialog } from "../settings/LocalTools";
 import type { LocalFileTool } from "@/lib/local-file-tools";
 import {
-  createContext,
   lazy,
   Suspense,
   useContext,
   useEffect,
   useImperativeHandle,
   useMemo,
-  useRef,
   type Ref,
   useState,
-  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import type { PersonalSkill, TaskStep } from "@cove/api-contract";
@@ -25,8 +22,9 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverTrigger, PopoverContent, PopoverAnchor } from "@/components/ui/popover";
 import { SuggestionLight } from "../chat/SuggestionLight";
 import { useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
-import { readyCopies, useInstalled } from "./task-apps";
-import { isDestination } from "./fields";
+import { copyLabel, useInstalled } from "./task-apps";
+import { TaskSourceContext } from "./TaskSelection";
+import { declaredAction, isDestination, readyCopies } from "./task-capabilities";
 import { useSuggestionPreferences } from "@/lib/suggestion-preferences";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { inlineIntent, matchesTrigger, suggestPlan, proposedRecipe, labels, type Scope } from "./plan";
@@ -42,42 +40,6 @@ const fileSkills: Record<string, LocalFileTool> = {
 };
 const ReceiptSuggestion = lazy(() => import("./ReceiptSuggestion"));
 const TaskDialog = lazy(() => import("./TaskDialog"));
-// Keep a reviewed or dismissed draft from being offered a second time
-// below the answer. Nothing is persisted or shared across conversations.
-export const ExpenseFeedback = createContext<{ current?: string } | null>(null);
-const Selection = createContext<{ text?: string; set: (text?: string) => void } | undefined>(undefined);
-export function TaskSelection({ children, scope }: { children: ReactNode; scope: string }) {
-  const [choice, select] = useState<{ scope: string; text: string }>();
-  const feedback = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    select(undefined);
-    feedback.current = undefined;
-  }, [scope]);
-  return (
-    <ExpenseFeedback value={feedback}>
-      <Selection
-        value={{
-          text: choice?.scope === scope ? choice.text : undefined,
-          set: (text) => select(text ? { scope, text } : undefined),
-        }}
-      >
-        {children}
-      </Selection>
-    </ExpenseFeedback>
-  );
-}
-
-export function SelectionTaskButton({ text, disabled }: { text: string; disabled: boolean }) {
-  const selection = useContext(Selection);
-  return (
-    selection && (
-      <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => selection.set(text)}>
-        <Workflow aria-hidden="true" />
-        Tasks
-      </Button>
-    )
-  );
-}
 
 type Props = Scope & {
   destinations?: string[];
@@ -99,12 +61,11 @@ type Props = Scope & {
 export function TaskEntry(props: Props) {
   const { draft, conversationId, projectId, host, quick, disabled, paused, attachments } = props;
   const active = useWorkspaceActive();
-  const selection = useContext(Selection);
-  const selected = selection?.text;
-  const feedback = useContext(ExpenseFeedback);
+  const selection = useContext(TaskSourceContext);
+  const selected = selection?.source;
   const { automatic } = useSuggestionPreferences();
   const [skills, setSkills] = useState<PersonalSkill[]>([]);
-  const [history] = useState(() => new Map<string, number>());
+  const history = useMemo(() => new Map<string, number>(), [conversationId, projectId]);
   const [open, setOpen] = useState<{ skill?: PersonalSkill; steps?: TaskStep[] }>();
   useImperativeHandle(
     props.menuAction,
@@ -241,17 +202,25 @@ export function TaskEntry(props: Props) {
       <ArrowUpRight />
     </Button>
   );
+  // A declared task action belongs only in the review path. Incompatible
+  // versions must not reappear as plain Open buttons for that same task.
+  const panelIds = new Set(matches.filter((m) => m.kind === "app").map((m) => m.id));
+  const panels =
+    appHints && props.onApp && apps
+      ? apps.filter(
+          (app) => app.enabled && panelIds.has(app.id) && !(destination && declaredAction(app, destination)),
+        )
+      : [];
   const suggestions = {
     primary: presentation === "show" ? action : undefined,
     data: {
       ...inline.data,
       matches:
         presentation === "show"
-          ? matches.filter(
-              (m) =>
-                m.kind !== "app" ||
-                (appHints && props.onApp && apps?.some((app) => app.enabled && app.id === m.id)),
-            )
+          ? [
+              ...matches.filter((m) => m.kind !== "app"),
+              ...panels.map((app) => ({ kind: "app" as const, id: app.id, name: copyLabel(app, panels) })),
+            ]
           : [],
       memory_count: presentation === "show" ? (inline.data?.memory_count ?? 0) : 0,
       proposals: inline.proposals,
@@ -265,9 +234,14 @@ export function TaskEntry(props: Props) {
       expand(false);
       setTool(id);
     },
-    onApp: props.onApp,
+    onApp:
+      props.onApp &&
+      ((id: string) => {
+        expand(false);
+        props.onApp?.(id);
+      }),
     onDismiss() {
-      if (feedback && destination === "receipt") feedback.current = draft.trim();
+      if (destination) selection?.handled({ draft: draft.trim() });
       expand(false);
       hide(true);
       inline.dismiss();
@@ -308,7 +282,7 @@ export function TaskEntry(props: Props) {
         refocus={props.refocus}
         state={receipt}
         update={(value) => {
-          if (feedback && value.outcome) feedback.current = draft.trim();
+          if (value.outcome) selection?.handled({ draft: draft.trim() });
           setReceipt(value);
         }}
         source={draft}
@@ -347,7 +321,7 @@ export function TaskEntry(props: Props) {
             side="top"
             align="start"
             aria-label="Task suggestions"
-            className="z-70 w-[min(400px,calc(100vw-28px))] rounded-2xl p-2"
+            className="z-70 max-h-[var(--radix-popover-content-available-height)] w-[min(400px,calc(100vw-28px))] overflow-y-auto rounded-2xl p-2"
             onOpenAutoFocus={(event) => {
               event.preventDefault();
               if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
@@ -468,11 +442,17 @@ export function TaskEntry(props: Props) {
           <TaskDialog
             scope={{ conversationId, projectId }}
             suggestions={!selected && !quick ? () => showReview() : undefined}
-            source={selected ?? draft}
+            source={selected?.text ?? draft}
+            submittedAt={selected?.submittedAt}
+            onReviewed={() => {
+              selection?.handled(
+                selected?.messageId ? { messageId: selected.messageId } : { draft: draft.trim() },
+              );
+            }}
             quick={quick}
             selected={!!selected}
             skill={open?.skill}
-            initialSteps={open?.steps}
+            initialSteps={selected?.step ? [selected.step] : open?.steps}
             attachments={attachments}
             append={props.append}
             close={close}

@@ -40,7 +40,10 @@ Tag builds require Developer ID signing and notarization. For manual test runs o
 
 Manual ad-hoc builds use Keychain and never create a release draft. The runner removes imported signing material during cleanup.
 
-Publish compatible Mini Apps first. Run `node scripts/check-task-apps.mjs ../cove-apps/catalog/browser-app-index.json` against the reviewed catalog. Tag builds compare the five tested versions, stable channels, actions and archive digests against `tokenfunplus/cove-apps` main. Set a read-only `COVE_APPS_READ_TOKEN` if that repository requires authentication. Check the signed-in website downloads after publishing the Apps. A matching catalog alone cannot establish Blob availability.
+Cove releases are independent of Mini App releases. The repository tests check
+the reviewed action contracts against local fixtures with zero or multiple
+installed copies. To verify integration with specific packages, run the
+[optional Mac acceptance tests](development.md#task-acceptance-on-a-mac).
 
 ## Versioning and releases
 

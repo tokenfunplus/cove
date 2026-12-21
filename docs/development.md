@@ -267,12 +267,14 @@ The [legacy fixture guide](mini-apps.md) applies only to retired DSL tests.
 
 ### Task acceptance on a Mac
 
-Use the packaged service with a temporary data directory. For full coverage,
+The default task scenario checks an empty inventory and creates disposable
+apps from different publishers. It needs no downloaded packages. For additional
+integration coverage with the packaged service and a temporary data directory,
 point `COVE_BROWSER_TASK_PACKAGES` at the five local candidate packages
 and `COVE_TASK_MODEL_DIR` at a models folder containing `pp-ocrv6-small`
 and `qwen-small-chat`. The harness copies only these two model directories
 into a fresh test profile. It measures OCR on five rendered examples, checks
-the parsed fields and tests three local transforms for preserved values.
+the parsed fields and tests four local transforms for preserved values.
 Review the transform text in the evidence directory for translation quality.
 
 ```sh

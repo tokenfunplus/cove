@@ -201,7 +201,7 @@ export function ConversationPanel({
   const comparisonTabs = useComparisonTabs(view?.id, navigation);
   const {
     allGenerationBatches, turns, turnByKey, messagesByID, batchesByID, detachedFailures,
-    setShowAllFor, longHistory, windowed, lastBatch, lastAnswer, appSuggestion, userPrompts,
+    setShowAllFor, longHistory, windowed, lastBatch, lastAnswer, prompt, appSuggestion, userPrompts,
     batchTargetByAssistantMessageID, assistantMessageIDByTargetOrGenerationID,
     appSourceByBatch, userBatches, cardBatches, comparisonFirstAssistantMessageID,
   } = useConversationPresentation({
@@ -419,12 +419,13 @@ export function ConversationPanel({
   // Visual replies have their own follow-ups tied to the current selection.
   const completion =
     mainComposer && followUpSuggestions && !focusMode && !generationActive && !liveTurn &&
-    !contextChangePending && !contextDispositionBatch && !webSearch?.enabled && appSuggestion &&
+    !contextChangePending && !contextDispositionBatch && !webSearch?.enabled && prompt &&
+    prompt.length <= 640 && !prompt.includes("cove://open/") && !prompt.includes("\n") && Array.from(prompt).length <= 320 &&
     lastAnswer && lastBatch && !lastBatch.attachments?.length &&
     !(visualReplies && (richCandidate(lastAnswer.body, lastBatch.submitted_prompt) ||
       isLetterRequest(lastBatch.submitted_prompt ?? ""))) &&
     lastBatch.targets[0]?.generation.verification?.status !== "pending"
-      ? nextDraft(lastBatch.submitted_prompt ?? "", splitReasoning(lastAnswer.body).answer)
+      ? nextDraft(prompt, splitReasoning(lastAnswer.body).answer)
       : undefined;
   const latestButton = showReturnToLatest && (
     <Button

@@ -6,6 +6,7 @@ import type { GenerationBatch } from "@cove/api-contract";
 import { createWorkspaceFixture } from "@/test/workspace-fixture";
 import { setupControlTests } from "@/test/control-helpers";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
+import { setAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
 import { ConversationPanel } from "./ConversationPanel";
 
 setupControlTests();
@@ -129,4 +130,18 @@ test("no placeholder action in small talk, while writing or while a reply is pen
   expect(screen.queryByLabelText("Insert suggested reply")).toBeNull();
   update("", true);
   expect(screen.queryByLabelText("Insert suggested reply")).toBeNull();
+});
+
+test("local follow-ups do not depend on Mini App suggestions", () => {
+  setAppSuggestionsPreference(false);
+  try {
+    const { input, change, send } = renderFollowUp();
+    expect(input.placeholder).toBe("Which would you choose and why?");
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(change).toHaveBeenCalledWith("Which would you choose and why?");
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+    setAppSuggestionsPreference(true);
+  }
 });

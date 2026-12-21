@@ -195,7 +195,7 @@ export function SkillEditor({ scope, skills, initial, changed, run, cancel }: Pr
             value={instruction}
             maxLength={1000}
             onChange={(e) => update({ instruction: e.target.value })}
-            placeholder="Translate to Chinese, summarize and save to Reading Inbox"
+            placeholder="Translate to Chinese, summarize and save for reading"
           />
         </label>
         <Button

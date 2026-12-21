@@ -12,9 +12,9 @@ var catalog = []Candidate{
 	{Kind: Skill, ID: "remove-background", Name: "Remove background", Description: "Cut out the subject of a photo and save a transparent PNG."},
 	{Kind: Skill, ID: "search-documents", Name: "Search local documents", Description: "Choose library documents and find relevant passages."},
 	{Kind: Skill, ID: "generate-image", Name: "Generate an image", Description: "Choose a local image model to draw a picture from a prompt."},
-	{Kind: App, ID: "account", Name: "Work expenses", Description: "Review receipts and expenses", Examples: []string{"Receipt Ledger", "receipt-ledger"}},
-	{Kind: App, ID: "math", Name: "Calca", Description: "Turn a description into editable calculations, compare up to three plans."},
-	{Kind: App, ID: "cards", Name: "Japanese Review Book"},
+	{Kind: App, ID: "account", Name: "Work expenses", Actions: []string{"receipt.add"}, Description: "Review receipts and expenses", Examples: []string{"Receipt Ledger", "receipt-ledger"}},
+	{Kind: App, ID: "math", Name: "Calca", Actions: []string{"sheets.prepare"}, Description: "Turn a description into editable calculations, compare up to three plans."},
+	{Kind: App, ID: "cards", Name: "Japanese Review Book", Actions: []string{"review.addQuestion"}},
 	{Kind: App, ID: "park", Name: "Tree House", Description: "Plan hikes in the mountains", Examples: []string{"trail map", "my trail planner"}},
 	{Kind: Memory, ID: "coffee", Name: "Saved memory", Description: "I usually drink coffee with oat milk."},
 	{Kind: Memory, ID: "taxi", Name: "Saved memory", Description: "\u6253\u8f66\u8d39\u5f52\u5165\u4ea4\u901a\u7c7b"},
@@ -165,7 +165,7 @@ func TestInlineRouting(t *testing.T) {
 			items = append(items, c)
 		}
 	}
-	items = append(items, Candidate{Kind: App, ID: "account", Name: "Travel log", Description: "Review receipts and track spending by category.", Examples: []string{"Receipt Ledger", "receipt-ledger", "log a taxi expense"}})
+	items = append(items, Candidate{Kind: App, ID: "account", Name: "Travel log", Description: "Review receipts and track spending by category.", Actions: []string{"receipt.add"}, SuggestFor: []string{"log a taxi expense"}})
 	if got := model.Suggest("\u6211\u60f3\u8981\u8bb0\u8d26", items); len(got) != 1 || got[0].Kind != App {
 		t.Errorf("expected bookkeeping app: %v", got)
 	}
@@ -188,11 +188,11 @@ func TestInlineRouting(t *testing.T) {
 	}
 }
 
-func TestInlineDeclinesIdenticalCopies(t *testing.T) {
+func TestInlineOffersIdenticalCopiesTogether(t *testing.T) {
 	options := []Candidate{{Kind: App, ID: "a", Name: "Calca"}, {Kind: App, ID: "b", Name: "Calca"}}
 	model := Train(nil)
 	const q = "please launch Calca"
-	if len(model.Rank(q, options, nil)) != 2 || len(model.Suggest(q, options[:1])) != 1 || len(model.Suggest(q, options)) != 0 {
+	if len(model.Rank(q, options, nil)) != 2 || len(model.Suggest(q, options[:1])) != 1 || len(model.Suggest(q, options)) != 2 {
 		t.Fatal("inline recommendations should not guess which copy to use")
 	}
 }
@@ -270,5 +270,44 @@ func TestBackgroundDescriptionAndReportedRequest(t *testing.T) {
 		if got := m.Suggest(text, catalog); len(got) == 0 || got[0].ID != "remove-background" {
 			t.Errorf("missed request %q: %v", text, got)
 		}
+	}
+}
+
+func TestCapabilitiesAreIndependentOfAppIdentity(t *testing.T) {
+	model := Train(nil)
+	const request = "\u5e2e\u6211\u8bb0\u4e00\u7b14\u5348\u9910\u8d26\u5355"
+	apps := []Candidate{
+		{Kind: App, ID: "named", Name: "Receipt Ledger", Examples: []string{"receipt-ledger"}},
+		{Kind: App, ID: "b", Name: "Family", Actions: []string{"custom.edit", "receipt.add"}},
+		{Kind: App, ID: "c", Name: "Starlight", Actions: []string{"receipt.add"}},
+		{Kind: App, ID: "a", Name: "Family", Actions: []string{"receipt.add", "custom.edit"}},
+	}
+	got := model.Suggest(request, apps)
+	if len(got) != 3 || got[0].ID != "a" || got[1].ID != "b" || got[2].ID != "c" {
+		t.Fatalf("expected every compatible choice without a name-based shortcut: %v", got)
+	}
+	slices.Reverse(apps)
+	if !slices.Equal(got, model.Suggest(request, apps)) {
+		t.Fatal("inventory order changed the choices")
+	}
+	if got := model.Suggest(request, nil); len(got) != 0 {
+		t.Fatal("a learned request invented a destination")
+	}
+}
+
+func TestUnseenManifestRequest(t *testing.T) {
+	const phrase = "plot an asteroid trajectory"
+	apps := []Candidate{{Kind: App, ID: "sky", Name: "Star deck", SuggestFor: []string{phrase}}}
+	model := Train(nil)
+	if got := model.Suggest(phrase, apps); len(got) != 1 || got[0].ID != "sky" {
+		t.Fatalf("missing new manifest request: %v", got)
+	}
+	for _, text := range []string{"do not " + phrase, "translate '" + phrase + "'", "I love that asteroid"} {
+		if got := model.Suggest(text, apps); len(got) != 0 {
+			t.Fatalf("unexpected offer for %q: %v", text, got)
+		}
+	}
+	if len(Train([]Example{{phrase, nil}}).Suggest(phrase, apps)) != 0 {
+		t.Fatal("a manifest example bypassed user feedback")
 	}
 }

@@ -108,7 +108,7 @@ type inlineTestApps struct{}
 func (inlineTestApps) SuggestionApps(context.Context) []intent.Candidate {
 	return []intent.Candidate{{
 		Kind: intent.App, ID: "ledger", Name: "Travel log",
-		Description: "Review receipts and track spending by category.", Examples: []string{"Receipt Ledger", "receipt-ledger"},
+		Description: "Review receipts and track spending by category.", Actions: []string{"receipt.add"}, Examples: []string{"Travel journal"},
 	}}
 }
 
@@ -138,7 +138,7 @@ func TestLocalSuggestionsInlineResponseLimitsMemoryAndAppDetails(t *testing.T) {
 		}
 		delete(expected, item["kind"])
 	}
-	for _, private := range []string{entry.ID, entry.Text, query, "Receipt Ledger", "Review receipts"} {
+	for _, private := range []string{entry.ID, entry.Text, query, "Travel journal", "Review receipts", "receipt.add"} {
 		if bytes.Contains(raw, []byte(private)) {
 			t.Fatal("inline response exposed a private field")
 		}

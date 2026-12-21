@@ -52,16 +52,23 @@ func (s *Service) SuggestInline(ctx context.Context, scope SuggestionScope, quer
 		if err := ctx.Err(); err != nil {
 			return InlineSuggestions{}, err
 		}
-		for _, match := range model.Suggest(query, catalog) {
-			if match.Kind == intent.Memory {
-				out.MemoryCount++
+		matches := model.Suggest(query, catalog)
+		// A single action may have many installed copies. Keep lookup linear.
+		names := make(map[intent.Kind]map[string]string)
+		for _, item := range catalog {
+			if item.Kind == intent.Memory {
 				continue
 			}
-			for _, item := range catalog {
-				if item.Kind == match.Kind && item.ID == match.ID {
-					out.Matches = append(out.Matches, InlineMatch{item.Kind, item.ID, item.Name})
-					break
-				}
+			if names[item.Kind] == nil {
+				names[item.Kind] = make(map[string]string)
+			}
+			names[item.Kind][item.ID] = item.Name
+		}
+		for _, match := range matches {
+			if match.Kind == intent.Memory {
+				out.MemoryCount++
+			} else if name, ok := names[match.Kind][match.ID]; ok {
+				out.Matches = append(out.Matches, InlineMatch{match.Kind, match.ID, name})
 			}
 		}
 	}

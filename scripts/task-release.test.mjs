@@ -2,36 +2,78 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { requirements, verifyTaskApps } from "./check-task-apps.mjs";
+import { appSteps, readyCopies, targets } from "../apps/web/src/components/tasks/task-capabilities.ts";
+import { prepareFields } from "../apps/web/src/components/tasks/fields.ts";
 
-test("release requires the reviewed stable task packages and their actions", () => {
-  const releases = requirements.map(([publisher, app, version, name, digest]) => ({
-    manifest: { publisher, app, version, actions: [{ name }] },
-    channel: "stable",
-    digest,
-  }));
-  assert.equal(releases.length, 5);
-  verifyTaskApps({ releases });
-  for (const bad of [
-    { digest: "changed" },
-    { channel: "preview" },
-    { manifest: { ...releases[0].manifest, actions: [] } },
-  ]) {
-    assert.throws(
-      () => verifyTaskApps({ releases: [{ ...releases[0], ...bad }, ...releases.slice(1)] }),
-      /Missing or changed/,
-    );
-  }
-  assert.throws(() => verifyTaskApps({ releases: releases.slice(0, 2) }), /receipt-ledger/);
+// Exercise the host contract without requiring an App repository or a store.
+// This independent schema also catches accidental field or action renames.
+const contracts = {
+  receipt: [
+    "receipt.add",
+    { merchant: 120, date: 10, amount: 16, currency: 3 },
+    { category: 70, notes: 600 },
+  ],
+  reading: ["inbox.add", { title: 180 }, { url: 1000, passage: 2400, note: 3000 }],
+  calendar: ["schedule.prepare", { title: 96, date: 10, time: 5, minutes: 3 }],
+  japanese: ["review.addQuestion", { question: 4096, answer: 4096 }],
+  calculate: ["sheets.prepare", { description: 2000 }],
+};
+
+test("all reviewed actions have an independent contract", () => {
+  assert.deepEqual(appSteps.toSorted(), Object.keys(contracts).toSorted());
 });
+
+for (const [step, [name, required, optional]] of Object.entries(contracts)) {
+  test("route " + step + " by capability across publishers and versions", () => {
+    const limits = { ...required, ...optional };
+    const properties = Object.fromEntries(
+      Object.entries(limits).map(([key, maxLength]) => [key, { type: "string", maxLength }]),
+    );
+    const schema = { type: "object", properties, required: Object.keys(required) };
+    const app = (id, changes, action = name) => ({
+      id,
+      name: "Workspace",
+      enabled: true,
+      manifest: {
+        publisher: "publisher-" + id,
+        app: "workspace-" + id,
+        version: id + ".2.3",
+        actions: [{ name: action, inputSchema: { ...schema, ...changes } }],
+      },
+    });
+    const first = app("1");
+    const second = app("2");
+    const key = schema.required[0];
+    const change = (field) => app("3", { properties: { ...properties, [key]: field } });
+    assert.deepEqual(targets[step].limits, limits);
+    assert.deepEqual(Object.keys(prepareFields(step, "Example")).sort(), Object.keys(properties).sort());
+    assert.deepEqual(readyCopies([], step), []);
+    assert.deepEqual(
+      readyCopies(
+        [
+          { ...first, enabled: false },
+          app("4", {}, "unrelated.add"),
+          app("5", { properties: {} }),
+          app("6", { required: [...schema.required, "account"] }),
+          change({ type: "integer" }),
+          change({ type: "string", enum: ["fixed"] }),
+          change({ type: "string", maxLength: limits[key] - 1 }),
+          change({ type: "string", minLength: 2 }),
+          first,
+          second,
+        ],
+        step,
+      ),
+      [first, second],
+    );
+  });
+}
 
 test("tag builds enforce signing and check the artifacts before drafting", () => {
   const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
   assert.match(workflow, /COVE_REQUIRE_NOTARIZATION: .*github\.event_name == 'push' && '1'/);
-  assert.match(
-    workflow,
-    /check-task-apps\.mjs[\s\S]+verify-macos-distribution\.sh[\s\S]+gh release create/,
-  );
+  assert.doesNotMatch(workflow, /COVE_APPS_READ_TOKEN|tokenfunplus\/cove-apps|check-task-apps/);
+  assert.match(workflow, /make check test[\s\S]+verify-macos-distribution\.sh[\s\S]+gh release create/);
 });
 
 test(

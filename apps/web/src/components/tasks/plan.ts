@@ -1,3 +1,4 @@
+import { appSteps } from "./task-capabilities";
 import { taskSteps, type TaskStep, type PersonalSkill } from "@cove/api-contract";
 
 export type Scope = { conversationId: string; projectId?: string };
@@ -40,11 +41,7 @@ export const templates: Recipe[] = [
 ];
 
 export const destinations: TaskStep[] = [
-  "receipt",
-  "reading",
-  "calendar",
-  "japanese",
-  "calculate",
+  ...appSteps,
   "memory",
   "draft",
   "cutout",
@@ -130,7 +127,7 @@ const calendar =
 const cancelledMeeting =
   /\u53d6\u6d88|\u4e0d\u5f00\u4e86|\u5f00\u5b8c\u4e86|\u7ed3\u675f\u4e86|\u5df2\u5b89\u6392|\u5df2\u7ecf\u5b89\u6392|\b(?:cancelled|canceled|already scheduled)\b/i;
 const reading =
-  /\u7a0d\u540e\u8bfb|\u7a0d\u540e\u9605\u8bfb|\u6536\u85cf|\u9605\u8bfb\u6e05\u5355|\u9605\u8bfb\u6536\u85cf|\u9605\u8bfb\u7b14\u8bb0|read later|reading inbox|bookmark|save .{0,120}article/i;
+  /\u7a0d\u540e\u8bfb|\u7a0d\u540e\u9605\u8bfb|\u6536\u85cf|\u9605\u8bfb\u6e05\u5355|\u9605\u8bfb\u6536\u85cf|\u9605\u8bfb\u7b14\u8bb0|read later|reading list|save for reading|bookmark|save .{0,120}article/i;
 const recall =
   /\u8fd8\u8bb0\u5f97|\u4e4b\u524d.{0,12}(?:\u8ba8\u8bba|\u8bf4\u8fc7|\u804a\u8fc7)|\u4e0a\u6b21|\u4e0a\u4e2a\u6708.{0,8}\u8ba8\u8bba|\u6309\u6211(?:\u5e38\u7528|\u5e73\u5e38)|\u641c.{0,120}\u5386\u53f2|previous chat|last time|do you remember|my usual/i;
 const audio =

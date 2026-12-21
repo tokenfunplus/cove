@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import type { BrowserApp } from "@/api/browser-apps";
 import { BrowserAppFrame } from "@/components/browserapps/BrowserAppFrame";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
-import { targets, type Values } from "./fields";
+import type { Values } from "./fields";
+import { targets } from "./task-capabilities";
 import type { ComponentProps } from "react";
 
 type Approval = NonNullable<ComponentProps<typeof BrowserAppFrame>["reviewedAction"]>;

@@ -22,24 +22,41 @@ export async function runLocalSuggestionsAcceptance({
     await until("!!document.querySelector('[aria-label=\"Suggestion views\"] button:enabled')");
   }
 
-  // A disposable package verifies that the live installed copy is routable.
-  const manifest = {
-    format: "cove.browser-app/1", publisher: "fixture", app: "receipt-ledger",
-    name: "Receipt Ledger", version: "1.0.0", entry: "index.html",
-    description: "Review receipts and track spending by category.",
-    capabilities: [], views:{panel:"index.html",suggestFor: ["log a taxi expense"]},
-  };
-  const form = new FormData();
-  form.set("file:manifest.json", new Blob([JSON.stringify(manifest)]), "manifest.json");
-  form.set("file:index.html", new Blob(["<h1>Fixture</h1>"]), "index.html");
-  const { "Content-Type": ignored, ...uploadHeaders } = headers;
-  const imported = await fetch(origin + "/api/browser-apps/import", {
-    method: "POST", headers: uploadHeaders, body: form,
-  });
-  assert.equal(imported.status, 200);
-  await api("/api/browser-apps/install", "POST", {
-    preview: (await imported.json()).id, name: "Travel log", grants: [],
-  });
+  async function install(app, name, description, suggestFor, copy = name) {
+    const manifest = {
+      format: "cove.browser-app/1", publisher: "fixture", app, name, version: "1.0.0", entry: "index.html",
+      description, capabilities: [], views: { panel: "index.html", suggestFor },
+    };
+    const form = new FormData();
+    form.set("file:manifest.json", new Blob([JSON.stringify(manifest)]), "manifest.json");
+    form.set("file:index.html", new Blob(["<h1>Fixture</h1>"]), "index.html");
+    const { "Content-Type": ignored, ...uploadHeaders } = headers;
+    const imported = await fetch(origin + "/api/browser-apps/import", {
+      method: "POST", headers: uploadHeaders, body: form,
+    });
+    assert.equal(imported.status, 200);
+    await api("/api/browser-apps/install", "POST", {
+      preview: (await imported.json()).id, name: copy, grants: [],
+    });
+  }
+
+  // A panel in a new domain needs no host-specific action or training.
+  const example = "Plot an asteroid trajectory";
+  await install("orbits", "Star Atlas", "Explore the night sky.", [example]);
+  await install("rover", "Rover", "Review receipts and track spending by category.",
+    ["log a taxi expense", "\u8bb0\u8d26"], "Travel log");
+  await fill("#generation-input", example);
+  await click(bulb);
+  await until("!!document.querySelector('button[aria-label=\"Open suggested app: Star Atlas\"]')");
+  assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
+  assert.equal(await evaluate("document.body.innerText.includes('Travel log')"), false);
+  await snapshot("unseen-app");
+  await click('button[aria-label="Open suggested app: Star Atlas"]');
+  await until("!!document.querySelector('.app-panel-name')");
+  assert.equal(await evaluate("document.querySelector('#generation-input').value"), example);
+  assert.equal(requests.length, 0);
+  await click('button[aria-label="Close app panel"]');
+  await fill("#generation-input", "");
 
   const fact = "\u6253\u8f66\u8d39\u5f52\u5165\u4ea4\u901a\u7c7b";
   await open();

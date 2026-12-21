@@ -1,73 +1,6 @@
 import { eventFields, eventOffsets, quantity, taskDate } from "./task-time.ts";
-import type { TaskStep } from "@cove/api-contract";
+import { fieldLimit, targets, type Destination } from "./task-capabilities.ts";
 
-export const targets = {
-  receipt: {
-    name: "Expense tracking",
-    action: "receipt.add",
-    hint: "Keep the merchant, date, amount and category in a local ledger.",
-    required: ["merchant", "date", "amount", "currency"],
-  },
-  reading: {
-    publisher: "bookshelf",
-    app: "reading-inbox",
-    name: "Reading Inbox",
-    action: "inbox.add",
-    version: "3.1.0",
-    hint: "Save a link, excerpt and notes for later.",
-    required: ["title"],
-  },
-  japanese: {
-    publisher: "cove",
-    app: "japanese-review-book",
-    name: "Japanese Review Book",
-    action: "review.addQuestion",
-    version: "3.1.0",
-    hint: "Save a question and an answer to practice later.",
-    required: ["question", "answer"],
-  },
-  calendar: {
-    publisher: "cove",
-    app: "dayflow",
-    name: "Dayflow",
-    action: "schedule.prepare",
-    version: "0.1.8",
-    hint: "Review a proposed event in Dayflow, or download a calendar file.",
-    required: ["title", "date", "time", "minutes"],
-  },
-  calculate: {
-    publisher: "cove",
-    app: "calca",
-    name: "Calca",
-    action: "sheets.prepare",
-    version: "0.7.0",
-    hint: "Prepare an editable calculation prompt. Generating in Calca is a separate model request.",
-    required: ["description"],
-  },
-};
-export type Destination = keyof typeof targets;
-export function isDestination(step: TaskStep): step is Destination {
-  return Object.hasOwn(targets, step);
-}
-export const limits: Record<string, number> = {
-  merchant: 120,
-  date: 10,
-  amount: 16,
-  currency: 3,
-  category: 70,
-  notes: 600,
-  title: 180,
-  url: 1000,
-  passage: 2400,
-  note: 3000,
-  question: 4096,
-  answer: 4096,
-  time: 5,
-  minutes: 3,
-  description: 2000,
-};
-export const fieldLimit = (dest: Destination, key: string) =>
-  dest === "calendar" && key === "title" ? 96 : limits[key];
 export type Values = Record<string, string>;
 
 // Rank spans, not whole lines. A service fee next to a paid total is a separate candidate.
@@ -238,7 +171,7 @@ export function reviewNotice(step: Destination, source: string) {
         alert
           ? "Calendar file only: a reminder " +
               alert +
-              " minutes before the event. Set it separately in Dayflow."
+              " minutes before the event. Set it separately in the calendar app."
           : "Add the reminder separately. No alert will be included.",
       );
     if (

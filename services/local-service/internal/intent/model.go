@@ -23,6 +23,8 @@ type Candidate struct {
 	Kind                  Kind
 	ID, Name, Description string
 	Examples              []string
+	// Only App candidates supply manifest examples and declared action IDs.
+	SuggestFor, Actions []string
 }
 
 type Example struct {

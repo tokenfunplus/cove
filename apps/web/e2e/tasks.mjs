@@ -52,8 +52,12 @@ export async function runTasks({
   };
   const draft = "\u5546\u6237\uff1aCity Taxi\n2026-12-19\n\u5b9e\u4ed8 \uffe538.50\n\u6253\u8f66\u8d39";
   await fill("#generation-input", draft);
+  await evaluate("new Promise(done => setTimeout(done, 700))");
+  assert.equal(await evaluate("!!document.querySelector(" + JSON.stringify(light) + ")"), false);
+  assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
+  await snapshot("task-no-app");
   await tasks();
-  await includes("No installed app can save these expense details.");
+  await includes("No enabled app on this Mac supports this action.");
   assert.equal(await evaluate("document.body.innerText.includes('Receipt Ledger')"), false);
   await button("My skills");
   await button("Reading notes");
@@ -82,7 +86,7 @@ export async function runTasks({
   await includes("Review the next step.");
   await fill('[placeholder^="Review model output"]', "Short summary");
   await button("Use result");
-  await includes("Reading Inbox");
+  await includes("Reading list");
   assert.equal(await evaluate("document.querySelector('[aria-label=Passage]').value"), "Short summary");
   await snapshot("task-plan");
   await close();
@@ -120,7 +124,63 @@ export async function runTasks({
   await close();
   assert.equal((await api("/api/local-suggestions/skills", "POST", {})).length, 1);
   assert(earlier.id);
-  if (folder) {
+  if (!folder) {
+    // Exercise unrelated publishers and an incompatible lookalike without
+    // checking out a package repository, depending on a store or a model.
+    for (const [publisher, name, type] of [
+      ["fir", "Trip planner", "string"],
+      ["elm", "Home budget", "string"],
+      ["oak", "Old account", "integer"],
+    ]) {
+      const properties = Object.fromEntries(["merchant", "date", "currency", "category", "notes"]
+        .map((key) => [key, { type: "string" }]));
+      properties.amount = { type };
+      const manifest = {
+        format: "cove.browser-app/1", publisher, app: publisher + "-notes", name,
+        version: "1.2.3", entry: "index.html", capabilities: [], views: { panel: "index.html" },
+        actions: [{
+          name: "receipt.add", description: "Record a purchase",
+          inputSchema: { type: "object", properties, required: ["merchant", "date", "amount", "currency"] },
+        }, ...(publisher === "fir" ? [{
+          name: "schedule.prepare", description: "Plan a visit", inputSchema: {
+            type: "object", properties: Object.fromEntries(["title", "date", "time", "minutes"]
+              .map((key) => [key, { type: "string" }])),
+          },
+        }] : [])],
+      };
+      const html = '<script src="/cove-sdk.js"></script><script type="module">await cove.ready;' +
+        (publisher === "fir" ? 'cove.actions.register("schedule.prepare", async input => ({text:"Visit at " + input.time}));' : '') +
+        'cove.actions.register("receipt.add", async input => ({text:"' + publisher +
+        ' received " + input.currency + " " + input.amount + " at " + input.merchant}));</script>';
+      const form = new FormData();
+      form.set("file:manifest.json", new Blob([JSON.stringify(manifest)]), "manifest.json");
+      form.set("file:index.html", new Blob([html]), "index.html");
+      const { "Content-Type": _, ...upload } = headers;
+      const r = await fetch(origin + "/api/browser-apps/import", { method: "POST", headers: upload, body: form });
+      assert.equal(r.status, 200);
+      await api("/api/browser-apps/install", "POST", { preview: (await r.json()).id, name, grants: [] });
+    }
+    const phrase = "\u6628\u5929\u5728\u57ce\u5e02\u51fa\u79df\u8f66\u6253\u8f66\u82b1\u4e86 38.50 \u5143\uff0c\u5e2e\u6211\u8bb0\u4e00\u7b14";
+    await fill("#generation-input", phrase);
+    await click(light);
+    await includes("Choose an app to review this expense");
+    await includes("Trip planner");
+    await includes("Home budget");
+    assert.equal(await evaluate("document.body.innerText.includes('Old account')"), false);
+    assert.equal(await evaluate("document.body.innerText.includes('Save expense')"), false);
+    assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
+    await snapshot("task-choose");
+    await button("Home budget");
+    await includes("CNY 38.50");
+    assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
+    await snapshot("task-review");
+    await button("Save expense");
+    await includes("elm received CNY 38.50 at \u57ce\u5e02\u51fa\u79df\u8f66");
+    assert.equal(await evaluate("document.querySelector('#generation-input').value"), phrase);
+    assert.equal(await evaluate("performance.getEntriesByType('resource').some(r => new URL(r.name).origin !== location.origin)"), false);
+    await snapshot("task-confirmed");
+    await click("#generation-input");
+  } else {
     await install("receipt-ledger", "Travel log");
     await install("calca", "Calca");
     await install("dayflow", "Dayflow");
@@ -382,12 +442,38 @@ export async function runTasks({
   }
   assert.equal(requests.length, 0);
   // Only an explicit Send to the loopback fixture should produce provider traffic.
-  await fill("#generation-input", "Selection fixture");
+  await fill("#generation-input", folder ? "Selection fixture" : "Compare trains and buses.");
   await until("!!document.querySelector('button[aria-label=\"Send message\"]:enabled')");
   await click('button[aria-label="Send message"]');
   await until(
     "!!document.querySelector('[data-answer-source] p') && !document.querySelector('button[aria-label=\"Stop generation\"]')",
   );
+  if (!folder) {
+    const followUp = "Which would you choose and why?";
+    await until("document.querySelector('#generation-input').placeholder === " + JSON.stringify(followUp));
+    await click("#generation-input");
+    await snapshot("task-placeholder");
+    for (const type of ["keyDown", "keyUp"]) {
+      await cdp("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    }
+    assert.equal(await evaluate("document.querySelector('#generation-input').value"), followUp);
+    assert.equal(requests.length, 1);
+    await snapshot("task-inserted");
+    await fill("#generation-input", "Schedule a meeting tomorrow at 15:30");
+    await click('button[aria-label="Send message"]');
+    await click('button[data-app-suggestion="task"][aria-label="Plan an event"]');
+    await includes("Open Trip planner to review");
+    assert.equal(await evaluate("document.querySelector('[role=dialog] input[type=time]').value"), "15:30");
+    assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
+    assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Task views\"]')"), false);
+    await snapshot("task-after-submit");
+    await button("Open Trip planner to review");
+    await until("Array.from(document.querySelectorAll('button:enabled')).some(b=>b.innerText==='Confirm in Trip planner')");
+    await button("Confirm in Trip planner");
+    await includes("Visit at 15:30");
+    await close();
+    assert.equal(requests.length, 2);
+  }
   const upstream = requests.length;
   assert(upstream > 0);
   const quote = await evaluate(`(()=>{

@@ -75,7 +75,7 @@ func trainingExamples() []Example {
 		"\u5730\u94c1\u8d39|\u4ea4\u901a\u8d39|\u65e9\u9910|\u5348\u996d|\u4f4f\u5bbf\u8d39|\u9ad8\u901f\u8d39|\u6628\u665a\u7684\u665a\u9910")
 	expand(app, zh, "#\u82b1\u4e86\u5341\u516b\u5143|\u4eca\u5929#\u82b1\u8d39\u4e8c\u5341\u5757|#\u652f\u51fa\u4e94\u5341\u5143", "\u9910\u8d39|\u6253\u8f66\u8d39|\u5348\u9910\u8d39|\u505c\u8f66\u8d39|\u665a\u9910\u8d39")
 	expand(app, en,
-		"calculate #|use Calca to work out #|figure out # with a calculator|compare plans for #|work out the cost of #",
+		"calculate #|use a calculator to work out #|figure out # with a calculator|compare plans for #|work out the cost of #",
 		"a new car|my mortgage|rent and utilities|a trip|school fees|my monthly payment|the loan")
 	expand(app, zh,
 		"\u7b97\u4e00\u4e0b#|\u6bd4\u8f83#\u7684\u4e24\u79cd\u65b9\u6848|\u7b97\u7b97#\u8981\u591a\u5c11\u94b1|\u8ba1\u7b97\u4e00\u4e0b#|\u7528\u8ba1\u7b97\u5668\u7b97#",
@@ -87,7 +87,7 @@ func trainingExamples() []Example {
 		"\u590d\u4e60\u4e00\u4e0b#|\u6253\u5f00#|\u6211\u4eca\u5929\u8981\u590d\u4e60#|\u7ec3\u4e00\u7ec3#",
 		"\u65e5\u8bed\u9898|\u65e5\u8bed\u8bcd\u6c47|\u65e5\u8bed\u590d\u4e60\u5361|\u65e5\u8bed\u5355\u8bcd|\u65e5\u8bed\u5361\u7247")
 	expand(app, en, "open #|launch #|bring up #|go to #",
-		"the recipe app|my time tracker|Receipt Ledger|my budget planner|Calca|the journal app|Japanese Review Book")
+		"the recipe app|my time tracker|my expense tracker|my budget planner|my calculator|the journal app|my study cards")
 	expand(app, zh, "\u5e2e\u6211\u6253\u5f00#|\u542f\u52a8#|\u8fdb\u5165#|\u6253\u5f00#\u5e94\u7528", "\u98df\u8c31|\u8ba1\u65f6\u5668|\u8bb0\u8d26\u672c|\u5355\u8bcd\u672c|\u65c5\u884c\u89c4\u5212|\u9605\u8bfb\u6e05\u5355|\u65e5\u8bb0")
 
 	expand(memory, en,
@@ -146,13 +146,13 @@ func trainingExamples() []Example {
 	// Hard negatives share nouns and verbs with action requests.
 	expand(nil, plain,
 		"tell me about #|what is #|explain how # works|why do people use #|does # actually work|write a story about #|give me the history of #|is # useful|what does # mean|how do you translate #",
-		"OCR|a calculator|image generation|a transparent background|a ledger|a receipt|transcription|a photo|a coffee grinder|document search|Calca|a Japanese flashcard|my app|expense tracking|voice recognition|a library|a local model")
+		"OCR|a calculator|image generation|a transparent background|a ledger|a receipt|transcription|a photo|a coffee grinder|document search|my calculator|a Japanese flashcard|my app|expense tracking|voice recognition|a library|a local model")
 	expand(nil, plain,
 		"\u4ec0\u4e48\u662f#|\u89e3\u91ca\u4e00\u4e0b#\u7684\u539f\u7406|\u4e3a\u4ec0\u4e48\u9700\u8981#|\u804a\u804a#\u7684\u5386\u53f2|#\u6709\u4ec0\u4e48\u597d\u5904|\u4ecb\u7ecd\u4e00\u4e0b#|#\u662f\u4ec0\u4e48\u610f\u601d|\u4f60\u600e\u4e48\u770b#|\u8ba8\u8bba\u4e00\u4e0b#|#\u600e\u4e48\u5b9e\u73b0",
 		"\u8bb0\u8d26|\u8bed\u97f3\u8f6c\u5199|\u672c\u5730\u6587\u6863|\u65e5\u8bed\u5355\u8bcd|\u753b\u753b|\u62a0\u56fe|\u56fe\u7247\u8bc6\u522b|\u8ba1\u7b97\u5668|\u56fe\u50cf\u751f\u6210|\u6587\u5b57\u8bc6\u522b|\u900f\u660e\u80cc\u666f|\u53d1\u7968|\u62a5\u9500|\u8d26\u672c|\u8bb0\u5fc6|\u590d\u4e60|\u6708\u4f9b")
 	expand(nil, plain,
 		"don't #|why would I #|what does it mean to #|write a guide on how to #|I used to #|I don't need you to #",
-		"read text from an image|transcribe audio|calculate a budget|open Calca|draw a portrait|save a receipt|review Japanese|remember my choices|search documents|track expenses")
+		"read text from an image|transcribe audio|calculate a budget|open my calculator|draw a portrait|save a receipt|review Japanese|remember my choices|search documents|track expenses")
 	expand(nil, plain,
 		"\u4e0d\u9700\u8981#|\u8bf7\u4e0d\u8981#|\u522b\u5e2e\u6211#|\u6211\u4e0d\u60f3#|\u6211\u6628\u5929\u5df2\u7ecf#\u4e86|\u5982\u4f55\u5b66\u4e60#",
 		"\u63d0\u53d6\u6587\u5b57|\u5f55\u97f3\u8f6c\u6587\u5b57|\u8ba1\u7b97\u6708\u4f9b|\u751f\u6210\u56fe\u7247|\u8bb0\u8d26|\u590d\u4e60\u65e5\u8bed|\u6253\u5f00\u5e94\u7528|\u67e5\u627e\u6587\u6863|\u641c\u7d22\u672c\u5730\u8d44\u6599|\u8bc6\u522b\u5c0f\u7968")
@@ -209,9 +209,15 @@ func trainingExamples() []Example {
 	expand(skill, plain, "I need a transcript of #|can I get a transcript of #|transcribe # for our team",
 		"a conference call|yesterday's talk|a voice note|the recorded interview|the last call")
 	expand(skill, plain, "check my documents for #|look through my files for #|find # in my notes|search the local files for #",
-		"a quote|the parking policy|my lease|the travel itinerary|a notice")
+		"a quote|the parking policy|my lease|the travel itinerary|a notice|the deadline in my agreement|the terms of the contract")
 	expand(memory, plain, "\u6211\u901a\u5e38#\u4f1a\u600e\u4e48\u9009|\u6211\u559d#\u4e00\u822c\u559c\u6b22\u52a0\u4ec0\u4e48|\u6211\u7684#\u4e00\u822c\u662f\u4ec0\u4e48\u53e3\u5473",
 		"\u7ea2\u8336|\u5496\u5561|\u725b\u5976|\u62ff\u94c1|\u65e9\u9910")
+	expand(app, plain, "test me on #|practice # with me|review # again|help me study #",
+		"Japanese verbs|vocabulary cards|the words from my last lesson|my study deck")
+	expand(skill, plain, "look in the library for details about #|check my local files for information about #|search my documents for references to #",
+		"repairs|renewal|housing|refunds|products")
+	expand(app, plain, "please calculate the price of #|work out the combined cost of #|compare the cost of #",
+		"several tickets|two plans|five years of rent|the next three flights")
 	// Interleave categories to avoid an end-of-epoch bias toward abstention.
 	rng := rand.New(rand.NewPCG(15, 73))
 	rng.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })

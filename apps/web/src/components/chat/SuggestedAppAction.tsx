@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useState } from "react";
+import { useContext } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { SuggestionLight } from "./SuggestionLight";
 import { ArrowUpRight, Send } from "lucide-react";
@@ -13,11 +13,8 @@ import { answerToolsCopy as copy } from "@/messages/answer-tools";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 
-import { useSuggestionPreferences } from "@/lib/suggestion-preferences";
-import { ExpenseFeedback } from "../tasks/TaskEntry";
-import { acceptsReceipt } from "../tasks/task-apps";
-import type { ReceiptDraft } from "../tasks/ReceiptSuggestion";
-const ReceiptSuggestion = lazy(() => import("../tasks/ReceiptSuggestion"));
+import { declaredAction } from "../tasks/task-capabilities";
+import { useSubmittedTask } from "../tasks/use-submitted-task";
 
 interface Props {
   messageId: string;
@@ -54,21 +51,29 @@ function MatchingPanels({
 }: Props & {
   open: (app: BrowserApp, source?: AppSuggestionInput["source"]) => void;
 }) {
-  const { choices: candidates, select, notice, installed } = useAppSuggestions(messageId, input, open);
-  const { automatic } = useSuggestionPreferences();
-  const feedback = useContext(ExpenseFeedback);
-  const [review, update] = useState<ReceiptDraft>();
-  const [dismissed, dismiss] = useState(false);
-  const expense = automatic && input.expense && installed.some(acceptsReceipt) ? input.expense : undefined;
-  if (expense && (dismissed || (!review && feedback?.current === input.instruction))) return null;
+  const {
+    choices: candidates,
+    select,
+    notice,
+    installed,
+    hidden,
+    automatic,
+  } = useAppSuggestions(messageId, input, open);
+  const task = useSubmittedTask(
+    messageId,
+    input,
+    installed,
+    automatic,
+    (app) => void select({ app, source: undefined }),
+  );
+  if (hidden || task.hidden) return null;
   const status = notice && (
     <span role="status" className="text-xs text-muted-foreground">
       {notice}
     </span>
   );
-  if (!candidates.length && !expense) return status || null;
   const choices = candidates
-    .filter(({ app }) => !expense || !acceptsReceipt(app))
+    .filter(({ app }) => !task.step || !declaredAction(app, task.step))
     .map(({ app, source }) => {
       const duplicate = candidates.some((other) => other.app.id !== app.id && other.app.name === app.name);
       const displayName = duplicate ? `${app.name} · ${app.id.slice(-6)}` : app.name;
@@ -81,9 +86,25 @@ function MatchingPanels({
           : copy.openAppDescription(displayName),
       };
     });
+  if (!choices.length && !task.content) return status || null;
+  if (!choices.length && task.start) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        data-app-suggestion="task"
+        aria-label={task.title}
+        title={task.title}
+        onClick={task.start}
+      >
+        <SuggestionLight active />
+      </Button>
+    );
+  }
   const bulb = <SuggestionLight />;
-  const single = !expense && choices.length === 1 ? choices[0] : undefined;
-  const title = expense ? "Review expense" : copy.chooseApp;
+  const single = !task.content && choices.length === 1 ? choices[0] : undefined;
+  const title = task.title ?? copy.chooseApp;
   return (
     <>
       {single ? (
@@ -111,45 +132,23 @@ function MatchingPanels({
               aria-label={title}
               title={title}
             >
-              <SuggestionLight active={!!expense} />
+              <SuggestionLight active={!!task.content} />
             </Button>
           </PopoverTrigger>
           <PopoverContent
-            align={expense ? "center" : "end"}
+            align={task.content ? "center" : "end"}
             aria-label={title}
-            className={expense ? "z-70 w-[min(400px,calc(100vw-28px))] rounded-2xl p-2" : "w-56 p-1"}
+            className={
+              task.content
+                ? "z-70 max-h-[var(--radix-popover-content-available-height)] w-[min(400px,calc(100vw-28px))] overflow-y-auto rounded-2xl p-2"
+                : "w-56 p-1"
+            }
             onInteractOutside={(event) => {
               if (event.target instanceof Element && event.target.closest("[data-slot=dialog-portal]"))
                 event.preventDefault();
             }}
           >
-            {expense ? (
-              <Suspense fallback={<span className="text-xs">Checking expense…</span>}>
-                <ReceiptSuggestion
-                  scope={expense}
-                  submittedAt={expense.submittedAt}
-                  source={input.instruction}
-                  state={review}
-                  update={(draft) => {
-                    if (feedback && draft.outcome) feedback.current = input.instruction;
-                    update(draft);
-                  }}
-                  suggestions={{
-                    data: { matches: [], memory_count: 0, proposals: [] },
-                    proposals: [],
-                    onDismiss: () => {
-                      if (feedback) feedback.current = input.instruction;
-                      dismiss(true);
-                    },
-                    onSkill: () => {},
-                    onApp: (id) => {
-                      const app = installed.find((a) => a.id === id);
-                      if (app) void select({ app, source: undefined });
-                    },
-                  }}
-                />
-              </Suspense>
-            ) : (
+            {task.content ?? (
               <p className="px-2 py-1.5 text-xs font-medium text-muted-foreground">{copy.chooseApp}</p>
             )}
             {choices.map((choice) => {

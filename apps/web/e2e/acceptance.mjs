@@ -79,6 +79,7 @@ const mathAnswer = [
   "$$" + Array.from({length: 16}, (_, i) => `\\frac{a_{${i}}+b_{${i}}}{1+c_{${i}}^2}`).join(" + ") + "$$",
   "Code `$x_i$`, escaped \\$5, ordinary $5 and $10.",
 ].join("\n\n");
+const taskChat = process.env.COVE_BROWSER_SCENARIO === "tasks" && !process.env.COVE_BROWSER_TASK_PACKAGES;
 const renderSingle = process.env.COVE_BROWSER_SCENARIO === "stream-render-single";
 const renderProbe = renderSingle || process.env.COVE_BROWSER_SCENARIO === "stream-render";
 const visualReplies = process.env.COVE_BROWSER_SCENARIO === "visual-replies";
@@ -281,6 +282,11 @@ const provider = http.createServer(async (request, response) => {
     setTimeout(() => response.end('data: {"choices":[],"usage":{"prompt_tokens":128,"completion_tokens":128}}\n\ndata: [DONE]\n\n'), 1800);
     return;
   }
+  if (taskChat && prompt.includes("Compare trains and buses")) {
+    const content = "Trains are generally faster. Buses offer a wider choice of stops.";
+    response.end("data: " + JSON.stringify({choices:[{delta:{content}}]}) + "\n\ndata: [DONE]\n\n");
+    return;
+  }
   if (prompt.includes("Math fixture")) {
     const split = mathAnswer.indexOf("\\]");
     const delta = content => response.write("data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\n\n");
@@ -425,7 +431,7 @@ try {
   const settings = await api("/api/settings");
   await api("/api/settings", "PATCH", {
     ...settings,
-    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (renderSingle || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
+    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
       provider_id: profile.id,
       model_id,
     })),

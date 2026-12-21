@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import type { BrowserApp } from "@/api/browser-apps";
 import { TaskFields } from "./AppTask";
-import { copyLabel, readyCopies, useInstalled } from "./task-apps";
+import { copyLabel, useInstalled } from "./task-apps";
 import { approveReceipt, ReceiptSave } from "./ReceiptSave";
-import { categoryHint, invalidField, receiptFields, reviewNotice, targets, type Values } from "./fields";
+import { categoryHint, invalidField, receiptFields, reviewNotice, type Values } from "./fields";
+import { targets, readyCopies } from "./task-capabilities";
 import { taskDate } from "./task-time";
 import type { Scope } from "./plan";
 

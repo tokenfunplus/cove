@@ -235,7 +235,7 @@ test.each([
   const file = calendarText(fields, source);
   if (alert) {
     expect(file).toContain("BEGIN:VALARM\r\nTRIGGER:-PT" + alert + "M\r\nACTION:DISPLAY");
-    expect(reviewNotice("calendar", source)).toContain("Dayflow");
+    expect(reviewNotice("calendar", source)).toContain("calendar app");
   } else expect(file).not.toContain("VALARM");
 });
 test("resolves three days and blocks ambiguous midnight, conflicts and shifting across days", () => {

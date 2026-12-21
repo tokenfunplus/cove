@@ -17,7 +17,7 @@ import {
   suggestPlan,
   type Scope,
 } from "./plan";
-import { isDestination } from "./fields";
+import { isDestination, targets } from "./task-capabilities";
 import { AppTask, AppDirectory } from "./AppTask";
 import { SkillEditor, newSkill } from "./SkillEditor";
 import { FileStep, MemoryStep, TextStep } from "./LocalSteps";
@@ -27,6 +27,8 @@ type Props = {
   scope: Scope;
   source: string;
   initialSteps?: TaskStep[];
+  submittedAt?: string;
+  onReviewed: () => void;
   skill?: PersonalSkill;
   quick: boolean;
   suggestions?: () => void;
@@ -79,13 +81,22 @@ export default function TaskDialog(props: Props) {
       if (!op.signal.aborted) showError(true);
     }
   }
-  useEffect(() => {
-    void refresh();
-    return () => request.current?.abort();
-  }, []);
   const { steps } = plan;
   const index = before.length;
   const step = steps[index] ?? "draft";
+  // The lightbulb already identifies a single action. Show the editable
+  // details immediately and leave the full planner in All tasks.
+  const direct =
+    props.initialSteps?.length === 1 &&
+    props.initialSteps[0] === step &&
+    isDestination(step) &&
+    !quick &&
+    !teaching &&
+    !props.skill;
+  useEffect(() => {
+    if (!direct) void refresh();
+    return () => request.current?.abort();
+  }, [direct]);
   const visibleSteps: TaskStep[] = destinations.includes(steps[steps.length - 1])
     ? steps
     : [...steps, "draft"];
@@ -168,10 +179,25 @@ export default function TaskDialog(props: Props) {
       use={addExcerpt}
     />
   );
+  const title = direct ? labels[step] : "Local tasks";
+  const appReview = isDestination(step) && (
+    <AppTask
+      actions={actions}
+      submittedAt={text === source ? props.submittedAt : undefined}
+      step={step}
+      source={text}
+      scope={scope}
+      onBusy={lock}
+      onDone={() => {
+        complete();
+        if (direct) props.onReviewed();
+      }}
+    />
+  );
   return (
     <Dialog
       open
-      label="Local tasks"
+      label={title}
       onClose={() => {
         if (!locked) props.close();
       }}
@@ -182,7 +208,7 @@ export default function TaskDialog(props: Props) {
         <header className="shrink-0 space-y-2 border-b px-3 py-3 sm:px-5">
           <div className="flex items-center gap-2">
             <Workflow className="size-4 text-primary" />
-            <h2 className="mr-auto text-base font-semibold">Local tasks</h2>
+            <h2 className="mr-auto text-base font-semibold">{title}</h2>
             <span className="text-xs text-muted-foreground">
               {scope.projectId ? "This project" : "Outside projects"}
             </span>
@@ -197,32 +223,34 @@ export default function TaskDialog(props: Props) {
               <X />
             </Button>
           </div>
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Task views">
-            {props.suggestions && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={locked || done}
-                onClick={props.suggestions}
-              >
-                Local suggestions
-              </Button>
-            )}
-            {(Object.keys(pages) as Page[]).map((p) => (
-              <Button
-                key={p}
-                type="button"
-                size="sm"
-                disabled={locked || done}
-                variant={page === p ? "secondary" : "ghost"}
-                aria-pressed={page === p}
-                onClick={() => go(p)}
-              >
-                {pages[p]}
-              </Button>
-            ))}
-          </div>
+          {!direct && (
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Task views">
+              {props.suggestions && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={locked || done}
+                  onClick={props.suggestions}
+                >
+                  Local suggestions
+                </Button>
+              )}
+              {(Object.keys(pages) as Page[]).map((p) => (
+                <Button
+                  key={p}
+                  type="button"
+                  size="sm"
+                  disabled={locked || done}
+                  variant={page === p ? "secondary" : "ghost"}
+                  aria-pressed={page === p}
+                  onClick={() => go(p)}
+                >
+                  {pages[p]}
+                </Button>
+              ))}
+            </div>
+          )}
         </header>
         <div
           key={page + index}
@@ -252,7 +280,8 @@ export default function TaskDialog(props: Props) {
             />
           )}
           {page === "recall" && recall}
-          {page === "task" && (
+          {direct && appReview}
+          {!direct && page === "task" && (
             <>
               <div className="flex flex-wrap items-center gap-1 text-xs">
                 <span className="mr-auto font-semibold">{plan.name || "Review your plan"}</span>
@@ -321,7 +350,12 @@ export default function TaskDialog(props: Props) {
                         onValueChange={(id) => {
                           if (id !== "plan")
                             reset(
-                              newSkill({ name: "", trigger: "", instruction: "", steps: [id as TaskStep] }),
+                              newSkill({
+                                name: "",
+                                trigger: "",
+                                instruction: "",
+                                steps: [id as TaskStep],
+                              }),
                             );
                         }}
                         options={[
@@ -387,14 +421,7 @@ export default function TaskDialog(props: Props) {
               <div key={revision} className="space-y-3 border-t pt-3">
                 <h3 className="font-semibold">{labels[step]}</h3>
                 {isDestination(step) ? (
-                  <AppTask
-                    actions={actions}
-                    step={step}
-                    source={text}
-                    scope={scope}
-                    onBusy={lock}
-                    onDone={complete}
-                  />
+                  appReview
                 ) : step === "memory" ? (
                   <MemoryStep scope={scope} source={text} close={props.close} done={complete} />
                 ) : step === "recall" ? (
@@ -458,7 +485,7 @@ export default function TaskDialog(props: Props) {
                 )}
                 {done && (
                   <Button type="button" size="sm" onClick={props.close}>
-                    {step === "calendar" || step === "calculate" ? "Close" : "Done"}
+                    {isDestination(step) && targets[step].opensEditor ? "Close" : "Done"}
                   </Button>
                 )}
               </div>

@@ -98,20 +98,6 @@ jobs:
         run: make check test
       - name: Audit dependencies and verify local parser patches
         run: pnpm run audit:dependencies
-      - name: Read the published Mini App catalog
-        if: github.event_name == 'push'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: tokenfunplus/cove-apps
-          ref: main
-          token: ${{ secrets.COVE_APPS_READ_TOKEN || github.token }}
-          path: .artifacts/task-releases
-          sparse-checkout: catalog/browser-app-index.json
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Verify task availability against reviewed archives
-        if: github.event_name == 'push'
-        run: node scripts/check-task-apps.mjs .artifacts/task-releases/catalog/browser-app-index.json
       - name: Configure Developer ID signing and notarization
         if: env.COVE_REQUIRE_NOTARIZATION == '1'
         shell: bash

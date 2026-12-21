@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import type { ProviderSnapshot } from "@cove/api-contract";
-import { SelectionTaskButton } from "@/components/tasks/TaskEntry";
+import { SelectionTaskButton } from "@/components/tasks/TaskSelection";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { answerProse } from "@/lib/chat/reasoning";

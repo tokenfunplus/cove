@@ -160,7 +160,6 @@ func memoryTerms(words map[string]bool) map[string]bool {
 // Evidence comes only from the supplied catalog, never from learned labels
 // alone. In particular, a request for a memory cannot surface arbitrary facts.
 func lexical(query string, termsInQuery map[string]bool, item Candidate) float64 {
-	aliases := skillAliases[item.ID]
 	matches := make(map[string]bool)
 	collect := func(normal string) {
 		scanTerms(normal, func(term string) {
@@ -174,18 +173,12 @@ func lexical(query string, termsInQuery map[string]bool, item Candidate) float64
 	}
 	if item.Kind != Memory {
 		name := normalize(item.Name)
-		if item.Kind == App {
-			aliases = appAliases[name]
-		}
 		if mentions(query, name) {
 			return 1
 		}
 		collect(name)
-		for _, example := range item.Examples {
+		for _, example := range slices.Concat(item.SuggestFor, item.Examples) {
 			cue := normalize(example)
-			if item.Kind == App && aliases == nil {
-				aliases = appAliases[cue]
-			}
 			// A complete example is as strong as a name. Manual search
 			// must also find new apps outside the training vocabulary.
 			if query == cue {
@@ -196,14 +189,29 @@ func lexical(query string, termsInQuery map[string]bool, item Candidate) float64
 			}
 			collect(cue)
 		}
-		for _, cue := range aliases {
-			if query == cue {
-				return 1
+		aliasScore := func(aliases []string) float64 {
+			for _, cue := range aliases {
+				if query == cue {
+					return 1
+				}
+				if mentions(query, cue) {
+					return 0.90
+				}
+				collect(cue)
 			}
-			if mentions(query, cue) {
-				return 0.90
+			return 0
+		}
+		var score float64
+		switch item.Kind {
+		case Skill:
+			score = aliasScore(skillAliases[item.ID])
+		case App:
+			for _, action := range item.Actions {
+				score = max(score, aliasScore(actionAliases[action]))
 			}
-			collect(cue)
+		}
+		if score != 0 {
+			return score
 		}
 	}
 	collect(normalize(item.Description))
@@ -232,7 +240,7 @@ func requestsCopy(text, name string) bool {
 	if name == "" {
 		return false
 	}
-	for _, verb := range []string{"open ", "launch ", "please open ", "please launch ", "\u6253\u5f00", "\u542f\u52a8", "\u5e2e\u6211\u6253\u5f00", "\u7528"} {
+	for _, verb := range []string{"open ", "launch ", "bring up ", "please open ", "please launch ", "please bring up ", "\u6253\u5f00", "\u542f\u52a8", "\u5e2e\u6211\u6253\u5f00", "\u7528"} {
 		if rest, ok := strings.CutPrefix(text, verb); ok {
 			rest = strings.TrimSpace(rest)
 			return rest == name || strings.HasPrefix(rest, name+" ")
@@ -317,8 +325,13 @@ func (m *Model) rank(query string, catalog []Candidate, semantic map[string]floa
 			continue
 		}
 		intent := labels[index]
-		if c.Kind == App && !corrected && requestsCopy(query, c.Name) {
-			intent = 1
+		if c.Kind == App && !corrected {
+			// A new domain can supply its own examples. Only complete, specific
+			// requests bypass the classifier, never loose keyword matches.
+			if requestsCopy(query, c.Name) || (len(relevant) >= 2 && declined == "" &&
+				slices.ContainsFunc(c.SuggestFor, func(example string) bool { return normalize(example) == query })) {
+				intent = 1
+			}
 		}
 		if inline && intent < 0.40 {
 			continue
@@ -362,23 +375,34 @@ func (m *Model) rank(query string, catalog []Candidate, semantic map[string]floa
 	slices.SortFunc(matches, func(a, b Match) int {
 		return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID))
 	})
-	// Do not guess between equally relevant tools or installed copies.
-	// Memories only contribute a count and always require manual review.
-	tied := map[Kind]bool{}
+	// Inline tools must have a clear winner. All equally strong App
+	// matches belong in the chooser, even if more than two copies tie.
+	var bestApp, bestSkill float64
+	var tiedSkills bool
 	if inline {
-		best := map[Kind]float64{}
 		for _, match := range matches {
-			if best[match.Kind] == 0 {
-				best[match.Kind] = match.Score
-			} else if best[match.Kind] == match.Score {
-				tied[match.Kind] = true
+			switch match.Kind {
+			case App:
+				bestApp = max(bestApp, match.Score)
+			case Skill:
+				if bestSkill == 0 {
+					bestSkill = match.Score
+				} else if bestSkill == match.Score {
+					tiedSkills = true
+				}
 			}
 		}
 	}
 	counts := map[Kind]int{}
 	top := matches[:0]
 	for _, match := range matches {
-		if inline && match.Kind != Memory && (counts[match.Kind] != 0 || tied[match.Kind]) {
+		if inline && match.Kind == App {
+			if match.Score == bestApp {
+				top = append(top, match)
+			}
+			continue
+		}
+		if inline && match.Kind == Skill && (counts[Skill] != 0 || tiedSkills) {
 			continue
 		}
 		if counts[match.Kind] < 2 {

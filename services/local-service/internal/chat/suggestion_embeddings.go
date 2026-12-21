@@ -91,6 +91,9 @@ func (v *suggestionVectors) score(ctx context.Context, engine suggestionEmbedder
 		text := c.Description
 		if c.Kind != intent.Memory {
 			text = c.Name + " " + text + " " + strings.Join(c.Examples, " ")
+			if len(c.SuggestFor) != 0 {
+				text += " " + strings.Join(c.SuggestFor, " ")
+			}
 		}
 		text = shortText(text)
 		id := sha256.Sum256([]byte(model + "\x00" + text))
