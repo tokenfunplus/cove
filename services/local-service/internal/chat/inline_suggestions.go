@@ -5,7 +5,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/intent"
+	intent "github.com/tokenfunplus/cove-intent"
+	localintent "github.com/tokenfunplus/cove/services/local-service/internal/intent"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -45,7 +46,7 @@ func (s *Service) SuggestInline(ctx context.Context, scope SuggestionScope, quer
 		for i, entry := range inputs.Memories {
 			existing[i] = entry.Text
 		}
-		out.Proposals = intent.MemoryCandidates(query, existing)
+		out.Proposals = localintent.MemoryCandidates(query, existing)
 	}
 	if automatic {
 		catalog := s.suggestionCatalog(ctx, inputs.Memories)

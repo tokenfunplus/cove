@@ -508,6 +508,11 @@ export interface PreparedWebSource {
   snapshot: AttachmentSnapshot;
 }
 
+export interface IntentModelStatus {
+  revision: number;
+  bundled: boolean;
+}
+
 export type IntentKind = "skill" | "app" | "memory";
 export type MemoryScope = "global" | "project" | "conversation";
 export interface LocalMemory {

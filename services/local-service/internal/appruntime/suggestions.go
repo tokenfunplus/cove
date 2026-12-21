@@ -3,7 +3,7 @@ package appruntime
 import (
 	"context"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/intent"
+	intent "github.com/tokenfunplus/cove-intent"
 )
 
 // SuggestionApps reads manifest metadata only. It never loads an App guide,

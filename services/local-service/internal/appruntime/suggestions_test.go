@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/intent"
+	intent "github.com/tokenfunplus/cove-intent"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -46,7 +46,7 @@ func TestSuggestionsFollowInstalledCopies(t *testing.T) {
 	if len(got) != 1 || got[0].Name != "My log" || got[0].ID != row.ID || !slices.Contains(got[0].Examples, "Notes") {
 		t.Fatal("catalog missing installed copy")
 	}
-	matches := intent.Train(nil).Rank(m.Views.SuggestFor[0], got, nil)
+	matches := intent.Bundled().Rank(m.Views.SuggestFor[0], got, nil)
 	if len(matches) != 1 || matches[0].ID != row.ID || matches[0].Kind != intent.App {
 		t.Fatal("new example not recognized")
 	}

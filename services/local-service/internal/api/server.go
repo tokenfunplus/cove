@@ -25,6 +25,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
+	"github.com/tokenfunplus/cove/services/local-service/internal/intentupdate"
 	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
@@ -46,6 +47,7 @@ type Config struct {
 	AppCatalog             *appcatalog.Directory
 	SearchService          *websearch.Service
 	DownloadNetwork        *downloadnetwork.Service
+	IntentUpdates          *intentupdate.Service
 	Security               *localsecurity.Manager
 	LaunchToken            string
 	ControlToken           string
@@ -71,6 +73,7 @@ type Server struct {
 	catalog                *appcatalog.Directory
 	searchService          *websearch.Service
 	downloadNetwork        *downloadnetwork.Service
+	intentUpdates          *intentupdate.Service
 	security               *localsecurity.Manager
 	extensionAccess        *localsecurity.ExtensionAccess
 	controlToken           string
@@ -132,7 +135,7 @@ func NewServer(config Config) *Server {
 	if phoneChat != nil && config.BrowserApps != nil && !config.BrowserAppsUnavailable {
 		phoneChat.SetSuggestionApps(config.BrowserApps)
 	}
-	return &Server{privacy: config.Privacy, clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{privacy: config.Privacy, clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, intentUpdates: config.IntentUpdates, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {

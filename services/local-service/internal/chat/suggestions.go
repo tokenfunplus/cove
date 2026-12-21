@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	intent "github.com/tokenfunplus/cove-intent"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
-	"github.com/tokenfunplus/cove/services/local-service/internal/intent"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -46,7 +46,8 @@ var localSkills = []intent.Candidate{
 
 type suggestionState struct {
 	apps SuggestionApps
-	// The current classifier is protected by startMu. It is immutable after training.
+	// Both the base and the adapted model are immutable. Replace them under startMu.
+	base      *intent.Model
 	model     *intent.Model
 	projectID string
 	count     int
@@ -54,6 +55,15 @@ type suggestionState struct {
 }
 
 func (s *Service) SetSuggestionApps(apps SuggestionApps) { s.suggestions.apps = apps }
+
+// SetIntentModel invalidates the scoped classifier and any in-flight ranking.
+// The next query reapplies the current project's private corrections.
+func (s *Service) SetIntentModel(model *intent.Model) {
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	s.suggestions.base = model
+	s.suggestions.reset()
+}
 
 func (state *suggestionState) reset() {
 	state.model = nil
@@ -233,10 +243,13 @@ func (s *Service) suggestionInputs(ctx context.Context, scope SuggestionScope, o
 		return nil, err
 	}
 	out.CorrectionCount = len(corrections)
-	// The initial fit can be relatively expensive. Do not block Send, and
-	// do not repopulate the cache if data was cleared during training.
+	base := state.base
+	if base == nil {
+		base = intent.Bundled()
+	}
+	// Apply corrections without blocking Send. Ignore work from an old model or scope.
 	s.startMu.Unlock()
-	model := trainSuggestions(corrections)
+	model := trainSuggestions(base, corrections)
 	s.startMu.Lock()
 	if revision != state.vectors.revision() {
 		return nil, persistence.ErrMemoryChanged
@@ -245,7 +258,7 @@ func (s *Service) suggestionInputs(ctx context.Context, scope SuggestionScope, o
 	return model, nil
 }
 
-func trainSuggestions(corrections []persistence.IntentCorrection) *intent.Model {
+func trainSuggestions(base *intent.Model, corrections []persistence.IntentCorrection) *intent.Model {
 	extra := make([]intent.Example, 0, len(corrections))
 	for _, correction := range corrections {
 		example := intent.Example{Text: correction.Text}
@@ -254,7 +267,7 @@ func trainSuggestions(corrections []persistence.IntentCorrection) *intent.Model 
 		}
 		extra = append(extra, example)
 	}
-	return intent.Train(extra)
+	return base.WithCorrections(extra)
 }
 
 func (s *Service) suggestionCatalog(ctx context.Context, memories []persistence.Memory) []intent.Candidate {

@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	intent "github.com/tokenfunplus/cove-intent"
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
-	"github.com/tokenfunplus/cove/services/local-service/internal/intent"
+	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
+	"github.com/tokenfunplus/cove/services/local-service/internal/intentupdate"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -77,7 +79,7 @@ func TestLocalSuggestionsSessionCSRFAndValidation(t *testing.T) {
 	}
 	anonymous, noProof := b, b
 	anonymous.token, anonymous.csrf, noProof.csrf = "", "", ""
-	for _, action := range []string{"inline", "inspect", "save", "prepare", "delete", "correct", "reset", "skills", "save-skill", "delete-skill", "recall", "transform", "prepare-model"} {
+	for _, action := range []string{"inline", "inspect", "save", "prepare", "delete", "correct", "reset", "skills", "save-skill", "delete-skill", "recall", "transform", "prepare-model", "intent-status", "intent-update", "intent-restore"} {
 		anonymous.post(action, "{}", 401, nil)
 		noProof.post(action, "{}", 403, nil)
 	}
@@ -339,4 +341,21 @@ func TestStudioAndSuggestionsShareMemoryAndInvalidatePreparedSources(t *testing.
 	if len(result.Memories) != 1 || result.Memories[0].Revision != 4 {
 		t.Fatal("resume did not update revision")
 	}
+}
+
+func TestIntentUpdateRequiresConfirmation(t *testing.T) {
+	b := newSuggestionBrowser(t)
+	b.post("intent-status", "{}", 503, nil)
+	root := t.TempDir()
+	network := downloadnetwork.New(persistence.DownloadNetworkFile{Root: root}, nil)
+	b.server.intentUpdates = intentupdate.New(persistence.IntentModelFile{Root: root}, network, b.server.chat.(*chat.Service).SetIntentModel)
+	var status intentupdate.Status
+	b.post("intent-status", "{}", 200, &status)
+	if !status.Bundled || status.Revision != intent.BundledRevision() {
+		t.Fatal("unexpected model", status)
+	}
+	b.post("intent-update", `{"confirmed":false}`, 400, nil)
+	b.post("intent-update", `{"confirmed":true,"url":"https://example.org"}`, 400, nil)
+	b.post("intent-restore", "{}", 400, nil)
+	b.post("intent-restore", `{"confirmed":true}`, 200, &status)
 }

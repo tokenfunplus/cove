@@ -9,6 +9,7 @@ import (
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/intentupdate"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
@@ -50,6 +51,21 @@ func (s *Server) localSuggestions(w http.ResponseWriter, r *http.Request) {
 	var err error
 	ctx, scope := r.Context(), input.SuggestionScope
 	switch r.PathValue("action") {
+	case "intent-status", "intent-update", "intent-restore":
+		if s.intentUpdates == nil {
+			writeError(w, 503, "service_unavailable", "Cove Intent updates are unavailable.")
+			return
+		}
+		if r.PathValue("action") == "intent-status" {
+			result = s.intentUpdates.Status()
+		} else if !input.Confirmed {
+			writeError(w, 400, "validation", "Confirm the Cove Intent change.")
+			return
+		} else if r.PathValue("action") == "intent-restore" {
+			result, err = s.intentUpdates.Restore()
+		} else {
+			result, err = s.intentUpdates.Update(ctx)
+		}
 	case "skills":
 		result, err = service.ListSkills(ctx, scope)
 	case "save-skill":
@@ -93,6 +109,12 @@ func (s *Server) localSuggestions(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case err == nil:
 		writeJSON(w, http.StatusOK, result)
+	case errors.Is(err, intentupdate.ErrBusy):
+		writeError(w, 409, "intent_busy", "Cove Intent is already updating.")
+	case errors.Is(err, intentupdate.ErrUnavailable):
+		writeError(w, 502, "intent_unavailable", "Could not reach the model registry. Check your network settings.")
+	case errors.Is(err, intentupdate.ErrInvalid):
+		writeError(w, 422, "intent_invalid", "The model failed verification or requires a different version of Cove.")
 	case errors.Is(err, persistence.ErrMemoryChanged), errors.Is(err, sql.ErrNoRows):
 		writeError(w, 409, "memory_changed", "The chat, memory or skill changed. Reopen the dialog to refresh it.")
 	case errors.Is(err, chat.ErrLocalStep):

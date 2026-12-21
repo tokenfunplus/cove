@@ -89,46 +89,29 @@ func TestRoutingEvaluation(t *testing.T) {
 }
 
 func evaluateRouting(t *testing.T, cases []struct{ prompt, want string }) {
-	corpus := trainingExamples()
-	seen := map[string]bool{}
-	for _, e := range corpus {
-		key := normalize(e.Text)
-		if seen[key] || key == "" {
-			t.Fatal("empty or duplicate training example")
-		}
-		seen[key] = true
-	}
-	t.Logf("Training examples: %d (%d original)", len(corpus), len(seeds))
 	for _, e := range cases {
 		for _, id := range strings.Fields(e.want) {
 			if !slices.ContainsFunc(catalog, func(c Candidate) bool { return c.ID == id }) {
 				t.Errorf("unknown evaluation target %q", id)
 			}
 		}
-		if seen[normalize(e.prompt)] {
-			t.Errorf("training overlap or duplicate evaluation: %q", e.prompt)
-		}
-		seen[normalize(e.prompt)] = true
 	}
-	baseline := fit(seeds)
-	expanded := Train(nil)
+	model := testModel(nil)
 	for _, mode := range []struct {
-		name  string
-		model *Model
-		auto  bool
+		name string
+		auto bool
 	}{
-		{"original seeds", baseline, false},
-		{"expanded", expanded, false},
-		{"inline", expanded, true},
+		{"manual", false},
+		{"inline", true},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			var exact, truePos, predicted, expected, ordinary, falseAlarms int
 			for _, e := range cases {
 				var got []Match
 				if mode.auto {
-					got = mode.model.Suggest(e.prompt, catalog)
+					got = model.Suggest(e.prompt, catalog)
 				} else {
-					got = mode.model.Rank(e.prompt, catalog, nil)
+					got = model.Rank(e.prompt, catalog, nil)
 				}
 				want := strings.Fields(e.want)
 				var hits int
@@ -166,22 +149,16 @@ func evaluateRouting(t *testing.T, cases []struct{ prompt, want string }) {
 	}
 }
 
-func BenchmarkColdTraining(b *testing.B) {
-	for b.Loop() {
-		fit(trainingExamples())
-	}
-}
-
 func BenchmarkCorrection(b *testing.B) {
-	Train(nil)
-	edits := []Example{{"Plan a moon observation", []Kind{App}}}
+	testModel(nil)
+	edits := []Example{{Text: "Plan a moon observation", Kinds: []Kind{App}}}
 	for b.Loop() {
-		Train(edits)
+		testModel(edits)
 	}
 }
 
 func BenchmarkInline(b *testing.B) {
-	model := Train(nil)
+	model := testModel(nil)
 	for b.Loop() {
 		model.Suggest("\u8bc6\u522b\u8fd9\u5f20\u6253\u8f66\u5c0f\u7968\u7684\u91d1\u989d\uff0c\u6309\u6211\u5e38\u7528\u7684\u5206\u7c7b\u8bb0\u8d26\u3002", catalog)
 	}

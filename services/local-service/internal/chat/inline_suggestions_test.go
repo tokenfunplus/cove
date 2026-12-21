@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	intent "github.com/tokenfunplus/cove-intent"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -133,6 +134,11 @@ func TestSuggestInlineCachesCorrectionsPerProject(t *testing.T) {
 	if err != nil || inspected.CorrectionCount != 1 || len(inspected.Matches) != 0 || store.correctionReads != 1 {
 		t.Fatal("chats in one project should reuse the same fitted corrections", err)
 	}
+	s.SetIntentModel(intent.Bundled())
+	check(a, false)
+	if store.correctionReads != 2 {
+		t.Fatal("model replacement did not rebuild the project classifier")
+	}
 	check(b, true)
 	check(a, false)
 	check(SuggestionScope{}, true)
@@ -148,7 +154,7 @@ func TestSuggestInlineCachesCorrectionsPerProject(t *testing.T) {
 }
 
 func TestSuggestInlineRejectsChangesDuringDiscovery(t *testing.T) {
-	for _, action := range []string{"save", "correct", "cancel"} {
+	for _, action := range []string{"save", "correct", "cancel", "replace-model"} {
 		t.Run(action, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -161,6 +167,8 @@ func TestSuggestInlineRejectsChangesDuringDiscovery(t *testing.T) {
 			s.SetSuggestionApps(catalogHook(func() {
 				var err error
 				switch action {
+				case "replace-model":
+					s.SetIntentModel(intent.Bundled())
 				case "save":
 					_, err = s.SaveMemory(ctx, scope, persistence.Memory{Scope: "global", Text: draft})
 				case "correct":

@@ -1,6 +1,7 @@
 import type {
   InlineSuggestions,
   IntentKind,
+  IntentModelStatus,
   LocalMemory,
   LocalSuggestions,
   LocalRecall,
@@ -21,6 +22,8 @@ function post<T>(action: string, conversationId: string, projectId: string | und
 type MemoryInput = Pick<LocalMemory, "scope" | "text"> & Partial<Pick<LocalMemory, "id" | "revision">>;
 
 export const localSuggestions = {
+  intentModel: (action: "status" | "update" | "restore") =>
+    post<IntentModelStatus>("intent-" + action, "", undefined, action === "status" ? {} : { confirmed: true }),
   skills: (id: string, project?: string, signal?: AbortSignal) =>
     post<PersonalSkill[]>("skills", id, project, {}, signal),
   saveSkill: (id: string, project: string | undefined, skill: PersonalSkill) =>

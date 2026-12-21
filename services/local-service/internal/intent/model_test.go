@@ -1,10 +1,25 @@
 package intent
 
 import (
+	intent "github.com/tokenfunplus/cove-intent"
 	"math"
 	"slices"
 	"testing"
 )
+
+// Exercise the same public API and bundled artifact that ship with Cove.
+type Candidate = intent.Candidate
+type Example = intent.Example
+type Kind = intent.Kind
+type Match = intent.Match
+
+const (
+	Skill  = intent.Skill
+	App    = intent.App
+	Memory = intent.Memory
+)
+
+func testModel(examples []Example) *intent.Model { return intent.Bundled().WithCorrections(examples) }
 
 var catalog = []Candidate{
 	{Kind: Skill, ID: "ocr", Name: "Extract text", Description: "Read text from an image or PDF on this Mac.", Examples: []string{"scan receipt", "OCR screenshot"}},
@@ -22,7 +37,7 @@ var catalog = []Candidate{
 }
 
 func TestRankHeldOutPrompts(t *testing.T) {
-	model := Train(nil)
+	model := testModel(nil)
 	for _, tc := range []struct {
 		query string
 		want  []string
@@ -81,31 +96,31 @@ func TestRankHeldOutPrompts(t *testing.T) {
 
 func TestTrainCorrections(t *testing.T) {
 	const query = "OCR this receipt"
-	model := Train([]Example{{query, nil}, {query, []Kind{App}}})
+	model := testModel([]Example{{Text: query}, {Text: query, Kinds: []Kind{App}}})
 	if got := model.Rank("ocr this receipt!", catalog, nil); len(got) != 1 || got[0].ID != "account" {
 		t.Fatalf("latest correction ignored: %v", got)
 	}
-	if got := Train([]Example{{query, nil}}).Rank(query, catalog, map[string]float64{"skill:ocr": 1}); len(got) != 0 {
+	if got := testModel([]Example{{Text: query}}).Rank(query, catalog, map[string]float64{"skill:ocr": 1}); len(got) != 0 {
 		t.Fatalf("negative correction ignored: %v", got)
 	}
-	if got := Train([]Example{{"windmill", []Kind{Memory}}}).Rank("windmill", catalog, nil); len(got) != 0 {
+	if got := testModel([]Example{{Text: "windmill", Kinds: []Kind{Memory}}}).Rank("windmill", catalog, nil); len(got) != 0 {
 		t.Fatalf("suggested an unrelated memory: %v", got)
 	}
-	if got := Train(nil).Rank(query, catalog, nil); len(got) != 2 {
+	if got := testModel(nil).Rank(query, catalog, nil); len(got) != 2 {
 		t.Fatalf("reset did not restore both kinds: %v", got)
 	}
 }
 
 func TestSemanticScores(t *testing.T) {
 	scores := map[string]float64{"memory:coffee": .95, "memory:pet": .12, "app:park": math.NaN(), "app:math": math.Inf(1), "skill:cards": 1, "app:account": .49}
-	got := Train(nil).Rank("weekday beverage", catalog, scores)
+	got := testModel(nil).Rank("weekday beverage", catalog, scores)
 	if len(got) != 1 || got[0].ID != "coffee" {
 		t.Fatalf("unexpected semantic matches: %v", got)
 	}
-	if got := Train(nil).Rank("Don't show my preferences", catalog, scores); len(got) != 0 {
+	if got := testModel(nil).Rank("Don't show my preferences", catalog, scores); len(got) != 0 {
 		t.Fatalf("negation ignored: %v", got)
 	}
-	if got := Train(nil).Rank("Transcribe this, don't recall my settings", catalog, scores); len(got) != 1 || got[0].ID != "transcribe" {
+	if got := testModel(nil).Rank("Transcribe this, don't recall my settings", catalog, scores); len(got) != 1 || got[0].ID != "transcribe" {
 		t.Fatalf("negative clause leaked into semantic scores: %v", got)
 	}
 }
@@ -113,10 +128,10 @@ func TestSemanticScores(t *testing.T) {
 func TestCorrectionGeneralizesToRelatedQuery(t *testing.T) {
 	options := []Candidate{{Kind: App, ID: "moon", Name: "Night Sky", Description: "Count lunar cycles and track phases."}}
 	const query = "lunar phases calendar"
-	if got := Train(nil).Rank(query, options, nil); len(got) != 0 {
+	if got := testModel(nil).Rank(query, options, nil); len(got) != 0 {
 		t.Fatalf("expected weak match before teaching: %v", got)
 	}
-	trained := Train([]Example{{"lunar phases monthly", []Kind{App}}})
+	trained := testModel([]Example{{Text: "lunar phases monthly", Kinds: []Kind{App}}})
 	if got := trained.Rank(query, options, nil); len(got) != 1 || got[0].ID != "moon" {
 		t.Fatalf("related prompt was not learned: %v", got)
 	}
@@ -124,14 +139,14 @@ func TestCorrectionGeneralizesToRelatedQuery(t *testing.T) {
 
 func TestRankBoundsAndStableOrder(t *testing.T) {
 	var items []Candidate
-	for _, k := range kinds {
+	for _, k := range []Kind{Skill, App, Memory} {
 		for _, id := range []string{"a", "b", "c"} {
 			items = append(items, Candidate{Kind: k, ID: id, Name: "Clover", Description: "Clover"})
 		}
 	}
-	got := Train(nil).Rank("Clover", items, nil)
+	got := testModel(nil).Rank("Clover", items, nil)
 	slices.Reverse(items)
-	if other := Train(nil).Rank("Clover", items, nil); !slices.Equal(got, other) {
+	if other := testModel(nil).Rank("Clover", items, nil); !slices.Equal(got, other) {
 		t.Fatalf("unstable matches: %v vs %v", got, other)
 	}
 	if len(got) != 6 {
@@ -146,7 +161,7 @@ func TestRankBoundsAndStableOrder(t *testing.T) {
 
 func TestChineseExpenseCorrection(t *testing.T) {
 	const prompt = "\u6211\u4e2d\u5348\u82b1\u4e8625\u5757\u5348\u9910\u8d39"
-	model := Train([]Example{{Text: prompt, Kinds: []Kind{App}}})
+	model := testModel([]Example{{Text: prompt, Kinds: []Kind{App}}})
 	related := "\u6211\u4e2d\u5348\u82b1\u4e8630\u5757\u5348\u9910\u8d39"
 	for _, q := range []string{prompt, related} {
 		got := model.Rank(q, catalog, nil)
@@ -157,7 +172,7 @@ func TestChineseExpenseCorrection(t *testing.T) {
 }
 
 func TestInlineRouting(t *testing.T) {
-	model := Train(nil)
+	model := testModel(nil)
 	const query = "\u8bc6\u522b\u8fd9\u5f20\u6253\u8f66\u5c0f\u7968\u7684\u91d1\u989d\uff0c\u6309\u6211\u5e38\u7528\u7684\u5206\u7c7b\u8bb0\u8d26\u3002"
 	var items []Candidate
 	for _, c := range catalog {
@@ -170,7 +185,7 @@ func TestInlineRouting(t *testing.T) {
 		t.Errorf("expected bookkeeping app: %v", got)
 	}
 	if got := model.Suggest(query, items); len(got) != 3 {
-		t.Errorf("missing expense suggestions: %v, scores: %v", got, model.predict(append(terms(normalize(query)), "")))
+		t.Errorf("missing expense suggestions: %v, scores: %v", got, model.Scores(query))
 	}
 	for _, q := range []string{"Do not log this receipt", "\u522b\u5e2e\u6211\u8bb0\u8d26", "What is OCR?", "I don't need to calculate a total", "\u6211\u4e0d\u60f3\u6253\u5f00\u5c0f\u5e94\u7528", "\u8bf7\u4e0d\u8981\u518d\u8f6c\u5199\u4e86", "\u4ec0\u4e48\u662f\u56fe\u50cf\u751f\u6210"} {
 		if got := model.Suggest(q, catalog); len(got) > 0 {
@@ -180,17 +195,17 @@ func TestInlineRouting(t *testing.T) {
 	if got := model.Suggest("\u53ea\u63d0\u53d6\u8fd9\u5f20\u5c0f\u7968\u4e0a\u7684\u6587\u5b57\uff0c\u4e0d\u8981\u8bb0\u8d26\u3002", items); len(got) != 1 || got[0].Kind != Skill {
 		t.Errorf("unexpected negation results: %v", got)
 	}
-	if got := Train([]Example{{query, nil}}).Suggest(query, items); len(got) > 0 {
+	if got := testModel([]Example{{Text: query}}).Suggest(query, items); len(got) > 0 {
 		t.Errorf("inline ignored correction: %v", got)
 	}
-	if got := Train(nil).Suggest(query, items); len(got) != 3 {
+	if got := testModel(nil).Suggest(query, items); len(got) != 3 {
 		t.Errorf("cached training was mutated: %v", got)
 	}
 }
 
 func TestInlineOffersIdenticalCopiesTogether(t *testing.T) {
 	options := []Candidate{{Kind: App, ID: "a", Name: "Calca"}, {Kind: App, ID: "b", Name: "Calca"}}
-	model := Train(nil)
+	model := testModel(nil)
 	const q = "please launch Calca"
 	if len(model.Rank(q, options, nil)) != 2 || len(model.Suggest(q, options[:1])) != 1 || len(model.Suggest(q, options)) != 2 {
 		t.Fatal("inline recommendations should not guess which copy to use")
@@ -198,7 +213,7 @@ func TestInlineOffersIdenticalCopiesTogether(t *testing.T) {
 }
 
 func TestInlineSharedTopicsRequireReview(t *testing.T) {
-	model := Train(nil)
+	model := testModel(nil)
 	options := []Candidate{
 		{Kind: Memory, ID: "one", Description: "My regular coffee order is espresso."},
 		{Kind: Memory, ID: "two", Description: "My regular coffee order is a flat white."},
@@ -220,7 +235,7 @@ func TestInlineSharedTopicsRequireReview(t *testing.T) {
 func TestExplicitCommandsKeepCorrectionAndScopeBoundaries(t *testing.T) {
 	app := Candidate{Kind: App, ID: "board", Name: "Orchid Board"}
 	names := []Candidate{app}
-	model := Train(nil)
+	model := testModel(nil)
 	const query = "Launch Orchid Board for our workshop"
 	if got := model.Suggest(query, names); len(got) != 1 || got[0].ID != "board" {
 		t.Fatal("explicit name not recognized", got)
@@ -230,31 +245,31 @@ func TestExplicitCommandsKeepCorrectionAndScopeBoundaries(t *testing.T) {
 			t.Errorf("indirect or partial mention matched %q: %v", text, got)
 		}
 	}
-	custom := Train([]Example{{query, nil}})
+	custom := testModel([]Example{{Text: query}})
 	if !custom.SuppressesSuggestions(query) || len(custom.Suggest(query, names)) != 0 || model.SuppressesSuggestions(query) {
 		t.Fatal("explicit feedback was not isolated")
 	}
 }
 func TestSeparateRequestsAreMatchedInOrder(t *testing.T) {
 	const text = "Transcribe this audio and then search my documents for the contract"
-	got := Train(nil).Suggest(text, catalog)
+	got := testModel(nil).Suggest(text, catalog)
 	if len(got) != 2 || got[0].ID != "transcribe" || got[1].ID != "search-documents" {
 		t.Fatal("missing ordered skill pair", got)
 	}
-	if got := Train([]Example{{text, nil}}).Suggest(text, catalog); len(got) > 0 {
+	if got := testModel([]Example{{Text: text}}).Suggest(text, catalog); len(got) > 0 {
 		t.Fatal("a split bypassed a correction", got)
 	}
 }
 func TestBilingualTopicsStayWithinMatchingMemories(t *testing.T) {
 	items := []Candidate{{Kind: Memory, ID: "topic", Description: "\u6211\u7684\u5c0f\u72d7\u53eb\u76ae\u76ae"}, {Kind: Memory, ID: "other", Description: "My dogwood tree is flowering"}}
-	got := Train(nil).Rank("What did I tell you about my dog?", items, nil)
+	got := testModel(nil).Rank("What did I tell you about my dog?", items, nil)
 	if len(got) != 1 || got[0].ID != "topic" {
 		t.Fatal("topic matching lost word boundaries", got)
 	}
 }
 
 func TestBackgroundDescriptionAndReportedRequest(t *testing.T) {
-	m := Train(nil)
+	m := testModel(nil)
 	for _, text := range []string{
 		"\u8fd9\u5f20\u6d77\u62a5\u7684\u80cc\u666f\u662f\u900f\u660e\u7684\uff0c\u6392\u7248\u6211\u4e5f\u633a\u559c\u6b22\u3002",
 		"\u540c\u4e8b\u8bf4“\u5e2e\u6211\u628a\u8fd9\u5f20\u56fe\u7684\u80cc\u666f\u53bb\u6389”\uff0c\u6211\u8be5\u600e\u4e48\u56de\u590d\uff1f",
@@ -274,7 +289,7 @@ func TestBackgroundDescriptionAndReportedRequest(t *testing.T) {
 }
 
 func TestCapabilitiesAreIndependentOfAppIdentity(t *testing.T) {
-	model := Train(nil)
+	model := testModel(nil)
 	const request = "\u5e2e\u6211\u8bb0\u4e00\u7b14\u5348\u9910\u8d26\u5355"
 	apps := []Candidate{
 		{Kind: App, ID: "named", Name: "Receipt Ledger", Examples: []string{"receipt-ledger"}},
@@ -298,7 +313,7 @@ func TestCapabilitiesAreIndependentOfAppIdentity(t *testing.T) {
 func TestUnseenManifestRequest(t *testing.T) {
 	const phrase = "plot an asteroid trajectory"
 	apps := []Candidate{{Kind: App, ID: "sky", Name: "Star deck", SuggestFor: []string{phrase}}}
-	model := Train(nil)
+	model := testModel(nil)
 	if got := model.Suggest(phrase, apps); len(got) != 1 || got[0].ID != "sky" {
 		t.Fatalf("missing new manifest request: %v", got)
 	}
@@ -307,7 +322,7 @@ func TestUnseenManifestRequest(t *testing.T) {
 			t.Fatalf("unexpected offer for %q: %v", text, got)
 		}
 	}
-	if len(Train([]Example{{phrase, nil}}).Suggest(phrase, apps)) != 0 {
+	if len(testModel([]Example{{Text: phrase}}).Suggest(phrase, apps)) != 0 {
 		t.Fatal("a manifest example bypassed user feedback")
 	}
 }

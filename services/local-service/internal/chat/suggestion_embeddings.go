@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/intent"
+	intent "github.com/tokenfunplus/cove-intent"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/retrieval"
 )

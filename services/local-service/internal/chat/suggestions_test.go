@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	intent "github.com/tokenfunplus/cove-intent"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
-	"github.com/tokenfunplus/cove/services/local-service/internal/intent"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
