@@ -1813,14 +1813,36 @@ try {
   // of letting the old page's already-rendered answers satisfy the condition.
   await evaluate("globalThis.__coveSourceReloadPending = true");
   await reloadPage();
-  await until(
-    `globalThis.__coveSourceReloadPending !== true && document.querySelector('.model-selector')?.dataset.catalogStatus === 'ready' && document.querySelectorAll('.model-answer-card').length === 4 && !![...document.querySelectorAll('button')].find(b=>b.textContent==='source.pdf, P1' && b.getBoundingClientRect().width > 0)`,
-  );
+  // Each answer cites the same PDF. Clicking the first match can scroll it
+  // into view just as the conversation restores its position at the bottom.
+  // Use a citation that stays under the pointer through layout and resize.
+  await until(`(async () => {
+    if (globalThis.__coveSourceReloadPending || document.querySelector('.model-selector')?.dataset.catalogStatus !== 'ready') return false;
+    const list = document.querySelector('.message-list');
+    if (!list || list.querySelectorAll('.model-answer-card').length !== 4) return false;
+    const citations = [...list.querySelectorAll('.model-answer-card button')].filter(b => b.textContent === 'source.pdf, P1');
+    if (citations.length !== 4) return false;
+    await document.fonts.ready;
+    if (list.scrollHeight - list.clientHeight - list.scrollTop > 1) return false;
+    const hit = button => {
+      const rect = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    };
+    const button = citations.find(hit);
+    if (!button) return false;
+    const before = button.getBoundingClientRect();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const after = button.getBoundingClientRect();
+    if (before.top !== after.top || before.left !== after.left || !hit(button)) return false;
+    button.setAttribute('data-fixture-pdf-citation', '');
+    return true;
+  })()`);
   const snapshotReads = () => evaluate(`performance.getEntriesByType("resource")
     .filter(e => e.name.includes("/attachments/") && e.name.endsWith("/snapshot"))
     .map(e => ({path: new URL(e.name).pathname, bytes: e.decodedBodySize, ms: Math.round(e.duration)}))`);
   assert.deepEqual(await snapshotReads(), [], "Reload fetched source text before opening it");
-  await clickText("source.pdf, P1");
+  await click("[data-fixture-pdf-citation]");
   await until(
     `document.querySelector('[role=dialog]')?.textContent.includes('Synthetic PDF source')`,
   );
