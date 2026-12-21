@@ -28,7 +28,7 @@ const manifest = await readFile(check ? lock : join(from, "manifest.json"));
 if (!check && sha256(manifest) !== digest) throw new Error("Manifest checksum mismatch");
 const pin = JSON.parse(manifest);
 if (pin.format !== "cove.host-sdk/1" || pin.source !== "tokenfunplus/cove-sdk" ||
-    pin.name !== "@cove/sdk" || !/^\d+\.\d+\.\d+(-[\w.-]+)?$/.test(pin.version) ||
+    pin.name !== "@tokenfunplus/cove-sdk" || !/^\d+\.\d+\.\d+(-[\w.-]+)?$/.test(pin.version) ||
     !/^\d+\.\d+\.\d+$/.test(pin.sdkVersion) || (!check && version !== pin.version)) {
   throw new Error("Unexpected SDK package or version");
 }

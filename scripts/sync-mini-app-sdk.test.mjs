@@ -31,6 +31,10 @@ test("SDK imports require a trusted digest and version and fail closed on drift"
   const sync = (v, hash) => run("--from", "bundle", "--version", v, "--sha256", hash);
   assert.throws(() => sync(version, "0".repeat(64)), /Manifest checksum mismatch/);
   assert.throws(() => sync("0.0.0-invalid", digest), /Unexpected SDK/);
+  const wrongPackage = JSON.stringify({ ...JSON.parse(manifest), name: "@other/cove-sdk" });
+  await writeFile(join(root, "bundle/manifest.json"), wrongPackage);
+  assert.throws(() => sync(version, createHash("sha256").update(wrongPackage).digest("hex")), /Unexpected SDK/);
+  await writeFile(join(root, "bundle/manifest.json"), manifest);
   sync(version, digest);
   run("--check");
   const target = join(root, runtime, "cove-sdk.js");

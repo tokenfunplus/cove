@@ -1,4 +1,4 @@
-/*! Generated from tokenfunplus/cove-sdk @cove/sdk@0.1.0. Do not edit.
+/*! Generated from tokenfunplus/cove-sdk @tokenfunplus/cove-sdk@0.1.0. Do not edit.
 MIT License
 
 Copyright (c) 2026 TokenFunPlus
