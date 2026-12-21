@@ -21,8 +21,8 @@ export const coveIntentModel: LocalModel = {
   licenseUrl: "https://github.com/tokenfunplus/cove-intent/blob/3a9694dec50b65417454d48d1a2bb57b207d4797/LICENSE",
   files: ["model.json"],
   setup: "Install to enable local draft suggestions. Manage updates and removal under Installed.",
-  modelUrl: "https://huggingface.co/italic-jinxin/cove-intent",
-  filesUrl: "https://huggingface.co/italic-jinxin/cove-intent/tree/1b9a2e2f9e09641c995104b58390a9cf1e053b4b",
+  modelUrl: "https://huggingface.co/TokenFunPlus/cove-intent",
+  filesUrl: "https://huggingface.co/TokenFunPlus/cove-intent/tree/1b9a2e2f9e09641c995104b58390a9cf1e053b4b",
   source: "Publisher",
   revision: "1b9a2e2f9e09641c995104b58390a9cf1e053b4b",
 };

@@ -172,14 +172,20 @@ func TestBadReleasesNeverReplaceActiveModel(t *testing.T) {
 }
 
 func TestRestrictedRedirect(t *testing.T) {
-	source, _ := http.NewRequest("GET", weights, nil)
-	for _, url := range []string{"https://other.example/model.json", "http://huggingface.co/api/resolve-cache/models/italic-jinxin/cove-intent/file", "https://huggingface.co/not-our-repository"} {
+	source, _ := http.NewRequest("GET", "https://huggingface.co/TokenFunPlus/cove-intent/resolve/main/model.json", nil)
+	for _, url := range []string{
+		"https://other.example/model.json",
+		"http://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent/commit/model.json",
+		"https://huggingface.co/api/resolve-cache/models/another-owner/cove-intent/commit/model.json",
+		"https://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent-other/commit/model.json",
+		"https://huggingface.co/not-our-repository",
+	} {
 		r, _ := http.NewRequest("GET", url, nil)
 		if allowModelCache(r, []*http.Request{source}) == nil {
 			t.Fatal("unsafe redirect")
 		}
 	}
-	r, _ := http.NewRequest("GET", "https://huggingface.co/api/resolve-cache/models/italic-jinxin/cove-intent/commit/model.json", nil)
+	r, _ := http.NewRequest("GET", "https://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent/commit/model.json", nil)
 	if err := allowModelCache(r, []*http.Request{source}); err != nil {
 		t.Fatal(err)
 	}
