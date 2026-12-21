@@ -189,12 +189,8 @@ export async function runIntentInstallAcceptance({ api, cdp, click, until, fill,
   const status = () => api("/api/local-suggestions/intent-status", "POST", {});
   const prompt = "Transcribe this voice memo";
   const inlineCount = () => evaluate("performance.getEntriesByType('resource').filter(r => r.name.endsWith('/local-suggestions/inline')).length");
-  async function settings() {
-    await click('button[aria-label="Settings"]');
-    await click('[data-setting="intent-model"]');
-  }
-  async function button(label) {
-    assert(await markVisibleAction(cdp, "#settings-general button", label, "data-intent-action"), "Missing " + label);
+  async function button(label, section = "local-models") {
+    assert(await markVisibleAction(cdp, "#settings-" + section + " button", label, "data-intent-action"), "Missing " + label);
     await click("[data-intent-action]");
     await evaluate("document.querySelector('[data-intent-action]')?.removeAttribute('data-intent-action')");
   }
@@ -204,9 +200,17 @@ export async function runIntentInstallAcceptance({ api, cdp, click, until, fill,
   await pause(750);
   assert.equal(await inlineCount(), 0);
   assert.equal(await evaluate("document.body.innerText.includes('Install Cove Intent')"), false);
-  await settings();
-  await until("document.body.innerText.includes('Install Cove Intent')");
+  await click('button[aria-label="Settings"]');
+  await click("#settings-tab-local-models");
+  await until("document.querySelector('#settings-local-models')?.innerText.includes('Install Cove Intent')");
+  assert.deepEqual(await status(), { installed: false, revision: 0 });
   await snapshot("intent-not-installed");
+  await button("Discover");
+  await until("!!document.querySelector('#local-model-cove-intent')");
+  assert.equal(await evaluate("document.querySelector('#settings-local-models input[type=search]').value"), "");
+  assert.equal(await evaluate("document.querySelector('#settings-local-models article h5').id"), "local-model-cove-intent");
+  await snapshot("intent-discover");
+  await button("Installed");
   await button("Install Cove Intent");
   // Allow the service's 20-second download budget, including mirror fallback.
   await until("document.body.innerText.includes('Installed · Revision')", 25000);
@@ -214,10 +218,15 @@ export async function runIntentInstallAcceptance({ api, cdp, click, until, fill,
   await snapshot("intent-installed");
   await close();
   await until("performance.getEntriesByType('resource').some(r => r.name.endsWith('/local-suggestions/inline'))");
-  await settings();
-  await button("Uninstall");
+  await click('button[aria-label="Settings"]');
+  await click("#settings-tab-general");
+  await click('[data-setting="intent-model"]');
+  await button("Uninstall", "general");
   await until("document.body.innerText.includes('Install Cove Intent')");
   assert.equal((await status()).installed, false);
+  await click("#settings-tab-local-models");
+  await until("document.querySelector('#settings-local-models')?.innerText.includes('Install Cove Intent')");
+  await snapshot("intent-removed");
   await close();
   const count = await inlineCount();
   await fill("#generation-input", prompt + " please");

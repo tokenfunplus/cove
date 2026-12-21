@@ -2,17 +2,19 @@ import { manageIntentModel, useIntentModel } from "@/api/hooks/useIntentModel";
 import { Button } from "@/components/ui/button";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 
-export function IntentModelControls() {
+export function IntentModelControls({ compact = false }: { compact?: boolean }) {
   const { model, pending, failed, message } = useIntentModel();
   return (
     <div className="space-y-3 text-xs leading-5 text-muted-foreground">
-      <p>Match drafts to skills, installed apps and saved memories on this device.
-        Installing or updating contacts GitHub and Hugging Face. No chats or corrections are included.</p>
+      {!compact && <p>Match drafts to skills, installed apps and saved memories on this device.
+        Installing or updating contacts GitHub and Hugging Face. No chats or corrections are included.</p>}
       <div className="flex flex-wrap gap-2">
         {!model ? (
           <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void manageIntentModel("status")}>
             {pending ? "Checking installation…" : "Retry"}
           </Button>
+        ) : model.installed && compact ? (
+          <p className="font-medium text-primary">Installed · Revision {model.revision}</p>
         ) : model.installed ? (
           <>
             <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void manageIntentModel("update")}>

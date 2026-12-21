@@ -227,7 +227,8 @@ Escape returns to the current view.
 
 ### Review local tasks
 
-To enable automatic draft suggestions, choose **Settings → General → Cove Intent → Install Cove Intent**.
+Open **Settings → On this Mac** and choose **Install Cove Intent** to enable automatic draft suggestions.
+The same controls are available under **Settings → General → Cove Intent**.
 The model works offline after installation. **Uninstall** stops matching and
 keeps your saved examples. Manual tasks and saved memories remain available.
 
