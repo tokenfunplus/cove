@@ -743,7 +743,9 @@ const exportAlbum = files => cove.media.export({name: "Roll.zip", files});
 `downloaded` means the host initiated the export. The browser or
 operating system controls the final save. Cancellation returns
 `{downloaded:false}`. A permission change or interruption can reject
-the request.
+the request. If the phone review ends while a system share is pending,
+the outcome is unknown. Ask the user to check the destination before
+retrying and never repeat the export automatically.
 
 ### Foreground camera (SDK 1.22)
 

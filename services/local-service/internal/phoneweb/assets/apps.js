@@ -383,7 +383,7 @@ const phoneApps = (() => {
   }
   function exportDialog(view,{id,documentId,params}) {
     const respond = (value,error) => reply(view,{type:"response",id,documentId,value,error});
-    const foreground = () => current === view && !view.paused && view.documentId === documentId &&
+    const foreground = () => current === view && !view.paused && phoneReviewConnected(view.grants) && view.documentId === documentId &&
       view.frame.isConnected && view.frame.clientWidth > 0 && view.frame.clientHeight > 0 &&
       !document.hidden && document.hasFocus();
     if (!documentId || !foreground() || view.pressed === undefined ||
@@ -395,16 +395,28 @@ const phoneApps = (() => {
     if (!file) return respond(null,"Choose a supported image, PDF or ZIP file.");
     const session = new AbortController(), {signal} = session;
     const node = name => document.getElementById("export"+name);
-    const timer = setTimeout(() => finish(false),115000);
-    function finish(downloaded) {
+    let sharing = false;
+    const deadline = Date.now()+115000;
+    const timer = setTimeout(cancel,115000);
+    function finish(downloaded,error) {
       if (signal.aborted) return;
       session.abort();
       clearTimeout(timer);
       node("Filename").textContent = node("Owner").textContent = node("Status").textContent = "";
       view.exporting = null;
-      respond({downloaded});
+      respond(error ? null : {downloaded},error);
     }
-    const cancel = () => finish(false);
+    function cancel() {
+      // Closing this overlay cannot cancel a share already handed to the OS.
+      if (sharing) finish(null,"Share outcome unknown. Check the destination before retrying.");
+      else finish(false);
+    }
+    function canStart(e) {
+      if (!e.isTrusted || signal.aborted || sharing) return false;
+      if (Date.now() < deadline && foreground()) return true;
+      cancel();
+      return false;
+    }
     view.exporting = {cancel};
     overlay(view,node("Layer"),signal,cancel);
     node("Owner").textContent = view.grants.name;
@@ -413,11 +425,11 @@ const phoneApps = (() => {
     node("Cancel").addEventListener("click",cancel,{signal});
     node("Cancel").focus({preventScroll:true});
     node("Share").hidden = true;
-    let sharing = false;
     try { node("Share").hidden = !(navigator.share && navigator.canShare?.({files:[file]})); } catch {}
     node("Share").addEventListener("click",async e => {
-      if (!e.isTrusted || sharing || !foreground()) return;
+      if (!canStart(e)) return;
       sharing = true;
+      node("Status").textContent = "Waiting for the system share sheet…";
       try {
         await navigator.share({files:[file]});
         finish(true);
@@ -429,7 +441,7 @@ const phoneApps = (() => {
       }
     },{signal});
     node("Save").addEventListener("click",e => {
-      if (!e.isTrusted || sharing || !foreground()) return;
+      if (!canStart(e)) return;
       const link = document.createElement("a");
       const url = URL.createObjectURL(file);
       link.href = url;
@@ -500,7 +512,7 @@ const phoneApps = (() => {
   // the reviewed JPEGs. Saving via a separate grant is up to the App.
   function cameraDialog(view,{id,documentId,params = {}}) {
     const respond = (value,error) => reply(view,{type:"response",id,documentId,value,error});
-    const foreground = () => current === view && !view.paused && view.grants.camera === true &&
+    const foreground = () => current === view && !view.paused && phoneReviewConnected(view.grants) && view.grants.camera === true &&
       view.documentId === documentId && view.frame.isConnected && view.frame.clientWidth > 0 &&
       view.frame.clientHeight > 0 && !document.hidden && document.hasFocus();
     const enhanced = view.grants.cameraLooks === true;
@@ -531,7 +543,7 @@ const phoneApps = (() => {
     const maxBytes = highResolution ? 4*1024*1024 : 1024*1024;
     overlay(view,layer,signal,cancel);
     dialog.toggleAttribute("data-film",!!look);
-    const disclose = "This Mini App can use the photo and send it to your Mac with its granted permissions.";
+    const disclose = "This Mini App can use shared photos and send them to your Mac with its granted permissions.";
     node("Notice").textContent = "Review " + (count === 3 ? "three photos" : "one photo") +
       " before sharing. " + (look ? "The app receives uncropped originals and preview settings. " : "") +
       (highResolution ? "Up to 4096 px each. " : "") + disclose;

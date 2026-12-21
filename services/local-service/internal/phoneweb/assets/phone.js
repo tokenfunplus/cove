@@ -548,6 +548,14 @@ function closeApp() {
   $("pager").hidden = $("retry").hidden = true;
 }
 
+// Check the live transport too. Its state can change before the queued
+// disconnect event reaches the page. Local reviews send no media to the Mac.
+function phoneReviewConnected(app) {
+  return !!grant && !closed && !cached && !lost && app === selected && copies.get(app.id) === app &&
+    channel?.readyState === "open" && peer?.connectionState === "connected" &&
+    !["disconnected","failed","closed"].includes(peer.iceConnectionState);
+}
+
 function openApp(app) {
   if (closed || lost || !grant || copies.get(app.id) !== app) return;
   closeApp();

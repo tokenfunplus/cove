@@ -13,7 +13,7 @@ The Mac runs local models and stores each Mini App's data. The phone uses its ca
 
 ## What Mini Apps can do
 
-Each checked copy grants **read-only** access to its records and saved photos by default. **Add photos and edit records** and **Delete records** are opt-in per copy. Editing can overwrite values. Statements or schemas containing REPLACE require deletion permission. The phone cannot delete photos from the copy's photo storage. Disconnect to revoke all access immediately, then pair again for a different selection. Only approve a phone you trust. Each session starts with no checked copies. **Allow All** has no effect on future installations. When **Mini Apps** is empty, disconnect and scan a fresh code to change the selection.
+Each checked copy grants **read-only** access to its records and saved photos by default. **Add photos and edit records** and **Delete records** are opt-in per copy. Editing can overwrite values. Statements or schemas containing REPLACE require deletion permission. The phone cannot delete photos from the copy's photo storage. Disconnect to stop new requests on the Mac, then pair again for a different selection. A phone can still complete a local photo review or start an export until it detects the change. Close the phone page as well if you have the phone. Only approve a phone you trust. Each session starts with no checked copies. **Allow All** has no effect on future installations. When **Mini Apps** is empty, disconnect and scan a fresh code to change the selection.
 
 The phone runs the installed interface in an isolated frame. Changes saved there go directly to the selected Mac database. Reopen a desktop view to see the latest data. Avoid concurrent edits to the same record. If the connection drops during a save, reopen the copy and inspect the record before trying again. Saves are never retried automatically.
 
@@ -37,7 +37,7 @@ In a development build with the matching phone page, **Phone camera** lets an in
 3. Switch cameras if needed. When the App requests a look, adjust exposure, warmth and zoom in the preview. Press and hold **Hold original** to compare. If supported, **Light** toggles the camera light. Tap **Take photo** or **Take 3 photos**.
 4. Check the unfiltered photos. Tap each thumbnail to see it larger. **Retake** starts over and **Cancel** discards the set. **Share photo** or **Share all 3** gives the JPEGs and any preview settings to the named App. It can then use them under its other permissions, including saving them when editing is allowed.
 
-To save a print on your phone, use a compatible App's export control. Check the filename and App in Cove, then choose **Download** or **Share** where available. This requires file saving permission in the installed copy's settings.
+To save a print on your phone, use a compatible App's export control. Check the filename and App in Cove, then choose **Download** or **Share** where available. This requires file saving permission in the installed copy's settings. Once the system share sheet opens, closing Cove's review cannot cancel that transfer. If the review times out or the connection drops, check the destination before retrying.
 
 [See the phone review screen with a sample image](images/paired-phone-photo-review.png).
 
