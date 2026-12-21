@@ -186,3 +186,23 @@ func TestSwitchingModelsRetainsOnlyTheCurrentInferenceWorker(t *testing.T) {
 		t.Fatal("previous worker files retained")
 	}
 }
+
+func TestPrepareTaskModelSkipsBusyAndUnrelatedWorkers(t *testing.T) {
+	ctx := t.Context()
+	m := &Manager{lifetime: ctx, gate: make(chan struct{}, 1), workers: map[string]*worker{}}
+	m.gate <- struct{}{}
+	if m.PrepareTaskModel(ctx, ChatID) {
+		t.Fatal("busy lease")
+	}
+	m.release()
+	m.workers[EmbeddingID] = &worker{}
+	if m.PrepareTaskModel(ctx, ChatID) || m.PrepareTaskModel(ctx, EmbeddingID) || m.workers[EmbeddingID] == nil {
+		t.Fatal("preparation displaced another worker")
+	}
+	delete(m.workers, EmbeddingID)
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	if m.PrepareTaskModel(stopped, ChatID) || len(m.gate) != 0 {
+		t.Fatal("cancelled preparation acquired the lease")
+	}
+}

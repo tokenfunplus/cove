@@ -192,6 +192,7 @@ type GenerationEvent struct {
 }
 
 type Service struct {
+	suggestions    suggestionState
 	privacy        *Privacy
 	appActions     AppActionSource
 	appTask        appTaskWorker
@@ -471,6 +472,7 @@ func (service *Service) DeleteConversation(ctx context.Context, conversationID s
 	if err := service.store.DeleteConversation(ctx, conversationID); err != nil {
 		return err
 	}
+	service.suggestions.vectors.clear()
 	service.forgetPendingDebateBrowserResults(conversationID)
 	return nil
 }
@@ -544,6 +546,7 @@ func (service *Service) ClearChatData(ctx context.Context) error {
 		if err := service.store.ClearChatData(ctx); err != nil {
 			return err
 		}
+		service.suggestions.reset()
 		service.libraryEpoch.Add(1)
 		return nil
 	}

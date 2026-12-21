@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Lightbulb } from "lucide-react";
 import type { PreparedWebSource } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
 import { useLocalModels } from "@/api/hooks/useLocalModels";
@@ -8,11 +9,18 @@ import { LocalFileToolsDialog } from "./LocalFileToolsDialog";
 import { isLocalFileTool, localFileTools, type LocalFileSelection } from "@/lib/local-file-tools";
 import { LocalModelDiscovery } from "./LocalModelDiscovery";
 import { SpeechSettingsPanel } from "./SpeechSettingsPanel";
-import { localModelCatalog } from "@/lib/local-model-catalog";
+import { coveIntentModel, localModelCatalog, modelWeightLabel } from "@/lib/local-model-catalog";
+import { useIntentModel } from "@/api/hooks/useIntentModel";
+import { IntentModelControls } from "./IntentModelSettings";
 
 type LocalEntry = {tab:"installed"|"discover"|"speech";purpose?:"speak"|"vision"|"image_generation";modelId?:string};
 type PanelProps = {entry?:LocalEntry;manage?:boolean;onUseSources?:(sources:PreparedWebSource[])=>boolean;onUseChat?:(modelId:string)=>Promise<boolean|undefined>};
-export function LocalModelsPanel(props:PanelProps){
+export function LocalModelsPanel(props: PanelProps) {
+  return props.manage ? <ManagedLocalModelsPanel {...props} /> : <LocalModelDiscovery {...props} />;
+}
+
+function ManagedLocalModelsPanel(props: PanelProps) {
+ const { model: intent } = useIntentModel();
  const [tab,setTab]=useState<LocalEntry["tab"]>(props.entry?.tab??"installed");
  const [discovered,setDiscovered]=useState(props.entry?.tab==="discover");
  const [speechVisited,setSpeechVisited]=useState(props.entry?.tab==="speech");
@@ -24,17 +32,30 @@ export function LocalModelsPanel(props:PanelProps){
  function useSpeech(modelId:string){setSpeechSelectionRevision(value=>value+1);setSpeechVisited(true);setSpeechModel(modelId);setTab("speech");}
  function discoverSpeech(){setRequest({purpose:"speak"});setDiscovered(true);setTab("discover");}
  function selectTab(value: LocalEntry["tab"]) { setTab(value); if(value==="speech")setSpeechVisited(true); if(value==="discover")setDiscovered(true); }
- if(!props.manage)return <LocalModelDiscovery {...props}/>;
  return <section aria-label="On this Mac" className="grid gap-5">
   <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><h3 className="text-xl font-semibold">On this Mac</h3>
   <div className="flex gap-1 rounded-xl bg-muted/50 p-1" role="group" aria-label="Local capability views">{(["installed","discover","speech"] as const).map(value=><Button key={value} size="sm" variant={tab===value?"secondary":"ghost"} aria-pressed={tab===value} onClick={()=>selectTab(value)}>{value==="installed"?"Installed":value==="discover"?"Discover":"Speech"}</Button>)}</div>
-  <p className="w-full text-xs leading-relaxed text-muted-foreground">Local image, speech, search, and chat models. Model files are downloaded once.</p></header>
-  {tab==="installed"&&<InstalledCapabilities {...props} onUseSpeech={useSpeech} onDiscover={()=>selectTab("discover")}/>}
+  <p className="w-full text-xs leading-relaxed text-muted-foreground">Choose which models to download and run on this Mac.</p></header>
+  {tab === "installed" && <>
+    <article aria-label={coveIntentModel.name} className="grid gap-3 rounded-xl border border-border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="flex items-center gap-2 font-semibold">
+          <Lightbulb aria-hidden="true" className="size-4 text-primary" />
+          {coveIntentModel.name}
+        </h4>
+        <span className="text-xs text-muted-foreground">
+          {intent?.installed ? `Installed · Revision ${intent.revision}` : `Optional · ${modelWeightLabel(coveIntentModel)}`}
+        </span>
+      </div>
+      <IntentModelControls />
+    </article>
+    <InstalledCapabilities {...props} intentInstalled={!!intent?.installed} onUseSpeech={useSpeech} onDiscover={()=>selectTab("discover")}/>
+  </>}
   {discovered&&<div hidden={tab!=="discover"}><LocalModelDiscovery {...props} onUseSpeech={useSpeech} request={request}/></div>}
   {speechVisited&&<div hidden={tab!=="speech"}><SpeechSettingsPanel active={tab==="speech"} initialModelId={speechModel} selectionRevision={speechSelectionRevision} onDiscover={discoverSpeech}/></div>}
  </section>;
 }
-function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech}:PanelProps&{onDiscover:()=>void;onUseSpeech:(id:string)=>void}){
+function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech,intentInstalled}:PanelProps&{intentInstalled:boolean;onDiscover:()=>void;onUseSpeech:(id:string)=>void}){
  const models=useLocalModels();const [documents,setDocuments]=useState<string>();const [using,setUsing]=useState(false);const [error,setError]=useState("");
  const [fileTool, setFileTool] = useState<LocalFileSelection>();
  async function useChat(modelId:string){setUsing(true);setError("");try{if(!await onUseChat?.(modelId))setError("The local chat target is not ready yet. Try again after its catalog loads.");}catch{setError("The local chat model could not be selected. Try again.");}finally{setUsing(false);}}
@@ -42,7 +63,7 @@ function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech}:P
  return <>
   {models.isLoading&&<p role="status">Loading installed capabilities…</p>}
   {models.isError&&<p role="alert">Installed capabilities could not be loaded.</p>}
-  {!models.isLoading&&!models.isError&&!installed.length&&<div className="grid justify-items-start gap-3 rounded-xl border border-dashed border-border p-5"><h4 className="font-medium">Start with something useful</h4><p className="text-sm text-muted-foreground">Download a model to create images, ask about a picture, read aloud, or chat offline.</p><Button onClick={onDiscover}>Discover local capabilities</Button></div>}
+  {!models.isLoading&&!models.isError&&!installed.length&&!intentInstalled&&<div className="grid justify-items-start gap-3 rounded-xl border border-dashed border-border p-5"><h4 className="font-medium">More local models</h4><p className="text-sm text-muted-foreground">Download a model to create images, ask about a picture, read aloud, or chat offline.</p><Button onClick={onDiscover}>Discover local capabilities</Button></div>}
   {installed.map(model => {
     const search = model.role === "embedding" || model.id === "bge-small-zh";
     const tool = isLocalFileTool(model.role) ? model.role : undefined;

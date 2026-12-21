@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 import { setupControlTests, chooseOption } from "@/test/control-helpers";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { replaceBrowserSession } from "@/api/client";
+import { localSuggestions } from "@/api/local-suggestions";
+import * as localModels from "@/api/local-models";
 
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -9,7 +13,39 @@ import { localModelCatalog } from "@/lib/local-model-catalog";
 
 setupControlTests();
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); replaceBrowserSession(""); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+test("Cove Intent is visible before any search and shares one opt-in installation across views", async () => {
+  replaceBrowserSession("fixture");
+  const user = userEvent.setup();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.spyOn(localModels, "getLocalModels").mockResolvedValue([]);
+  const actions = vi.spyOn(localSuggestions, "intentModel").mockImplementation(async action => {
+    const installed = action === "install" || action === "update";
+    return { installed, revision: installed ? 1 : 0 };
+  });
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><LocalModelsPanel manage /></QueryClientProvider>);
+  const card = () => within(screen.getByRole("article", { name: "Cove Intent" }));
+  expect(await card().findByRole("button", { name: "Install Cove Intent" })).toBeTruthy();
+  expect(card().getByText(/Optional · ~156 KB/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Discover" }));
+  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
+  const first = within(screen.getAllByRole("article")[0]);
+  expect(first.getByText("Cove Intent")).toBeTruthy();
+  expect(actions.mock.calls).toEqual([["status"]]);
+  await user.click(first.getByRole("button", { name: "Install Cove Intent" }));
+  expect(await first.findByText("Installed · Revision 1")).toBeTruthy();
+  expect(first.queryByRole("button", { name: "Uninstall" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Installed" }));
+  expect(card().getByText("Installed · Revision 1")).toBeTruthy();
+  expect(screen.queryByText("More local models")).toBeNull();
+  await user.click(card().getByRole("button", { name: "Uninstall" }));
+  expect(await card().findByRole("button", { name: "Install Cove Intent" })).toBeTruthy();
+  expect(actions.mock.calls).toEqual([["status"], ["install"], ["remove"]]);
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 test("larger integrated chat models appear by default and respect file-size filters", async () => {
   const user = userEvent.setup();
@@ -138,6 +174,8 @@ test("discovery separates integrated models and reveals more candidates without 
   await chooseOption(user, screen.getByRole("combobox", { name: "Task" }), "Improve search");
   expect(within(ready).getByText("Qwen3 Reranker 0.6B Q8_0")).toBeTruthy();
   await chooseOption(user, screen.getByRole("combobox", { name: "Task" }), "Classify text");
+  expect(within(ready).getByText("Cove Intent")).toBeTruthy();
+  await chooseOption(user, screen.getByRole("combobox", { name: "Task" }), "Translate");
   expect(screen.queryByRole("region", { name: /Ready to use in Cove/ })).toBeNull();
   expect(screen.getByText("No integrated model matches these filters yet.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "See available models" }));

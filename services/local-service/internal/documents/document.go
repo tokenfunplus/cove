@@ -42,7 +42,14 @@ type Section struct {
 	Text string `json:"text"`
 }
 
+type MemoryReference struct {
+	ID       string `json:"id"`
+	Scope    string `json:"scope"`
+	Revision int64  `json:"revision"`
+}
+
 type Snapshot struct {
+	Memory            *MemoryReference   `json:"memory,omitempty"`
 	Deferred          bool               `json:"deferred,omitempty"`
 	SectionRanges     [][2]string        `json:"section_ranges,omitempty"`
 	Image             *ImageDimensions   `json:"image,omitempty"`
@@ -60,6 +67,7 @@ type Snapshot struct {
 
 // ForProvider keeps source text while omitting local App view routing metadata.
 func (s Snapshot) ForProvider() Snapshot {
+	s.Memory = nil
 	// Older snapshots stored the wrapped inline image in their extracted lines.
 	// Keep only lines from the migrated reference, retaining original citation
 	// IDs and any retrieval selection instead of re-expanding the whole source.

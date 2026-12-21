@@ -4,11 +4,11 @@ For continuous multi-model discussions, see [Debate mode](debate.md).
 
 Cove is a local-first AI chat application for Apple Silicon Macs running macOS 13 or later. Its menu-bar Launcher starts a Local Service and opens the Chat Surface in your browser or the Quick Panel. The interface is English. Messages, titles, and prompts support Unicode content.
 
-See the [Beta 27 release notes](releases/0.1.0-beta.27.md) for what changed in this version.
+See the [Beta 29 release notes](releases/0.1.0-beta.29.md) for what changed in this version.
 
 ## Install and upgrade
 
-**Back up every data directory before opening Beta 27.** The upgrade from Beta 26 moves the database from schema 36 to 37 for segmented history and attachment headers. The first launch may take longer for large libraries. Beta 26 and earlier cannot open an upgraded database.
+**Back up every data directory before opening Beta 29.** The upgrade from Beta 27 moves the database from schema 37 to 38 for shared memories and local tasks. Beta 27 and earlier cannot open the upgraded database.
 
 1. Quit Cove. Quitting the Mac app leaves separately started services running. Run `make stop-local` in **every checkout** where you used `make start-local`. Each checkout stops only its own service. Stop any manually launched services too.
 2. Confirm in Activity Monitor that all relevant `cove-local-service` processes have exited before copying or restoring data. If a stop fails, wait for exit and retry before proceeding.
@@ -16,7 +16,7 @@ See the [Beta 27 release notes](releases/0.1.0-beta.27.md) for what changed in t
 
 To return to an older release, repeat steps 1 and 2. Move each upgraded folder aside to preserve newer conversations and settings. Restore the matching pre-upgrade backup to each original path before starting the older version.
 
-Download [0.1.0-beta.27](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.27), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
+Download the Beta 29 disk image from [Cove releases](https://github.com/tokenfunplus/cove/releases), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
 
 Existing Cove history and settings remain in the local data directory. Provider Keys remain in macOS Keychain. Under Check for Updates, Check Stable Releases follows the stable channel; Check Beta Releases explicitly checks for newer betas, release candidates, or final versions. Builds before beta.4 can download beta updates from GitHub Releases.
 
@@ -226,6 +226,42 @@ Escape returns to the current view.
   for review. Check the draft before retrying if the conversation or connection
   changed in another window. Choosing **Stay** after a navigation warning
   keeps the note for review and cancels automatic delivery.
+
+### Review local tasks
+
+Open **Settings → On this Mac** and choose **Install Cove Intent** to enable automatic draft suggestions.
+The same controls are available under **Settings → General → Cove Intent**.
+The model works offline after installation. **Uninstall** stops matching and
+keeps your saved examples. Manual tasks and saved memories remain available.
+
+Open **Tasks** in Chat or Quick Panel. In Focus mode, use **Tools → Tasks**.
+Start with a draft or selected text,
+choose a task, then review the working text and destination. Check the
+amount, currency, time and wording after OCR or a local model step.
+Translation marks changes to numeric values for review. Install
+the matching Mini App separately. If its action is unavailable, keep the
+text as a draft or open the App and enter the fields yourself.
+
+Opening a text step can start loading the installed Qwen2.5 0.5B model
+while you review the input. **Run on this Mac** starts processing.
+Inline suggestions never load this model. For calendar tasks, check the
+proposed start and duration before exporting. Missing or conflicting
+fields require review. A time without a duration defaults to 30 minutes.
+
+- **My skills** saves a trigger and up to eight steps. A match offers the
+  recipe for review. It never runs it on its own.
+- **Recall** searches visible memories and other active chats in the same
+  project, or ungrouped chats when outside a project. Selected excerpts
+  become editable copies. Review them before sending or saving.
+- **Local suggestions → Settings** controls inline matching and the separate
+  option to suggest new memories from drafts. **Improve** saves or resets
+  examples for this scope. Leave all labels unchecked to hide automatic
+  task and tool suggestions for that short draft in full Chat.
+- **Local suggestions → Memories** shows active personal, current-project
+  and current-chat memories. Use Studio to name, pause or resume shared
+  memories. Deleting a chat removes its chat-only entries. Clearing all
+  chats also deletes training examples. Saved skills and independent
+  personal and project memories remain.
 
 ### Save and reuse memories
 
@@ -515,7 +551,7 @@ Deleting a conversation or clearing history removes its saved attachment records
 
 Start with the [FAQ and troubleshooting guide](faq.md) for installation, Keychain access, unavailable models, and Local Service recovery.
 
-Read the [beta release notes](releases/0.1.0-beta.27.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
+Read the [beta release notes](releases/0.1.0-beta.29.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
 
 ## Let a model search the web
 

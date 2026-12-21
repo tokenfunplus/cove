@@ -7,7 +7,7 @@ on:
       - "v*"
 
 env:
-  COVE_REQUIRE_NOTARIZATION: ${{ vars.COVE_REQUIRE_NOTARIZATION || '0' }}
+  COVE_REQUIRE_NOTARIZATION: ${{ github.event_name == 'push' && '1' || vars.COVE_REQUIRE_NOTARIZATION || '0' }}
 
 permissions:
   contents: read
@@ -143,6 +143,15 @@ jobs:
         env:
           COVE_INSECURE_FILE_SECRET_STORE: "0"
         run: make dmg
+      - name: Verify public distribution
+        if: github.event_name == 'push'
+        env:
+          DMG_NAME: ${{ steps.metadata.outputs.dmg_name }}
+        run: |
+          set -euo pipefail
+          test "$COVE_RELEASE" = 1
+          test "$COVE_NOTARIZE" = 1
+          scripts/verify-macos-distribution.sh .artifacts/Cove.app ".artifacts/$DMG_NAME"
       - name: Verify packaged Secret Store mode
         shell: bash
         run: |

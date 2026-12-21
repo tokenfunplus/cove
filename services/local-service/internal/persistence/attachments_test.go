@@ -80,7 +80,7 @@ func TestMigrateAttachmentHeaders(t *testing.T) {
 	if err := s.CompleteGeneration(ctx, CompleteGenerationInput{GenerationID: b.Targets[0].Generation.ID, Body: "Answer"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`DROP TABLE generation_attachment_headers; DROP INDEX messages_prompt_idx; PRAGMA user_version=36`); err != nil {
+	if _, err := s.db.Exec(removeMemorySchema + `DROP TABLE generation_attachment_headers; DROP INDEX messages_prompt_idx; PRAGMA user_version=36`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

@@ -65,8 +65,9 @@ files from the same revision.
 
 On Apple Silicon, run the SDK's preview test first. Use its generated
 `js/dist/consumer/brief.coveapp` and a local copy of the pinned
-`qwen-small-chat` GGUF from the Cove model catalog. Set
-`COVE_INFERENCE_RUNTIME` to an executable llama-server compatible with
+`qwen-small-chat` GGUF from the Cove model catalog. Set `SDK` to the absolute
+path of the SDK checkout and `GGUF` to the absolute path of that model file.
+Export `COVE_INFERENCE_RUNTIME` pointing to a llama-server executable compatible with
 this Cove build. Set `COVE_BROWSER_BIN` if Chrome is outside the default path.
 
 ```sh
@@ -136,7 +137,7 @@ Local search uses `GET /api/conversations/search?q=...&archived=...` behind the 
 
 ## Chat storage and rendering compatibility
 
-Beta 27 migrates the schema 16 database through schema 37. The upgrade from version 36 builds a partial prompt index and backfills attachment headers one batch at a time in the migration transaction. Large libraries may take longer on first launch. Back up the database before upgrading if an older build will be needed. Schema 20 adds separate Debate Session, turn, and intervention records; schema 21 protects persisted summary and budget controls from older services. Schema 22 adds Web search settings, attempt policy, tool traces, and saved evidence. Schema 23 adds Projects, independent project context snapshots, fixed-source blobs and owning references. Schema 24 indexes project provenance and blob ownership lookups. Schema 25 adds the explicit local document library and embedding indexes. Schema 26 adds Project material use, scoped vector indexes, and saved local-only execution policy. Schema 27 adds independent local speech preferences and per-model voice profiles. Schema 28 stores refreshed PDF page text with its Project search index. Schema 29 stores interactive card definitions, values, revisions, and their submitted batch IDs. Selected answers retain cited web source text in later context. See [Debate mode](debate.md), [ADR-0037](adr/0037-add-service-owned-continuous-debate-sessions.md), and [ADR-0062](adr/0062-improve-pdf-extraction-and-local-search-review.md).
+Beta 29 migrates the schema 16 database through schema 38. The upgrade from version 37 shares saved memories between Studio and Tasks. The upgrade from version 36 builds a partial prompt index and backfills attachment headers one batch at a time in the migration transaction. Large libraries may take longer on first launch. Back up the database before upgrading if an older build will be needed. Schema 20 adds separate Debate Session, turn, and intervention records; schema 21 protects persisted summary and budget controls from older services. Schema 22 adds Web search settings, attempt policy, tool traces, and saved evidence. Schema 23 adds Projects, independent project context snapshots, fixed-source blobs and owning references. Schema 24 indexes project provenance and blob ownership lookups. Schema 25 adds the explicit local document library and embedding indexes. Schema 26 adds Project material use, scoped vector indexes, and saved local-only execution policy. Schema 27 adds independent local speech preferences and per-model voice profiles. Schema 28 stores refreshed PDF page text with its Project search index. Schema 29 stores interactive card definitions, values, revisions, and their submitted batch IDs. Selected answers retain cited web source text in later context. See [Debate mode](debate.md), [ADR-0037](adr/0037-add-service-owned-continuous-debate-sessions.md), and [ADR-0062](adr/0062-improve-pdf-extraction-and-local-search-review.md).
 
 Image attachments upgrade schema 32 to 33. Image-only turns have an empty user message body. The updated search triggers handle that case and preserve existing history. Reverting to a schema-32 service requires a pre-upgrade backup. See [screen captures](adr/0078-import-screen-regions-into-quick-panel.md).
 
@@ -167,10 +168,11 @@ automatically.
 | 35 | Personal and project canvases, saved versions and memories | [ADR 0105](adr/0105-save-canvas-versions-and-explicit-memories.md) describes independent retention. Back up before upgrading from Beta 25. |
 | 36 | Explicit visual reply snapshots and independent copies in Mini Apps | [ADR 0108](adr/0108-extend-visual-replies-and-save-local-views.md) describes revision checks and deletion rules. Existing replies start with their original values. |
 | 37 | Segmented history and attachment headers | First launch builds a prompt index and fills in attachment headers. Returning to Beta 26 requires a pre-upgrade backup. |
+| 38 | Reviewed tasks and shared memory | Import preview task records and keep personal and project memories in Studio. Returning to Beta 27 requires a pre-upgrade backup. |
 
 Migrations run transactionally under persistence. An older service rejects a database with a newer schema. See ADRs [0032](adr/0032-add-answer-tools-and-generation-measurements.md), [0033](adr/0033-separate-provider-reasoning-from-answer-text.md), and [0035](adr/0035-improve-model-selection-reading-and-edited-prompt-branches.md).
 
-Before copying or restoring data, quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Each checkout tracks its own service. Stop manually launched services too. Confirm that all relevant `cove-local-service` processes have exited. Keep [separate backups](releases/0.1.0-beta.27.md#before-upgrading) of the Mac app's data directory and any distinct directories used with `COVE_DATA_DIR` or `--data-dir`.
+Before copying or restoring data, quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Each checkout tracks its own service. Stop manually launched services too. Confirm that all relevant `cove-local-service` processes have exited. Keep [separate backups](releases/0.1.0-beta.29.md#before-upgrading) of the Mac app's data directory and any distinct directories used with `COVE_DATA_DIR` or `--data-dir`.
 
 After a successful shutdown request, `make stop-local` waits for the recorded process to exit. A timeout returns an error and preserves the state file. Wait for the process to exit and retry `make stop-local` before starting another service, copying data or restoring a backup.
 
@@ -304,7 +306,7 @@ Integration fixtures configure temporary directories. Never point tests at perso
 
 ## Troubleshooting
 
-For installation, Provider setup, file chat, and comparison behavior, see the [user guide](user-guide.md). The current beta's compatibility and update notes are in [0.1.0-beta.27](releases/0.1.0-beta.27.md).
+For installation, Provider setup, file chat, and comparison behavior, see the [user guide](user-guide.md). The current beta's compatibility and update notes are in [0.1.0-beta.29](releases/0.1.0-beta.29.md).
 
 - **Expired browser session:** reopen with `make start-local` or the Launcher. Restarting the service invalidates sessions.
 - **Provider unavailable:** verify endpoint, authentication, model catalog, and availability. The NearAI preset uses the fixed production endpoint `https://cloud-api.near.ai`.
@@ -327,6 +329,29 @@ endpoints. Start with the [browser App author guide](browser-app-authoring.md)
 and [installation workflow](browser-app-workflow.md). The separate
 [P0 Spike guide](mini-app-runtime-spike.md) documents the earlier isolated probe.
 The [legacy fixture guide](mini-apps.md) applies only to retired DSL tests.
+
+### Task acceptance on a Mac
+
+The default task scenario checks an empty inventory and creates disposable
+apps from different publishers. It needs no downloaded packages. For additional
+integration coverage with the packaged service and a temporary data directory,
+point `COVE_BROWSER_TASK_PACKAGES` at the five local candidate packages
+and `COVE_TASK_MODEL_DIR` at a models folder containing `pp-ocrv6-small`
+and `qwen-small-chat`. The harness copies only these two model directories
+into a fresh test profile. It measures OCR on five rendered examples, checks
+the parsed fields and tests four local transforms for preserved values.
+Review the transform text in the evidence directory for translation quality.
+
+```sh
+export COVE_BROWSER_SERVICE_BIN="$PWD/.artifacts/Cove.app/Contents/Resources/cove-local-service"
+export COVE_BROWSER_TASK_PACKAGES="$PWD/.artifacts/task-apps"
+export COVE_TASK_MODEL_DIR="$COVE_DATA_DIR/models"
+COVE_BROWSER_SCENARIO=tasks pnpm --filter @cove/web test:browser
+COVE_BROWSER_SCENARIO=local-suggestions pnpm --filter @cove/web test:browser
+```
+
+Omit the model variable to skip native inference and the packages variable
+to skip installed App handoff. These narrower runs do not cover those paths.
 
 ### Mini App acceptance on a Mac
 

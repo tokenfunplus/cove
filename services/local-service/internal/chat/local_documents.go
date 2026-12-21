@@ -72,6 +72,7 @@ func (service *Service) RemoveLocalModel(ctx context.Context, id string) error {
 		if err := service.localModels.Remove(ctx, id); err != nil {
 			return err
 		}
+		service.suggestions.vectors.clear()
 		store, ok := service.localDocuments.(interface {
 			ClearModelIndexes(context.Context, string) error
 		})

@@ -2,11 +2,12 @@ import { TextLink } from "@/components/ui/text-link";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
 import { useState } from "react";
 import { ArrowUpRight, AudioLines, Code2, FileSearch, Image as ImageIcon, Languages, ListFilter, ScanText, Scissors, Sparkles, Tags, Volume2, Waves } from "lucide-react";
-import type { LocalModel } from "@/lib/local-model-catalog";
+import { coveIntentModel, modelWeightLabel, type LocalModel } from "@/lib/local-model-catalog";
 import { localModelsCopy as copy } from "@/messages/local-models";
 import { localModelsStyles as styles } from "@/styles/local-models";
 import { isLocalFileTool, localFileTools, type LocalFileSelection } from "@/lib/local-file-tools";
 import { LocalModelControl } from "./LocalModelControl";
+import { IntentModelControls } from "./IntentModelSettings";
 
 const purposeIcons = { search: FileSearch, rerank: ListFilter, voice: AudioLines, speak: Volume2, write: Sparkles, code: Code2, translate: Languages, ocr: ScanText, vision: ImageIcon, image_generation: Sparkles, background_removal: Scissors, classify: Tags, audio: Waves };
 
@@ -24,7 +25,7 @@ export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch,
   const ready = model.availability === "ready";
   const purpose = model.purpose === "voice" ? "transcription" : model.purpose;
   const fileTool = isLocalFileTool(purpose) ? purpose : undefined;
-  const size = model.weightMB < 1 ? Math.round(model.weightMB * 1000) + " KB" : model.weightMB + " MB";
+  const size = modelWeightLabel(model);
 
   async function useChat() {
     setUsing(true);
@@ -43,21 +44,27 @@ export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch,
     <div className={styles.cardTop}>
       <span className={ready ? styles.icon : styles.exploreIcon}><Icon className="size-4" aria-hidden="true" /></span>
       <span className={styles.badge}>{model.role}</span>
-      <span className={styles.weight}>~{size}</span>
+      <span className={styles.weight}>{size}</span>
     </div>
     <h5 id={`local-model-${model.id}`} className={styles.benefit}>{model.benefit}</h5>
     <p className={styles.model}>{model.name}</p>
     </header> : <header className={styles.exploreHeader}>
       <span className={styles.exploreIcon}><Icon className="size-4" aria-hidden="true" /></span>
       <div className="min-w-0 flex-1"><h5 id={`local-model-${model.id}`} className="text-sm font-semibold leading-relaxed">{model.benefit}</h5><p className={styles.model}>{model.name}</p></div>
-      <span className={styles.weight}>~{size}</span>
+      <span className={styles.weight}>{size}</span>
     </header>}
     <div className={ready ? "flex flex-1 flex-col" : "min-w-0 pl-11"}>
     <p className={styles.example}>{model.example}</p>
     <div className={styles.metadata}><span>{model.languageLabel}</span><span>{ready ? model.format : copy.availabilities.explore}</span></div>
     {ready && <p className={styles.limitation}>{model.limitation}</p>}
     {useError && <p role="alert" className="mt-3 text-sm text-destructive">{useError}</p>}
-    {manage && ready && <div className="mt-auto"><LocalModelControl id={model.id} compact onUse={fileTool ? () => onUseFile?.({ tool: fileTool, initialModel: model.id }) : model.purpose==="speak"?()=>onUseSpeech?.(model.id):model.purpose === "search" ? () => onUseSearch?.(model.id) : model.role === "Chat model" && onUseChat ? () => void useChat() : undefined} useLabel={fileTool ? localFileTools[fileTool].title : model.purpose==="speak"?"Speech settings":model.purpose === "search" ? "Open document search" : "Use in this chat"} useDisabled={using} /></div>}
+    {manage && ready && <div className="mt-auto">
+      {model.id === coveIntentModel.id ? (
+        <div className="pt-4"><IntentModelControls compact /></div>
+      ) : (
+        <LocalModelControl id={model.id} compact onUse={fileTool ? () => onUseFile?.({ tool: fileTool, initialModel: model.id }) : model.purpose==="speak"?()=>onUseSpeech?.(model.id):model.purpose === "search" ? () => onUseSearch?.(model.id) : model.role === "Chat model" && onUseChat ? () => void useChat() : undefined} useLabel={fileTool ? localFileTools[fileTool].title : model.purpose==="speak"?"Speech settings":model.purpose === "search" ? "Open document search" : "Use in this chat"} useDisabled={using} />
+      )}
+    </div>}
     <Disclosure className={styles.details}>
       <DisclosureTrigger>{copy.details}</DisclosureTrigger><DisclosureContent>
       {!ready && <p className="mt-3"><strong className="font-medium text-foreground">{copy.limitation}: </strong>{model.limitation}</p>}

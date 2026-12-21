@@ -21,6 +21,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
+	"github.com/tokenfunplus/cove/services/local-service/internal/intentupdate"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
@@ -235,7 +236,9 @@ func run() error {
 	if appStartupErr == nil {
 		browserRuntime = appruntime.New(browserStore, runtimeTasks, chatService, providerSetup)
 	}
+	intentUpdates := intentupdate.New(persistence.IntentModelFile{Root: applicationDataDirectory}, network, chatService.SetIntentModel)
 	localAPI := api.NewServer(api.Config{
+		IntentUpdates:   intentUpdates,
 		Privacy:         privacy,
 		ClearKeyCache:   keychain.ClearCache,
 		ExtensionGrants: persistence.ExtensionGrantFile{Root: applicationDataDirectory},

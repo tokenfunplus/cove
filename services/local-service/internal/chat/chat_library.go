@@ -36,7 +36,13 @@ func (s *Service) SaveLibraryItem(ctx context.Context, v persistence.LibraryItem
 	if err != nil {
 		return persistence.LibraryItem{}, err
 	}
-	return store.SaveLibraryItem(ctx, v)
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	saved, err := store.SaveLibraryItem(ctx, v)
+	if err == nil && saved.Kind == "memory" {
+		s.invalidateMemory(saved.ID)
+	}
+	return saved, err
 }
 
 func (s *Service) DeleteLibraryItem(ctx context.Context, id string, revision int64) error {
@@ -44,5 +50,11 @@ func (s *Service) DeleteLibraryItem(ctx context.Context, id string, revision int
 	if err != nil {
 		return err
 	}
-	return store.DeleteLibraryItem(ctx, id, revision)
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	if err := store.DeleteLibraryItem(ctx, id, revision); err != nil {
+		return err
+	}
+	s.invalidateMemory(id)
+	return nil
 }

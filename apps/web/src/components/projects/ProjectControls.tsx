@@ -683,7 +683,7 @@ export function ProjectRemovalDialog({
             : `Remove this project's instructions, background and fixed sources, and move ${value.conversation_count} conversations to Ungrouped? The conversations will be kept. Active work must be stopped first.`}
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Project canvases, saved versions and project memories will also be deleted.{" "}
+          Project canvases, saved versions, project memories, skills and suggestion examples will also be deleted.{" "}
           {value.historical_copies} historical snapshots in conversations
           outside this project will remain, including their original source
           downloads.

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ConversationView, GenerationBatch } from "@cove/api-contract";
 import type { HistoryPages } from "@/api/hooks/useHistoryPages";
-import { suggestionForAnswer } from "@/lib/chat/app-suggestions";
+import { appSuggestionInput, completedPrompt } from "@/lib/chat/app-suggestions";
 import { historyIndex, indexTurns } from "@/lib/chat/history-index";
 import { windowThreshold } from "./HistoryWindow";
 
@@ -33,11 +33,20 @@ export function useConversationPresentation({
   const windowed = longHistory && (history ? !history.all : showAllFor !== view?.id);
   const lastBatch = allGenerationBatches.at(-1);
   const lastAnswer = view?.messages.at(-1);
+  const prompt = view && lastBatch && lastAnswer && !quickPanel && !isSending && !navigationBusy &&
+    !view.archived && !view.debate_id ? completedPrompt(lastBatch, lastAnswer) : undefined;
   const appSuggestion = useMemo(() => {
-    if (!view || !lastBatch || !lastAnswer || quickPanel || isSending || navigationBusy ||
-        view.archived || view.debate_id) return;
-    return suggestionForAnswer(lastBatch, lastAnswer);
-  }, [view, lastBatch, lastAnswer, quickPanel, isSending, navigationBusy]);
+    if (!prompt || !view || !lastBatch || !lastAnswer) return;
+    const input = appSuggestionInput(prompt, lastAnswer.body, lastBatch.attachments ?? [], lastBatch.id);
+    // Only an intact submitted request can supply reviewed fields. An answer
+    // or attached passage remains available solely for explicit panel sharing.
+    if (input && input.instruction === prompt && !lastBatch.attachments?.length &&
+        lastBatch.targets[0]?.generation.verification?.status !== "pending" &&
+        Number.isFinite(Date.parse(lastBatch.created_at))) {
+      input.submitted = { conversationId: view.id, projectId: view.project_id, submittedAt: lastBatch.created_at };
+    }
+    return input;
+  }, [prompt, view, lastBatch, lastAnswer]);
   const userPrompts = useMemo(() => {
     const prompts = new Map<string, string>();
     for (const message of view?.messages ?? []) {
@@ -54,7 +63,7 @@ export function useConversationPresentation({
   );
   return {
     allGenerationBatches, turns, turnByKey, messagesByID, batchesByID, detachedFailures,
-    setShowAllFor, longHistory, windowed, lastBatch, lastAnswer, appSuggestion, userPrompts,
+    setShowAllFor, longHistory, windowed, lastBatch, lastAnswer, prompt, appSuggestion, userPrompts,
     batchTargetByAssistantMessageID, assistantMessageIDByTargetOrGenerationID,
     appSourceByBatch, userBatches, cardBatches, comparisonFirstAssistantMessageID,
   };
