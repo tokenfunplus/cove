@@ -11,6 +11,7 @@
 - Install Cove Intent from **Settings → General** to see optional draft suggestions for tools, skills, installed Mini Apps and saved memories.
 - Review local tasks, save reusable skills, search related chats and prepare fields for compatible Mini Apps in Chat and Quick Panel.
 - Manage shared memories in Studio or Tasks. Clearing chat history also removes chat-only memories and local suggestion examples.
+- Add the Atlara Provider preset (`https://api.atlara.ai/v1`), an OpenAI-compatible API serving open models plus Claude, GPT and Gemini.
 
 ## 0.1.0-beta.28 - 2026-12-21
 

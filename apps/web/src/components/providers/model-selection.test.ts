@@ -209,6 +209,26 @@ test("TrustedRouter test defaults to a routing preset instead of a NearAI model"
   ).toBe("openai/gpt-4.1-mini");
 });
 
+test("Atlara test defaults to an open model instead of the first catalog entry", () => {
+  expect(
+    defaultModelAfterTest(
+      ["Claude-Opus-5.5", "DeepSeek-V4.1-Flash", "GLM-5.3"],
+      "",
+      "atlara",
+    ),
+  ).toBe("DeepSeek-V4.1-Flash");
+  expect(
+    defaultModelAfterTest(["Claude-Opus-5.5", "GLM-5.3"], "", "atlara"),
+  ).toBe("GLM-5.3");
+  expect(
+    defaultModelAfterTest(
+      ["Claude-Opus-5.5", "DeepSeek-V4.1-Flash"],
+      "Claude-Opus-5.5",
+      "atlara",
+    ),
+  ).toBe("Claude-Opus-5.5");
+});
+
 test("an ordinary snapshot's catalog classification does not enable private verification", () => {
   expect(
     inferenceModeForSnapshot({

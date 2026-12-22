@@ -233,7 +233,9 @@ export function defaultModelAfterTest(
   const preferred =
     presetId === "trustedrouter"
       ? ["trustedrouter/zdr", "trustedrouter/auto"]
-      : ["Qwen/Qwen3.8-27B", "z-ai/glm-5.3-flash"];
+      : presetId === "atlara"
+        ? ["DeepSeek-V4.1-Flash", "GLM-5.3"]
+        : ["Qwen/Qwen3.8-27B", "z-ai/glm-5.3-flash"];
   return (
     preferred.find((id) => availableModels.includes(id)) ??
     availableModels[0] ??
