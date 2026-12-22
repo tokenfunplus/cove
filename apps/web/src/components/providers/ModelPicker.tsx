@@ -3,7 +3,8 @@ import { connectionLabel } from "@/lib/provider-presets";
 import { useState, type ComponentProps } from "react";
 import { Description, Field } from "@headlessui/react";
 import { SlidersHorizontal, Star } from "lucide-react";
-import { FrontSelect } from "@/components/ui/front-select";
+import { lazyPanel } from "@/components/ui/lazy-panel";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -18,10 +19,16 @@ import { browseModels, defaultCatalogFilter } from "@/lib/models/catalog";
 import type { ApplicationCopy } from "@/messages";
 import type { ProviderModelMetadata, ProviderProfile } from "@cove/api-contract";
 
+const FrontSelect = lazyPanel(
+  "filter options",
+  async () => (await import("@/components/ui/front-select")).FrontSelect,
+);
+
 type Props = Omit<
-  ComponentProps<typeof FrontSelect>,
+  ComponentProps<typeof SearchableSelect>,
   "options" | "searchable" | "notice"
 > & {
+  compact?: boolean;
   providerId: string;
   models: string[];
   metadata?: Record<string, ProviderModelMetadata>;
@@ -37,6 +44,7 @@ type Props = Omit<
   };
 };
 export function ModelPicker({
+  compact = false,
   providerId,
   models,
   metadata,
@@ -86,11 +94,11 @@ export function ModelPicker({
     options.push({id: props.value, favorite, group: "Current selection", hidden: true, source: currentSource});
   }
   return (
-    <Container className="relative min-w-0" data-model-picker>
+    <Container className={compact ? modelsStyles.inlinePicker : "relative min-w-0"} data-model-picker>
       {connections && props.value && (
         <Description hidden>Selected connection is {currentSource.name}.</Description>
       )}
-      <FrontSelect
+      <SearchableSelect
         {...props}
         value={valueFor(selected)}
         onValueChange={value => {
@@ -101,7 +109,6 @@ export function ModelPicker({
           if (connections) connections.choose(target);
           else onValueChange(item.id);
         }}
-        searchable
         panelClassName={modelsStyles.modelCatalogPanel}
         notice={modelCatalogCopy.catalogNotice}
         searchPlaceholder={copy.searchModels}
@@ -117,7 +124,7 @@ export function ModelPicker({
             keywords: source.name + " " + modelSearchText(id,details),
             displayLabel: details?.name ?? id,
             selectedLabel: <span className="flex w-full min-w-0 flex-1 items-center gap-2">
-              {connections && props.label && <span className="max-w-[42%] shrink-0 truncate text-xs text-muted-foreground">{source.name}</span>}
+              {connections && props.label && !compact && <span className="max-w-[42%] shrink-0 truncate text-xs text-muted-foreground">{source.name}</span>}
               <ModelOptionLabel compact {...label} />
             </span>,
             label: <span className="flex items-start gap-2">
@@ -132,7 +139,7 @@ export function ModelPicker({
         })}
       />
       {props.label && (
-        <div className="absolute right-0 -top-1 flex items-center gap-1">
+        <div className={compact ? modelsStyles.inlinePickerActions : "absolute right-0 -top-1 flex items-center gap-1"}>
           <Button
             variant="ghost"
             type="button"
@@ -162,6 +169,7 @@ export function ModelPicker({
                 variant="ghost"
                 type="button"
                 className={`size-6 p-0 ${modified ? "text-primary" : ""}`}
+                title="Filter models"
                 aria-label="Filter models"
                 disabled={props.disabled}
               >

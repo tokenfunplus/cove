@@ -72,6 +72,10 @@ func (service *Service) PrepareWebSource(ctx context.Context, owner, sourceURL s
 	if err != nil {
 		return PreparedWebSource{}, err
 	}
+	return service.registerDraftSource(ctx, owner, document, epoch)
+}
+
+func (service *Service) registerDraftSource(ctx context.Context, owner string, document documents.Prepared, epoch uint64) (PreparedWebSource, error) {
 	if err := ctx.Err(); err != nil {
 		return PreparedWebSource{}, err
 	}
@@ -84,10 +88,10 @@ func (service *Service) PrepareWebSource(ctx context.Context, owner, sourceURL s
 	defer service.webMu.Unlock()
 	service.expireWebSources()
 	if service.webEpoch != epoch {
-		return PreparedWebSource{}, fmt.Errorf("%w: The draft was cleared. Read the webpage again.", documents.ErrInvalidDocument)
+		return PreparedWebSource{}, fmt.Errorf("%w: The draft was cleared. Select the source again.", documents.ErrInvalidDocument)
 	}
 	if len(service.webSources) >= maxPreparedWebSources {
-		return PreparedWebSource{}, fmt.Errorf("%w: Too many webpage previews are open. Remove unused sources and try again.", documents.ErrInvalidDocument)
+		return PreparedWebSource{}, fmt.Errorf("%w: Too many source previews are open. Remove unused sources and try again.", documents.ErrInvalidDocument)
 	}
 	expires := time.Now().Add(webSourceTTL)
 	service.webSources[token] = preparedWebSource{owner: owner, expires: expires, document: document}

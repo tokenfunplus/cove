@@ -2,9 +2,95 @@
 
 ## Unreleased
 
+### Before upgrading
+
+- [Back up all data directories](docs/releases/0.1.0-beta.29.md#before-upgrading) before first launch. Schema 38 requires a restored backup to return to Beta 28 or earlier.
+
 ### Added
 
+- Install Cove Intent from **Settings → General** to see optional draft suggestions for tools, skills, installed Mini Apps and saved memories.
+- Review local tasks, save reusable skills, search related chats and prepare fields for compatible Mini Apps in Chat and Quick Panel.
+- Manage shared memories in Studio or Tasks. Clearing chat history also removes chat-only memories and local suggestion examples.
 - Add the Atlara Provider preset (`https://api.atlara.ai/v1`), an OpenAI-compatible API serving open models plus Claude, GPT and Gemini.
+
+## 0.1.0-beta.28 - 2026-12-21
+
+### Before upgrading
+
+- Beta 28 keeps Beta 27's database format (schema 37). If upgrading from Beta 26 or earlier, [back up each data directory](docs/releases/0.1.0-beta.28.md#before-upgrading) before first launch.
+
+### Added
+
+- Run ten optional local tools for documents, photos, audio and passage ranking. Preview a PDF page before processing and pass reviewed results between compatible tools.
+- Review one photo or a three-photo burst on a paired phone. Preview camera adjustments on Mac and phone. Apps receive the full, unfiltered photos.
+- Store JPEG and PNG photos separately for each installed Mini App and approve exports by file. Export photos before deleting a copy. Mini App database backups exclude photos.
+- Use SDK 1.23 and the Local Studio example to request local tools with separate approval to run and share each result.
+
+### Fixed
+
+- Prevent overlapping phone prompts and recheck the active pairing before confirmation. Distinguish an interrupted system share from cancellation.
+
+## 0.1.0-beta.27 - 2026-12-20
+
+### Before upgrading
+
+- [Back up each data directory](docs/releases/0.1.0-beta.27.md#before-upgrading) with Cove and all Local Services stopped. First launch upgrades schema 36 to 37. Beta 26 and earlier cannot open the upgraded database.
+
+### Added
+
+- Review a Mini App's request for up to four still photos. Choose optional local voice cues and portrait effects. The App receives original photos including the real background.
+- Share a reviewed table or start a foreground browser session with a compatible Ask Cove extension and Mini App. The author kit ships SDK 1.22.
+- Review archive cleanup and export workspaces with progress and cancellation. On macOS, you can opt into an encrypted data volume for the main and Mini App databases.
+
+### Changed
+
+- Load long conversations and sidebar history in sections. Reuse completed Markdown while answers stream.
+- Paired phone copies start read-only. Grant edits and deletions separately. Review web access for each turn and enforce local-only chat in projects.
+
+### Fixed
+
+- Keep camera sessions tied to the active window and discard interrupted sequences. Respect saved speech volume and current grants when switching voices.
+- Prevent older requests from replacing newer conversation details and preserve project approval deadlines during review.
+
+## 0.1.0-beta.26 - 2026-12-18
+
+### Before upgrading
+
+- Quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Confirm all Local Services have exited, then [back up every data directory](docs/releases/0.1.0-beta.26.md#before-upgrading) before first launch. Beta 26 upgrades the local database from schema 34 to 36. Beta 25 and earlier cannot open the upgraded database.
+
+### Added
+
+- Open Studio with Command-K to search chats, save and restore canvas versions, reuse memories in drafts, compare answers without model names, or start a temporary local chat.
+- Adjust sliders, explore charts and compare up to three pinned scenarios in supported visual replies. Review revisions in a living card, open an immersive view, or save a separate Mini App on this Mac. Markdown remains available.
+- Review and compact context, compare branches, queue a follow-up or redirect an answer in progress. Inspect local usage and estimated costs in Studio.
+- Approve photo recognition, image text extraction and audio transcription separately for each paired Mini App. Compatible Apps can request a reviewed transfer from iOS Shortcuts.
+- SDK 1.18 adds phone connection state, reviewed transfers and a database change token. Compatible Mini Apps can prepare an empty database at installation.
+
+### Changed
+
+- An approved phone connection can recover from an interruption of up to five minutes. A returning Local HTTPS tab can request a fresh invitation with a new approval.
+- Updated web, testing and Go dependencies, including the SQLite driver and its matching libc. Group CodeQL components in future dependency updates.
+
+### Fixed
+
+- Prevent stale windows from overwriting saved visual values or deleting updated canvases and memories. Preserve unsent follow-ups when switching card versions.
+- Keep skipped turns and isolated Mini App prompts out of immersive chat history. Stop interrupted phone operations from replaying writes automatically.
+- `make stop-local` now waits for the Local Service to exit. If shutdown times out, the command reports an error and keeps the service state for a retry.
+
+## 0.1.0-beta.25 - 2026-12-15
+
+### Added
+
+- Pair a phone from the Mac menu bar on the same Wi-Fi network. Scan a QR code, compare six digits and approve a new local chat or selected Mini App copies. Choose Standard or Local HTTPS for setup.
+- Read streaming Markdown replies, use Mini Apps in full screen and save changes to the selected copy on the Mac. Approve local text generation and speech separately for each copy.
+- Explore illustrated choices and editable schedules in Chat, highlight answers and quotes in the current browser, and adjust reading preferences.
+- Continue from a Mini App card in the panel with a saved selection or temporary draft. SDK 1.15 adds context review, adaptive card height and draft transfer.
+
+### Fixed
+
+- Reject outdated Mini App update approvals and release pending previews when their review closes.
+- Prevent a delivered Mini App selection from being replayed during a refresh. Keep panel drafts tied to their intended destination.
+- Preserve drafts and Markdown when switching Chat views, and prevent stale tabs from restoring highlights for deleted conversations.
 
 ## 0.1.0-beta.24 - 2026-12-13
 

@@ -211,3 +211,71 @@ func TestBrowserToolIsLocalAndLeavesNoHistory(t *testing.T) {
 		t.Fatalf("unexpected history: %d, %v", len(rows), err)
 	}
 }
+
+func TestTemporaryChatLocalTranscriptOnly(t *testing.T) {
+	ctx := context.Background()
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	profile := testProfile()
+	profile.ID, profile.Kind = localmodels.ProviderID, provider.KindLocal
+	upstream := &fakeProvider{stream: &fakeStream{events: []provider.Event{{Type: provider.EventDelta, Delta: "Done"}, {Type: provider.EventCompleted}}}}
+	s := NewService(store, fakeProviderSource{profile: profile}, upstream)
+	if _, err = s.TemporaryChat(ctx, "remote", []string{"Question"}); !errors.Is(err, ErrLocalOnly) {
+		t.Fatal(err)
+	}
+	if _, err = s.TemporaryChat(ctx, localmodels.Gemma3ID, []string{"Question", "Answer"}); !errors.Is(err, ErrInvalidTemporaryChat) {
+		t.Fatal(err)
+	}
+	answer, err := s.TemporaryChat(ctx, localmodels.Gemma3ID, []string{"First", "Reply", "Next"})
+	if err != nil || answer != "Done" || s.HasActiveGenerationBatch() {
+		t.Fatal("failed temporary chat", err)
+	}
+	messages := upstream.lastMessages()
+	if len(messages) != 3 || messages[1].Role != "assistant" || messages[2].Content != "Next" {
+		t.Fatal("unexpected context")
+	}
+	rows, err := s.ListConversations(ctx, false)
+	if err != nil || len(rows) != 0 {
+		t.Fatal("saved temporary conversation", err)
+	}
+}
+
+func TestTaskSamplingDoesNotChangeTemporaryChat(t *testing.T) {
+	ctx := t.Context()
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	profile := testProfile()
+	profile.ID, profile.Kind = localmodels.ProviderID, provider.KindLocal
+	upstream := &fakeProvider{}
+	service := NewService(store, fakeProviderSource{profile: profile}, upstream)
+	stream := func() {
+		upstream.stream = &fakeStream{events: []provider.Event{{Type: provider.EventDelta, Delta: "Result"}, {Type: provider.EventCompleted}}}
+	}
+	stream()
+	if _, err = service.TemporaryChat(ctx, localmodels.Gemma3ID, []string{"First"}); err != nil {
+		t.Fatal(err)
+	}
+	original := upstream.input.GenerationParameters.Temperature
+	stream()
+	zero := 0.0
+	if _, err = service.localExchange(ctx, localmodels.Gemma3ID, []provider.ProviderMessage{{Role: "user", Content: "Task"}}, localExchangeOptions{temperature: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	if temp := upstream.input.GenerationParameters.Temperature; temp == nil || *temp != 0 {
+		t.Fatal("task override was ignored")
+	}
+	stream()
+	if _, err = service.TemporaryChat(ctx, localmodels.Gemma3ID, []string{"Second"}); err != nil {
+		t.Fatal(err)
+	}
+	got := upstream.input.GenerationParameters.Temperature
+	if (original == nil) != (got == nil) || original != nil && *original != *got {
+		t.Fatal("task changed chat sampling")
+	}
+}

@@ -1,3 +1,4 @@
+import { useDraftProtection } from "@/hooks/chat/use-composer-draft";
 import type { ProjectExpectation } from "@cove/api-contract";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import { secureInferenceTargetSelected } from "@/components/providers/model-selection";
@@ -93,7 +94,7 @@ export function useAnswerTools({
     quote?: string;
     question?: string;
   }>();
-  const [lastExported, setLastExported] = useState("");
+  const [lastExported, setLastExported] = useState<string>();
   const cache = useQueryClient();
   const { loadConversation } = useConversationCache();
   const createConversation = useCreateConversation().mutateAsync;
@@ -116,6 +117,7 @@ export function useAnswerTools({
   };
   const events = useBatchEvents(shared);
   const privateGeneration = usePrivateGeneration({
+    ...events,
     ...shared,
     providerProfiles,
     refreshCurrentConversation,
@@ -136,21 +138,11 @@ export function useAnswerTools({
     isSending: state.isSending || externalBusy,
   });
   const busy = creating || state.isSending;
-  const hasUnsavedDraft = Boolean(
-    state.draft.trim() ||
-      revisionInstruction.trim() ||
+  useDraftProtection(state.draft, Boolean(
+    revisionInstruction.trim() ||
       (history.content !== (documentSource?.body ?? "") &&
         history.content !== lastExported),
-  );
-  useEffect(() => {
-    if (!hasUnsavedDraft) return;
-    const protect = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
-  }, [hasUnsavedDraft]);
+  ));
   useEffect(
     () => () => {
       cancelledRef.current = true;
@@ -173,7 +165,7 @@ export function useAnswerTools({
     sessions.current[runtimeKind] = {
       id: sideIdRef.current,
       batch: state.generationBatch,
-      turn: state.liveTurn,
+      turn: state.liveStream.get(),
     };
     const saved = sessions.current[next];
     sideIdRef.current = saved?.id;
@@ -190,7 +182,7 @@ export function useAnswerTools({
   function openAsk(next: AnswerSource, passage: string, question = "") {
     if (busy || externalBusy) return;
     setOpen(true);
-    if (state.draft.trim()) {
+    if (state.draft.get().trim()) {
       setReplacement({ kind: "ask", source: next, quote: passage, question });
       return;
     }
@@ -202,25 +194,73 @@ export function useAnswerTools({
     setTab("ask");
   }
   function openEditor(next: AnswerSource, replace = false) {
-    if (busy || externalBusy) return;
+    if (busy || externalBusy) return false;
     setOpen(true);
     switchRuntime("revision");
     setTab("write");
-    if (documentSource?.messageId === next.messageId) return;
+    if (documentSource?.messageId === next.messageId) return true;
     if (!replace && documentSource && (history.content !== documentSource.body || revisionInstruction.trim())) {
       setReplacement({ kind: "write", source: next });
-      return;
+      return false;
     }
     setDocumentSource(next);
-    setHistory(workbenchHistory(next.body));
-    setLastExported("");
+    setHistory(workbenchHistory(next.initialBody ?? next.body));
+    setLastExported(undefined);
+    resetThread();
     setRevisionRange(undefined);
     setRevisionInstruction("");
     setCandidate(undefined);
     setRevisionTask(undefined);
+    return true;
+  }
+  function appendToCanvas(next: AnswerSource, text: string) {
+    if (busy || externalBusy || !text.trim()) return false;
+    if (text.length > 120000) {
+      setOpen(true);
+      showTab("write");
+      setFeedback(toolCopy.draftTooLong);
+      return false;
+    }
+    // A draft from another chat must not silently inherit this passage.
+    const differentChat =
+      documentSource?.conversationId && documentSource.conversationId !== next.conversationId;
+    const scope = documentSource?.canvas?.project_id ?? documentSource?.saveProjectId;
+    if (!documentSource || differentChat || scope !== next.saveProjectId) {
+      return openEditor({
+        messageId: crypto.randomUUID(),
+        conversationId: next.conversationId,
+        saveProjectId: next.saveProjectId,
+        body: "",
+        initialBody: text,
+      });
+    }
+    showTab("write");
+    setOpen(true);
+    const content = history.content ? history.content + "\n\n" + text : text;
+    if (content.length > 120000) {
+      setFeedback(toolCopy.draftTooLong);
+      return false;
+    }
+    dispatch({ type: "replace", content });
+    setFeedback("Added to canvas.");
+    return true;
+  }
+  function markSaved(original: AnswerSource, item: import("@cove/api-contract").LibraryItem) {
+    setDocumentSource((current) =>
+      current === original
+        ? { ...current, body: item.body, canvas: item, initialBody: undefined }
+        : current,
+    );
+  }
+  function detachCanvas(id: string) {
+    setDocumentSource((current) =>
+      current?.canvas?.id === id
+        ? { ...current, body: "", canvas: undefined, initialBody: undefined }
+        : current,
+    );
   }
   function confirmReplacement() {
-    if (!replacement) return;
+    if (!replacement || busy || externalBusy) return;
     if (replacement.kind === "write") openEditor(replacement.source, true);
     else {
       switchRuntime("ask");
@@ -275,7 +315,7 @@ export function useAnswerTools({
           conversationId: id,
           expectedProject,
           preserveDraft: Boolean(revision),
-          draftOnFailure: state.draft,
+          draftOnFailure: state.draft.get(),
         });
       } catch {
         setFeedback(toolCopy.sideStartFailed);
@@ -289,7 +329,7 @@ export function useAnswerTools({
     if (pendingRunRef.current === run) pendingRunRef.current = undefined;
   }
   async function sendQuestion() {
-    const question = state.draft.trim();
+    const question = state.draft.get().trim();
     if (!question && !attachments.hasImage) return;
     const body =
       state.generationBatch || sideConversation.data?.messages.length
@@ -385,11 +425,15 @@ export function useAnswerTools({
     quote,
     openAsk,
     openEditor,
+    appendToCanvas,
+    markSaved,
+    detachCanvas,
     replacement,
     setReplacement,
     confirmReplacement,
     state,
     attachments,
+    sideHistory: sideConversation.history,
     sideConversation: sideConversation.data,
     commands,
     sendQuestion,

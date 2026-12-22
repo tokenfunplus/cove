@@ -8,6 +8,21 @@ import { LocalImageDialog } from "./LocalImageDialog";
 vi.mock("@/api/local-models", () => ({ generateLocalImage: vi.fn() }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
+test("an oversized suggested prompt is editable and never starts generation", async () => {
+  const user = userEvent.setup();
+  const draft = "x".repeat(1001);
+  render(<LocalImageDialog model={{id:"sd-turbo", name:"SD-Turbo"}} initialPrompt={draft} onClose={() => {}} />);
+  expect(screen.getByRole("alert").textContent).toContain("1,000");
+  const button = screen.getByRole("button", {name:"Generate image"}) as HTMLButtonElement;
+  const prompt = screen.getByRole("textbox") as HTMLTextAreaElement;
+  expect(prompt.value).toEqual(draft);
+  expect(button.disabled).toBe(true);
+  await user.clear(prompt);
+  await user.type(prompt, "A lemon");
+  expect(button.disabled).toBe(false);
+  expect(generateLocalImage).not.toHaveBeenCalled();
+});
+
 test("stopping or closing a local generation aborts the request and discards late images", async () => {
   const user = userEvent.setup();
   let finish!: (value: {png_base64:string}) => void;

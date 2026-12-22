@@ -1,3 +1,5 @@
+import { runVisualReplies, visualReplyFixture } from "./visual-replies.mjs";
+import { runIntentInstallAcceptance, runLocalSuggestionsAcceptance } from "./local-suggestions.mjs";
 import { runBrowserAppsAcceptance } from "./browser-apps.mjs";
 import { runLibrarySettings } from "./library-settings.mjs";
 import { miniAppFixtures, fixtureInstaller } from "./mini-app-fixtures.mjs";
@@ -10,7 +12,7 @@ import { runLocalCapabilitiesAcceptance } from "./local-capabilities.mjs";
 import { runProjectsAcceptance } from "./projects.mjs";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import {
@@ -28,6 +30,8 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { runDebateFocusAcceptance } from "./debate-focus.mjs";
 import { runHistoryAcceptance } from "./history.mjs";
+import { runStreamRender, streamFixtures, streamDelta, streamPrompt } from "./stream-render.mjs";
+import { runLongHistoryAcceptance } from "./long-history.mjs";
 import { runDebateControlsAcceptance } from "./debate-controls.mjs";
 import { runWebSearchAcceptance } from "./web-search.mjs";
 import { runWebSourcesAcceptance } from "./web-sources.mjs";
@@ -75,6 +79,10 @@ const mathAnswer = [
   "$$" + Array.from({length: 16}, (_, i) => `\\frac{a_{${i}}+b_{${i}}}{1+c_{${i}}^2}`).join(" + ") + "$$",
   "Code `$x_i$`, escaped \\$5, ordinary $5 and $10.",
 ].join("\n\n");
+const taskChat = process.env.COVE_BROWSER_SCENARIO === "tasks" && !process.env.COVE_BROWSER_TASK_PACKAGES;
+const renderSingle = process.env.COVE_BROWSER_SCENARIO === "stream-render-single";
+const renderProbe = renderSingle || process.env.COVE_BROWSER_SCENARIO === "stream-render";
+const visualReplies = process.env.COVE_BROWSER_SCENARIO === "visual-replies";
 const provider = http.createServer(async (request, response) => {
   if (request.headers["x-api-key"]) sawApiKeyHeader = true;
   if (
@@ -91,6 +99,7 @@ const provider = http.createServer(async (request, response) => {
     response.end(
       JSON.stringify({
         data: [
+          ...(visualReplies ? [{ id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" }] : []),
           { id: "model-one" },
           { id: "model-two" },
           { id: "model-three" },
@@ -126,6 +135,11 @@ const provider = http.createServer(async (request, response) => {
   }
 
   response.writeHead(200, { "Content-Type": "text/event-stream" });
+  if (renderProbe && prompt === streamPrompt) {
+    streamFixtures.set(input.model, response);
+    streamDelta(response, input.model === "model-one" ? "Source one ready" : "Source two ready");
+    return;
+  }
   if (prompt === "Make study questions for this app turn.") {
     const content = JSON.stringify({action:"choice_1",inputs:{passage:"Mini App study fixture",count:1}});
     response.end("data: " + JSON.stringify({choices:[{delta:{content}}]}) + "\n\ndata: [DONE]\n\n");
@@ -268,6 +282,11 @@ const provider = http.createServer(async (request, response) => {
     setTimeout(() => response.end('data: {"choices":[],"usage":{"prompt_tokens":128,"completion_tokens":128}}\n\ndata: [DONE]\n\n'), 1800);
     return;
   }
+  if (taskChat && prompt.includes("Compare trains and buses")) {
+    const content = "Trains are generally faster. Buses offer a wider choice of stops.";
+    response.end("data: " + JSON.stringify({choices:[{delta:{content}}]}) + "\n\ndata: [DONE]\n\n");
+    return;
+  }
   if (prompt.includes("Math fixture")) {
     const split = mathAnswer.indexOf("\\]");
     const delta = content => response.write("data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\n\n");
@@ -284,7 +303,7 @@ const provider = http.createServer(async (request, response) => {
   response.write(
     "data: " +
       JSON.stringify({
-        choices: [{ delta: { content: "Browser answer from " + input.model } }],
+        choices: [{ delta: { content: visualReplies ? visualReplyFixture(prompt) : "Browser answer from " + input.model } }],
       }) +
       "\n\n",
   );
@@ -344,6 +363,21 @@ const provider = http.createServer(async (request, response) => {
 });
 await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
 try {
+  // These scenarios exercise an installed model. Reuse the pinned module's
+  // test weights in the disposable profile without making a live download.
+  if (["tasks", "local-suggestions"].includes(process.env.COVE_BROWSER_SCENARIO)) {
+    const moduleDir = execFileSync(path.join(repoRoot, "scripts/go"),
+      ["list", "-m", "-f", "{{.Dir}}", "github.com/tokenfunplus/cove-intent"],
+      { cwd: path.join(repoRoot, "services/local-service"), encoding: "utf8" }).trim();
+    const release = path.join(moduleDir, "release");
+    const { sha256 } = JSON.parse(await readFile(path.join(release, "manifest.json"), "utf8"));
+    const model = await readFile(path.join(release, "model.json"));
+    await writeFile(path.join(temp, "cove-intent.model"), Buffer.concat([Buffer.from(sha256 + "\n"), model]), { mode: 0o600 });
+  }
+  const taskModels = process.env.COVE_BROWSER_SCENARIO === "tasks" && process.env.COVE_TASK_MODEL_DIR
+    ? await import("./task-models.mjs")
+    : undefined;
+  if (taskModels) await taskModels.copyTaskModels(process.env.COVE_TASK_MODEL_DIR, temp);
   service = spawn(
     process.env.COVE_BROWSER_SERVICE_BIN ?? ".artifacts/cove-local-service",
     [
@@ -400,7 +434,7 @@ try {
   const installPackageFixture = fixtureInstaller(origin, headers);
   const profile = await api("/api/models", "POST", {
     kind: "openai_compatible",
-    name: "Browser fixture",
+    name: visualReplies ? "Harbor" : "Browser fixture",
     endpoint: "http://127.0.0.1:" + provider.address().port,
     auth_method: "bearer",
     secret: randomBytes(12).toString("hex"),
@@ -408,13 +442,17 @@ try {
   const settings = await api("/api/settings");
   await api("/api/settings", "PATCH", {
     ...settings,
-    active_model_set: ["model-one", "model-two"].map((model_id) => ({
+    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
       provider_id: profile.id,
       model_id,
     })),
   });
+  if (visualReplies) {
+    for (const title of ["A field guide to wildflowers", "The art of close reading", "Ferry routes to the island"])
+      await api("/api/conversations", "POST", { title });
+  }
   const conversation = await api("/api/conversations", "POST", {
-    title: "A little room for bright ideas",
+    title: visualReplies ? "A seaside reading club" : "A little room for bright ideas",
   });
   catalogGate = Promise.withResolvers();
   chrome = spawn(
@@ -506,6 +544,11 @@ try {
         ? task.reject(new Error(data.error.message))
         : task.resolve(data.result);
     }
+    if (data.method === "Page.javascriptDialogOpening" && data.params.type === "confirm" &&
+        ["projects", "web-search"].includes(process.env.COVE_BROWSER_SCENARIO) && data.params.message.startsWith("Send to ")) {
+      console.log("Reviewed outbound recipients");
+      void rawCdp("Page.handleJavaScriptDialog", { accept: true });
+    }
     if (data.method === "Runtime.exceptionThrown")
       exceptions.push(data.params.exceptionDetails.text);
   });
@@ -549,10 +592,11 @@ try {
     );
     return result.result.value;
   }
-  async function until(expression) {
-    for (let i = 0; i < 100; i++) {
+  async function until(expression, timeoutMs = 10000) {
+    const intervalMs = 100;
+    for (let elapsed = 0; elapsed < timeoutMs; elapsed += intervalMs) {
       if (await evaluate(expression)) return;
-      await pause(100);
+      await pause(intervalMs);
     }
     await snapshot("failure");
     throw new Error("Browser condition timed out: " + expression);
@@ -729,7 +773,40 @@ try {
     );
     await cdp("Input.insertText", { text: value });
   }
-  if (process.env.COVE_BROWSER_SCENARIO === "library-settings") {
+  if (process.env.COVE_BROWSER_SCENARIO === "tasks") {
+    const { runTasks } = await import("./tasks.mjs");
+    try {
+      const ocrFixtures = taskModels
+        ? await taskModels.runTaskModels({ api, cdp, evaluate, evidenceDir })
+        : process.env.COVE_TASK_OCR_FIXTURES;
+      await runTasks({
+        api, origin, headers, cdp, click, until, evaluate, fill, snapshot,
+        requests, loadPage, dataDir: temp, ocrFixtures,
+      });
+    } catch (error) {
+      await snapshot("task-failure");
+      throw error;
+    }
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Local task acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "intent-install") {
+    await runIntentInstallAcceptance({ api, cdp, click, until, fill, snapshot, evaluate, requests, pause });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Cove Intent installation and removal passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "local-suggestions") {
+    await runLocalSuggestionsAcceptance({ api, cdp, evaluate, until, click, fill, snapshot, origin, headers, requests });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Local suggestion and memory acceptance passed.");
+  } else if (visualReplies) {
+    const axeSource = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
+    await runVisualReplies({ api, cdp, evaluate, until, click, fill, snapshot, assertLayout, reloadPage, requests, pause, axeSource });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Visual replies, highlights and chat appearance acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "library-settings") {
     const axeSource = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
     await runLibrarySettings({api, cdp, evaluate, until, click, fill, snapshot, loadPage, origin, headers, axeSource});
     assert.equal(exceptions.length, 0);
@@ -802,6 +879,19 @@ try {
     await runDebateControlsAcceptance({api,cdp,evaluate,until,click,snapshot,reloadPage,profile,axeSource,requestCount:()=>requests.length});
     assert.equal(exceptions.length,0);
     socket.close();
+  } else if (renderProbe) {
+    await runStreamRender({ dataDir: temp, id: conversation.id, single: renderSingle, cdp, reloadPage, until, evaluate, fill, click, api });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+  } else if (["long-history", "long-history-single", "long-history-baseline"].includes(process.env.COVE_BROWSER_SCENARIO)) {
+    await runLongHistoryAcceptance({
+      socket, cdp, evaluate, until, click, fill, snapshot, reloadPage, requests, send, api,
+      dataDir: temp, conversationId: conversation.id,
+      baseline: process.env.COVE_BROWSER_SCENARIO === "long-history-baseline",
+    });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Long history browser scenario completed.");
   } else if (process.env.COVE_BROWSER_SCENARIO === "history") {
     await runHistoryAcceptance({ api, cdp, evaluate, until, click, snapshot, reloadPage, profile, dataDir: temp });
     assert.equal(exceptions.length, 0);
@@ -831,17 +921,33 @@ try {
     });
     await pause(250);
     await assertLayout("Empty " + width);
-    const controlRects = await evaluate(
-      `['.model-selector__fields .front-select__input', '.model-selector__comparison-toggle'].map(s => document.querySelector(s).getBoundingClientRect().toJSON())`,
+    const [header, compare, model, send, welcome, composer, starters] = await evaluate(
+      `['.workspace__header', '.model-selector__comparison-toggle', '.generation-composer .model-selector',
+        '.generation-composer__send', '.conversation-welcome', '.generation-composer', '.conversation-suggestions']
+        .map(s => document.querySelector(s).getBoundingClientRect().toJSON())`,
     );
-    for (const rect of controlRects.slice(1)) {
-      assert(
-        Math.abs(rect.top - controlRects[0].top) <= 1 &&
-          Math.abs(rect.height - controlRects[0].height) <= 1,
-        "Model controls are misaligned at width " + width,
-      );
-    }
+    assert(header.height <= 62 && compare.top >= header.top && compare.bottom <= header.bottom,
+      "Comparison must remain in the single header row at width " + width);
+    assert(model.width > 0 && model.right <= send.left &&
+      Math.abs((model.top + model.bottom) - (send.top + send.bottom)) < 3,
+      "Recipients must sit beside Send at width " + width);
+    assert(welcome.bottom <= composer.top + 1 && composer.bottom <= starters.top + 1 && starters.bottom <= height,
+      "Welcome, composer and starters must remain in view at width " + width);
     await snapshot("empty-light-" + width);
+    if (width === 320) {
+      await click('button[aria-label^="View recipients"]');
+      await until(`document.querySelector('[role="dialog"][aria-label="Message recipients"]')?.textContent.includes('model-two')`);
+      assert(await evaluate(`document.querySelector('[aria-label="Message recipients"]').getBoundingClientRect().right <= innerWidth`));
+      await snapshot("delivery-details-320");
+      await click('button[aria-label^="View recipients"]');
+      await until(`!document.querySelector('[role="dialog"][aria-label="Message recipients"]')`);
+    }
+    if (width === 390) {
+      await click('button[aria-label="More chat actions"]');
+      await until(`document.querySelector('[role="menu"]')?.textContent.includes("New debate") && document.querySelector('[role="menu"]').textContent.includes("Answer tools")`);
+      await click('button[aria-label="More chat actions"]');
+      await until(`!document.querySelector('[role="menu"]')`);
+    }
   }
   await cdp("Emulation.setDeviceMetricsOverride", {
     width: 1440,
@@ -859,6 +965,7 @@ try {
   await snapshot("collapsed-sidebar");
   await click('button[aria-label="Settings"]');
   await click('button[aria-label="Close settings"]');
+  await until(`!document.querySelector('[role="dialog"]')`);
   await cdp("Input.dispatchKeyEvent", {
     type: "keyDown",
     key: "k",
@@ -870,9 +977,10 @@ try {
     key: "k",
     code: "KeyK",
   });
-  await until(
-    `!document.querySelector('.conversation-sidebar--collapsed') && document.activeElement === document.querySelector('.conversation-list__search input')`,
-  );
+  await until(`document.activeElement?.getAttribute("aria-label")==="Search Cove"`);
+  await snapshot("studio-search");
+  await click('button[aria-label="Close Studio"]');
+  await click('button[aria-label="Expand sidebar"]');
   await evaluate(
     `document.querySelector('button[aria-label="Toggle day / night edition"]').click()`,
   );
@@ -1177,8 +1285,33 @@ try {
     const composerHeight = await evaluate(`document.querySelector('.generation-composer').getBoundingClientRect().height`);
     if (composerHeight > 90) await snapshot("focus-composer-overflow-" + width);
     assert(composerHeight <= 90, `Focus input must stay compact at ${width}px (height: ${composerHeight}px)`);
-    if (width === 390) await snapshot("focus-comparison-light-390");
+    if (width === 320) await snapshot("context-selected-320");
+    if (width >= 768) assert.equal(await evaluate("!!document.querySelector('[data-use-viewed]')"), false);
+    if (width === 390) {
+      await snapshot("focus-comparison-light-390");
+      await click('.model-comparison-grid__switcher [role="radio"]:last-child');
+      await until(`document.querySelectorAll('.model-comparison-grid__page')[1].dataset.viewed === 'true'`);
+      assert.equal(await evaluate(`document.querySelectorAll('.model-answer-card .pick[aria-pressed="true"]').length`), 0,
+        "Reading another response must not choose it for context");
+      await until(`document.querySelector('[data-next-context="choice"] [data-use-viewed]')?.getAttribute('aria-label').includes('model-two')`);
+      await snapshot("context-viewing-390");
+      await click('[data-use-viewed]');
+      await until(`document.querySelector('[data-next-context="selected"]')?.textContent.includes('model-two')`);
+      await click('.model-comparison-grid__switcher [role="radio"]:first-child');
+      await until(`document.querySelector('[data-use-viewed]')?.getAttribute('aria-label').includes('model-one')`);
+      assert.equal(await evaluate("document.querySelector('#generation-input').value"), "Keep this Focus draft");
+      const chosen = (await api("/api/conversations/" + conversation.id)).generation_batches.at(-1);
+      assert.equal(chosen.selected_generation_id, chosen.targets[1].generation.id, "Viewing another reply changed the saved choice");
+      await snapshot("context-selected-390");
+    }
   }
+  await click('.generation-composer button[aria-label="Tools"]');
+  await until(`!!document.querySelector('[aria-label="Chat tools"]')`);
+  await clickText("Tasks", '[aria-label="Chat tools"]');
+  await until(`!!document.querySelector('[aria-label="Task views"]')`);
+  await click('button[aria-label="Close tasks"]');
+  await until(`!document.querySelector('[aria-label="Task views"]')`);
+  assert.equal(await evaluate("document.querySelector('#generation-input').value"), "Keep this Focus draft");
   await click('.generation-composer button[aria-label="Tools"]');
   await until(`!!document.querySelector('[aria-label="Chat tools"]')`);
   assert(await evaluate(`['Attach files','Read webpage','Review context'].every(label=>[...document.querySelectorAll('[aria-label="Chat tools"] button')].some(button=>button.textContent.trim()===label))`), "Focus must retain attachment and context actions in Tools");
@@ -1187,10 +1320,7 @@ try {
   assert.equal(await evaluate(`document.querySelector('#generation-input').value`), "Keep this Focus draft", "Reviewing context from Tools must preserve the draft");
   await evaluate(`[...document.querySelectorAll('[data-slot="dialog-content"] button')].find(button=>button.textContent.trim()==='Close').click()`);
   await until(`!document.querySelector('[data-slot="dialog-content"]')`);
-  if (await evaluate(`!!document.querySelector('[aria-label="Chat tools"]')`)) {
-    await click('.generation-composer button[aria-label="Tools"]');
-    await until(`!document.querySelector('[aria-label="Chat tools"]')`);
-  }
+  await until(`!document.querySelector('[aria-label="Chat tools"]')`);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await fill("#generation-input", "Focus line one\nFocus line two\nFocus line three");
   await until(`document.querySelector('#generation-input').getBoundingClientRect().height>=72`);
@@ -1220,7 +1350,11 @@ try {
   await click('button[aria-label="Enter Focus mode"]');
   await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 4 });
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 4 });
-  await until(`!document.querySelector('main').dataset.focusMode && document.activeElement===document.querySelector('.conversation-list__search input')`);
+  await until(`document.querySelector('main').dataset.focusMode && document.activeElement?.getAttribute("aria-label")==="Search Cove"`);
+  await click('button[aria-label="Close Studio"]');
+  await until(`!document.querySelector('[role="dialog"]')`);
+  await escapeKey();
+  await until(`!document.querySelector('main').dataset.focusMode`);
   assert.equal(await evaluate(`document.querySelector('#generation-input').value`), "Keep this Focus draft");
   await fill("#generation-input", "");
   await evaluate(
@@ -1311,6 +1445,17 @@ try {
   );
   await until(`!!document.querySelector('.settings-dialog__panel')`);
   await snapshot("settings-general-dark-390");
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  }
+  assert(await evaluate(`(() => {
+    const target = document.activeElement;
+    return target.closest('[role="dialog"]') && target.matches(':focus-visible') &&
+      parseFloat(getComputedStyle(target).outlineWidth) >= 2;
+  })()`), "Tab should have a visible focus indicator inside Settings");
+  await cdp("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+  assert.equal(await evaluate("getComputedStyle(document.activeElement).outlineStyle"), "solid");
+  await cdp("Emulation.setEmulatedMedia", { features: [] });
   await evaluate(`document.querySelector('#settings-tab-provider').click()`);
   await snapshot("settings-provider-dark-390");
   await evaluate(`document.querySelector('#settings-tab-chat-data').click()`);
@@ -1429,12 +1574,10 @@ try {
     key: "k",
     code: "KeyK",
   });
-  assert(
-    await evaluate(
-      `document.activeElement===document.querySelector('.conversation-list__search input')`,
-    ),
-    "Search shortcut did not focus",
-  );
+  await until(`document.activeElement?.getAttribute("aria-label")==="Search Cove"`);
+  await fill('input[aria-label="Search Cove"]', "Review conversation");
+  await until(`!!document.querySelector('[role="dialog"] [data-result]')`);
+  await click('button[aria-label="Close Studio"]');
   await fill(".conversation-list__search input", "Review conversation");
   await until(`document.querySelectorAll('.conversation-row').length===1`);
   assert.equal(
@@ -1670,13 +1813,43 @@ try {
   // of letting the old page's already-rendered answers satisfy the condition.
   await evaluate("globalThis.__coveSourceReloadPending = true");
   await reloadPage();
-  await until(
-    `globalThis.__coveSourceReloadPending !== true && document.querySelector('.model-selector')?.dataset.catalogStatus === 'ready' && document.querySelectorAll('.model-answer-card').length === 4 && !![...document.querySelectorAll('button')].find(b=>b.textContent==='source.pdf, P1' && b.getBoundingClientRect().width > 0)`,
-  );
-  await clickText("source.pdf, P1");
+  // Each answer cites the same PDF. Clicking the first match can scroll it
+  // into view just as the conversation restores its position at the bottom.
+  // Use a citation that stays under the pointer through layout and resize.
+  await until(`(async () => {
+    if (globalThis.__coveSourceReloadPending || document.querySelector('.model-selector')?.dataset.catalogStatus !== 'ready') return false;
+    const list = document.querySelector('.message-list');
+    if (!list || list.querySelectorAll('.model-answer-card').length !== 4) return false;
+    const citations = [...list.querySelectorAll('.model-answer-card button')].filter(b => b.textContent === 'source.pdf, P1');
+    if (citations.length !== 4) return false;
+    await document.fonts.ready;
+    if (list.scrollHeight - list.clientHeight - list.scrollTop > 1) return false;
+    const hit = button => {
+      const rect = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    };
+    const button = citations.find(hit);
+    if (!button) return false;
+    const before = button.getBoundingClientRect();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const after = button.getBoundingClientRect();
+    if (before.top !== after.top || before.left !== after.left || !hit(button)) return false;
+    button.setAttribute('data-fixture-pdf-citation', '');
+    return true;
+  })()`);
+  const snapshotReads = () => evaluate(`performance.getEntriesByType("resource")
+    .filter(e => e.name.includes("/attachments/") && e.name.endsWith("/snapshot"))
+    .map(e => ({path: new URL(e.name).pathname, bytes: e.decodedBodySize, ms: Math.round(e.duration)}))`);
+  assert.deepEqual(await snapshotReads(), [], "Reload fetched source text before opening it");
+  await click("[data-fixture-pdf-citation]");
   await until(
     `document.querySelector('[role=dialog]')?.textContent.includes('Synthetic PDF source')`,
   );
+  const reads = await snapshotReads();
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].path, "/api/generation-batches/" + fileBatch.id + "/attachments/" + fileBatch.attachments[1].id + "/snapshot");
+  console.log("Source snapshot", JSON.stringify({ bytes: reads[0].bytes, ms: reads[0].ms }));
   await clickText("Download original file", "[role=dialog]");
   let downloadedSource;
   for (let attempt = 0; attempt < 50 && !downloadedSource; attempt++) {
@@ -1930,6 +2103,9 @@ try {
     "Browser system prompt",
   );
   await click("#settings-tab-chat-data");
+  // Cover the regular download fallback. File sink tests use an isolated writer.
+  const direct = '[aria-label="Write directly to file"][aria-checked="true"]';
+  if (await evaluate(`!!document.querySelector('${direct}')`)) await click(direct);
   const beforeExport = (await readdir(downloads)).length;
   await clickText("JSON", ".chat-data__export");
   for (
@@ -2099,7 +2275,7 @@ try {
     `document.documentElement.style.setProperty('--primary','#315ec7');document.documentElement.style.setProperty('--radius','12px')`,
   );
   await until(
-    `getComputedStyle(document.querySelector('.conversation-list__new')).backgroundColor === 'rgb(49, 94, 199)'`,
+    `getComputedStyle(document.querySelector('.conversation-list__new svg')).color === 'rgb(49, 94, 199)'`,
   );
   await evaluate(
     `document.documentElement.style.removeProperty('--primary');document.documentElement.style.removeProperty('--radius')`,
@@ -2232,6 +2408,40 @@ try {
   await evaluate(axe);
   const toolsViolations = await evaluate(`axe.run(document.querySelector('aside[aria-label="Answer tools"]'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}).then(r=>r.violations.filter(v=>v.impact==='critical'||v.impact==='serious').map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})))`);
   assert.deepEqual(toolsViolations, [], "Answer tools accessibility findings");
+
+  // Check the narrow Studio layout, including a second window pausing a memory.
+  const workbench = 'aside[aria-label="Answer tools"]';
+  const studioDialog = '[role="dialog"]';
+  const requestCount = requests.length;
+  await clickText("Save canvas", workbench);
+  await fill('input[aria-label="Canvas title"]', "Revision notes");
+  await clickText("Save", workbench);
+  await until(`document.querySelector('${workbench}').textContent.includes('Saved')`);
+  await clickText("Canvas", workbench);
+  await until(`document.querySelector('[role="dialog"]')?.textContent.includes('Revision notes')`);
+  await clickText("Open & versions", studioDialog);
+  await until(`document.querySelector('[role="dialog"]')?.textContent.includes('Keep this paragraph.')`);
+  await clickText("Memory", studioDialog);
+  await clickText("New memory", studioDialog);
+  await fill('input[aria-label="Memory name"]', "Style");
+  await fill('textarea[aria-label="Memory text"]', "Keep paragraphs short.");
+  await click('button[aria-label="Close Studio"]');
+  await until(`document.querySelectorAll('[role="dialog"]').length === 2`);
+  await clickText("Keep editing", studioDialog);
+  await until(`document.querySelectorAll('[role="dialog"]').length === 1`);
+  await clickText("Save memory", studioDialog);
+  await until(`document.querySelector('[role="dialog"]')?.textContent.includes('Add to draft')`);
+  const [memory] = await api("/api/chat-library?kind=memory");
+  assert.equal(memory.body, "Keep paragraphs short.");
+  await api("/api/chat-library", "POST", { ...memory, paused: true });
+  await clickText("Add to draft", studioDialog);
+  await until(`document.querySelector('[role="dialog"]')?.textContent.includes('This memory changed')`);
+  assert.equal(await evaluate(`document.querySelector('#generation-input').value`), "");
+  assert.equal(requests.length, requestCount, "Studio sent an unexpected inference request");
+  assert(await evaluate(`document.querySelector('[role="dialog"]').scrollWidth <= innerWidth`));
+  await snapshot("studio-memory-conflict-390");
+  await click('button[aria-label="Close Studio"]');
+  await until(`!document.querySelector('[role="dialog"]')`);
   await click('button[aria-label="Close answer tools"]');
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await click('[role="combobox"][aria-label="Model"]');

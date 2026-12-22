@@ -17,11 +17,13 @@
   <key>CFBundleShortVersionString</key>
   <string>0.1.0</string>
   <key>CFBundleVersion</key>
-  <string>24</string>
+  <string>29</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSUIElement</key>
   <true/>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Connect an approved phone to Cove over the same Wi-Fi.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
@@ -63,6 +65,8 @@
   <string>Cove captures the area you select so you can review the screenshot and its text in the Quick Panel.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Cove records your voice when you start a voice note so it can transcribe it on this Mac.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Cove uses your camera for a photo session you start and shares the photos with the Mini App shown in the camera window.</string>
   <key>NSServices</key>
   <array>
     <dict>
@@ -99,7 +103,7 @@
     </dict>
   </array>
   <key>CoveReleaseVersion</key>
-  <string>0.1.0-beta.24</string>
+  <string>0.1.0-beta.29</string>
   <key>CoveUpdateManifestURL</key>
   <string>https://github.com/tokenfunplus/cove/releases/latest/download/update.json</string>
 </dict>

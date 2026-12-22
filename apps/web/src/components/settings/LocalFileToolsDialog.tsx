@@ -23,9 +23,10 @@ const languages = [
 type Run = (file: { name: string; data: string }, signal: AbortSignal, language: string, model: string) => Promise<LocalProcessingResult>;
 type Recording = {controller: AbortController; stop?: () => void};
 
-export function LocalFileToolsDialog({ tool, initialModel, initialFile, onClose, onUseText, onSavePNG, app }: {
+export function LocalFileToolsDialog({ tool, initialModel, initialFile, useLabel="Add to draft", onClose, onUseText, onSavePNG, app }: {
   tool: LocalFileTool;
   initialModel?: string;
+  useLabel?:string;
   initialFile?: File;
   onClose: () => void;
   onUseText?: (text: string) => boolean;
@@ -204,7 +205,7 @@ export function LocalFileToolsDialog({ tool, initialModel, initialFile, onClose,
           {onUseText && <Button disabled={!text.trim()} onClick={() => {
             if (onUseText(text.trim())) onClose();
             else setNotice("Wait until the current chat is ready, then try adding the text again.");
-          }}>Add to draft</Button>}
+          }}>{useLabel}</Button>}
         </div>)}
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
     </DialogContent>

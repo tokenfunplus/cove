@@ -1,5 +1,8 @@
+import { reduceChatMotion } from "@/theme/motion";
+import { useDraftText } from "@/hooks/chat/use-composer-draft";
+import { answerProse } from "@/lib/chat/reasoning";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
-import { useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { X, Undo2, Redo2, Copy, Download, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,11 +14,13 @@ import {
 } from "@/components/ui/dialog";
 import { ConversationPanel } from "@/components/chat/ConversationPanel";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
-import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { CanvasPreview } from "../studio/CanvasPreview";
+import { CanvasActions } from "../studio/CanvasActions";
+import { LiveStreamContext } from "@/hooks/chat/use-live-stream";
 import { ModelAnswerCard } from "@/components/chat/ModelAnswerCard";
 import { inferenceModeForSnapshot } from "@/components/providers/model-selection";
 import type { AnswerTools } from "@/hooks/chat/use-answer-tools";
-import { workbenchDiff } from "@/lib/chat/workbench";
+import { DraftDiff } from "../studio/DraftDiff";
 import { copyText } from "@/lib/clipboard";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
 
@@ -31,14 +36,16 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
     history,
     documentSource,
   } = tools;
-  const [view, setView] = useState<"edit" | "preview" | "changes">("edit");
+  const [view, setView] = useState<"edit" | "split" | "preview" | "changes">("edit");
+  useEffect(() => setView("edit"), [documentSource?.messageId]);
+  const preview = useDeferredValue(history.content);
   const editor = useRef<HTMLTextAreaElement>(null);
   const revisionReview = useRef<HTMLElement>(null);
   useEffect(() => {
     if (tools.candidate === undefined) return;
-    revisionReview.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    revisionReview.current?.scrollIntoView({ block: "nearest", behavior: reduceChatMotion() ? "instant" : "smooth" });
   }, [tools.candidate]);
-  if (!open) return null;
+  const question = useDraftText(open && tab === "ask" && !tools.sideConversation ? state.draft : "");
   const disabled = busy || externalBusy;
   const revisionBatch = tools.sideConversation?.generation_batches?.find(
     (batch) => batch.id === state.generationBatch?.id,
@@ -59,6 +66,28 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
     busy || target.phase !== "completed" || !savedRevisionAttempts.has(target.generationId ?? ""),
   ) ?? [];
   const canApply = tools.revisionTask?.base === history.content;
+  const proposals = useMemo(() => {
+    const eligible = new Map<string, string>();
+    if (!revisionBatch || tools.revisionTask?.sideId !== tools.sideConversation?.id)
+      return eligible;
+    for (const { generation } of revisionBatch.targets) {
+      if (
+        generation.state !== "completed" ||
+        ["failed", "pending"].includes(generation.verification?.status ?? "")
+      ) continue;
+      const message = tools.sideConversation?.messages.find(
+        (m) => m.role === "assistant" && m.generation_batch_id === revisionBatch.id &&
+          m.id === generation.assistant_message_id,
+      );
+      if (!message) continue;
+      const prose = answerProse(message.body, revisionBatch.interactive);
+      if (prose.trim()) eligible.set(message.id, prose);
+    }
+    return eligible;
+  }, [revisionBatch, tools.sideConversation, tools.revisionTask?.sideId]);
+  if (!open) return null;
+  const currentProposal = tools.candidate !== undefined &&
+    Array.from(proposals.values()).includes(tools.candidate);
   const candidateRange = tools.revisionTask?.range;
   const candidateDocument =
     tools.candidate === undefined
@@ -142,6 +171,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                 focusMode
                 composerId="side-generation-input"
                 privateMode={tools.privateMode}
+                history={tools.sideHistory}
                 view={tools.sideConversation}
                 copy={tools.copy}
                 attachmentDraft={tools.attachments}
@@ -153,6 +183,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                 isSending={busy}
                 navigationBusy={externalBusy}
                 liveTurn={state.liveTurn}
+                liveStream={state.liveStream}
                 generationBatch={state.generationBatch}
                 generationBatches={
                   tools.sideConversation.generation_batches ?? []
@@ -180,7 +211,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                 </label>
                 <Textarea
                   id="side-question"
-                  value={state.draft}
+                  value={question}
                   onChange={(event) => state.setDraft(event.target.value)}
                   placeholder={toolCopy.questionPlaceholder}
                   disabled={disabled}
@@ -189,7 +220,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   disabled={
                     disabled ||
                     !tools.quote ||
-                    !state.draft.trim() ||
+                    !question.trim() ||
                     tools.selectionStatus !== "ready"
                   }
                   onClick={() => void tools.sendQuestion()}
@@ -206,15 +237,18 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
           </>
         ) : documentSource ? (
           <>
-            <div className="space-y-3 border-b border-border p-4">
+            <div className="max-h-[32%] space-y-2 overflow-y-auto border-b border-border px-4 py-3">
+              <CanvasActions key={documentSource.messageId} tools={tools} />
               <p className={styles.hint}>
-                Draft from {documentSource.snapshot?.model_id ?? "saved answer"}
-                . Edits stay separate from the original answer and Provider
-                context.
+                {documentSource.snapshot?.model_id && (
+                  <>Draft from {documentSource.snapshot.model_id}. </>
+                )}
+                Edits stay separate from chat history and context.
               </p>
               <div className="flex flex-wrap items-center gap-1">
                 {[
                   ["edit", toolCopy.edit],
+                  ["split", "Split"],
                   ["preview", toolCopy.preview],
                   ["changes", toolCopy.changes],
                 ].map(([value, label]) => (
@@ -270,56 +304,67 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
               </div>
             </div>
             <div className={`${styles.body} flex flex-col gap-4`}>
-              {view === "edit" ? (
-                <label className="flex min-h-64 flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                  {toolCopy.workingDraft}
-                  <Textarea
-                    ref={editor}
-                    aria-label={toolCopy.workingDraft}
-                    className={styles.editor}
-                    value={history.content}
-                    maxLength={120000}
-                    disabled={busy}
-                    onChange={(event) =>
-                      tools.dispatch({
-                        type: "edit",
-                        content: event.target.value,
-                      })
+              {view === "edit" || view === "split" ? (
+                <>
+                  <label
+                    className={
+                      "flex flex-1 flex-col gap-2 text-xs text-muted-foreground " +
+                      (view === "split" ? "min-h-32" : "min-h-64")
                     }
-                    onBlur={() => tools.dispatch({ type: "checkpoint" })}
-                    onSelect={(event) => {
-                      const { selectionStart: start, selectionEnd: end } =
-                        event.currentTarget;
-                      tools.setRevisionRange(
-                        end > start ? { start, end } : undefined,
-                      );
-                    }}
-                  />
-                </label>
+                  >
+                    {toolCopy.workingDraft}
+                    <Textarea
+                      ref={editor}
+                      aria-label={toolCopy.workingDraft}
+                      className={styles.editor}
+                      value={history.content}
+                      maxLength={120000}
+                      disabled={busy}
+                      onChange={(event) =>
+                        tools.dispatch({
+                          type: "edit",
+                          content: event.target.value,
+                        })
+                      }
+                      onBlur={() => tools.dispatch({ type: "checkpoint" })}
+                      onSelect={(event) => {
+                        const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+                        tools.setRevisionRange(end > start ? { start, end } : undefined);
+                      }}
+                    />
+                  </label>
+                  {view === "split" && (
+                    <section
+                      className="min-h-32 flex-1 overflow-auto border-t pt-3"
+                      aria-label="Live preview"
+                    >
+                      <CanvasPreview body={preview} />
+                    </section>
+                  )}
+                </>
               ) : view === "preview" ? (
-                <MarkdownMessage content={history.content} />
+                <CanvasPreview body={history.content} />
               ) : (
-                <DraftDiff
-                  before={documentSource.body}
-                  after={history.content}
-                />
+                <DraftDiff before={documentSource.body} after={history.content} />
               )}
               {tools.revisionTask && liveRevisionTargets.length > 0 && (
                 <div className="space-y-2" role="status">
                   {busy && <p className={styles.hint}>{toolCopy.preparingRevision}</p>}
-                  {liveRevisionTargets.map((target) => (
-                    <ModelAnswerCard
-                      key={target.key}
-                      targetId={target.targetId ?? target.key}
-                      modelId={target.modelId}
-                      body={target.assistantBody}
+                  <LiveStreamContext value={state.liveStream}>
+                    {liveRevisionTargets.map((target) => (
+                      <ModelAnswerCard
+                        key={target.key}
+                        targetId={target.targetId ?? target.key}
+                        modelId={target.modelId}
+                        body={target.assistantBody}
                         reasoning={target.reasoningBody}
-                      phase={target.phase}
-                      snapshot={target.snapshot}
-                      errorCode={target.errorCode}
-                      copy={tools.copy}
-                    />
-                  ))}
+                        phase={target.phase}
+                        snapshot={target.snapshot}
+                        errorCode={target.errorCode}
+                        copy={tools.copy}
+                      />
+                    ))}
+                  </LiveStreamContext>
                 </div>
               )}
               {!busy &&
@@ -354,8 +399,8 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={!canApply}
-                            onClick={() => tools.setCandidate(message.body)}
+                            disabled={!canApply || !proposals.has(message.id)}
+                            onClick={() => tools.setCandidate(proposals.get(message.id))}
                           >
                             {toolCopy.reviewChanges}
                           </Button>
@@ -383,11 +428,11 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   <div className={styles.actions}>
                     <Button
                       size="sm"
-                      disabled={!canApply}
+                      disabled={!canApply || !currentProposal}
                       onClick={() => {
                         tools.applyCandidate();
                         setView("edit");
-                        requestAnimationFrame(() => editor.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+                        requestAnimationFrame(() => editor.current?.scrollIntoView({ block: "nearest", behavior: reduceChatMotion() ? "instant" : "smooth" }));
                       }}
                     >
                       {toolCopy.applyRevision}
@@ -404,6 +449,9 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
               )}
             </div>
             <div className={styles.footer}>
+              {history.content.length > 120000 && (
+                <p role="alert" className={styles.hint}>{toolCopy.draftTooLong}</p>
+              )}
               {tools.revisionRange && (
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span>
@@ -436,6 +484,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   size="sm"
                   disabled={
                     disabled ||
+                    history.content.length > 120000 ||
                     !tools.revisionInstruction.trim() ||
                     !history.content.trim() ||
                     tools.selectionStatus !== "ready"
@@ -456,11 +505,17 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   </Button>
                 )}
               </div>
-              <p className={styles.hint}>{toolCopy.revisionNotice}</p>
+              <p className={styles.hint}>
+                {toolCopy.revisionNotice}{" "}
+                {documentSource.conversationId
+                  ? "The source chat’s current project context also applies."
+                  : "This opens a new ungrouped chat."}
+              </p>
             </div>
           </>
         ) : (
           <div className={styles.body}>
+            <CanvasActions tools={tools} />
             <p className={styles.hint}>{toolCopy.emptyWorkbench}</p>
           </div>
         )}
@@ -482,45 +537,12 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
             >
               {toolCopy.keepDraft}
             </Button>
-            <Button onClick={tools.confirmReplacement}>
+            <Button disabled={disabled} onClick={tools.confirmReplacement}>
               {toolCopy.replaceDraft}
             </Button>
           </div>
         </DialogContent>
       </Dialog>
     </AnswerToolsContext.Provider>
-  );
-}
-
-function DraftDiff({ before, after }: { before: string; after: string }) {
-  if (before === after)
-    return <p className={styles.hint}>{toolCopy.noChanges}</p>;
-  return (
-    <div
-      aria-label={toolCopy.draftDifferences}
-      className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed"
-    >
-      {workbenchDiff(before, after).map((line, index) => (
-        <div
-          key={index}
-          className={
-            line.kind === "added"
-              ? "bg-primary/10 text-primary"
-              : line.kind === "removed"
-                ? "bg-destructive/10 text-destructive line-through"
-                : "text-muted-foreground"
-          }
-        >
-          <span className="select-none" aria-hidden="true">
-            {line.kind === "added"
-              ? "+ "
-              : line.kind === "removed"
-                ? "− "
-                : "  "}
-          </span>
-          {line.text || " "}
-        </div>
-      ))}
-    </div>
   );
 }

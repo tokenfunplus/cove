@@ -6,6 +6,7 @@ import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { type WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import {
   applyLiveTurnEvent,
+  interruptLiveTurn,
   hydrateLiveTurnBatch,
   reconcileLiveTurn,
 } from "@/lib/chat/live-turn";
@@ -19,6 +20,7 @@ type Dependencies = Pick<
   GenerationState,
   | "streamingFrameRef"
   | "pendingBatchEventsRef"
+  | "liveStream"
   | "setLiveTurn"
   | "setGenerationBatch"
   | "setIsSending"
@@ -31,6 +33,7 @@ type Dependencies = Pick<
 export function useBatchEvents({
   streamingFrameRef,
   pendingBatchEventsRef,
+  liveStream,
   setLiveTurn,
   selectedIdRef,
   setGenerationBatch,
@@ -42,7 +45,6 @@ export function useBatchEvents({
 }: Dependencies) {
   const {
     loadConversation: getConversation,
-    loadConversations: getConversations,
   } = useConversationCache();
   const { loadBatch: getGenerationBatch } = useGenerationCache();
 
@@ -55,10 +57,7 @@ export function useBatchEvents({
     }
     const events = pendingBatchEventsRef.current;
     pendingBatchEventsRef.current = [];
-    if (events.length > 0)
-      setLiveTurn((current) =>
-        current ? events.reduce(applyLiveTurnEvent, current) : current,
-      );
+    if (events.length) liveStream.append(events);
   }
 
   function queueBatchDelta(event: GenerationBatchEvent) {
@@ -102,30 +101,13 @@ export function useBatchEvents({
       flushPendingBatchEvents();
       if (ownsConversation()) {
         setFeedback(copy.generationUnavailable);
-        setLiveTurn((current) =>
-          current
-            ? {
-                ...current,
-                targets: (current.targets ?? []).map((target) => ({
-                  ...target,
-                  phase:
-                    target.phase === "pending" ||
-                    target.phase === "verifying_environment" ||
-                    target.phase === "streaming" ||
-                    target.phase === "verifying_response"
-                      ? "unknown"
-                      : target.phase,
-                })),
-              }
-            : current,
-        );
+        setLiveTurn(current => current && interruptLiveTurn(current, next.id));
       }
     } finally {
       if (!ownsConversation()) return;
-      const [refreshed] = await Promise.all([
-        getConversation(next.conversation_id).catch(() => undefined),
-        getConversations({ archived: showingArchived }).catch(() => undefined),
-      ]);
+      const refreshed = await getConversation(next.conversation_id, {
+        includeBatch: next.id, requireFresh: true, syncList: showingArchived,
+      }).catch(() => undefined);
       if (refreshed && selectedIdRef.current === next.conversation_id) {
         setConversationView(refreshed);
         const authoritativeBatch =

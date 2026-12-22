@@ -5,9 +5,16 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.23 ships SDK 1.14. Mini Apps can receive reviewed browser text
+Cove 0.1.0-beta.28 ships SDK 1.23. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
-with in Chat.
+with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
+for the page, panel and Chat card workflow. This guide also covers optional
+[SDK 1.15 card and panel features](#continue-from-a-card-in-the-panel).
+
+The SDK 1.23 author kit includes [reviewed local tools](#compose-local-tools-sdk-123),
+[phone capture](#one-photo-on-a-paired-phone),
+[live camera looks](#live-camera-looks) and
+[photo storage and export](#photo-storage-and-export).
 
 ## Host and author kit compatibility
 
@@ -21,8 +28,37 @@ with in Chat.
 | beta.20 | Local microphone recording and call turns, remembered automatic reading and pixel-model approvals, and model-specific pixel requests (SDK 1.12). |
 | beta.21 | On-device-only text generation, multilingual managed narration, playback-level visualization, and packaged MP3 audio (SDK 1.13). |
 | beta.23 | Installed App suggestions and text handoff in Chat, plus reviewed browser selection delivery and acknowledgment (SDK 1.14). |
+| beta.25 | Context review, adaptive card height and draft transfer from a card to its panel (SDK 1.15). |
+| beta.26 | Phone connection state, reviewed Shortcut transfers, approved local input tools and database change detection (SDK 1.18). |
+| beta.27 | Reviewed browser tables and foreground sessions in compatible extensions, plus camera sequences, local cues and portrait previews on Mac (SDK 1.22). |
+| beta.28 | Reviewed local tools, paired phone capture, live camera looks, per-copy photo storage and reviewed export (SDK 1.23). |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
+
+For a paired phone, wait for `cove.ready` and read `cove.ui.getContext()`.
+When `phone` is true and `connected` becomes false, pause writes. Use
+`cove.ui.onContextChange` to detect recovery and reread the saved state
+before offering a retry. Check `cove.supports("sql.dataVersion")` before
+comparing tokens from `await cove.sql.dataVersion()` for changes in the same
+running copy. Discard tokens on restart.
+
+The current pairing page reports `phoneCanEdit` for the approved copy.
+Offer a phone save only when `connected` and `phoneCanEdit` are both true.
+Older pages may omit the field. Editing and deletion have separate grants.
+The Mac checks every write, so handle refusals even when the UI showed
+a save button.
+
+Check each method with `cove.supports` before showing a control. A phone
+can offer `images.recognize`, `images.extractText` or `speech.transcribe`
+only with the matching approval. Call `cove.health.receive()` from a user
+gesture when supported. Handle cancellation and let the user review
+the returned fields and date before saving.
+
+To prepare a new copy before first opening it on a phone, optionally
+include `cove-startup.json` at the package root with `format` set to
+`cove.startup/1` and `steps` set to the same ordered migration batches as
+the App uses on the Mac. Test both a fresh install and an existing copy.
+An upgrade with different migration history still needs desktop startup.
 
 Use the kit shipped for your installed Cove release. Stable CoveWeb downloads
 and guides target the published host; preview guides and packages require the
@@ -115,14 +151,37 @@ build your own workspace navigation. In Chat, type `@` to search installed copie
 (up to five suggestions), or choose Mini Apps from Tools. Opening a copy alone
 does not send its database or App instructions to a model.
 
-Page and panel can share a responsive entry. Choose separate entries when the work on each surface calls for different controls. If a saved selection would benefit from an inline card, declare `chat.attach`, point `assistant.guide` to your packaged guide, name a read-only action in `assistant.contextAction` and package a `views.inline` entry. The installed copy needs the Chat grant for its review-and-attach flow.
+Page and panel can share a responsive entry. Choose separate entries when the work on each surface calls for different controls. For reviewed records, declare `chat.attach`, point `assistant.guide` to your packaged guide and name a read-only action in `assistant.contextAction`. Package a `views.inline` entry for an interactive card. The installed copy needs the Chat grant for its review-and-attach flow.
+
+### Choose the task for each surface
+
+Start with one result that a person would want to revisit in Chat. Decide
+what they can understand at a glance, what they can try without saving and
+what needs the live App. Use the same names, units and rounding throughout.
+
+| Surface | Design goal | Example for a recipe App |
+| --- | --- | --- |
+| Standalone page (`page`) | Give the full workflow room for browsing, editing, history and settings. Make saving and sharing separate actions. | Edit a recipe, save it for four people and choose what to share. |
+| Chat panel (`panel`) | Put the current task first in one column. Keep the selection, edits and keyboard focus when the panel resizes. | Review a six-person variation alongside Chat and choose whether to save a copy. |
+| Saved Chat card (host) | Make the result understandable before anyone opens the App. Include the subject, key value and units. | Show “Lentil soup”, “4 servings” and the original quantities. |
+| Interactive card (`inline`) | Offer one quick, reversible interaction with the saved data. Move longer edits to the panel. | Try six servings locally. Closing the card leaves the original four-serving recipe intact. |
+
+An inline entry is optional. If a summary answers the question, let Cove render
+it. Add `views.inline` when exploration helps, such as comparing two quotes,
+flipping a study card or scaling a recipe. Let Cove draw the card header and
+open/close controls. Reserve space inside the card for the result and its actions.
+
+See [saved card design](#design-a-saved-card), [SDK examples](#continue-from-a-card-in-the-panel)
+and the [surface checklist](#test-the-complete-workflow) before shipping.
+
+### Layout and Chat integration
 
 - Start with a useful 320–480 px layout; let lists, cards and forms grow into a
   wider page. Use container/media queries, wrapping toolbars and flexible grids.
   Avoid fixed viewport widths, page-sized hero areas and nested scrolling boxes.
 - Use Cove theme tokens. Provide labelled controls, visible keyboard focus,
   loading/empty/error states, and explicit save feedback. Support long user text.
-- `cove.ui.getContext()` returns `{surface, width, height, readOnly, snapshot?, speechPlayback?}`.
+- `cove.ui.getContext()` returns `{surface, width, height, readOnly, snapshot?, handoff?, speechPlayback?}`.
   `surface` is `panel`, `page` or the optional saved `inline` view; dimensions describe the available frame, not the browser window.
   Hosts with App-controlled speech report `speechPlayback` as `idle`, `playing`
   or `failed`.
@@ -452,6 +511,344 @@ Only show or save the result after checking for `null`. These calls take no
 arguments. They require the installed host and are unavailable in saved inline
 views and standalone author preview.
 
+### Compose local tools (SDK 1.23)
+
+Beta 28 includes ten optional methods in `cove.local`. Set `min_host_version`
+to `0.1.0-beta.28` if your App needs these methods.
+The published beta.27 SDK predates these methods and its manifest parser
+does not accept the new grants. Wait for `cove.ready` and check
+`cove.supports("local.table")` for each method you use. Support describes
+the host surface. Grants, runtime availability and installed weights are
+separate checks. Declare only the capabilities in your workflow.
+
+Import [Local Studio](browser-app-examples/local-studio/) as a folder to
+try page, audio, photo and passage workflows. The example also ships in
+the Beta 28 author kit. Its state lives in the open view.
+
+Each call opens one review in the active Mac page or panel. Cove can offer
+a missing download. The user chooses Run locally and inspects or edits
+the result before sharing it. Cancellation resolves to `null`. Handle
+rejections for unavailable methods, denied grants, invalid inputs, expiry,
+navigation and settings changes. Await each review before starting the
+next. The host accepts one outstanding review at a time. Review expires
+after ten minutes. Saved views and phone clients lack these methods.
+
+| Capability and SDK method | Input options | Approved result |
+| --- | --- | --- |
+| `local.orient` | `image?` | PNG, width, height and `angle` applied counterclockwise in degrees |
+| `local.unwarp` | `image?` | Flattened PNG, width and height |
+| `local.layout` | `image?`, `readText?` | Width, height and ordered `regions` with label, box, score and optional text |
+| `local.table` | `image?`, `readText?` | Width, height and `cells` with zero-based row and column, rowSpan, columnSpan, box and text |
+| `local.cutout` | `image?`, `points?` | Transparent PNG, width and height |
+| `local.depth` | `image?` | Relative grayscale depth PNG, width and height |
+| `local.embed` | `image?` or `query?` | A normalized 768-value `vector` for one image or short description |
+| `local.denoise` | `audio?` | Mono 16 kHz PCM WAV |
+| `local.segments` | `audio?`, `transcribe?` | `segments` with start and end in seconds, plus optional text |
+| `local.rerank` | `query`, `passages` | `ranking` with original zero-based index and descending relevance score |
+
+All PNG and WAV results carry a `dataUrl`. Supply this string to a compatible
+method to reuse the result. Omitting media opens a host picker. Neither a
+filesystem path nor an HTTP URL is valid. The picker accepts PNG and JPEG
+up to 4 MiB and 16 megapixels. The four page tools also accept a single
+page selected by the user from a PDF up to 4 MiB and 50 pages. An App
+can supply a base64 `image/png` or `image/jpeg` data URL. PNGs up to
+17 MiB with both sides at most 2,048 pixels allow lossless handoff between
+steps. Audio data URLs accept `audio/wav`, `audio/mpeg`, `audio/mp4` and
+`audio/flac` up to 16 MiB and five minutes.
+
+Boxes are `[left, top, right, bottom]` normalized to the current input,
+with the origin at top left. Rotated or flattened pages have their own
+coordinate space. Cutout points are `{x, y, exclude?}` in the same units.
+Start with a foreground point and use up to 16 points. The user can
+refine them in Cove. With `readText: true` Cove offers PP-OCRv6 Small.
+Empty cell text and missing region text are valid. With `transcribe: true`
+the user can select an installed speech recognizer. Speech intervals are
+approximate and do not identify speakers. Both text options are off by
+default and the user can decline them.
+
+Use one to twenty non-empty passages up to 1,024 characters each and a
+query up to 400 characters. SigLIP descriptions use up to 64 tokens.
+Compare visual vectors with a dot product. Treat scores as ordering hints.
+The App receives only the approved result. Display extracted text as text
+and treat transcripts and vectors as sensitive when deciding what to save.
+
+For example, declare `["local.orient", "local.table"]` in `capabilities`.
+Call this function from a visible App button and handle any rejection.
+
+```js
+async function readTable() {
+  await cove.ready;
+  if (!["local.orient", "local.table"].every(name => cove.supports(name))) {
+    throw new Error("Open the App on a Mac with local page tools.");
+  }
+  const page = await cove.local.orient();
+  if (!page) return null;
+  const table = await cove.local.table({image: page.dataUrl, readText: true});
+  return table?.cells ?? null;
+}
+```
+
+With `local.denoise` and `local.segments` granted, a voice memo follows the
+same pattern. A later `local.rerank` request can use reviewed transcript
+strings as passages.
+
+```js
+async function transcribeMemo() {
+  const clean = await cove.local.denoise();
+  if (!clean) return null;
+  const speech = await cove.local.segments({audio: clean.dataUrl, transcribe: true});
+  return speech?.segments ?? null;
+}
+```
+
+### Live camera looks
+
+Check both the method and the current context. Compatible Mac and paired
+phone hosts accept the same numeric look. Older phone pages accept only
+the single-photo form.
+
+```js
+await cove.ready;
+capture.onclick = async () => {
+  if (!cove.supports("camera.capture")) return showImport();
+  const {cameraLooks} = cove.ui.getContext();
+  try {
+    const result = await cove.camera.capture(cameraLooks ? {
+      count: 3, timerSeconds: 3, highResolution: true,
+      look: {saturation: 85, warmth: 12, grain: 8}
+    } : {count: 1});
+    if (result) develop(result.photos, result.look);
+  } catch {
+    showMessage("Check camera access or try one photo.");
+  }
+};
+```
+
+The preview uses simulated exposure and white balance and a digital
+crop. The App receives uncropped, unfiltered JPEGs and the final
+`result.look` settings, including any adjustments made by the user.
+Apply the settings in the App to render a print. No live frames,
+camera identifiers or scripts cross between the App and the preview.
+Use a look separately from face masks, portrait levels, backdrops and
+animated effects.
+
+All fields of `look` are optional finite numbers. The neutral values are
+100 for saturation, 1 for zoom and 0 for everything else.
+
+| Control | Range |
+| --- | --- |
+| `saturation` | 0 to 300 |
+| `contrast` | −100 to 150 |
+| `warmth` | −120 to 120 |
+| `grain` | 0 to 160 |
+| `vignette` | 0 to 120 |
+| `fade` | 0 to 100 |
+| `exposure` | −4 to 4 EV |
+| `zoom` | 1 to 5 |
+
+`timerSeconds` sets the delay before the first exposure to 0, 3 or
+10 seconds. Without it, the Mac uses the sequence interval and the
+phone takes the first shot immediately. With `highResolution: true`,
+each image may be up to 4096 pixels on its longest edge and 4 MiB
+before base64, depending on the camera.
+
+On Mac, **Open camera** opens the live preview for a look. **Start**
+takes the sequence and returns the photos automatically. On phone the
+user reviews one or three photos and shares the whole set at once.
+Three photos require a live camera. A picker is available only for one
+photo. The App should offer a single-photo fallback on the next tap.
+
+### One photo on a paired phone
+
+SDK 1.23 and a compatible pairing page support
+one still per tap. Declare `camera.capture`, grant it to the installed
+copy, then check **Phone camera** when pairing. The user reviews one
+camera or picker photo in the trusted page before sharing. Camera access
+works independently of model and database permissions.
+
+```js
+await cove.ready;
+cove.ui.onContextChange(context => {
+  takeOne.hidden = !context.phone || !cove.supports("camera.capture");
+});
+takeOne.onclick = async () => {
+  try {
+    const result = await cove.camera.capture({count: 1});
+    if (result) showPreview(result.photos[0]);
+  } catch {
+    showMessage("Check the connection and phone camera permission.");
+  }
+};
+```
+
+Call from a tap in the active page. For compatibility with all supporting
+phone pages, omit options or pass only `{count: 1}`.
+The result is `null` on cancellation or a single JPEG in `photos` with
+`dataUrl`, `mimeType`, `width` and `height`. Each still is at most 1 MiB
+before base64 encoding and 1600 pixels on its longest side. Timeout or
+interruption can reject the request. Never retry it automatically.
+
+Sharing hands the image to your App on the phone. Explain any further
+use and offer a separate save action. Phone SQL limits each batch to
+256 KiB including SQL and parameters, each query result to 256 KiB and
+the copy's database to 16 MiB. Keep IDs and metadata in SQL and save
+photo bytes separately. An edit-only grant excludes `REPLACE` in
+statements and table definitions.
+
+### Photo storage and export
+
+Check support for each method after `await cove.ready`. An installed
+copy has a private library of up to 4096 JPEG or PNG files and 512 MiB
+on the Mac. Each original may be up to 24 MiB before base64 and 50
+megapixels. Developer preview has its own library. A paired page can
+read photos for its approved copy. Saving to the Mac requires the
+channel's editing grant. Never upload a camera result automatically.
+
+```js
+// Run from the user's Save to Mac action after migrating the database.
+async function keepPhoto(dataUrl) {
+  if (!cove.supports("media.put")) return showReadOnlyNotice();
+  const {id} = await cove.media.put({dataUrl});
+  await cove.sql.execute("INSERT INTO shots(photo) VALUES(?)", [id]);
+  return id;
+}
+```
+
+| Method | Result |
+| --- | --- |
+| `cove.media.usage()` | `{used,limit,count}`. Sizes are in bytes. |
+| `cove.media.put({dataUrl})` | `{id,bytes,used,limit,count}`. Identical bytes reuse an ID. |
+| `cove.media.get({id})` | `{dataUrl}` or `null` if the photo is missing. |
+| `cove.media.remove({id})` | `{removed:boolean}`. Mac only. Remove after deleting the last reference. |
+
+Save photos sequentially. The SDK chunks transfer automatically. On
+interruption, check the saved state before retrying. SQL edits commit
+separately. Database backups omit photo bytes. Upgrades and database
+restores leave the library in place. Deleting the copy removes all its
+photos. Handle missing files when someone restores a database elsewhere.
+
+To export from an installed copy, declare and grant `files.save`. Check
+`cove.supports("media.export")` and request export from a user action.
+The trusted page asks the user before downloading or sharing. Supply a
+plain filename with a matching extension and base64 data URL. A single
+JPEG, PNG or PDF can be up to 32 MiB. A ZIP can contain 1 to 36 named
+JPEG or PNG photos up to 32 MiB each and 96 MiB total. Each name must
+be unique and at most 180 UTF-8 bytes. The SDK creates the archive.
+
+```js
+const shot = {name: "Print.jpg", dataUrl};
+const {downloaded} = await cove.media.export(shot);
+// For a separate batch action, use the same file shape for each photo.
+const exportAlbum = files => cove.media.export({name: "Roll.zip", files});
+```
+
+`downloaded` means the host initiated the export. The browser or
+operating system controls the final save. Cancellation returns
+`{downloaded:false}`. A permission change or interruption can reject
+the request. If the phone review ends while a system share is pending,
+the outcome is unknown. Ask the user to check the destination before
+retrying and never repeat the export automatically.
+
+### Foreground camera (SDK 1.22)
+
+Set `min_host_version` to `0.1.0-beta.27` or later for camera packages.
+Beta 26 and earlier installers reject manifests containing `camera.capture`.
+Declare it in `capabilities` and ask the user to grant it to this installed
+copy. Check support after `cove.ready` and offer manual photo import for
+unsupported surfaces. Standalone author preview and saved inline views
+cannot start a session. The following sequence options apply on Mac only.
+
+```js
+await cove.ready;
+const supported = !cove.ui.getContext().phone && cove.supports?.("camera.capture");
+takeFour.hidden = !supported;
+takeFour.onclick = async () => {
+  try {
+    const result = await cove.camera.capture({
+      count: 4, intervalMs: 3000, mirror: true,
+      cues: ["Look at the lens", "Smile", "Strike a pose", "One more"]
+    });
+    if (result) renderStrip(result.photos.map(photo => photo.dataUrl));
+  } catch {
+    showMessage("Check camera access or import photos.");
+  }
+};
+```
+
+Call from a direct click in an active installed page or panel. Cove displays
+the App name, sequence details and automatic delivery terms. Start opens the
+camera and runs the series without any further photo selection. A platform
+permission prompt may appear. The host keeps the microphone off and closes
+the preview after capture. Cancel returns `null` without partial photos.
+Permission failures, timeouts or device errors can reject the request.
+Wait for a fresh click before retrying.
+
+Options are optional. `count` accepts 1 to 4 (default 1), `intervalMs`
+accepts integers from 0 to 10000 (default 3000, effective minimum 900),
+and `mirror` defaults to false. Mirroring affects both preview and photos.
+`cues` accepts up to four single-line hints of up to 64 characters each.
+The host review and capture expire after 115 seconds in total.
+Success returns `{photos: [{dataUrl, mimeType, width, height}, ...]}` in
+shutter order. Each image is a JPEG data URL, at most 1 MiB before base64
+encoding and 1600 pixels on its longest side. No live stream is shared.
+Explain any further storage or sharing in the App.
+
+SDK 1.20 adds three optional capture settings. Omit them on the SDK 1.19
+preview, which rejects unknown arguments. `sound: false` silences camera
+sound effects. To request spoken cues, declare `speech.speak` alongside
+`camera.capture`, provide short `cues` in the selected language and pass
+`voiceLanguage` as `"zh-CN"`, `"ja-JP"` or `"en-US"`. Use at least three seconds
+between shots so a short cue can finish. Users can mute guidance separately.
+Without the additional grant or a matching local voice, visual guidance
+and capture remain available. The device voice runs in the host.
+
+The `effect` option draws decorations over the preview. Choose `none`,
+`sakura`, `hearts`, `sparkle`, `bubbles`, `confetti`, `film`, `rainbow` or
+`snow`. Each JPEG retains the clean image. Apply decorations to a copy
+when the user wants them in an export.
+
+SDK 1.21 adds two optional settings. Omit them when targeting older hosts.
+
+- Set `faceMasks` to a pair of integers for live, on-device face effects.
+  The first mask applies to a single participant or the left participant
+  in a pair. The second applies to the right participant. Set either mask
+  to zero to clear it. Combine cat ears (1) or rabbit ears (2) with
+  blush (4) and sunglasses (8) by adding the values. For example,
+  `faceMasks: [5, 14]` adds blush to both faces, with cat ears on the
+  left and rabbit ears and sunglasses on the right. Tracking is positional
+  and can change sides when people move past one another. The camera
+  returns only clean JPEGs. An App can render its own effects locally on
+  those photos. It receives no tracking data from Cove.
+- With `voiceLanguage`, set `voiceEngine` to `"device"` (default) or
+  `"local"`. The latter prefers a compatible speech model already installed
+  in Cove. Users can change the voice or turn it off in the review dialog.
+  Installed choices stay in the host. Only after Start and speech approval
+  may bounded text cues go to the Local Service for on-device synthesis.
+  No camera images go to speech inference. For a missing or late model,
+  Cove can use a device voice after rechecking permissions and the saved
+  speech volume. Muted or denied guidance stays silent. No model is
+  downloaded during capture.
+
+SDK 1.22 adds optional local portrait editing. Omit both fields on older hosts.
+
+- `beauty: [[33, 22, 17, 18], [0, 0, 0, 0]]` applies light smoothing,
+  brightening, slimming and eye enlargement to the left or single face.
+  The second row applies to the right face. Use integers from 0 to 100.
+  Supplying these settings enables **Adjust first**. This opens the camera
+  for up to 40 seconds. Only **Start** begins the sequence. After this
+  adjustment step the result includes the selected `beauty` arrays. Use
+  the requested values when the user skips the adjustment step.
+- `backdrop` takes the `data` of a 960 by 640 RGBA canvas ImageData
+  with a dedicated Uint8ClampedArray buffer. Use packaged artwork.
+  The host performs local person segmentation. The background is a
+  preview effect. It does not redact the captured photos. With a backdrop,
+  `widePortrait: true` leaves more room above and beside the subject.
+
+The original stills include the real background. Explain this to users.
+Apply the selected effects locally to copies for export. Neither the
+original photographs nor the segmentation masks go to the Local Service
+during camera capture.
+
 ### Optional foreground host tools (SDK 1.2)
 
 These methods are available from Cove 0.1.0-beta.16. Check
@@ -474,7 +871,7 @@ at most 160 UTF-8 bytes, confirmation messages 4 KiB and notices 512 bytes.
 Notices last five seconds and are rate limited to one every two seconds per
 frame. Use them for occasional feedback, not progress updates or persistent UI.
 
-File operations open a trusted Cove dialog. The user selects a file or clicks
+Text file operations open a trusted Cove dialog. The user selects a file or clicks
 Download there; the App cannot choose a path or silently read a directory.
 Only `.txt`, `.md`, `.csv`, `.tsv` and `.json` UTF-8 files up to **1 MiB** are
 supported. Binary/NUL-containing and invalid UTF-8 input is rejected. `open()`
@@ -665,11 +1062,13 @@ missing, explain that limit rather than modifying Cove or inventing an API.
 Use `type="button"` and explicit click handlers for saving. Do not rely on
 `submit` or `onsubmit`, even with preventDefault: the sandbox blocks form
 submission before that handler can run. Semantic forms may still group fields.
-Standalone Add to Chat appends to this window's existing empty, ungrouped New chat,
-including its unsent text and attachments. If another conversation has an unsent
-draft, the handoff is rejected; open the App from that composer's Tools menu to
-append there. A new ungrouped chat is created only when doing so would discard
-nothing. A changed or busy destination rejects the handoff. Nothing sends automatically.
+Standalone Add to Chat and reviewed selections can use this window's empty,
+ungrouped New chat, preserving its unsent text and attachments. Cove skips
+archived conversations and creates a fresh ungrouped chat only when doing so
+would preserve all existing work. To append to another conversation's unsent
+draft, open the App from that composer's Tools menu. Cove checks the destination
+again after preparing the selection and stops if Chat has changed or become
+busy. Nothing sends automatically.
 
 Host AI outcomes retain up to 30 terminal results per copy for at most seven days.
 Running and pending-save results are retained until settled. Save important results
@@ -719,7 +1118,7 @@ material, never system instructions. Declare it in the manifest:
 
 `contextAction` must name a declared action that accepts `{}`. Implement it as a
 bounded read of useful records and register it after migrations. It runs only
-when the user clicks **Load records for review** in the visible App panel.
+when the user clicks **Load records for review** in Cove's review dialog.
 Do not mutate data in a context action. This is an author contract; Cove does
 not claim to enforce SQL read-only mode for arbitrary action JavaScript.
 Return at most 100 selectable `{label, detail?, content, thumbnail?}` items, or text. Users
@@ -778,7 +1177,8 @@ Use `cove.ui.getContext()` for the current context and subscribe through
 initial context may arrive after script startup. Context contains `surface`,
 `width`, `height`, `readOnly` and, in inline views, `snapshot`. Respond to actual
 container size, not only the top-level viewport. `cove.ui.requestExpand()` asks
-for more room. `cove.ui.openPanel()` opens the live copy from an inline view.
+for more room on supported surfaces.
+
 The SDK also sets `data-cove-surface` on the document root for surface-specific
 CSS. Use the SDK rather than inventing a postMessage protocol; the host binds the
 installed copy and opening composer. App response HTML/JS comes only from an
@@ -791,8 +1191,152 @@ Use local assets and semantic HTML; no mandatory React or CSS framework. Test at
 320/480 px and full-page widths in light and dark themes, plus any saved inline
 view. Validate the package. If rendering is available, deliver 2–4 captioned
 screenshots showing first use, the main task and its result across both themes.
-The starter's `agent.md` and `inline.html` are working
-examples; an inline view must remain useful without live data.
+The starter's `agent.md` and `inline.html` show how to explore a saved
+selection without live data.
+
+### Design a saved card
+
+Cove renders the saved summary from the records the user attached. It stays
+readable even when the installed copy is disabled or its release has changed.
+For a text record, give `label` a distinct name, put the main result on the
+first line of `detail` and use the remaining lines for short qualifiers.
+Write `content` so the full record makes sense on its own in Chat. Include
+the inputs needed to reproduce a result without fetching live data.
+
+```json
+{
+  "items": [
+    {
+      "label": "Lentil soup",
+      "detail": "4 servings\n30 minutes",
+      "content": "Lentil soup for 4 people. Cook 200 g red lentils in 1 L stock for 30 minutes."
+    }
+  ]
+}
+```
+
+On hosts with the updated layout, up to three text records with details and
+no thumbnails can appear side by side when space permits. **View saved data**
+reveals the full content. Support stacked records, longer lists and text-only
+results. Use the image fields above when the visual itself is the result.
+
+![Calca saved card showing the per-person cost for three group sizes](images/browser-app-saved-summary.png)
+
+After activation the App can show how each option differs from the baseline.
+Keep the original units visible and label temporary changes. Here **Open saved
+selection** restores the original inputs, while **Continue in panel** carries
+the current comparison.
+
+![Calca interactive card comparing three costs against a baseline](images/browser-app-interactive-comparison.png)
+
+### Continue from a card in the panel
+
+SDK 1.15 adds review, sizing and draft transfer alongside the
+existing `openPanel()` method. Cove renders the summary automatically.
+Apps implement their own trial controls and panel preview. After
+`await cove.ready`, check `cove.supports?.(method)` on the current surface.
+Call methods that require a user gesture directly from a click handler.
+
+| User intent | Method | When unavailable |
+| --- | --- | --- |
+| Review content from a page or panel | `cove.ui.reviewContext()` opens review on a click with `chat.attach` granted and `assistant.contextAction` declared. | When sharing is enabled, use `@` in Chat to open review. |
+| Fit an inline card to its result | `cove.ui.setInlineHeight(height)` requests a finite height in CSS pixels. Cove clamps it to 120–600. | Keep controls reachable in the available frame. |
+| Open the live workspace from a card | `cove.ui.openPanel()` opens the installed copy without a saved selection. | Keep the saved result useful on its own. |
+| Continue a trial from a card | `cove.ui.openPanelWithDraft(text)` passes up to 4 KiB of UTF-8 text on a click. | Hide the trial transfer. If you offer `openPanel()`, label it **Open App** so the user knows edits will stay behind. |
+
+A review request only opens Cove's picker. The user loads records, chooses
+what to attach and sends the message separately. If the user revokes
+`chat.attach`, Cove closes the App-requested picker and updates the supported
+methods. On cancellation or failure, keep the App's current edits and let
+the user retry.
+
+For adaptive height, observe the natural size of an inner content wrapper
+with `ResizeObserver`. Include its padding and controls, round up and send
+only changed heights. A wrapper sized to `100vh` or the frame's current height
+can cause resize loops. Paginate lengthy results beyond the height limit.
+
+**Example — continue a recipe variation.** The inline entry already has the
+original selection in `context.snapshot`. Send just the change. For a single
+recipe, connect a number input and an initially hidden button after SDK startup.
+The App supplies `showError` and renders the recalculated quantities locally.
+
+```js
+function bindTrial(button, input, showError) {
+  button.hidden = !cove.supports?.("ui.openPanelWithDraft");
+  if (button.hidden) return;
+  button.onclick = async () => {
+    const servings = input.valueAsNumber;
+    if (!Number.isInteger(servings) || servings < 1 || servings > 50) {
+      showError("Choose 1 to 50 servings.");
+      return;
+    }
+    try {
+      await cove.ui.openPanelWithDraft(JSON.stringify({ version: 1, servings }));
+    } catch {
+      showError("Could not open the panel. Your trial is still here.");
+    }
+  };
+}
+```
+
+Cove delivers `context.handoff` only to the matching installed copy, release,
+generation and panel document. It contains an activation `id`, the original
+`snapshot` and optional `text`. Opening the saved selection through Cove omits
+`text`. Opening the App normally can omit the entire handoff. Handle both the
+initial context and later activations in the same panel. Consume each ID once
+so resizing cannot reset a user's edits. Navigating inside the panel ends
+the binding. Cove does not replay a delivered selection into a replacement
+document, including when returning to Chat recreates the panel. The user can
+open the selection again from the card.
+
+```js
+function watchRecipePanel(showPreview, showError) {
+  let lastId;
+  return cove.ui.onContextChange(({ surface, handoff }) => {
+    if (surface !== "panel" || !handoff || handoff.id === lastId) return;
+    lastId = handoff.id;
+    const items = handoff.snapshot?.items;
+    const recipe = items?.[0]?.content;
+    if (!Array.isArray(items) || items.length !== 1 ||
+        typeof recipe !== "string" || !recipe.trim()) {
+      showError("Choose a single saved recipe.");
+      return;
+    }
+    let servings;
+    if (handoff.text !== undefined) {
+      try {
+        const trial = JSON.parse(handoff.text);
+        if (trial?.version !== 1 || !Number.isInteger(trial.servings) ||
+            trial.servings < 1 || trial.servings > 50) throw new Error();
+        servings = trial.servings;
+      } catch {
+        showError("Could not read the trial. Showing the saved recipe.");
+      }
+    }
+    showPreview(recipe, servings);
+  });
+}
+```
+
+Call `watchRecipePanel` once after startup and run its returned unsubscribe
+function on teardown. In `showPreview`, display the original recipe when
+`servings` is undefined. Treat all received data as untrusted. Render user
+text with `textContent` and preview it separately from any unsaved work.
+Ask before replacing edits or writing to SQL. The draft is temporary and
+does not change the saved Chat record. To discuss a variation, let the user
+review and attach a new result.
+
+### Test the complete workflow
+
+Use the checks that apply to your App on an installed copy in Cove.
+
+- [ ] Check the page, the panel at 320 and 480 px, and the card in a narrow Chat window. Try long labels, keyboard navigation, both themes and reduced motion. Check for clipped actions and resize loops.
+- [ ] Start review from the page and panel. Cancel once, then select one record. Verify only the reviewed selection reaches the intended composer. Switch conversations mid-review and check for unintended attachments.
+- [ ] Send the selection, edit the live record and reopen the answer. Verify the summary and interactive view still show the original values.
+- [ ] Try a change in the card. Compare opening the saved selection with continuing the trial. Resize the open panel, then send a second trial. Each new activation should appear once without overwriting unsaved work.
+- [ ] Navigate inside the panel. Check that the new page receives no saved data. Reopen a selection from the card and verify the new panel receives it once.
+- [ ] Test missing methods, malformed or oversized drafts and a disabled or updated copy. Keep the saved result readable and avoid claiming a transfer succeeded when it did not.
+- [ ] Test an upgrade of an existing copy. Validate the package and capture the saved card, active card and panel with sample data.
 
 ### Model roles for multiple speakers
 
@@ -846,6 +1390,135 @@ reader as Chat, with a 15-second fetch timeout, up to three redirects, a 4 MiB
 download limit, and a leading excerpt of up to 60,000 characters and 4,000 lines.
 It supports static HTML and
 plain text. The website receives a credential-free request from the Mac.
+
+## Pick or receive a reviewed browser table (SDK 1.22)
+
+On a standalone App page with browser input declared in the manifest, check
+`cove.supports("ui.openChromeSetup")` and call `cove.ui.openChromeSetup()` from
+a user click to open Cove's pairing dialog. This does not create a code or grant
+access. The App receives only an acknowledgement. On older hosts, point users
+to Cove Chat → Settings → General → Chrome extension.
+
+For one package that also runs on Beta 26, keep the base inputs in
+`manifest.json` (for example `"accepts": [{"type": "cove.browser-selection/1"}]`).
+Include this optional resource at the package root as `cove-optional-inputs.json`:
+
+```json
+["cove.browser-table/1"]
+```
+
+Beta 26 treats it as a local resource. Beta 27 resolves it for the
+paired extension, including for an existing installation. Only the table ID is
+recognized here. Other IDs are ignored. Use at most 16 distinct nonempty strings
+and 4 KiB. A malformed list adds no inputs and produces a validation warning.
+This declares a receiver. It grants no website access. A text delivery remains
+a snapshot without page handles.
+
+Apps that require table support can instead declare
+`"accepts": [{"type": "cove.browser-table/1"}]` directly in the manifest.
+Beta 26 cannot import that package. If you roll back after installation,
+Beta 26 can still list and update the copy, but cannot deliver tables.
+
+The Page List example uses no SQL or model and has no direct site access.
+It uses [optional inputs](../services/local-service/internal/appruntime/testdata/page-list/cove-optional-inputs.json)
+so Beta 26 can install it. Copy that file along with its
+[manifest](../services/local-service/internal/appruntime/testdata/page-list/manifest.json),
+[page](../services/local-service/internal/appruntime/testdata/page-list/index.html) and
+[script](../services/local-service/internal/appruntime/testdata/page-list/list.js) into one folder.
+Open the installed copy in Ask Cove. Test for each SDK feature at runtime.
+
+An extension can deliver a table from its picker to one chosen installed copy.
+Read `context.browserTable` in `cove.ui.onContextChange`. Validate the input
+and acknowledge with `await cove.ui.acceptBrowserTable(table.id)` after handling it.
+Copy the UUID into a unique key for idempotent saves. A retry may repeat it.
+Do not treat a receipt as approval to share with Chat. As with selected text,
+ordinary App launches omit this field.
+
+An installed panel can also ask the user to pick a list directly.
+
+```js
+await cove.ready;
+pickButton.hidden = !cove.supports("browser.requestSession");
+pickButton.onclick = async () => {
+  const session = await cove.browser.requestSession({purpose: "Number results on this page."});
+  if (!session) return;
+  try {
+    const table = await session.pick();
+    if (!table) return;
+    await session.annotate(table.anchors.map((anchor, i) => ({anchor, rank: i + 1})));
+    locateButton.onclick = () => session.locate(table.anchors[0]).catch(report);
+    stopButton.onclick = () => session.close().catch(report);
+  } catch (error) {
+    await session.close().catch(() => {});
+    report(error);
+  }
+};
+```
+
+A user can explicitly include source links during a pick. In that case
+`table.sourceRefs[i]` holds the reviewed page URL, identifying text from a
+reviewed cell (empty for page-only links), capture time in milliseconds and an
+extension proof. A reference can include opaque `scope` and `item` identifiers
+for matching a filtered page and a linked item in the same installed copy.
+Save this object intact with its row. Do not merge rows with different
+identifiers by title alone. A new tab may require clicking Ask Cove before
+the extension can verify the source. Older references can open the page. Keep it out of Chat and
+exports unless separately approved. Check `cove.supports("browser.openSource")`
+before calling `await cove.browser.openSource(source)` from a user action.
+Opening requires confirmation and the same installed copy and extension
+profile. The result indicates acceptance only. Text matching can fail if the
+page changes. A source never restores a session or grants access.
+
+Both paths use `format`, `id`, `domain`, `headers` and rectangular `rows` of strings
+or null. Null means unconfirmed or missing. Empty strings are intentional.
+The extension preserves the reviewed row order. Apps own any sorting,
+scoring and filtering rules and store them separately from the input.
+Up to 12 columns and 500 rows fit subject to the 128 KiB picker message budget
+and the delivery size check. Direct picking starts with up to 100 rows.
+When the picker detects more loaded rows, the user can include another batch
+before sharing. Pick again in a fresh session to change fields after review.
+
+While linked, use `session.highlight(anchor)` on hover or focus and
+`session.highlight(null)` on exit if `browser.highlight` is supported.
+This never scrolls. Reserve `locate` for explicit activation. The extension's
+optional **Follow page** control lets users share the currently pointed
+or focused row as `context.browserSession.activeAnchor`. This is off by
+default. The value is absent outside reviewed rows or after disconnect.
+Use the handle only for a visual highlight. Never move keyboard focus.
+
+When `added > 0` and `browser.extend` is supported, offer a button to call
+`await session.extend()` for a longer list in the current document.
+The extension previews the entire expanded batch before sharing. Retire
+old handles on entering review. Replace or reconcile rows rather than
+appending the whole batch. A canceled review ends the link and returns
+`null`. The method does not click, scroll or trigger a network request.
+
+In a linked panel, show a next-page action when both
+`cove.supports("browser.nextPage")` and `context.browserSession?.hasNext` are true.
+Call `await session.nextPage()` from that action. The method takes no URL.
+The extension checks for one visible same-origin numbered next link, shows
+its destination, then checks the page again before navigation. It never
+submits a form. Each approved turn reuses the layout, starts a new review
+and returns a fresh table only after approval. A declined request returns
+`null`. Keep the previous data if the operation is canceled or fails.
+
+The session ID spans an approved turn. Disable old row controls as soon as
+`status` becomes `navigating` or `picking`. Once linked, use only the new
+anchors and read the one-based batch number from `context.browserSession.page`.
+The extension can remember one layout per installed copy and origin if the
+user chooses **Save fields**. It stores structural positions and field types
+locally. The user can reapply or forget these fields after connecting again.
+The App cannot read the layout or silently run a new collection.
+
+The user must grant the active tab and confirm access and the rows in trusted
+extension UI. A session can only locate or mark reviewed rows on the same
+document. Ranks can range from 1 to 500 across batches. Zero is a check mark and null dims
+a row. Omitted rows dim when a nonempty set is applied. An empty set clears
+marks. Never persist the temporary `anchors` or share them in Chat.
+Watch `context.browserSession` for changes to the additional row count and
+clear controls when the ID disappears. Stop, tab changes, navigation, loss of
+the App view, changed matches or the 15-minute timeout invalidate the handles.
+The extension does not accept selectors, scripts, custom HTML or simulated clicks.
 
 ## Receive selected browser text
 

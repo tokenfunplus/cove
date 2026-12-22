@@ -18,7 +18,9 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 	defer store.Close()
 	service := New(store, nil, nil, nil)
 	ctx := context.Background()
-	caps := []string{"web.readPage", "files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.transcribe", "speech.record", "images.extractText", "images.removeBackground"}
+	caps := []string{"camera.capture", "web.readPage", "files.open", "files.save", "speech.speak", "images.generate", "images.recognize", "speech.transcribe", "speech.record", "images.extractText", "images.removeBackground"}
+	tools := []string{"local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank"}
+	caps = append(caps, tools...)
 	raw, _ := json.Marshal(Manifest{Format: Format, Publisher: "personal", App: "tools", Name: "Tools", Version: "1.0.0", Entry: "index.html", Capabilities: caps})
 	pkg, err := FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<!doctype html><title>Tools</title>")})
 	if err != nil {
@@ -37,7 +39,7 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		return copy
 	}
 	denied, allowed := install(nil), install(caps)
-	for _, method := range append([]string{"ui.confirm", "ui.toast", "speech.read", "speech.stop", "speech.setAutoplay", "images.generatePixel"}, caps...) {
+	for _, method := range append([]string{"ui.confirm", "ui.toast", "speech.read", "media.export", "speech.stop", "speech.setAutoplay", "images.generatePixel"}, caps...) {
 		_, err := service.RPC(ctx, "owner", allowed.ID, Request{Generation: allowed.Generation, Revision: allowed.Revision, Method: method})
 		if err != nil {
 			t.Fatalf("%s rejected: %v", method, err)
@@ -51,8 +53,11 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 			t.Fatalf("stale generation admitted for %s", method)
 		}
 	}
-	reviews := map[string]string{"web.readPage": "web.readPage", "images.generate": "images.generate", "images.generatePixel": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
+	reviews := map[string]string{"media.export": "files.save", "camera.capture": "camera.capture", "web.readPage": "web.readPage", "images.generate": "images.generate", "images.generatePixel": "images.generate", "images.recognize": "images.recognize", "speech.read": "speech.speak",
 		"speech.setAutoplay": "speech.speak", "speech.transcribe": "speech.transcribe", "speech.record": "speech.record", "images.extractText": "images.extractText", "images.removeBackground": "images.removeBackground"}
+	for _, method := range tools {
+		reviews[method] = method
+	}
 	for reviewed, grant := range reviews {
 		copy := install([]string{grant})
 		for tool := range reviews {
@@ -67,6 +72,13 @@ func TestHostToolAdmissionRequiresCurrentEnabledCopyAndExplicitGrants(t *testing
 		}
 		if err = service.CheckHostReview(copy.ID, updated.Generation, copy.Revision, reviewed); err == nil {
 			t.Fatal("accepted stale settings")
+		}
+		revoked, err := service.Configure(updated.ID, updated.Revision, updated.Name, true, nil, false, "", "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = service.RPC(ctx, "owner", revoked.ID, Request{Generation: revoked.Generation, Revision: revoked.Revision, Method: reviewed}); err == nil {
+			t.Fatalf("revoked grant still admitted %s", reviewed)
 		}
 	}
 	checkAutoplay := func(app Installed) error {

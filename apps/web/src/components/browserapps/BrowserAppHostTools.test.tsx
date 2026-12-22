@@ -38,6 +38,33 @@ test("file export waits for host approval and cannot proceed after grant rejecti
   await view.findByText("Permission revoked");
   expect(create).not.toHaveBeenCalled();
 });
+test("media export keeps file contents in the workspace until reviewed", async () => {
+  const authorize = vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
+  const create = vi.fn().mockReturnValue("blob:download");
+  vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = vi.fn(); });
+  const download = vi.spyOn(HTMLAnchorElement.prototype,"click").mockImplementation(() => {});
+  const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+  const dataUrl = "data:application/pdf;base64," + btoa("%PDF-1.7\n");
+  const frame = view.container.querySelector("iframe")!.contentWindow!;
+  const reply = vi.spyOn(frame, "postMessage");
+  const emit = (event: object) => act(() => {
+    window.dispatchEvent(new MessageEvent("message", {source:frame, origin:window.location.origin,
+      data:{namespace:"cove-spike",documentId:"current",...event}}));
+  });
+  emit({type:"sdk-ready"});
+  const req = {type:"request",id:"media.export",method:"media.export",params:{name:"proof.pdf",dataUrl}};
+  emit({...req, documentId:"stale"});
+  expect(authorize).not.toHaveBeenCalled();
+  emit(req);
+  await view.findByText("proof.pdf");
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole("button",{name:"Download file"}));
+  await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:"media.export",value:{downloaded:true}}),window.location.origin));
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({type:"application/pdf"}));
+  expect(download).toHaveBeenCalledOnce();
+  expect(authorize).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(authorize.mock.calls)).not.toContain(dataUrl);
+});
 test("closed frames cancel dialogs and inline snapshots cannot invoke host tools", async () => {
   const authorize=vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
   const view=render(<BrowserAppFrame app={app} attach={vi.fn()} />);

@@ -1,9 +1,10 @@
+import { type ComposerDraft, readDraft } from "@/hooks/chat/use-composer-draft";
 import type { AppReference } from "@cove/api-contract";
 import { useCallback, useLayoutEffect, useRef } from "react";
 
 export function useAppDraftTarget(input: {
   id: string;
-  draft: string;
+  draft: string | ComposerDraft;
   busy: boolean;
   change: (value: string) => void;
   addContext?: (reference: AppReference) => Promise<void>;
@@ -30,8 +31,9 @@ export function useAppDraftTarget(input: {
           throw new Error("This chat cannot attach App context.");
         return current.addContext(reference);
       }
-      const next = current.draft ? current.draft + "\n\n" + text : text;
-      current.draft = next;
+      const body = readDraft(current.draft);
+      const next = body ? body + "\n\n" + text : text;
+      if (typeof current.draft === "string") current.draft = next;
       current.change(next);
     };
   }, []);

@@ -12,10 +12,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
+	"github.com/tokenfunplus/cove/services/local-service/internal/healthsync"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
@@ -24,19 +24,16 @@ import (
 // Service coordinates local installation and admission. Persistence owns files
 // and SQL; Chat continues to own all model execution and settlement.
 type Service struct {
-	Store     *persistence.BrowserApps
-	Tasks     *persistence.AppRuntimeTasks
-	Chat      *chat.Service
-	Providers *providerconfig.Service
-	mu        sync.Mutex
-	previews  map[string]packagePreview
-	activity  libraryActivity
-	catalog   updateCatalog
-}
-type packagePreview struct {
-	owner   string
-	pkg     *Package
-	expires time.Time
+	transfers      healthsync.Manager
+	Store          *persistence.BrowserApps
+	Tasks          *persistence.AppRuntimeTasks
+	Chat           *chat.Service
+	Providers      *providerconfig.Service
+	previewMu      sync.Mutex
+	previews       map[string]packagePreview
+	activity       libraryActivity
+	catalog        updateCatalog
+	tablePositions sync.Map // immutable release ID -> index of a direct table declaration, or -1
 }
 type Installed struct {
 	PublisherKey string `json:"publisherKey,omitempty"`
@@ -44,26 +41,23 @@ type Installed struct {
 	Manifest       Manifest `json:"manifest"`
 	AssistantGuide string   `json:"assistantGuide,omitempty"`
 }
-type Preview struct {
-	PublisherKey string      `json:"publisherKey,omitempty"`
-	ID           string      `json:"id"`
-	Manifest     Manifest    `json:"manifest"`
-	Matches      []Installed `json:"matches"`
-}
 
 func New(store *persistence.BrowserApps, tasks *persistence.AppRuntimeTasks, model *chat.Service, providers *providerconfig.Service) *Service {
 	return &Service{Store: store, Tasks: tasks, Chat: model, Providers: providers, previews: map[string]packagePreview{}}
 }
+
+var errUnreadableManifest = errors.New("unreadable installed manifest")
+
 func (s *Service) Describe(row persistence.BrowserInstance) (Installed, error) {
 	release, err := s.Store.Release(row.ReleaseID)
 	if err != nil {
 		return Installed{}, err
 	}
 	var manifest Manifest
-	err = decodeStrict(release.Manifest, &manifest)
-	if err != nil {
-		return Installed{}, err
+	if err := decodeStrict(release.Manifest, &manifest); err != nil {
+		return Installed{}, fmt.Errorf("%w: %w", errUnreadableManifest, err)
 	}
+	manifest.Accepts = s.installedInputs(row.ReleaseID, manifest.Accepts)
 	app := Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest}
 	// Optional presentation data must not block inventory or repair operations.
 	app.AssistantGuide, _ = s.ReadAssistantGuide(app)
@@ -85,69 +79,16 @@ func (s *Service) List() ([]Installed, error) {
 	rows := []Installed{}
 	for _, row := range s.Store.List() {
 		item, err := s.Describe(row)
+		if errors.Is(err, errUnreadableManifest) {
+			// A newer package must not hide unrelated copies or block their updates.
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
 		rows = append(rows, item)
 	}
 	return rows, nil
-}
-func (s *Service) Preview(owner string, pkg *Package) (Preview, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for id, item := range s.previews {
-		if now.After(item.expires) {
-			delete(s.previews, id)
-		}
-	}
-	if len(s.previews) >= 8 {
-		return Preview{}, errors.New("too many pending imports; finish an import or wait ten minutes")
-	}
-	id := opaqueID()
-	out, err := s.describePreview(id, pkg)
-	if err == nil {
-		s.previews[id] = packagePreview{owner, pkg, now.Add(10 * time.Minute)}
-	}
-	return out, err
-}
-
-// TransferPreview hands a validated package to the Browser Session created
-// by its native launch. The original owner cannot read it after transfer.
-func (s *Service) TransferPreview(id, from, to string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	pending, ok := s.previews[id]
-	if !ok || pending.owner != from || !time.Now().Before(pending.expires) {
-		return false
-	}
-	pending.owner = to
-	s.previews[id] = pending
-	return true
-}
-
-func (s *Service) ReadPreview(owner, id string) (Preview, error) {
-	s.mu.Lock()
-	pending, ok := s.previews[id]
-	s.mu.Unlock()
-	if !ok || pending.owner != owner || !time.Now().Before(pending.expires) {
-		return Preview{}, errors.New("import preview expired; open the package again")
-	}
-	return s.describePreview(id, pending.pkg)
-}
-
-func (s *Service) describePreview(id string, pkg *Package) (Preview, error) {
-	out := Preview{PublisherKey: pkg.PublisherKey, ID: id, Manifest: pkg.Manifest, Matches: []Installed{}}
-	rows, err := s.List()
-	if err != nil {
-		return out, err
-	}
-	for _, row := range rows {
-		if row.Manifest.Publisher == pkg.Manifest.Publisher && row.Manifest.App == pkg.Manifest.App {
-			out.Matches = append(out.Matches, row)
-		}
-	}
-	return out, nil
 }
 func newer(next, old string) bool {
 	a, b := strings.Split(next, "."), strings.Split(old, ".")
@@ -160,6 +101,21 @@ func newer(next, old string) bool {
 	}
 	return false
 }
+func installedSchema(pkg *Package) ([][]persistence.AppSQLStatement, error) {
+	raw, ok := pkg.Files["cove-startup.json"]
+	if !ok {
+		return nil, nil
+	}
+	var meta struct {
+		Format string                          `json:"format"`
+		Steps  [][]persistence.AppSQLStatement `json:"steps"`
+	}
+	if len(raw) > 256<<10 || decodeStrict(raw, &meta) != nil || meta.Format != "cove.startup/1" || len(meta.Steps) == 0 {
+		return nil, errors.New("invalid Mini App startup schema")
+	}
+	return meta.Steps, nil
+}
+
 func validGrants(manifest Manifest, grants []string) error {
 	seen := map[string]bool{}
 	for _, grant := range grants {
@@ -173,11 +129,9 @@ func validGrants(manifest Manifest, grants []string) error {
 func (s *Service) Install(ctx context.Context, owner, preview, target, name string, grants []string, cloud *bool) (Installed, error) {
 	s.Store.Changes.Lock()
 	defer s.Store.Changes.Unlock()
-	s.mu.Lock()
-	pending, ok := s.previews[preview]
-	s.mu.Unlock()
-	if !ok || pending.owner != owner || time.Now().After(pending.expires) {
-		return Installed{}, errors.New("import preview expired; choose the package again")
+	pending, err := s.pendingPreview(owner, preview)
+	if err != nil {
+		return Installed{}, err
 	}
 	pkg := pending.pkg
 	if err := validGrants(pkg.Manifest, grants); err != nil {
@@ -193,6 +147,9 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 		row, err := s.Store.Instance(target)
 		if err != nil {
 			return Installed{}, err
+		}
+		if !pending.review.matchesCopy(row) {
+			return Installed{}, ErrReviewChanged
 		}
 		old, err := s.Describe(row)
 		if err != nil {
@@ -212,16 +169,25 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 			if release.Digest != pkg.Digest() {
 				return Installed{}, errors.New("this version has different contents; increase the app version")
 			}
-			s.mu.Lock()
-			delete(s.previews, preview)
-			s.mu.Unlock()
+			s.DiscardPreview(owner, preview)
 			return old, nil
 		}
 		if !newer(pkg.Manifest.Version, old.Manifest.Version) {
 			return Installed{}, errors.New("updates must increase the version; restore a backup to recover an older version")
 		}
 	}
-	raw, _ := json.Marshal(pkg.Manifest)
+	steps, err := installedSchema(pkg)
+	if err != nil {
+		return Installed{}, err
+	}
+	// Beta 26 strictly decodes every registry manifest when listing copies.
+	// Only project the index. The package, digest and signature stay intact.
+	index := pkg.Manifest
+	index.Accepts = registryInputs(index.Accepts)
+	raw, err := json.Marshal(index)
+	if err != nil {
+		return Installed{}, err
+	}
 	release, err := s.Store.SaveRelease(persistence.BrowserRelease{PublisherKey: pkg.PublisherKey, Publisher: pkg.Manifest.Publisher, App: pkg.Manifest.App, Version: pkg.Manifest.Version, Digest: pkg.Digest(), Manifest: raw}, pkg.Files)
 	if err != nil {
 		return Installed{}, err
@@ -235,12 +201,34 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 	if err != nil {
 		return Installed{}, err
 	}
+	if target != "" {
+		s.transfers.Revoke(target)
+	}
 	if target != "" && s.Chat != nil {
 		s.Chat.RevokeBrowserAppSpeech(ctx, target)
 	}
-	s.mu.Lock()
-	delete(s.previews, preview)
-	s.mu.Unlock()
+	if len(steps) > 0 && row.Enabled {
+		// Only the locally reviewed release supplies these statements. No
+		// phone request can install, alter or advance the schema.
+		db, prepareErr := s.Store.Database(row.ID, row.Generation, false)
+		if prepareErr == nil {
+			prepareErr = db.PrepareInstalledSchema(ctx, row.Generation, steps)
+		}
+		if prepareErr == nil {
+			prepareErr = s.Store.MarkReady(row.ID, row.Generation)
+		}
+		if prepareErr == nil {
+			row.PendingUpgrade = false
+		} else if target == "" {
+			// The new copy has never been exposed outside the lifecycle lock.
+			if cleanupErr := s.Store.Delete(row.ID); cleanupErr != nil {
+				return Installed{}, errors.Join(prepareErr, cleanupErr)
+			}
+			return Installed{}, prepareErr
+		}
+		// Updates that need a migration retain the normal recovery path.
+	}
+	s.DiscardPreview(owner, preview)
 	return s.Describe(row)
 }
 func (s *Service) Configure(id string, revision uint64, name string, enabled bool, grants []string, cloud bool, providerID, modelID string, roles []persistence.BrowserModelRole) (Installed, error) {
@@ -276,6 +264,7 @@ func (s *Service) Configure(id string, revision uint64, name string, enabled boo
 	if err != nil {
 		return Installed{}, err
 	}
+	s.transfers.Revoke(id)
 	if s.Chat != nil {
 		s.Chat.RevokeBrowserAppSpeech(context.Background(), id)
 	}
@@ -303,11 +292,13 @@ func (s *Service) Check(id string, generation uint64, capability string) (Instal
 }
 
 type Request struct {
+	Receipt        uint64                          `json:"receipt,omitempty"`
 	Role           string                          `json:"role,omitempty"`
 	ExpectedTarget *persistence.ActiveModelTarget  `json:"expectedTarget,omitempty"`
 	Revision       uint64                          `json:"revision,omitempty"`
 	Generation     uint64                          `json:"generation"`
 	Method         string                          `json:"method"`
+	Media          *persistence.AppMediaRequest    `json:"media,omitempty"`
 	Statement      persistence.AppSQLStatement     `json:"statement,omitempty"`
 	Statements     []persistence.AppSQLStatement   `json:"statements,omitempty"`
 	Steps          [][]persistence.AppSQLStatement `json:"steps,omitempty"`
@@ -356,6 +347,32 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 	if err = in.checkLocalView(app); err != nil {
 		return nil, err
 	}
+	if in.Method == "health.start" || in.Method == "health.status" || in.Method == "health.finish" {
+		if in.viewLifetime != nil || owner == "" || len(in.ID) != 36 || in.Revision != app.Revision || app.CloudEnabled {
+			return nil, errors.New("use an active local-only App to receive a transfer")
+		}
+		session := healthsync.Session{Owner: owner, Instance: id, Request: in.ID, Revision: in.Revision, Generation: in.Generation}
+		switch in.Method {
+		case "health.start":
+			if !in.Approved {
+				return nil, errors.New("approve the transfer in Cove")
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			pairing, err := s.transfers.Start(session, s.Store.TransferIdentityPath())
+			if err == nil && ctx.Err() != nil {
+				// Cancellation during Wi-Fi setup must not strand an unowned receiver.
+				_, _ = s.transfers.Finish(session, false, 0)
+				return nil, ctx.Err()
+			}
+			return pairing, err
+		case "health.status":
+			return s.transfers.Status(session)
+		default:
+			return s.transfers.Finish(session, in.Approved, in.Receipt)
+		}
+	}
 	if isHostReview(in.Method) {
 		err := s.CheckHostReview(id, in.Generation, in.Revision, in.Method)
 		return map[string]bool{"ok": err == nil}, err
@@ -379,6 +396,13 @@ func (s *Service) RPC(ctx context.Context, owner, id string, in Request) (any, e
 		return nil, err
 	}
 	switch in.Method {
+	case "media.usage", "media.get", "media.put", "media.remove":
+		if in.viewLifetime != nil {
+			return nil, errors.New("open this Mini App on your Mac to access its photo library")
+		}
+		return db.Media(ctx, in.Generation, in.Method, in.Media, "")
+	case "sql.dataVersion":
+		return db.DataVersion(ctx, in.Generation)
 	case "sql.query", "sql.execute":
 		return db.SQL(ctx, in.Generation, in.Statement, in.Method == "sql.query")
 	case "sql.transaction":
@@ -435,8 +459,9 @@ func (s *Service) generate(ctx context.Context, owner, id string, in Request) (a
 	if localOnly && (target.ProviderID != localmodels.ProviderID || !localmodels.IsChatModel(target.ModelID)) {
 		return nil, errors.New("choose a managed on-device model in Chat or App settings")
 	}
-	if in.viewLifetime == nil && ((in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "" || localOnly)) ||
-		(in.ExpectedTarget != nil && *in.ExpectedTarget != target)) {
+	// A local view may omit a target, but a supplied approval still pins it.
+	if (in.viewLifetime == nil && in.ExpectedTarget == nil && (app.ProviderID == "" || in.Role != "" || localOnly)) ||
+		(in.ExpectedTarget != nil && *in.ExpectedTarget != target) {
 		return nil, errors.New("model selection changed; request generation again")
 	}
 	if s.Chat == nil || s.Providers == nil || s.Tasks == nil {
@@ -513,6 +538,10 @@ func (s *Service) Resource(releaseID, name string) ([]byte, error) {
 	if !safeResource(name) || name == "manifest.json" {
 		return nil, os.ErrNotExist
 	}
+	return s.releaseFile(releaseID, name)
+}
+
+func (s *Service) releaseFile(releaseID, name string) ([]byte, error) {
 	dir, err := s.Store.ReleaseDirectory(releaseID)
 	if err != nil {
 		return nil, err
@@ -533,6 +562,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		s.Chat.StopAppTask(owner, "")
 		s.Chat.RevokeBrowserAppSpeech(ctx, id)
 	}
+	s.transfers.Revoke(id)
 	if err := s.Store.Delete(id); err != nil && !errors.Is(err, persistence.ErrBrowserAppMissing) {
 		return err
 	}

@@ -9,6 +9,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     emptyOutDir: true,
+    // Cove serves fonts from the Local Service. Even small fonts must stay
+    // external because the document policy disallows data URLs for fonts.
+    assetsInlineLimit: (file) => /\.(woff2?|ttf|otf)$/i.test(file) ? false : undefined,
     outDir: path.resolve(import.meta.dirname, "../../services/local-service/internal/webassets/content/dist"),
     rollupOptions: {
       output: {

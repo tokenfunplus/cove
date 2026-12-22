@@ -1,6 +1,6 @@
 import { FileInput } from "@/components/ui/file-input";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { AppWindow, Link, Paperclip, X } from "lucide-react";
+import { AppWindow, Link, Paperclip, Plus, X } from "lucide-react";
 import type { AttachmentDraft as AttachmentDraftState } from "@/hooks/chat/use-attachment-draft";
 import type { AttachmentSnapshot } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { ScreenshotAnalysisDialog } from "@/components/chat/ScreenshotAnalysisDi
 import { cn } from "@/lib/utils";
 import { englishConversationCopy as copy } from "@/messages";
 
-export type WebpageAction = { open: () => void; disabled: boolean };
+export type AttachmentAction = { open: () => void; disabled: boolean; button: ReactNode };
 
 export function AttachmentDraft({
   localOnly = false,
@@ -27,7 +27,7 @@ export function AttachmentDraft({
   localOnly?: boolean;
   fileInputRef?: RefObject<HTMLInputElement | null>;
   state: AttachmentDraftState;
-  children: (actions: ReactNode, webpageAction: WebpageAction) => ReactNode;
+  children: (attach: AttachmentAction, webpage: AttachmentAction) => ReactNode;
   disabled: boolean;
   compact?: boolean;
   quickPanel?: boolean;
@@ -52,57 +52,59 @@ export function AttachmentDraft({
     void state.addWebSource(webUrl.trim());
     setWebOpen(false);
   }
-  const actions = (
-    <div className="flex shrink-0 items-center gap-0.5">
-      <Tooltip
-        suppressRestoredFocus
-        content={
-          <>
-            <span className="block font-medium">{copy.attachFiles}</span>
-            <span className="mt-0.5 block text-[11px] text-muted-foreground">
-              {copy.attachmentLimits}
-            </span>
-          </>
-        }
+  const attachDisabled = disabled || state.attachments.length >= 4;
+  const openFiles = () => input.current?.click();
+  const attachButton = (
+    <Tooltip
+      suppressRestoredFocus
+      content={
+        <>
+          <span className="block font-medium">{copy.attachFiles}</span>
+          {!quickPanel && <span className="block text-xs">⌘⇧U or Ctrl+Shift+U</span>}
+          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+            {copy.attachmentLimits}
+          </span>
+        </>
+      }
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className={cn("rounded-lg", !quickPanel && "text-muted-foreground",
+          !quickPanel && !compact && "rounded-full border-border-strong/80 text-foreground/80")}
+        disabled={attachDisabled}
+        onClick={openFiles}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className={cn("rounded-lg", !quickPanel && "text-muted-foreground")}
-          disabled={disabled || state.attachments.length >= 4}
-          onClick={() => input.current?.click()}
-        >
-          <Paperclip aria-hidden="true" className="size-4" />
-          <span className="sr-only">{copy.attachFiles}</span>
-        </Button>
-      </Tooltip>
-      {!quickPanel && (
-        <Tooltip
-          suppressRestoredFocus
-          content={
-            <>
-              <span className="block font-medium">{copy.readWebpage}</span>
-              <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                Attach a saved copy of a public webpage.
-              </span>
-            </>
-          }
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="rounded-lg text-muted-foreground"
-            disabled={webpageDisabled}
-            onClick={openWebpage}
-          >
-            <Link aria-hidden="true" className="size-4" />
-            <span className="sr-only">{copy.readWebpage}</span>
-          </Button>
-        </Tooltip>
-      )}
-    </div>
+        {quickPanel || compact ? <Paperclip aria-hidden="true" className="size-4" /> : <Plus aria-hidden="true" className="size-[19px]" />}
+        <span className="sr-only">{copy.attachFiles}</span>
+      </Button>
+    </Tooltip>
+  );
+  const webpageButton = !quickPanel && (
+    <Tooltip
+      suppressRestoredFocus
+      content={
+        <>
+          <span className="block font-medium">{copy.readWebpage}</span>
+          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+            Attach a saved copy of a public webpage.
+          </span>
+        </>
+      }
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-lg text-muted-foreground"
+        disabled={webpageDisabled}
+        onClick={openWebpage}
+      >
+        <Link aria-hidden="true" className="size-4" />
+        <span className="sr-only">{copy.readWebpage}</span>
+      </Button>
+    </Tooltip>
   );
   const appContexts = state.attachments.filter(
     (item) => item.snapshot?.app_context,
@@ -147,7 +149,7 @@ export function AttachmentDraft({
             return (
               <div
                 key={item.key}
-                className="flex max-w-full items-center gap-1 rounded-xl border border-border/70 bg-card py-1 pl-1 pr-1.5 text-sm"
+                className="chat-attachment flex max-w-full items-center gap-1 rounded-xl border border-border/70 bg-card py-1 pl-1 pr-1.5 text-sm"
               >
                 <Tooltip
                   suppressRestoredFocus
@@ -193,7 +195,7 @@ export function AttachmentDraft({
       {ordinarySources.map((item) => (
         <div
           className={cn(
-            "mb-2 flex items-start gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm",
+            "chat-attachment mb-2 flex items-start gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm",
             compact && "order-first basis-full",
           )}
           key={item.key}
@@ -250,12 +252,19 @@ export function AttachmentDraft({
             size="icon"
             disabled={disabled}
             aria-label={`${copy.removeAttachment}: ${item.name}`}
+            title={item.error ? "Remove failed attachment" : copy.removeAttachment}
             onClick={() => state.removeAttachment(item.key)}
           >
             <X aria-hidden="true" className="size-4" />
           </Button>
         </div>
       ))}
+      {ordinarySources.some(item => item.error) && (
+        <Button type="button" variant="outline" size="xs" disabled={disabled}
+          onClick={() => ordinarySources.forEach(item => { if (item.error) state.removeAttachment(item.key); })}>
+          Remove failed attachments
+        </Button>
+      )}
       {state.hasImage && (
         <p className={cn("mb-2 text-xs text-muted-foreground", compact && "order-first basis-full px-1")}>
           Images are shared with the selected models when you send.
@@ -298,7 +307,10 @@ export function AttachmentDraft({
           event.target.value = "";
         }}
       />
-      {children(actions, { open: openWebpage, disabled: webpageDisabled })}
+      {children(
+        { open: openFiles, disabled: attachDisabled, button: attachButton },
+        { open: openWebpage, disabled: webpageDisabled, button: webpageButton },
+      )}
       {quickPanel && screenshot && (
         <ScreenshotAnalysisDialog key={analysisKey} imagePNG={screenshot} onClose={() => setAnalysisKey(undefined)} />
       )}

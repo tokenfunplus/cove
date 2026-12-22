@@ -49,6 +49,7 @@
         "enum": [
           "ai.generate",
           "chat.attach",
+          "camera.capture",
           "web.readPage",
           "files.open",
           "files.save",
@@ -58,7 +59,17 @@
           "images.recognize",
           "images.generate",
           "images.extractText",
-          "images.removeBackground"
+          "images.removeBackground",
+          "local.orient",
+          "local.table",
+          "local.denoise",
+          "local.segments",
+          "local.cutout",
+          "local.layout",
+          "local.unwarp",
+          "local.depth",
+          "local.embed",
+          "local.rerank"
         ]
       }
     },
@@ -69,7 +80,7 @@
         "type": "object",
         "required": ["type"],
         "additionalProperties": false,
-        "properties": { "type": { "enum": ["cove.browser-selection/1"] } }
+        "properties": { "type": { "enum": ["cove.browser-selection/1", "cove.browser-table/1"] } }
       }
     },
     "actions": {

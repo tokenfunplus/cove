@@ -1,38 +1,77 @@
+import { Check, CircleAlert, CircleStop, LoaderCircle } from "lucide-react";
+import { ArenaContext } from "../studio/ArenaState";
+import { lazyPanel as deferArena } from "@/components/ui/lazy-panel";
+import { useContext, useId, useState, type ComponentProps } from "react";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
 import { ComparisonSummary } from "@/components/chat/ComparisonSummary";
-import { comparisonStyles } from "@/styles/comparison";
+import { comparisonStyles as styles } from "@/styles/comparison";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { StopGenerationButton } from "@/components/chat/GenerationProgress";
+import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
+import { StopGenerationButton } from "@/components/chat/StopGenerationButton";
 import { ModelAnswerCard } from "@/components/chat/ModelAnswerCard";
-import { inferenceModeForSnapshot } from "@/components/providers/model-selection";
+import { ModelBrandIcon } from "@/components/providers/ModelBrandIcon";
+import { inferenceModeForSnapshot, isNearAISnapshot } from "@/components/providers/model-selection";
 import { type LiveTurn } from "@/lib/chat/live-turn";
+import { type ConversationNavigation } from "@/lib/workspace-types";
 import { type ApplicationCopy } from "@/messages";
 import {
   type ConversationView,
   type GenerationBatch,
+  type GenerationTargetAttempt,
   type VerificationEvidence,
 } from "@cove/api-contract";
+const BlindReplies = deferArena("blind replies", async () => (await import("../studio/Arena")).BlindReplies);
+const ArenaActions = deferArena("comparison tools", async () => (await import("../studio/Arena")).ArenaActions);
 
-export function ModelComparisonResultGrid({
-  busy = false,
-  localOnly = false,
-  appSourcePrompt,
-  batch,
-  messages,
-  liveTargets,
-  onCancelTarget,
-  onRetry,
-  onSelectAnswer,
-  onVerifyAgain,
-  copy,
-}: {
+
+// A live comparison can move into history while another target is streaming.
+// Keep its viewing position separate from the answer chosen for future prompts.
+export function useComparisonTabs(conversationId?: string, navigation?: ConversationNavigation) {
+  const search = navigation?.conversationId === conversationId ? navigation : undefined;
+  const [tabs, setTabs] = useState(() => ({
+    conversationId,
+    positions: new Map<string, { position: number; searchId?: string }>(),
+  }));
+  return {
+    viewed: (requestId: string, batch?: GenerationBatch) => {
+      const tab = tabs.conversationId === conversationId ? tabs.positions.get(requestId) : undefined;
+      // Reveal an exact search hit once. The user may then browse other replies.
+      if (search && search.requestId !== tab?.searchId) {
+        const hit = batch?.targets.find(({ generation }) => generation.assistant_message_id === search.messageId);
+        if (hit) return hit.position;
+      }
+      // The grid and the composer resolve the same target even when the
+      // history window has unmounted the comparison cards.
+      const targets = batch?.targets ?? [];
+      const current = targets.find(target => target.position === tab?.position);
+      const selected = targets.find(target => target.generation.id === batch?.selected_generation_id);
+      return current?.position ?? selected?.position ??
+        (targets.length ? Math.min(...targets.map(target => target.position)) : tab?.position);
+    },
+    show: (requestId: string, position: number) => {
+      setTabs((previous) => {
+        const positions = new Map(previous.conversationId === conversationId
+          ? previous.positions : undefined);
+        positions.set(requestId, { position, searchId: search?.requestId });
+        return { conversationId, positions };
+      });
+    },
+  };
+}
+
+// Mirror generationSelectable for the latest attempt. The Local Service
+// rechecks both eligibility and the frozen context before applying a choice.
+export function canUseReply(generation?: GenerationTargetAttempt) {
+  return generation?.state === "completed" && !!generation.assistant_message_id &&
+    (!isNearAISnapshot(generation.snapshot) || generation.verification?.status === "verified_model");
+}
+
+type GridProps = {
   busy?: boolean;
   localOnly?: boolean;
   appSourcePrompt?: string;
-  batch: GenerationBatch;
-  messages: ConversationView["messages"];
-  liveTargets?: NonNullable<LiveTurn["targets"]>;
+  tabs: ReturnType<typeof useComparisonTabs>;
   onCancelTarget?: (batchID: string, generationID: string) => void;
   onRetry?: (batchID: string, targetID: string) => void;
   onSelectAnswer?: (batchID: string, generationID: string) => void;
@@ -41,245 +80,280 @@ export function ModelComparisonResultGrid({
     kind: "model" | "gateway",
   ) => Promise<VerificationEvidence | undefined> | void;
   copy: ApplicationCopy;
+};
+
+export type Reply = {
+  key: string;
+  position: number;
+  providerId: string;
+  generationId?: string;
+  cancelId?: string;
+  retryId?: string;
+  card: Omit<ComponentProps<typeof ModelAnswerCard>, "copy">;
+};
+
+export function ModelComparisonResultGrid({
+  batch,
+  messages,
+  messagesByID = new Map(messages.map((message) => [message.id, message])),
+  liveTargets,
+  ...props
+}: GridProps & {
+  batch: GenerationBatch;
+  messages: ConversationView["messages"];
+  messagesByID?: ReadonlyMap<string, ConversationView["messages"][number]>;
+  liveTargets?: NonNullable<LiveTurn["targets"]>;
 }) {
-  const messagesByID = new Map(
-    messages.map((message) => [message.id, message]),
+  const replies: Reply[] = [...batch.targets]
+    .sort((left, right) => left.position - right.position)
+    .map((target) => {
+      const { generation } = target;
+      const message = generation.assistant_message_id
+        ? messagesByID.get(generation.assistant_message_id)
+        : undefined;
+      const live = liveTargets?.find((candidate) => candidate.targetId === target.id);
+      const snapshot = message
+        ? message.provider_snapshot ?? generation.snapshot
+        : live?.snapshot ?? generation.snapshot;
+      return {
+        key: target.id,
+        position: target.position,
+        providerId: target.provider_id,
+        generationId: generation.id,
+        cancelId: live?.generationId,
+        retryId: target.id,
+        card: {
+          targetId: target.id,
+          modelId: target.model_id,
+          providerName: snapshot.provider_name,
+          phase: message ? "completed" : (live?.phase ?? generation.state),
+          selected: batch.selected_generation_id === generation.id,
+          webSearch: generation.web_search,
+          webSearchEnabled: Boolean(generation.configuration_snapshot.web_search),
+          activity: live?.activity,
+          answer: message ? {
+            messageId: message.id,
+            conversationId: message.conversation_id,
+            body: message.body,
+            snapshot,
+          } : undefined,
+          metrics: generation.metrics,
+          body: message?.body ?? live?.assistantBody ?? "",
+          reasoning: message?.reasoning ?? live?.reasoningBody,
+          createdAt: message?.created_at ?? batch.updated_at,
+          errorCode: live?.errorCode ?? generation.error_code,
+          mode: inferenceModeForSnapshot(snapshot),
+          snapshot,
+          verification: generation.verification,
+        },
+      };
+    });
+  return (
+    <ComparisonGrid {...props} requestId={batch.client_request_id} batch={batch} replies={replies} />
   );
+}
+
+export function LiveModelComparisonGrid({
+  batch,
+  targets,
+  requestId,
+  ...props
+}: GridProps & {
+  batch?: GenerationBatch;
+  requestId?: string;
+  targets: NonNullable<LiveTurn["targets"]>;
+}) {
+  const replies: Reply[] = targets.map((target, index) => {
+    const generation = batch?.targets.find((item) => item.id === target.targetId)?.generation;
+    return {
+      key: target.key,
+      position: index,
+      providerId: target.providerId,
+      generationId: target.generationId,
+      cancelId: target.generationId,
+      retryId: target.targetId ?? target.generationId,
+      card: {
+        targetId: target.targetId ?? target.key,
+        modelId: target.modelId,
+        providerName: target.snapshot?.provider_name,
+        phase: target.phase,
+        selected: Boolean(target.generationId && batch?.selected_generation_id === target.generationId),
+        webSearch: generation?.web_search,
+        webSearchEnabled: Boolean(batch?.web_search),
+        activity: target.activity,
+        metrics: generation?.metrics,
+        body: target.assistantBody,
+        reasoning: target.reasoningBody,
+        errorCode: target.errorCode,
+        mode: inferenceModeForSnapshot(target.snapshot),
+        snapshot: target.snapshot,
+        verification: generation?.verification,
+      },
+    };
+  });
+  return (
+    <ComparisonGrid
+      {...props}
+      live
+      requestId={batch?.client_request_id ?? requestId ?? ""}
+      batch={batch}
+      replies={replies}
+    />
+  );
+}
+
+function ComparisonGrid({
+  requestId,
+  batch,
+  replies,
+  live,
+  tabs,
+  busy = false,
+  localOnly = false,
+  appSourcePrompt,
+  onCancelTarget,
+  onRetry,
+  onSelectAnswer,
+  onVerifyAgain,
+  copy,
+}: GridProps & {
+  requestId: string;
+  batch?: GenerationBatch;
+  replies: Reply[];
+  live?: boolean;
+}) {
+  const id = useId();
+  const arena = useContext(ArenaContext);
+  const viewed = tabs.viewed(requestId, batch);
+  const active =
+    replies.find((reply) => reply.position === viewed) ??
+    replies.find((reply) => reply.card.selected) ??
+    replies[0];
   const terminal =
-    batch.state === "completed" ||
-    batch.state === "completed_with_errors" ||
-    batch.state === "stopped" ||
-    batch.state === "failed";
-  const verifiedCount = batch.targets.filter(
-    (target) =>
-      target.generation.verification?.status === "verified_model" ||
-      target.generation.verification?.status === "verified_gateway",
+    batch?.state === "completed" ||
+    batch?.state === "completed_with_errors" ||
+    batch?.state === "stopped" ||
+    batch?.state === "failed";
+  const verifiedCount = replies.filter(({ card }) =>
+    card.verification?.status === "verified_model" ||
+    card.verification?.status === "verified_gateway",
   ).length;
 
   return (
     <section
       aria-label={copy.modelComparison}
-      className={comparisonStyles.modelComparisonGrid}
-      data-generation-batch={batch.id}
-      data-app-selection-source={batch.conversation_id}
-    >
-      <div className={comparisonStyles.modelComparisonGrid_cards}>
-        {[...batch.targets]
-          .sort((left, right) => left.position - right.position)
-          .map((target) => {
-            const message = target.generation.assistant_message_id
-              ? messagesByID.get(target.generation.assistant_message_id)
-              : undefined;
-            const liveTarget = liveTargets?.find(
-              (candidate) => candidate.targetId === target.id,
-            );
-            const phase = message
-              ? "completed"
-              : (liveTarget?.phase ?? target.generation.state);
-            const canSelectAnswer =
-              terminal && !batch.context_frozen && phase === "completed";
-            const selected =
-              batch.selected_generation_id === target.generation.id;
-            const actions = (
-              <>
-                {(phase === "pending" ||
-                  phase === "verifying_environment" ||
-                  phase === "streaming" ||
-                  phase === "verifying_response") &&
-                liveTarget?.generationId &&
-                onCancelTarget ? (
-                  <StopGenerationButton
-                    copy={copy}
-                    onClick={() =>
-                      onCancelTarget(batch.id, liveTarget.generationId!)
-                    }
-                  />
-                ) : null}
-                {(phase === "failed" || phase === "stopped") && onRetry ? (
-                  <Button
-                    variant="outline"
-                    disabled={busy || !terminal || (localOnly && target.provider_id !== "cove-local")}
-                    onClick={() => onRetry(batch.id, target.id)}
-                    type="button"
-                  >
-                    {copy.retryGeneration}
-                  </Button>
-                ) : null}
-                {canSelectAnswer && onSelectAnswer ? (
-                  <Button
-                    variant="outline"
-                    className={comparisonStyles.pick}
-                    disabled={busy}
-                    aria-pressed={selected}
-                    aria-disabled={selected}
-                    onClick={() => {
-                      if (!selected) onSelectAnswer(batch.id, target.generation.id);
-                    }}
-                    type="button"
-                  >
-                    {selected ? copy.selectedAnswer : copy.useForNextTurn}
-                  </Button>
-                ) : null}
-              </>
-            );
-            return (
-              <div
-                className={cn(
-                  comparisonStyles.modelComparisonGrid_page,
-                  `model-comparison-grid__page${selected ? " is-selected" : ""}`,
-                )}
-                data-page-position={target.position}
-                key={target.id}
-              >
-                <ModelAnswerCard
-                  webSearch={target.generation.web_search} webSearchEnabled={Boolean(target.generation.configuration_snapshot.web_search)} activity={liveTarget?.activity}
-                  answer={message ? { messageId: message.id, conversationId: message.conversation_id, body: message.body, snapshot: message.provider_snapshot } : undefined}
-                  metrics={target.generation.metrics}
-                  actions={actions}
-                  body={message?.body ?? liveTarget?.assistantBody ?? ""}
-                  reasoning={message?.reasoning ?? liveTarget?.reasoningBody}
-                  copy={copy}
-                  createdAt={message?.created_at ?? batch.updated_at}
-                  errorCode={
-                    liveTarget?.errorCode ?? target.generation.error_code
-                  }
-                  modelId={target.model_id}
-                  mode={inferenceModeForSnapshot(target.generation.snapshot)}
-                  phase={phase}
-                  providerName={
-                    liveTarget?.snapshot?.provider_name ??
-                    target.generation.snapshot.provider_name
-                  }
-                  selected={selected}
-                  showSelectionBadge={!canSelectAnswer || !onSelectAnswer}
-                  snapshot={liveTarget?.snapshot ?? target.generation.snapshot}
-                  verification={target.generation.verification}
-                  onVerifyAgain={
-                    onVerifyAgain
-                      ? (kind) => onVerifyAgain(target.id, kind)
-                      : undefined
-                  }
-                  onStop={onCancelTarget ? ()=>onCancelTarget(batch.id,target.generation.id) : undefined}
-                  targetId={target.id}
-                />
-              </div>
-            );
-          })}
-      </div>
-      <MiniAppSourceLinks userBody={appSourcePrompt} />
-      <ComparisonSummary
-        targetCount={batch.targets.length}
-        verifiedCount={verifiedCount}
-        skipped={Boolean(batch?.context_skipped)}
-        copy={copy}
-      />
-    </section>
-  );
-}
-
-export function LiveModelComparisonGrid({
-  busy = false,
-  localOnly = false,
-  appSourcePrompt,
-  batch,
-  targets,
-  onCancelTarget,
-  onRetry,
-  onSelectAnswer,
-  onVerifyAgain,
-  copy,
-}: {
-  busy?: boolean;
-  localOnly?: boolean;
-  appSourcePrompt?: string;
-  batch?: GenerationBatch;
-  targets: NonNullable<LiveTurn["targets"]>;
-  onCancelTarget?: (batchID: string, generationID: string) => void;
-  onRetry?: (batchID: string, targetID: string) => void;
-  onSelectAnswer?: (batchID: string, generationID: string) => void;
-  onVerifyAgain?: (
-    targetID: string,
-    kind: "model" | "gateway",
-  ) => Promise<VerificationEvidence | undefined> | void;
-  copy: ApplicationCopy;
-}) {
-  const terminal = Boolean(
-    batch &&
-      (batch.state === "completed" ||
-        batch.state === "completed_with_errors" ||
-        batch.state === "stopped" ||
-        batch.state === "failed"),
-  );
-  const verifiedCount = targets.filter((target) => {
-    const verification = batch?.targets.find(
-      (candidate) => candidate.id === target.targetId,
-    )?.generation.verification;
-    return (
-      verification?.status === "verified_model" ||
-      verification?.status === "verified_gateway"
-    );
-  }).length;
-  return (
-    <section
-      aria-label={copy.modelComparison}
-      className={cn(
-        comparisonStyles.modelComparisonGrid,
-        "model-comparison-grid--live",
-      )}
+      className={cn(styles.modelComparisonGrid, live && "model-comparison-grid--live")}
       data-generation-batch={batch?.id}
       data-app-selection-source={batch?.conversation_id}
     >
-      <div className={comparisonStyles.modelComparisonGrid_cards}>
-        {targets.map((target, index) => {
-          const selected =
-            Boolean(target.generationId && batch?.selected_generation_id === target.generationId);
+      {arena?.hidden(requestId) && !!requestId && replies.length > 1 &&
+        !batch?.context_frozen && !batch?.selected_generation_id && !batch?.context_skipped ? (
+        <BlindReplies
+          replies={replies}
+          round={requestId}
+          terminal={terminal}
+          stop={batch && onCancelTarget ? (id) => onCancelTarget(batch.id, id) : undefined}
+        />
+      ) : <>
+      {replies.length > 1 && (
+        <RadioGroup
+          aria-label="View a reply"
+          className={cn(styles.switcher, replies.length === 3 && "grid-cols-3")}
+          value={String(active.position)}
+          onValueChange={(position) => tabs.show(requestId, Number(position))}
+        >
+          {replies.map(({ key, position, providerId, card }) => {
+            const { modelId, selected, phase } = card;
+            const duplicate = replies.some(
+              (reply) => reply.position !== position && reply.card.modelId === modelId,
+            );
+            const providerName = card.providerName ?? (duplicate ? providerId : undefined);
+            const name = providerName ? `${modelId} · ${providerName}` : modelId;
+            const verificationFailed = card.verification?.status === "failed";
+            const status = [
+              phase.replaceAll("_", " "),
+              verificationFailed && "verification failed",
+              selected && copy.selectedAnswer,
+            ].filter(Boolean).join(", ");
+            return (
+              <RadioCard
+                key={key}
+                value={String(position)}
+                aria-label={`${name}, ${status}`}
+                aria-controls={`${id}-reply-${position}`}
+                title={name}
+                className={styles.switcherItem}
+              >
+                <ModelBrandIcon modelId={modelId} className={styles.switcherIcon} />
+                <span className="min-w-0">
+                  <span className="line-clamp-2 [overflow-wrap:anywhere]">{modelId}</span>
+                  {duplicate && providerName && (
+                    <span className="block truncate text-[11px] text-muted-foreground">
+                      {providerName}
+                    </span>
+                  )}
+                </span>
+                {selected && (
+                  <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                )}
+                {verificationFailed || phase === "failed" || phase === "unknown" ? (
+                  <CircleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
+                ) : phase === "stopped" ? (
+                  <CircleStop className="size-3.5 shrink-0" aria-hidden="true" />
+                ) : phase !== "completed" ? (
+                  <LoaderCircle className="size-3.5 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+                ) : null}
+              </RadioCard>
+            );
+          })}
+        </RadioGroup>
+      )}
+      <div className={styles.modelComparisonGrid_cards}>
+        {replies.map((reply) => {
+          const { key, position, providerId, generationId, cancelId, retryId, card } = reply;
+          const { phase, selected, targetId } = card;
+          const canSelect = terminal && !batch.context_frozen && phase === "completed"
+            && !!generationId && !!onSelectAnswer;
+          const selectable = canSelect && canUseReply(
+            batch.targets.find(target => target.generation.id === generationId)?.generation,
+          );
           const actions = (
             <>
-              {(target.phase === "pending" ||
-                target.phase === "verifying_environment" ||
-                target.phase === "streaming" ||
-                target.phase === "verifying_response") &&
-              batch &&
-              target.generationId &&
-              onCancelTarget ? (
+              {(phase === "pending" ||
+                phase === "verifying_environment" ||
+                phase === "streaming" ||
+                phase === "verifying_response") &&
+              batch && cancelId && onCancelTarget ? (
                 <StopGenerationButton
                   copy={copy}
-                  onClick={() => onCancelTarget(batch.id, target.generationId!)}
+                  onClick={() => onCancelTarget(batch.id, cancelId)}
                 />
               ) : null}
-              {(target.phase === "failed" || target.phase === "stopped") &&
-              (target.targetId || target.generationId) &&
-              onRetry ? (
+              {(phase === "failed" || phase === "stopped") && retryId && onRetry ? (
                 <Button
                   variant="outline"
-                  disabled={busy || !terminal || (localOnly && target.providerId !== "cove-local")}
-                  onClick={() =>
-                    onRetry(
-                      batch?.id ?? "",
-                      target.targetId ?? target.generationId!,
-                    )
-                  }
+                  disabled={busy || !terminal || (localOnly && providerId !== "cove-local")}
+                  onClick={() => onRetry(batch?.id ?? "", retryId)}
                   type="button"
+                  size="sm"
                 >
                   {copy.retryGeneration}
                 </Button>
               ) : null}
-              {terminal &&
-              !batch?.context_frozen &&
-              target.phase === "completed" &&
-              target.generationId &&
-              onSelectAnswer ? (
+              {canSelect ? (
                 <Button
                   variant="outline"
-                  className={comparisonStyles.pick}
-                  disabled={busy}
+                  size="sm"
+                  className={styles.pick}
+                  disabled={busy || !selectable}
                   aria-pressed={selected}
-                  aria-disabled={selected}
+                  aria-disabled={busy || !selectable || selected}
                   onClick={() => {
-                    if (!selected) onSelectAnswer(batch!.id, target.generationId!);
+                    if (selectable && !selected) onSelectAnswer(batch.id, generationId);
                   }}
                   type="button"
                 >
+                  {selected && <Check className="size-3.5" aria-hidden="true" />}
                   {selected ? copy.selectedAnswer : copy.useForNextTurn}
                 </Button>
               ) : null}
@@ -287,49 +361,33 @@ export function LiveModelComparisonGrid({
           );
           return (
             <div
-              className={cn(
-                comparisonStyles.modelComparisonGrid_page,
-                `model-comparison-grid__page${selected ? " is-selected" : ""}`,
-              )}
-              data-page-position={index}
-              key={target.key}
+              className={cn(styles.modelComparisonGrid_page, selected && "is-selected")}
+              data-page-position={position}
+              data-viewed={active === reply}
+              id={`${id}-reply-${position}`}
+              key={key}
             >
               <ModelAnswerCard
-                webSearch={batch?.targets.find(item => item.id === target.targetId)?.generation.web_search} webSearchEnabled={Boolean(batch?.web_search)} activity={target.activity}
-                metrics={batch?.targets.find(item => item.id === target.targetId)?.generation.metrics}
-                actions={actions}
-                body={target.assistantBody}
-                reasoning={target.reasoningBody}
+                {...card}
                 copy={copy}
-                errorCode={target.errorCode}
-                modelId={target.modelId}
-                mode={inferenceModeForSnapshot(target.snapshot)}
-                phase={target.phase}
-                providerName={target.snapshot?.provider_name}
-                selected={selected}
-                showSelectionBadge={!terminal || batch?.context_frozen || !onSelectAnswer}
-                snapshot={target.snapshot}
-                verification={
-                  batch?.targets.find(
-                    (candidate) => candidate.id === target.targetId,
-                  )?.generation.verification
-                }
-                onVerifyAgain={
-                  onVerifyAgain
-                    ? (kind) =>
-                        onVerifyAgain(target.targetId ?? target.key, kind)
-                    : undefined
-                }
-                onStop={onCancelTarget && batch && target.generationId ? ()=>onCancelTarget(batch.id,target.generationId!) : undefined}
-                targetId={target.targetId ?? target.key}
+                actions={actions}
+                showSelectionBadge={!canSelect}
+                onVerifyAgain={onVerifyAgain
+                  ? (kind) => onVerifyAgain(targetId, kind)
+                  : undefined}
+                onStop={onCancelTarget && batch && generationId
+                  ? () => onCancelTarget(batch.id, generationId)
+                  : undefined}
               />
             </div>
           );
         })}
       </div>
+      {terminal && <ArenaActions replies={replies} round={requestId} />}
+      </>}
       <MiniAppSourceLinks userBody={appSourcePrompt} />
       <ComparisonSummary
-        targetCount={targets.length}
+        targetCount={replies.length}
         verifiedCount={verifiedCount}
         skipped={Boolean(batch?.context_skipped)}
         copy={copy}

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronDown, Clock3, Folder, FolderOpen, LayoutGrid, Library, List, Pencil, Pin, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { appListKey, visualStorage } from "@/api/visual-storage";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -15,6 +16,8 @@ import { AppLibraryCard, type CardAction } from "./AppLibraryCard";
 import { AppStorage } from "./AppStorage";
 import { LibraryUpdates } from "./LibraryUpdates";
 import { useLibraryInput } from "./useLibraryInput";
+
+const VisualApps = lazy(() => import("../studio/VisualApps"));
 
 type Panel = { kind: CardAction | "groups"; id?: string };
 const titles = { rename: "Rename app", storage: "Storage and backups", updates: "App updates", groups: "Manage groups", group: "Move to group" };
@@ -75,12 +78,17 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
   const selected = installed.find(app => app.id === panel?.id);
   const query = searchText.trim().toLocaleLowerCase();
   const current = typeof view === "object" && !layout.groups.includes(view.group) ? "all" : view;
+  const visuals = useQuery({
+    queryKey: appListKey, queryFn: ({ signal }) => visualStorage.list(signal), enabled: active, retry: false, gcTime: 0,
+  });
+  const saved = (visuals.data ?? []).filter(item => !installed.length || item.title.toLowerCase().includes(query));
+  const savedApps = <Suspense fallback={null}><VisualApps list={visuals} items={saved} /></Suspense>;
   const matches = query ? all.filter(app =>
     [app.name, app.manifest.name, app.manifest.description, app.manifest.publisher, layout.membership[app.id]]
       .some(value => value?.toLocaleLowerCase().includes(query)),
   ) : all;
   const counts = {
-    all: matches.length,
+    all: matches.length + saved.length,
     pinned: matches.filter(app => prefs.pinned.includes(app.id)).length,
     recent: matches.filter(app => prefs.recent.includes(app.id)).length,
   };
@@ -174,9 +182,10 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
               <TextLink href="https://www.hicove.io/build" target="_blank" rel="noreferrer">Build an app <ArrowUpRight size={14} /></TextLink>
             </div>
           </section>
+          {savedApps}
           <div className="browser-library-empty">
             <FolderOpen aria-hidden="true" />
-            <h3>No installed apps yet</h3>
+            <h3>{saved.length ? "Import a packaged app" : "No installed apps yet"}</h3>
             <p>Drop a .coveapp file here or choose one to review its permissions.</p>
             <Button size="sm" variant="outline" disabled={busy} onClick={choose}>Choose .coveapp file</Button>
           </div>
@@ -203,6 +212,7 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
               ) : <kbd aria-hidden="true">/</kbd>}
             </div>
           </div>
+          {current === "all" && savedApps}
           <div className="browser-library-toolbar">
             <div className="browser-library-filters" role="group" aria-label="Filter installed apps">
               {(["all", "pinned", "recent"] as const).map(key => {
@@ -279,7 +289,7 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
               }}
             />)}
           </div>
-          {!listed.length && <div className="browser-library-empty">
+          {!listed.length && !(current === "all" && saved.length) && <div className="browser-library-empty">
             <Search aria-hidden="true" />
             <h3 role="status">{emptyTitle}</h3>
             <p>{query && matches.length ? "Matching apps are available outside this view." : query ? "Try another app name, group or publisher." : current === "recent" ? "Open an app to find it here." :

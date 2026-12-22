@@ -617,3 +617,13 @@ test("Batch transport decodes target events and resumes from the last event ID",
     "/api/generation-batches/batch-1",
   ]);
 });
+
+test("bounded history encodes a single cursor, propagates cancellation, and preserves the timeline", async () => {
+  const view = { id: "test", messages: [], history_index: [{ id: "q", title: "First" }] };
+  const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(view), { headers: { "Content-Type": "application/json" } }));
+  vi.stubGlobal("fetch", fetch);
+  const { signal } = new AbortController();
+  await expect(getConversation("a/b", { turns: 40, cursor: { before: "q&2" } }, signal)).resolves.toMatchObject(view);
+  expect(fetch.mock.calls[0]![0]).toBe("/api/conversations/a%2Fb?turns=40&compact=1&before=q%262");
+  expect(fetch.mock.calls[0]![1].signal).toBe(signal);
+});

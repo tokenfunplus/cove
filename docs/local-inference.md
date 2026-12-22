@@ -125,3 +125,42 @@ COVE_TEST_PIXEL_ASSETS="$sprite_fixture_dir" \
 ```
 
 The test creates a disposable data directory and checks native dimensions, visible pixels and transparency for all three models. Pixel32 receives a Chinese prompt.
+
+## Reviewed local tools
+
+Use **Tools → Local tools** or a model card in **On this Mac**. Each result
+can be reviewed and exported. Media results can become the next input.
+Document search and project search also offer optional reranking when
+Qwen3 Reranker is installed. No existing index needs a rebuild.
+
+For a PDF, select a page and wait for its local preview before running the
+tool. Cove renders just that page without invoking a model. To select an
+object by keyboard, enter percentages from the left and top edges and
+choose **Add point**.
+
+![Review the twelve cells of a sample table before sharing them with Local Studio](images/local-studio-review.png)
+
+On Apple Silicon, prepare the processing, pixel and inference runtimes.
+Stage the exact [registered files](../services/local-service/internal/localmodels/tool_models.go)
+as `$fixtures/<model ID>/<bundle filename>`. The ten downloads total
+1,324,655,003 bytes. The optional PP-OCRv6 Small and Whisper Tiny bundles
+use the [existing registry](../services/local-service/internal/localmodels/processing_models.go).
+Add a short synthetic speech recording as `$fixtures/speech.wav` to test
+transcription. Without a recording the test uses silence.
+
+```sh
+make build-inference-runtime build-speech-runtime build-pixel-runtime
+COVE_DATA_DIR="$(mktemp -d)" \
+COVE_SPEECH_RUNTIME="$PWD/.artifacts/speech" \
+COVE_INFERENCE_RUNTIME="$PWD/.artifacts/inference/llama-server" \
+COVE_TEST_TOOL_ASSETS="$fixtures" \
+scripts/go -C services/local-service test ./internal/localmodels -count=1 -run '^TestRealLocalTools$'
+```
+
+The test feeds staged files through the installer, checks a synthetic
+table, page transformations, point selection, depth dimensions, image
+and text similarity, audio handoff and ranking, then removes the test
+installations. These fixtures establish interoperability. Real document
+accuracy, noisy speech quality and interactive latency vary with input
+and hardware. [Local Studio](browser-app-examples/local-studio/) exercises
+the reviewed SDK calls from an installed App.

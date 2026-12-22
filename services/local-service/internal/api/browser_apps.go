@@ -36,6 +36,7 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 	mux.Handle("POST /api/browser-apps/instances/{copy}/activity", middleware(http.HandlerFunc(s.browserActivity)))
 	mux.Handle("POST /api/browser-apps/import", middleware(http.HandlerFunc(s.browserImport)))
 	mux.Handle("GET /api/browser-apps/import/{review}", middleware(http.HandlerFunc(s.browserImportReview)))
+	mux.Handle("DELETE /api/browser-apps/import/{review}", middleware(http.HandlerFunc(s.browserDiscardReview)))
 	control := localsecurity.RequireControlToken(s.controlToken, s.writeSecurityError)
 	mux.Handle("POST /internal/control/browser-app-import", control(http.HandlerFunc(s.stageBrowserImport)))
 	mux.Handle("POST /api/browser-apps/install", middleware(http.HandlerFunc(s.browserInstall)))
@@ -43,6 +44,7 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 	mux.Handle("POST /api/browser-apps/instances/{copy}/web/read", middleware(http.HandlerFunc(s.browserReadWebpage)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/images/{operation}", middleware(http.HandlerFunc(s.browserImage)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/images/pixel-model", middleware(http.HandlerFunc(s.browserPixelModel)))
+	mux.Handle("POST /api/browser-apps/instances/{copy}/local-tools/{operation}", middleware(http.HandlerFunc(s.runLocalTool)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/local-processing/{operation}", middleware(http.HandlerFunc(s.browserProcessing)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/speech", middleware(http.HandlerFunc(s.browserSpeech)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/speech/autoplay", middleware(http.HandlerFunc(s.browserSpeechAutoplay)))
@@ -122,7 +124,7 @@ func browserReply(w http.ResponseWriter, value any, err error) {
 	if err != nil {
 		code := "app_request_failed"
 		status := 400
-		if errors.Is(err, persistence.ErrAppGeneration) {
+		if errors.Is(err, persistence.ErrAppGeneration) || errors.Is(err, appruntime.ErrReviewChanged) {
 			code = "refresh_required"
 			status = 409
 		}
@@ -211,6 +213,17 @@ func (s *Server) browserImport(w http.ResponseWriter, r *http.Request) {
 	out, err := s.browserAppsRuntime.Preview(session.ID, pkg)
 	browserReply(w, out, err)
 }
+
+func (s *Server) browserDiscardReview(w http.ResponseWriter, r *http.Request) {
+	if s.browserAppsRuntime == nil {
+		http.NotFound(w, r)
+		return
+	}
+	session, _ := localsecurity.SessionFromRequest(r)
+	s.browserAppsRuntime.DiscardPreview(session.ID, r.PathValue("review"))
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) browserInstall(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Preview, Target, Name string
@@ -436,7 +449,7 @@ func (s *Server) serveBrowserResource(w http.ResponseWriter, r *http.Request, as
 	if embedOrigin != "" {
 		ancestors += " " + embedOrigin
 	}
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+prefix+" "+origin+"/cove-sdk.js; style-src 'unsafe-inline' "+prefix+"; img-src "+prefix+" data:; font-src "+prefix+"; media-src "+prefix+"; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors "+ancestors)
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+prefix+" "+origin+"/cove-sdk.js; style-src 'unsafe-inline' "+prefix+"; img-src "+prefix+" data:; font-src "+prefix+"; media-src "+prefix+" data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors "+ancestors)
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	appruntime.ServeResourceContent(w, r, name, raw)
 }

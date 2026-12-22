@@ -1,3 +1,4 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
 import { Button } from "@/components/ui/button";
 import {
   useCallback,
@@ -69,7 +70,7 @@ export default function ComposerAppPicker(props: Props) {
     target.close();
   }, []);
   if (props.surface === "chat" && runtime === undefined)
-    return <p role="status">Opening apps…</p>;
+    return <LoadingStatus>Opening apps…</LoadingStatus>;
   if (props.surface === "chat" && runtime === "error")
     return (
       <div role="alert">

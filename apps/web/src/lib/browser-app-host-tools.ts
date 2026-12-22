@@ -1,12 +1,60 @@
+import { parseMediaExport, type ReviewedExport } from "./browser-app-export";
 import type { BrowserSpeechVoice } from "@/api/browser-apps";
-import { browserFileTools, type BrowserFileTool } from "./local-file-tools";
+import { sdkMethods, type HostToolMethod } from "./browser-app-contract";
+import { isLocalToolMethod, parseLocalTool, type LocalToolRequest } from "./local-tools";
+import type { BrowserFileTool } from "./local-file-tools";
 import { waitForBrowserAudio } from "./browser-audio";
+import { cameraLook, type CameraLook } from "./camera-look";
 
-// Host-only validation and playback. App windows do not receive audio objects.
-export const hostToolMethods = ["web.readPage", "ui.confirm", "ui.toast", "files.open", "files.save", "speech.speak", "speech.read", "speech.stop", "speech.setAutoplay", "speech.record", "speech.stopRecording", "speech.endCall", "images.recognize", "images.generate", "images.generatePixel", "images.clearPixelModel", ...Object.keys(browserFileTools) as BrowserFileTool[]] as const;
-export type HostToolMethod = typeof hostToolMethods[number];
+// Device streams stay in the trusted host. Camera approval covers one set of stills.
+const cameraLanguages = ["zh-CN", "ja-JP", "en-US"] as const;
+type PortraitLevels = [number, number, number, number];
+export type CameraBeauty = [PortraitLevels, PortraitLevels];
+function portraitLevels(value: unknown): PortraitLevels {
+  if (!Array.isArray(value) || value.length !== 4 ||
+      [...value].some(level => !Number.isInteger(level) || level < 0 || level > 100))
+    throw new Error("Choose four whole portrait strengths between 0 and 100.");
+  return [value[0],value[1],value[2],value[3]];
+}
+function cameraBeauty(value: unknown): CameraBeauty {
+  if (!Array.isArray(value) || value.length !== 2) throw new Error("Choose portrait settings for two positions.");
+  return [portraitLevels(value[0]), portraitLevels(value[1])];
+}
+const cameraEffects = ["none", "sakura", "hearts", "sparkle", "bubbles", "confetti", "film", "rainbow", "snow"] as const;
+export type CameraCaptureRequest = {
+  method: "camera.capture";
+  count: number;
+  intervalMs: number;
+  mirror?: boolean;
+  cues?: string[];
+  voiceLanguage?: typeof cameraLanguages[number];
+  voiceEngine?: "device" | "local";
+  faceMasks?: [number, number];
+  beauty?: CameraBeauty;
+  backdrop?: Uint8ClampedArray;
+  widePortrait?: boolean;
+  sound?: boolean;
+  effect?: typeof cameraEffects[number];
+  timerSeconds?: 0 | 3 | 10;
+  highResolution?: boolean;
+  look?: CameraLook;
+};
+export type CameraCaptureResult = {
+  beauty?: CameraBeauty;
+  look?: CameraLook;
+  photos: {dataUrl: string; mimeType: "image/jpeg"; width: number; height: number}[];
+};
+export function canCapturePhotos() {
+  return window.isSecureContext === true && Boolean(navigator.userActivation) &&
+    typeof navigator.mediaDevices?.getUserMedia === "function" && typeof HTMLCanvasElement.prototype.toBlob === "function";
+}
+
+export type { HostToolMethod };
 export type HostToolRequest =
-  | { method: "images.recognize" | "images.generate"; prompt: string }
+  | ReviewedExport
+  | LocalToolRequest
+  | CameraCaptureRequest
+  | { method: "images.recognize" | "images.generate"; prompt: string; image?: string }
   | { method: "images.generatePixel"; prompt: string; model?: string }
   | { method: "images.clearPixelModel" }
   | { method: BrowserFileTool }
@@ -40,18 +88,59 @@ function text(value: unknown, label: string, limit: number): string {
 export function parseHostTool(method: HostToolMethod, value: unknown): HostToolRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid host tool parameters.");
   const params = value as Record<string, unknown>;
-  const allowed: Record<HostToolMethod, string[]> = {
-    "web.readPage": ["url"],
-    "images.generate": ["prompt"], "images.recognize": ["prompt"], "images.generatePixel": ["prompt", "model"], "images.clearPixelModel": [],
-    "speech.transcribe": [], "images.extractText": [], "images.removeBackground": [],
-    "ui.confirm": ["title", "message"], "ui.toast": ["message"], "files.open": [],
-    "files.save": ["name", "text"], "speech.speak": ["text", "language", "rate", "controls", "autoplay"],
-    "speech.read": ["text", "rate", "controls", "role", "autoplay", "visualize", "language", "tone", "continuation"], "speech.stop": [],
-    "speech.setAutoplay": ["enabled"],
-    "speech.record": ["language", "mode"], "speech.stopRecording": [], "speech.endCall": [],
-  };
-  if (Object.keys(params).some(key => !allowed[method].includes(key))) throw new Error("Unexpected host tool parameter.");
+  const allowed: readonly string[] = sdkMethods[method].params;
+  if (Object.keys(params).some(key => !allowed.includes(key))) throw new Error("Unexpected host tool parameter.");
+  if (isLocalToolMethod(method)) return parseLocalTool(method, params);
   switch (method) {
+    case "camera.capture": {
+      const { count = 1, intervalMs = 3000, mirror = false, cues, sound } = params;
+      if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 4)
+        throw new Error("Choose between 1 and 4 photos.");
+      if (typeof intervalMs !== "number" || !Number.isInteger(intervalMs) || intervalMs < 0 || intervalMs > 10000)
+        throw new Error("Choose a whole number of milliseconds between 0 and 10,000.");
+      if (typeof mirror !== "boolean") throw new Error("Choose whether to mirror the photos.");
+      if (cues !== undefined && (!Array.isArray(cues) || cues.length > 4 ||
+          [...cues].some(cue => typeof cue !== "string" || cue.length > 128 ||
+            [...cue].length > 64 || /[\u0000-\u001f\u007f]/.test(cue))))
+        throw new Error("Provide up to 4 single-line photo cues of at most 64 characters each.");
+      const voiceLanguage = cameraLanguages.find(language => language === params.voiceLanguage);
+      if (params.voiceLanguage !== undefined && !voiceLanguage)
+        throw new Error("Choose Chinese, Japanese, or English camera prompts.");
+      const { voiceEngine, faceMasks } = params;
+      const beauty = params.beauty === undefined ? undefined : cameraBeauty(params.beauty);
+      const backdrop = params.backdrop;
+      const widePortrait = params.widePortrait;
+      if (widePortrait !== undefined && (!backdrop || typeof widePortrait !== "boolean"))
+        throw new Error("Wide framing needs a backdrop and a boolean preference.");
+      // Accept a fixed pixel buffer. The host never dereferences an App-provided image URL.
+      if (backdrop !== undefined && (!(backdrop instanceof Uint8ClampedArray) ||
+          backdrop.byteLength !== 960*640*4 || !(backdrop.buffer instanceof ArrayBuffer) ||
+          backdrop.buffer.byteLength !== backdrop.byteLength))
+        throw new Error("Provide a 960 by 640 RGBA camera backdrop.");
+      if (voiceEngine !== undefined && (!voiceLanguage || (voiceEngine !== "device" && voiceEngine !== "local")))
+        throw new Error("Choose a prompt language and either device or local speech.");
+      if (faceMasks !== undefined && (!Array.isArray(faceMasks) || faceMasks.length !== 2 ||
+          [...faceMasks].some(mask => !Number.isInteger(mask) || mask < 0 || mask > 14 || (mask & 3) === 3)))
+        throw new Error("Choose one valid face effect combination for each of two people.");
+      if (sound !== undefined && typeof sound !== "boolean") throw new Error("Choose whether to play the shutter sound.");
+      const effect = cameraEffects.find(option => option === params.effect);
+      if (params.effect !== undefined && !effect) throw new Error("Choose a supported camera effect.");
+      const { highResolution, timerSeconds } = params;
+      const look = params.look === undefined ? undefined : cameraLook(params.look);
+      if (look && (faceMasks || beauty || backdrop || effect && effect !== "none"))
+        throw new Error("Use a camera look or portrait effects separately.");
+      if (highResolution !== undefined && typeof highResolution !== "boolean")
+        throw new Error("Choose whether to capture larger photos.");
+      if (timerSeconds !== undefined && timerSeconds !== 0 && timerSeconds !== 3 && timerSeconds !== 10)
+        throw new Error("Choose a delay of 0, 3 or 10 seconds.");
+      return { method, count, intervalMs, mirror, ...(cues !== undefined && { cues: [...cues] }),
+        ...(look && {look}), ...(timerSeconds !== undefined && {timerSeconds}),
+        ...(highResolution !== undefined && {highResolution}),
+        ...(beauty && { beauty }), ...(backdrop && { backdrop: backdrop.slice() }),
+        ...(widePortrait !== undefined && { widePortrait }),
+        ...(voiceEngine && { voiceEngine }), ...(faceMasks && { faceMasks: [faceMasks[0], faceMasks[1]] as [number, number] }),
+        ...(voiceLanguage && { voiceLanguage }), ...(sound !== undefined && { sound }), ...(effect && { effect }) };
+    }
     case "web.readPage": {
       const raw = text(params.url, "Webpage URL", 8192);
       let url: URL;
@@ -66,6 +155,17 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
     case "images.generate": case "images.recognize": case "images.generatePixel": {
       const prompt = text(params.prompt, "Image prompt", 4000).trim();
       if ([...prompt].length > 1000) throw new Error("Enter an image prompt of up to 1,000 characters.");
+      if (method === "images.recognize" && params.image !== undefined) {
+        const image = params.image;
+        if (typeof image !== "string" || image.length > 2800000 ||
+            !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(image))
+          throw new Error("Provide a PNG preview up to 2 MiB.");
+        const header = atob(image.slice(22, 54));
+        const size = new DataView(Uint8Array.from(header, c => c.charCodeAt(0)).buffer);
+        if (header.slice(12, 16) !== "IHDR" || size.getUint32(16) > 2048 || size.getUint32(20) > 2048)
+          throw new Error("Use a PNG up to 2048 pixels per side.");
+        return { method, prompt, image };
+      }
       if (method === "images.generatePixel" && params.model !== undefined) {
         if (typeof params.model !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(params.model)) throw new Error("Choose a Cove pixel model.");
         return {method, prompt, model: params.model};
@@ -85,6 +185,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       if (mode !== undefined && mode !== "call" && mode !== "continue") throw new Error("Choose a supported recording mode.");
       return mode ? {method, language, mode} : {method, language};
     }
+    case "media.export": return parseMediaExport(params.name, params.dataUrl);
     case "files.save": {
       if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");
       return {method, name: textFileName(params.name), text: params.text};
@@ -156,6 +257,10 @@ export async function prepareLocalVoice(language: string, signal?: AbortSignal):
 }
 // A frame may stop its own reading, including synthesis, through the same handle.
 let speechOwner: {owner: symbol; automatic: boolean; stop: () => void} | undefined;
+export function appSpeechBusy(): boolean {
+  const synthesis = window.speechSynthesis;
+  return Boolean(speechOwner || synthesis?.speaking || synthesis?.pending || synthesis?.paused);
+}
 export function stopAppSpeech(owner: symbol, automaticOnly = false): void {
   if (speechOwner?.owner === owner && (!automaticOnly || speechOwner.automatic)) speechOwner.stop();
 }
@@ -292,6 +397,7 @@ export function speakAppText(
   request: Extract<HostToolRequest, {method: "speech.speak"}>,
   ended: (error?: string) => void,
   signal?: AbortSignal,
+  volume = 1,
 ): Promise<void> {
   signal?.throwIfAborted();
   if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
@@ -299,6 +405,7 @@ export function speakAppText(
   if (!voice) throw new Error(`No local voice is available for ${request.language}. Add a device voice in macOS System Settings, then reopen Cove. Remote voices are not used.`);
   const synthesis = window.speechSynthesis;
   const utterance = new SpeechSynthesisUtterance(request.text);
+  utterance.volume = volume;
   utterance.voice = voice; utterance.lang = voice.lang; utterance.rate = request.rate;
   return new Promise<void>((resolve, reject) => {
     let started = false;

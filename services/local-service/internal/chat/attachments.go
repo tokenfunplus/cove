@@ -34,6 +34,10 @@ func (service *Service) parseAttachment(ctx context.Context, input documents.Inp
 	return documents.Parse(ctx, input)
 }
 
+func (service *Service) ReadAttachmentSnapshot(ctx context.Context, batchID, documentID string) (documents.Snapshot, error) {
+	return service.store.LoadAttachmentSnapshot(ctx, batchID, documentID)
+}
+
 func (service *Service) ReadAttachment(ctx context.Context, batchID, documentID string) (documents.Input, error) {
 	result, err := service.store.LoadAttachmentData(ctx, batchID, documentID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -43,14 +47,19 @@ func (service *Service) ReadAttachment(ctx context.Context, batchID, documentID 
 }
 
 func (service *Service) PreviewGenerationContext(ctx context.Context, input SendInput) ([]provider.ProviderMessage, error) {
+	preview, err := service.buildGenerationPreview(ctx, input)
+	return preview.Messages, err
+}
+
+func (service *Service) buildGenerationPreview(ctx context.Context, input SendInput) (ProjectPreview, error) {
 	if _, err := service.store.LoadConversation(ctx, input.ConversationID); err != nil {
-		return nil, err
+		return ProjectPreview{}, err
 	}
 	systemPrompt := input.SystemPrompt
 	if service.settings != nil {
 		settings, err := service.settings.GetSettings(ctx)
 		if err != nil {
-			return nil, err
+			return ProjectPreview{}, err
 		}
 		systemPrompt = settings.SystemPrompt
 	}
@@ -62,15 +71,18 @@ func (service *Service) PreviewGenerationContext(ctx context.Context, input Send
 	}
 	if input.Interactive {
 		systemPrompt += interactive.Prompt()
+		if input.VisualReplies && !input.WebSearchEnabled {
+			systemPrompt += interactive.VisualPrompt()
+		}
 	}
 	body, cardInput, err := service.prepareCardInput(ctx, input)
 	if err != nil {
-		return nil, err
+		return ProjectPreview{}, err
 	}
 	input.Body = body
 	attachments, content, err := service.prepareAttachments(ctx, input)
 	if err != nil {
-		return nil, err
+		return ProjectPreview{}, err
 	}
 	content = mergeCardInput(input.Body, content, cardInput)
 	var items []persistence.ContextItem
@@ -80,19 +92,25 @@ func (service *Service) PreviewGenerationContext(ctx context.Context, input Send
 		items, err = service.store.LoadBatchContext(ctx, input.ConversationID)
 	}
 	if err != nil {
-		return nil, err
+		return ProjectPreview{}, err
 	}
 	project, err := service.projectForInput(ctx, input, attachments, content, systemPrompt)
 	if err != nil {
-		return nil, err
+		return ProjectPreview{}, err
 	}
 	messages := messagesFromBatchContext(persistence.GenerationBatch{ProjectContext: project}, content, persistence.GenerationConfigurationSnapshot{SystemPrompt: systemPrompt}, items)
 	if !input.PreviewOnly {
 		if err = validateMessages(messages); err != nil {
-			return nil, err
+			return ProjectPreview{}, err
 		}
 	}
-	return messages, nil
+	// Use the same context read as the provider messages. A later read could
+	// observe a different selection made in another window.
+	ids := make([]string, len(items))
+	for i, item := range items {
+		ids[i] = item.SelectedGenerationID
+	}
+	return ProjectPreview{Messages: messages, SelectedGenerationIDs: ids}, nil
 }
 
 func (service *Service) prepareAttachments(ctx context.Context, input SendInput) ([]documents.Prepared, string, error) {
@@ -108,6 +126,9 @@ func (service *Service) prepareAttachments(ctx context.Context, input SendInput)
 	}
 	web, err := service.preparedWebSources(input.WebSourceOwner, input.WebSourceTokens)
 	if err != nil {
+		return nil, "", err
+	}
+	if err := service.checkMemorySources(ctx, input.ConversationID, web); err != nil {
 		return nil, "", err
 	}
 	for _, source := range web {

@@ -15,9 +15,19 @@ import {
   type PreparedWebSource,
 } from "@cove/api-contract";
 
+export async function getAttachmentSnapshot(batchId: string, documentId: string, signal?: AbortSignal) {
+  const path = `/api/generation-batches/${encodeURIComponent(batchId)}/attachments/${encodeURIComponent(documentId)}/snapshot`;
+  const doc = await request<AttachmentSnapshot>(path, { signal });
+  if (doc.id !== documentId || doc.deferred || !Array.isArray(doc.sections))
+    throw new Error("The saved attachment is unavailable.");
+  return doc;
+}
+
 export type GenerationSelection = {
+  steering?: GenerationInput["steering"];
   miniApp?: GenerationInput["mini_app"];
   interactive?: boolean;
+  visualReplies?: boolean;
   interaction?: import("@cove/api-contract").CardSubmission;
   localOnly?: boolean;
   expectedProject?: ProjectExpectation;
@@ -36,8 +46,10 @@ export function createGenerationBatch(
   selection: GenerationSelection,
 ): Promise<GenerationBatch> {
   const input: GenerationInput = {
+    steering: selection.steering,
     mini_app: selection.miniApp,
     interactive: selection.interactive,
+    visual_replies: selection.visualReplies,
     interaction: selection.interaction,
     ...(selection.localOnly ? { local_only: true } : {}),
     ...(selection.editOfBatchId
@@ -73,6 +85,7 @@ export function previewAttachment(
 }
 
 export function previewGenerationContext(input: {
+  visualReplies?: boolean;
   interaction?: import("@cove/api-contract").CardSubmission;
   interactive?: boolean;
   conversationId: string;
@@ -87,6 +100,7 @@ export function previewGenerationContext(input: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...(input.interactive ? { interactive: true } : {}),
+        ...(input.visualReplies ? { visual_replies: true } : {}),
         ...(input.interaction ? { interaction: input.interaction } : {}),
         body: input.body,
         attachments: input.attachments,

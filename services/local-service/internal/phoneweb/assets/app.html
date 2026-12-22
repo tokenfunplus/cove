@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Mini App</title>
+<script>
+"use strict";
+// This document has an opaque origin and no access to the pairing page.
+// Only the host transfers a port. It is tied to this document, never a URL.
+addEventListener("message", function mount(event) {
+  if (event.source !== parent || parent === window || event.origin !== location.origin ||
+      event.data?.kind !== "install" || !event.ports[0]) return;
+  removeEventListener("message", mount);
+  const port = event.ports[0];
+  try {
+    const {files, entry, sdk, media = []} = event.data.bundle;
+    function bytes(value) {
+      if (Uint8Array.fromBase64) return Uint8Array.fromBase64(value);
+      const binary = atob(value), data = new Uint8Array(binary.length);
+      for (let i = 0; i < data.length; i++) data[i] = binary.charCodeAt(i);
+      return data;
+    }
+    const decode = value => new TextDecoder().decode(bytes(value));
+    const blob = (data,type) => URL.createObjectURL(new Blob([data],{type}));
+    const types = {png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", webp:"image/webp",
+      gif:"image/gif", svg:"image/svg+xml", woff:"font/woff", woff2:"font/woff2", mp3:"audio/mpeg"};
+    const assets = new Map(), imports = Object.create(null);
+    const file = path => "https://package.invalid/"+path.split("/").map(encodeURIComponent).join("/");
+    function resolve(value, from=entry) {
+      try { return new URL(value,file(from)).href; } catch { return ""; }
+    }
+    function asset(value,from) {
+      return assets.get(resolve(value,from)) || value;
+    }
+    function css(text,from) {
+      return text.replace(/url\(\s*["']?([^"')]+?)["']?\s*\)/gi, (_,name) =>
+        "url("+JSON.stringify(asset(name,from))+")");
+    }
+    for (const [name,data] of Object.entries(files)) {
+      const type = types[name.split(".").pop()];
+      if (typeof type === "string") assets.set(file(name),blob(bytes(data),type));
+    }
+    // Keep the first play() inside the tap even while the Mac sends the track.
+    // Each deferred source gets its own URL for the same 100 ms of silent PCM.
+    const tracks = new Map(), transfers = new Map(), cachedTracks = new Set();
+    let connected = event.data.connected !== false, playbackEpoch = 0;
+    if (media.length) {
+      const silence = new Blob([
+        bytes("UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAAA="),
+        new Uint8Array(800).fill(128),
+      ], {type:"audio/wav"});
+      for (const name of media) {
+        if (typeof name !== "string" || !/\.mp3$/i.test(name) || assets.has(file(name))) continue;
+        const url = URL.createObjectURL(silence);
+        tracks.set(url,name);
+        assets.set(file(name),url);
+      }
+    }
+    function track(name) {
+      const url = assets.get(file(name));
+      if (!tracks.has(url)) return url;
+      if (!transfers.has(name)) {
+        let finish;
+        const promise = new Promise(resolve => { finish = resolve; });
+        transfers.set(name,{promise,finish});
+        port.postMessage({type:"media",name});
+      }
+      return transfers.get(name).promise;
+    }
+    port.addEventListener("message", event => {
+      const data = event.data;
+      if (data?.type === "host-context" && typeof data.value?.connected === "boolean") {
+        connected = data.value.connected;
+        if (!connected) playbackEpoch++;
+        return;
+      }
+      if (data?.type !== "media") return;
+      event.stopImmediatePropagation();
+      const pending = transfers.get(data.name);
+      if (!pending) return;
+      transfers.delete(data.name);
+      const url = data.bytes instanceof ArrayBuffer && data.bytes.byteLength
+        ? blob(data.bytes,types.mp3) : null;
+      if (url) {
+        cachedTracks.add(url);
+        assets.set(file(data.name),url);
+      }
+      pending.finish(url);
+    });
+    port.start();
+    for (const [name,data] of Object.entries(files)) {
+      if (name.endsWith(".css")) assets.set(file(name),blob(css(decode(data),name),"text/css"));
+      if (!/\.m?js$/.test(name)) continue;
+      // Blob module URLs lack a path base. Resolve package imports before
+      // execution and let the browser's import map handle cyclic references.
+      const code = decode(data)
+        .replace(/(\b(?:from|import)\s*(?:\(\s*)?)(["'])(\.{1,2}\/[^"']+)\2/g,
+          (_,prefix,quote,path) => prefix+JSON.stringify(resolve(path,name)))
+        // A module may also use new URL("image.webp", import.meta.url).
+        // Only substitute existing assets from the same package snapshot.
+        .replace(/\bnew\s+URL\s*\(\s*(["'])([^"'\\\r\n]+)\1\s*,\s*import\.meta\.url\s*\)/g,
+          (expression,quote,path) => {
+            const url = assets.get(resolve(path,name));
+            return url ? "new URL("+JSON.stringify(url)+")" : expression;
+          });
+      const url = blob(code,"text/javascript");
+      imports[file(name)] = url;
+      assets.set(file(name),url);
+    }
+    const doc = new DOMParser().parseFromString(decode(files[entry]),"text/html");
+    for (const node of doc.querySelectorAll("base,meta[http-equiv],link:not([rel=stylesheet]),iframe,object,embed")) node.remove();
+    for (const node of doc.querySelectorAll("[src],link[href]")) {
+      const key = node.hasAttribute("src") ? "src" : "href";
+      const path = node.getAttribute(key);
+      node.setAttribute(key,path === "/cove-sdk.js" ? blob(bytes(sdk),"text/javascript") : asset(path));
+    }
+    for (const node of doc.querySelectorAll("style")) node.textContent = css(node.textContent,entry);
+    const map = doc.createElement("script");
+    map.type = "importmap";
+    map.textContent = JSON.stringify({imports}).replaceAll("<","\\u003c");
+    doc.head.prepend(map);
+    document.open();
+    // A private port reports gestures independently of the SDK message port.
+    // Capture the native sender before package scripts run.
+    const gestures = event.ports[1];
+    if (gestures) {
+      const notify = gestures.postMessage.bind(gestures);
+      for (const type of ["pointerdown","keydown","input","wheel"]) {
+        // Bind intent before package code runs. Scrolling and editing only renew activity.
+        const pressed = type === "pointerdown" || type === "keydown";
+        addEventListener(type,e => {
+          if (e.isTrusted && !document.hidden) notify(pressed);
+        },{capture:true,passive:true});
+      }
+    }
+    Object.defineProperty(window,"covePhonePort",{value:port});
+    // Resolve dynamic sources too, including audio embedded by older Macs.
+    const player = HTMLMediaElement.prototype;
+    const {play, pause, load} = player;
+    const attempts = new WeakMap();
+    function cancel(element) {
+      const attempt = attempts.get(element);
+      if (!attempt) return;
+      attempts.delete(element);
+      element.loop = attempt.loop;
+      attempt.reject(new DOMException("Playback cancelled.", "AbortError"));
+    }
+    for (const proto of [HTMLImageElement.prototype, player]) {
+      const src = Object.getOwnPropertyDescriptor(proto,"src");
+      Object.defineProperty(proto,"src",{...src,set(value) {
+        cancel(this);
+        src.set.call(this,asset(value));
+      }});
+    }
+    window.Audio = new Proxy(Audio, {construct(target,args,ctor) {
+      const audio = Reflect.construct(target,[],ctor);
+      if (args.length) audio.src = args[0];
+      return audio;
+    }});
+    if (tracks.size) {
+      player.pause = function() { cancel(this); pause.call(this); };
+      player.load = function() { cancel(this); load.call(this); };
+      player.play = function() {
+        const source = this.src, name = tracks.get(source);
+        if (!connected && (name || cachedTracks.has(source))) {
+          return Promise.reject(new DOMException("Track unavailable.", "NotSupportedError"));
+        }
+        if (!name) return play.call(this);
+        if (attempts.has(this)) return attempts.get(this).promise;
+        const attempt = {loop:this.loop,epoch:playbackEpoch};
+        attempts.set(this,attempt);
+        this.loop = true;
+        attempt.promise = new Promise((resolve,reject) => {
+          attempt.reject = reject;
+          Promise.all([play.call(this),track(name)]).then(([,url]) => {
+            if (attempts.get(this) !== attempt) return;
+            if (this.src !== source || this.paused) return cancel(this);
+            if (!url || !connected || attempt.epoch !== playbackEpoch) throw new DOMException("Track unavailable.", "NotSupportedError");
+            attempts.delete(this);
+            this.loop = attempt.loop;
+            this.src = url;
+            resolve(play.call(this));
+          }).catch(error => {
+            if (attempts.get(this) !== attempt) return;
+            attempts.delete(this);
+            this.loop = attempt.loop;
+            pause.call(this);
+            reject(error);
+          });
+        });
+        return attempt.promise;
+      };
+    }
+    document.write("<!doctype html>"+doc.documentElement.outerHTML);
+    document.close();
+    // Report only whether this document needs to scroll. The host cannot
+    // inspect the isolated document when deciding how to enter fullscreen.
+    if (matchMedia("(pointer: coarse)").matches) {
+      let previous;
+      const measure = () => {
+        const root = document.scrollingElement;
+        if (!root) return;
+        const scrolls = root.scrollHeight > innerHeight + 1 || root.scrollWidth > innerWidth + 1;
+        if (previous === scrolls) return;
+        previous = scrolls;
+        port.postMessage({type:"layout",scrolls});
+      };
+      const observer = new ResizeObserver(measure);
+      observer.observe(document.documentElement);
+      if (document.body) observer.observe(document.body);
+      addEventListener("resize",measure);
+      addEventListener("load",measure);
+    }
+  } catch {
+    port.postMessage({type:"failed"});
+  }
+});
+</script>
+</html>

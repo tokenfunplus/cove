@@ -2,9 +2,15 @@
 
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { renderToStaticMarkup } from "react-dom/server";
-import { render, cleanup } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { render, cleanup, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, expect, test } from "vitest";
 
+// Exercise the first local module load before the synchronous stream fixtures.
+beforeAll(async () => {
+  const { container, unmount } = render(<MarkdownMessage content="$x$" />);
+  await waitFor(() => expect(container.querySelector(".katex")).toBeTruthy());
+  unmount();
+});
 afterEach(cleanup);
 
 test("assistant messages render basic Markdown without raw HTML or remote images", () => {
@@ -22,6 +28,55 @@ test("assistant messages render basic Markdown without raw HTML or remote images
   expect(markup).not.toContain("<script>");
   expect(markup).not.toContain("<img");
   expect(markup).toContain("remote image");
+});
+
+test("quotes keep paragraph breaks, inline Markdown, and escaped HTML", () => {
+  const { container } = render(<MarkdownMessage content={[
+    "From the report:",
+    "> **Note** $x_i$",
+    ">",
+    "> [Link](javascript:alert) <script>example</script>",
+    "Outside.",
+  ].join("\n")} />);
+  expect(container.querySelectorAll("blockquote p")).toHaveLength(2);
+  expect(container.querySelector("blockquote strong")?.textContent).toBe("Note");
+  expect(container.querySelector("blockquote .katex")).toBeTruthy();
+  expect(container.querySelector("blockquote p:last-child")?.textContent).toBe("Link <script>example</script>");
+  expect(container.querySelector("blockquote + p")?.textContent).toBe("Outside.");
+  expect(container.querySelector("a, script")).toBeNull();
+});
+
+test("tables support alignment, literal pipes, links and math without fetching images", () => {
+  const { container, getByRole } = render(<MarkdownMessage content={[
+    "Results",
+    "| Name | Status | Score |",
+    "| :--- | :---: | ---: |",
+    "| **A\\|B** | `ok|done` | $|x|$ |",
+    "[Source](https://example.com/a|b) | ![Alt](https://example.com/image) | 0",
+    "",
+    "## Notes",
+  ].join("\n")} />);
+  expect(getByRole("region", { name: "Table" }).tabIndex).toBe(0);
+  expect(getByRole("columnheader", { name: "Score" }).className).toBe("text-end");
+  expect(container.querySelectorAll("tbody tr")).toHaveLength(2);
+  expect(container.querySelector("td strong")?.textContent).toBe("A|B");
+  expect(container.querySelector("td.text-center code")?.textContent).toBe("ok|done");
+  expect(container.querySelector("td.text-end .katex")).toBeTruthy();
+  expect(container.querySelector("td a")?.getAttribute("href")).toBe("https://example.com/a|b");
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector("h2")?.textContent).toBe("Notes");
+});
+
+test("streamed tables keep incomplete rows visible and leave fenced Markdown literal", () => {
+  const prefix = "A | B\n--- | ---\n";
+  const { container, rerender } = render(<MarkdownMessage content={prefix + "| One"} />);
+  expect(container.querySelector("p")?.textContent).toBe("| One");
+  rerender(<MarkdownMessage content={prefix + "| One | Two |\n~~~md | example\n" + prefix + "> quote\n~~~"} />);
+  expect(container.querySelectorAll("td")).toHaveLength(2);
+  expect(container.querySelector("code")?.textContent).toBe(prefix + "> quote");
+  expect(container.querySelector("blockquote")).toBeNull();
+  rerender(<MarkdownMessage content="A | B\n--- | not a divider" />);
+  expect(container.querySelector("table")).toBeNull();
 });
 
 test.each([
@@ -149,4 +204,37 @@ test("single-dollar source becomes math once its closing delimiter arrives", () 
   expect(container.querySelector(".katex")).toBeNull();
   rerender(<MarkdownMessage content="$x_i$" />);
   expect(container.querySelector(".katex")).toBeTruthy();
+});
+
+test("keeps display math and the following text in one quote", () => {
+  const { container } = render(<MarkdownMessage content={"> $$x_i$$\n> Next."} />);
+  expect(container.querySelectorAll("blockquote")).toHaveLength(1);
+  expect(container.querySelector("blockquote [data-math=display]")).toBeTruthy();
+  expect(container.querySelector("blockquote")?.textContent).toContain("Next.");
+});
+
+test("display math can expose a quote marker after the parent has processed inline math", () => {
+  const { container } = render(<MarkdownMessage content={"\\[x\\] > $y$ and $z_i$"} />);
+  expect(container.querySelector("[data-math=display] annotation")?.textContent).toBe("x");
+  const formulas = container.querySelectorAll("blockquote math annotation");
+  expect(Array.from(formulas, node => node.textContent)).toEqual(["y", "z_i"]);
+  expect(container.textContent).not.toContain("\uE000COVE");
+});
+
+test.each(["", "  ", "\u00a0"])("quoted math works with prefix %j and leaves outside text alone", prefix => {
+  const { container } = render(<MarkdownMessage content={[
+    ...["> Proof:", "> \\[", "> x_i + y_i", "> \\]", "> **Done**. $z$"].map(line => prefix + line),
+    "Outside.",
+  ].join("\n")} />);
+  expect(container.querySelector("blockquote [data-math=display] annotation")?.textContent).toBe("\nx_i + y_i\n");
+  expect(container.querySelector("blockquote [data-math=inline] annotation")?.textContent).toBe("z");
+  expect(container.querySelector("blockquote strong")?.textContent).toBe("Done");
+  expect(container.querySelector("blockquote + p")?.textContent).toBe("Outside.");
+  expect(container.textContent).not.toContain("\uE000COVE");
+});
+
+test("keeps paths with a trailing backslash in an inline code table cell", () => {
+  const { container } = render(<MarkdownMessage content={"Path | Status\n--- | ---\n`C:\\` | ready"} />);
+  expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(container.querySelector("td code")?.textContent).toBe("C:\\");
 });

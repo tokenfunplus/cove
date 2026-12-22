@@ -7,6 +7,7 @@ import ServiceManagement
 struct CoveLauncherApp: App {
     @StateObject private var launcher: LauncherStateMachine
     @StateObject private var desktop: LauncherDesktopActions
+    @StateObject private var phone: PhoneAccessPanel
     @NSApplicationDelegateAdaptor(LauncherApplicationDelegate.self) private var applicationDelegate
 
     init() {
@@ -22,10 +23,13 @@ struct CoveLauncherApp: App {
             }
         }
         _launcher = StateObject(wrappedValue: stateMachine)
+        let phonePanel = PhoneAccessPanel(service: service, launcher: stateMachine)
+        _phone = StateObject(wrappedValue: phonePanel)
         let desktopActions = LauncherDesktopActions(
             launcher: stateMachine, browser: browser, resources: launcherResourceBundle, service: service
         )
         _desktop = StateObject(wrappedValue: desktopActions)
+        applicationDelegate.phonePanel = phonePanel
         applicationDelegate.service = service
         applicationDelegate.launcher = stateMachine
         applicationDelegate.desktop = desktopActions
@@ -88,6 +92,15 @@ struct CoveLauncherApp: App {
 
                 Button("Mini Apps…") { launcher.openChatOrRecover(destination: .apps) }
                     .disabled(isStarting)
+
+                Button(phone.connected ? "Phone Connected…" : "Pair a Phone…") { phone.show() }
+                    .disabled(!isReady)
+                if Bundle.main.bundleIdentifier == "io.github.tokenfunplus.cove.morsel.local" {
+                    Button("Daily Reminder…") { Task { await DiaryReminder.configure() } }
+                }
+                if phone.connected {
+                    Button("Disconnect Phone") { phone.stop() }
+                }
 
                 Button {
                     launcher.openChatOrRecover(destination: .newChat)

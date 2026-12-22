@@ -39,6 +39,12 @@ type ProviderCatalogSource interface {
 	CheckResolvedProfile(ctx context.Context, profile provider.Profile) error
 }
 
+// SteeringExpectation accompanies only an explicitly queued request.
+type SteeringExpectation struct {
+	GenerationID      string    `json:"generation_id"`
+	ProviderUpdatedAt time.Time `json:"provider_updated_at"`
+}
+
 type ExpectedGenerationTarget struct {
 	ProviderID        string `json:"provider_id"`
 	ModelID           string `json:"model_id"`
@@ -53,8 +59,12 @@ type WebSearchExpectation struct {
 }
 
 type SendInput struct {
+	reviewModels         []provider.Profile
+	reviewWeb            *websearch.Policy
+	phone                *PhoneThread
 	MiniApp              *persistence.MiniAppScope
 	Interactive          bool
+	VisualReplies        bool
 	Card                 *interactive.Submission
 	LocalOnly            bool
 	LocalModelID         string
@@ -66,6 +76,7 @@ type SendInput struct {
 	ExpectedWebSearch    *WebSearchExpectation
 	EditOfBatchID        string
 	ExpectedTargets      []ExpectedGenerationTarget
+	Steering             *SteeringExpectation
 	ConversationID       string
 	ProviderID           string
 	ModelID              string
@@ -109,6 +120,7 @@ type Chat interface {
 	PrepareWebSource(ctx context.Context, owner, sourceURL string) (PreparedWebSource, error)
 	ReleaseWebSource(ctx context.Context, owner, token string)
 	PreviewAttachment(ctx context.Context, input documents.Input) (documents.Snapshot, error)
+	ReadAttachmentSnapshot(ctx context.Context, batchID, documentID string) (documents.Snapshot, error)
 	ReadAttachment(ctx context.Context, batchID, documentID string) (documents.Input, error)
 	PreviewGenerationContext(ctx context.Context, input SendInput) ([]provider.ProviderMessage, error)
 	CreateConversation(ctx context.Context, title string) (persistence.Conversation, error)
@@ -116,6 +128,7 @@ type Chat interface {
 	ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error)
 	SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error)
 	ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error)
+	ReadConversationPage(ctx context.Context, conversationID string, page persistence.ConversationPage) (persistence.ConversationView, error)
 	StartGeneration(ctx context.Context, input SendInput) (GenerationStart, error)
 	SubscribeGeneration(ctx context.Context, generationID, afterEventID string) (<-chan GenerationEvent, error)
 	GetGeneration(ctx context.Context, generationID string) (persistence.Generation, error)
@@ -179,6 +192,8 @@ type GenerationEvent struct {
 }
 
 type Service struct {
+	suggestions    suggestionState
+	privacy        *Privacy
 	appActions     AppActionSource
 	appTask        appTaskWorker
 	speech         localSpeech
@@ -205,6 +220,7 @@ type Service struct {
 	batchHub       *batchEventHub
 	nextID         atomic.Uint64
 	startMu        sync.Mutex
+	phone          *PhoneThread // guarded by startMu
 	activeMu       sync.Mutex
 	active         map[string]*activeGeneration
 	secureActive   map[string]*time.Timer
@@ -253,6 +269,9 @@ func (service *Service) StartGeneration(ctx context.Context, input SendInput) (G
 	}
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
+	if err := service.checkPhoneLease(input); err != nil {
+		return GenerationStart{}, err
+	}
 	service.secureMu.Lock()
 	defer service.secureMu.Unlock()
 	if existing, err := service.store.GetGenerationByClientRequestID(ctx, input.ClientRequestID); err == nil {
@@ -387,6 +406,10 @@ func (service *Service) ReadConversation(ctx context.Context, conversationID str
 	return service.store.LoadConversation(ctx, conversationID)
 }
 
+func (service *Service) ReadConversationPage(ctx context.Context, conversationID string, page persistence.ConversationPage) (persistence.ConversationView, error) {
+	return service.store.LoadConversationPage(ctx, conversationID, page)
+}
+
 func (service *Service) SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -415,15 +438,41 @@ func (service *Service) SetConversationArchived(ctx context.Context, conversatio
 	return service.store.SetConversationArchived(ctx, conversationID, archived)
 }
 
+func (service *Service) RetainArchives(ctx context.Context, store *persistence.SQLiteStore, days int, keep, revision string) (persistence.ArchivePlan, error) {
+	service.startMu.Lock()
+	defer service.startMu.Unlock()
+	phone := ""
+	if service.phone != nil {
+		phone = service.phone.id
+	}
+	preview, err := store.RetainArchives(ctx, days, keep, phone, "")
+	if err != nil || revision == "" {
+		return preview, err
+	}
+	if preview.Revision != revision || service.HasActiveGenerationBatch() {
+		return persistence.ArchivePlan{}, persistence.ErrStaleArchivePlan
+	}
+	for _, id := range preview.IDs {
+		if err := service.stopConversationWork(ctx, id); err != nil {
+			return persistence.ArchivePlan{}, err
+		}
+	}
+	return store.RetainArchives(ctx, days, keep, phone, revision)
+}
+
 func (service *Service) DeleteConversation(ctx context.Context, conversationID string) error {
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
+	if service.phone != nil && service.phone.id == conversationID {
+		service.phone.revoke()
+	}
 	if err := service.stopConversationWork(ctx, conversationID); err != nil {
 		return err
 	}
 	if err := service.store.DeleteConversation(ctx, conversationID); err != nil {
 		return err
 	}
+	service.suggestions.vectors.clear()
 	service.forgetPendingDebateBrowserResults(conversationID)
 	return nil
 }
@@ -468,6 +517,9 @@ func (service *Service) ClearChatData(ctx context.Context) error {
 	}
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
+	if service.phone != nil {
+		service.phone.revoke()
+	}
 	if service.speech != nil {
 		if err := service.speech.CancelConversation(ctx, ""); err != nil {
 			return err
@@ -494,6 +546,7 @@ func (service *Service) ClearChatData(ctx context.Context) error {
 		if err := service.store.ClearChatData(ctx); err != nil {
 			return err
 		}
+		service.suggestions.reset()
 		service.libraryEpoch.Add(1)
 		return nil
 	}
@@ -636,7 +689,7 @@ func (service *Service) runGeneration(ctx context.Context, generation persistenc
 			service.terminateForContext(generation.ID, ctx)
 			return
 		}
-		service.terminate(generation.ID, persistence.GenerationFailed, providerErrorCode(err), "Provider could not start the generation.")
+		service.terminate(generation.ID, persistence.GenerationFailed, provider.StreamErrorCode(err), "Provider could not start the generation.")
 		return
 	}
 	defer stream.Close()
@@ -745,21 +798,6 @@ func (service *Service) terminateForContext(id string, ctx context.Context) {
 func (service *Service) publish(event GenerationEvent) {
 	event.EventID = fmt.Sprintf("%d", service.nextID.Add(1))
 	service.hub.publish(event)
-}
-
-func providerErrorCode(err error) string {
-	switch {
-	case errors.Is(err, provider.ErrAuthenticationFailed):
-		return "authentication_failed"
-	case errors.Is(err, provider.ErrRateLimited):
-		return "rate_limited"
-	case errors.Is(err, provider.ErrProviderUnavailable):
-		return "provider_unavailable"
-	case errors.Is(err, provider.ErrProtocol):
-		return "protocol_error"
-	default:
-		return "provider_error"
-	}
 }
 
 type eventHub struct {

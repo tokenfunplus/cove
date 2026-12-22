@@ -1,12 +1,17 @@
 import { useId } from "react";
-import { Check, Globe, Layers, MessageCircle, MessagesSquare, SlidersHorizontal, X } from "lucide-react";
+import { Check, Globe, Layers, ListFilter, MessageCircle, MessagesSquare, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { historyCopy as copy } from "@/messages/history";
 import { historyStyles as styles } from "@/styles/history";
 import { defaultHistoryFilters, type HistoryFilters } from "./history-filters";
+
+const HistoryActivitySelect = lazyPanel(
+  "activity filters",
+  async () => (await import("./HistoryActivitySelect")).HistoryActivitySelect,
+);
 
 const kinds = { all: copy.allTypes, chat: copy.chat, browser: copy.browser, debate: copy.debate };
 const icons = { all: Layers, chat: MessageCircle, browser: Globe, debate: MessagesSquare };
@@ -32,7 +37,7 @@ export function HistoryToolbar({ filters, onChange, count, counts, pending, arch
       <Popover>
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" className={styles.trigger} aria-label={copy.filterAction} title={copy.filterAction} data-filter-active={active ? "true" : undefined}>
-            <SlidersHorizontal aria-hidden="true" />
+            <ListFilter aria-hidden="true" strokeWidth={1.75} />
             {active > 0 && <span className={styles.indicator} aria-hidden="true">{active}</span>}
           </Button>
         </PopoverTrigger>
@@ -64,10 +69,7 @@ export function HistoryToolbar({ filters, onChange, count, counts, pending, arch
           </div>
           <div className={styles.field}>
             <span>{copy.activity}</span>
-            <Select value={filters.activity} onValueChange={value => onChange({ ...filters, activity: value as HistoryFilters["activity"] })}>
-              <SelectTrigger className={styles.select} aria-label={copy.activity}><SelectValue /></SelectTrigger>
-              <SelectContent className={styles.selectContent}>{Object.entries(activity).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-            </Select>
+            <HistoryActivitySelect activity={activity} filters={filters} onChange={onChange} />
           </div>
           <p id={descriptionId} className="text-xs leading-relaxed text-muted-foreground">{copy.description}</p>
         </PopoverContent>

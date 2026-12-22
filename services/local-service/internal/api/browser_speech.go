@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
@@ -46,14 +47,15 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Generation uint64  `json:"generation"`
-		Revision   uint64  `json:"revision"`
-		Text       string  `json:"text"`
-		Role       string  `json:"role,omitempty"`
-		Rate       float64 `json:"rate"`
-		Autoplay   bool    `json:"autoplay,omitempty"`
-		Language   string  `json:"language,omitempty"`
-		Calm       bool    `json:"calm,omitempty"`
+		Generation    uint64  `json:"generation"`
+		Revision      uint64  `json:"revision"`
+		Text          string  `json:"text"`
+		Role          string  `json:"role,omitempty"`
+		Rate          float64 `json:"rate"`
+		Autoplay      bool    `json:"autoplay,omitempty"`
+		Language      string  `json:"language,omitempty"`
+		Calm          bool    `json:"calm,omitempty"`
+		CameraModelID string  `json:"cameraModelId,omitempty"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	if !appInput(w, r, &input) {
@@ -84,6 +86,23 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 		}
 		modelID, voiceID = role.SpeechModelID, role.VoiceID
 	}
+	if input.CameraModelID != "" {
+		// The host camera sheet may select a registered model without changing
+		// saved speech settings. A role still owns its model and voice.
+		if err := rt.CheckHostReview(copyID, input.Generation, input.Revision, "camera.capture"); err != nil {
+			rt.Store.Changes.Unlock()
+			browserReply(w, nil, err)
+			return
+		}
+		model, lookupErr := speech.Lookup(input.CameraModelID)
+		if lookupErr != nil || !model.Supports(input.Language) || input.Autoplay || input.Calm ||
+			(input.Role != "" && modelID != model.ID) || utf8.RuneCountInString(input.Text) > 64 {
+			rt.Store.Changes.Unlock()
+			writeError(w, http.StatusBadRequest, "validation", "Choose a compatible camera voice and a short cue.")
+			return
+		}
+		modelID = model.ID
+	}
 	request := speech.Request{
 		Text: input.Text, Language: input.Language, ModelID: modelID, VoiceID: voiceID,
 		SpeedMultiplier: input.Rate,
@@ -106,6 +125,12 @@ func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 	if err = rt.CheckHostReview(copyID, input.Generation, input.Revision, method); err != nil {
 		browserReply(w, nil, err)
 		return
+	}
+	if input.CameraModelID != "" {
+		if err = rt.CheckHostReview(copyID, input.Generation, input.Revision, "camera.capture"); err != nil {
+			browserReply(w, nil, err)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("Content-Length", strconv.Itoa(len(audio)))

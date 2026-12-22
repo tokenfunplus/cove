@@ -75,10 +75,9 @@ test("new conversation opens with a private assistant welcome and suggested prom
     />,
   );
 
-  expect(markup).toContain("Your conversation");
-  expect(markup).toContain(
-    "Check where each message goes before sending.",
-  );
+  expect(markup).toContain("What’s on your mind?");
+  expect(markup).toContain("lighthouse-day.webp");
+  expect(markup).toContain("lighthouse-night.webp");
   expect(markup).toContain("Suggested");
   expect(markup).toContain("Summarize a document");
   expect(markup).toContain("Polish my writing");
@@ -107,7 +106,7 @@ test("new conversation keeps the NearAI empty state free of conversation title c
   );
 
   expect(markup).toContain('data-workspace-empty="true"');
-  expect(markup).toContain("Your conversation");
+  expect(markup).toContain("What’s on your mind?");
   expect(markup).not.toContain("Rename conversation");
   expect(markup).not.toContain("Save title");
 });

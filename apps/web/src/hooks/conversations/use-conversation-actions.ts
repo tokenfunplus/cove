@@ -8,6 +8,7 @@ import {
 import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { type WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import { type ApplicationCopy } from "@/messages";
+import { getConversation as getCompleteConversation } from "@/api";
 import { loadDebateForExport } from "@/api/debates";
 
 type Dependencies = Pick<
@@ -93,7 +94,7 @@ export function useConversationActions({
   async function handleRequestDownload(conversationID: string) {
     setFeedback(undefined);
     try {
-      setDownloadTarget(await loadDebateForExport(await getConversation(conversationID)));
+      setDownloadTarget(await loadDebateForExport(await getCompleteConversation(conversationID)));
     } catch {
       setFeedback(copy.downloadFailed);
     }

@@ -43,10 +43,12 @@ function resultExcerpt(text: string, mediaType: AttachmentSnapshot["media_type"]
   return excerpt.join("\n");
 }
 
-export function LocalDocumentsDialog({onClose,onUseSources,projectId,initialModel}:{onClose:()=>void;onUseSources?:(sources:PreparedWebSource[])=>boolean;projectId?:string;initialModel?:string}) {
+export function LocalDocumentsDialog({onClose,onUseSources,projectId,initialModel,initialQuery=""}:{initialQuery?:string;onClose:()=>void;onUseSources?:(sources:PreparedWebSource[])=>boolean;projectId?:string;initialModel?:string}) {
   const library=useLocalDocuments(projectId);const models=useLocalModels();const cache=useQueryClient();
-  const [selected,setSelected]=useState<string[]>([]);const [query,setQuery]=useState("");const [results,setResults]=useState<LocalSearchResults>();
+  const [selected,setSelected]=useState<string[]>([]);const [query,setQuery]=useState(initialQuery);const [results,setResults]=useState<LocalSearchResults>();
   const [minimum,setMinimum]=useState(0);
+  const [rerank, setRerank] = useState(false);
+  const rankerReady = models.data?.some(m => m.role === "rerank" && m.state === "installed" && m.runtime_ready);
   const [chosen,setChosen]=useState<number[]>([]);const [preview,setPreview]=useState<AttachmentSnapshot>();
   const [copied,setCopied]=useState(false);const [busy,setBusy]=useState("");const [error,setError]=useState("");const [remove,setRemove]=useState<string>();
   const [options, setOptions] = useState<SearchOptions | undefined>("documents");
@@ -123,8 +125,8 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId,initialMode
     if (searchBody.current) searchBody.current.scrollTop = 0;
     try {
       const value = await (projectId
-        ? searchProjectDocuments(projectId, selected, query, controller.signal, minimum, currentModel?.id)
-        : searchLocalDocuments(selected, query, controller.signal, minimum, currentModel?.id));
+        ? searchProjectDocuments(projectId, selected, query, controller.signal, minimum, currentModel?.id, rerank && rankerReady)
+        : searchLocalDocuments(selected, query, controller.signal, minimum, currentModel?.id, rerank && rankerReady));
       if (current === epoch.current) setResults(value);
     } catch (error) {
       if (current === epoch.current && !controller.signal.aborted) {
@@ -280,6 +282,8 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId,initialMode
               </ul>
             </section>
             <section id={filterOptionsId} aria-label="Filters" hidden={options !== "filters"} className="rounded-xl border border-border p-3">
+              {rankerReady && <label className="mb-3 flex items-center gap-2 text-sm"><Checkbox checked={rerank} disabled={!!busy}
+                onCheckedChange={v => {reset(); setRerank(v === true);}} />Rerank up to 20 passages with Qwen3 on this Mac</label>}
               <label className="grid gap-2 text-sm">
                 Minimum similarity · {minimum.toFixed(2)}
                 <Slider aria-label="Minimum similarity" min={0} max={1} step={0.05} value={minimum} disabled={!!busy} onValueChange={value => { reset(); setMinimum(value); }} />
@@ -292,6 +296,8 @@ export function LocalDocumentsDialog({onClose,onUseSources,projectId,initialMode
                   {results.hits.length} {results.hits.length === 1 ? "result" : "results"}
                   <span className="ml-2 text-xs font-normal text-muted-foreground">{results.elapsed_ms} ms</span>
                 </h3>
+                {results.reranked && <p className="text-xs text-muted-foreground">Ordered by Qwen3 Reranker. Scores show original similarity.</p>}
+                {results.rerank_unavailable && <p role="status">Reranking unavailable. Showing results by similarity.</p>}
                 {results.hits.length === 0 && <p role="status" className="text-sm text-muted-foreground">No passages meet the current similarity filter. Lower the minimum or try a more specific question.</p>}
                 {results.hits.map((hit, index) => {
                   const sectionIds = hit.source.sections.map(section => section.id).join(", ");

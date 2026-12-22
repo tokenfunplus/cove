@@ -107,7 +107,7 @@ func TestBrowserHistoryMigrationPreservesRenamesAndSkipsLookalikes(t *testing.T)
 	if err := store.SetConversationArchived(ctx, browser.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.Exec(`ALTER TABLE conversations DROP COLUMN kind; PRAGMA user_version=33;`); err != nil {
+	if _, err := store.db.Exec(removeLibrarySchema + `ALTER TABLE conversations DROP COLUMN kind; PRAGMA user_version=33;`); err != nil {
 		t.Fatal(err)
 	}
 	store.Close()

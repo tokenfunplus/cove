@@ -2,13 +2,35 @@ import { cn } from "@/lib/utils";
 
 // Tailwind recipes for chat presentation. Semantic colors come from theme/tokens.css.
 export const chatStyles = {
+  followUps: cn(String.raw`
+    mt-3 flex flex-wrap items-center gap-2 @container/follow
+    motion-safe:animate-[cove-unfold_180ms_var(--ease-out)_both]
+    [&>button:first-child_svg:first-child]:text-primary [&>button:nth-child(2)_svg:first-child]:text-success
+  `),
+  followUp: cn(String.raw`
+    h-auto min-h-[34px] max-w-full gap-1.5 whitespace-normal rounded-full border-border bg-popover
+    px-3 py-1.5 text-[13px] font-[470] text-foreground/85 shadow-xs
+    hover:border-primary/25 hover:bg-accent hover:text-primary
+    @max-[380px]/follow:px-2.5 @max-[380px]/follow:text-xs @max-[380px]/follow:[&_svg:last-child]:hidden
+    pointer-coarse:min-h-11
+  `),
+  activity: cn(String.raw`
+    my-2 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground
+  `),
+  wave: cn(String.raw`
+    inline-flex h-5 items-center gap-[3px] text-primary
+    [&>span]:h-2 [&>span]:w-[3px] [&>span]:rounded-full [&>span]:bg-current
+    [&>span:nth-child(2n)]:h-3 [&>span:nth-child(3)]:h-4
+    motion-safe:[&>span]:animate-[cove-wave_1.35s_ease-in-out_infinite]
+    [&>span:nth-child(2)]:[animation-delay:-1.2s] [&>span:nth-child(3)]:[animation-delay:-1.05s]
+    [&>span:nth-child(4)]:[animation-delay:-.9s] [&>span:nth-child(5)]:[animation-delay:-.75s]
+  `),
   focusMessages: cn(String.raw`
     px-4 py-0 pb-5 max-[767px]:px-3 max-[767px]:py-0 max-[767px]:pb-4
     [&>:first-child]:mt-5 max-[767px]:[&>:first-child]:mt-4
     [&_.model-comparison-grid]:w-full [&_.model-comparison-grid]:max-w-[1680px]
-    [&_.model-comparison-grid\_\_cards]:grid-cols-2 max-[767px]:[&_.model-comparison-grid\_\_cards]:grid-cols-1
-    [&_.message]:max-w-[960px]
-    [&_.message\_\_markdown]:text-[15px] [&_.message\_\_markdown]:leading-[1.85]
+    [&_.message]:max-w-(--chat-focus-width)
+    [&_.message\_\_markdown]:text-[16px] [&_.message\_\_markdown]:leading-[1.85]
     [&_.model-answer-card\_\_body_.message\_\_markdown]:text-[15px]
     [&_.model-answer-card\_\_body_.message\_\_markdown]:leading-[1.85]
     [&_.model-answer-card\_\_header]:sticky [&_.model-answer-card\_\_header]:top-0
@@ -20,19 +42,18 @@ export const chatStyles = {
     [&_textarea]:w-0 [&_textarea]:flex-1 [&_textarea]:py-1 [&_textarea]:leading-6
     max-[767px]:[padding:6px_12px_max(8px,env(safe-area-inset-bottom))]
   `),
-  focusComposerBox: "flex flex-wrap items-end gap-2 rounded-xl p-2 max-[767px]:rounded-xl",
+  focusComposerBox: "flex flex-wrap items-end gap-2 rounded-xl p-2 max-sm:gap-1 max-sm:px-1.5 max-sm:[&_textarea]:px-0.5",
   focusNoteBand: "max-w-[1200px] px-4 py-1 max-[767px]:px-3",
-  focusNoteInner: "flex-nowrap gap-2 rounded-lg px-2.5 py-1.5 max-[767px]:flex-nowrap",
-  focusNoteText: "text-[11px] leading-4 max-[767px]:basis-auto max-[767px]:text-[10px]",
-  focusNoteAction: "h-7 rounded-md px-2 text-[10px] max-[767px]:w-auto",
-  noteBand_cta: cn(
-    String.raw`note-band__cta max-[767px]:w-full shrink-0 text-[10px] bg-popover max-[767px]:ml-auto`,
-  ),
+  focusNoteInner: "gap-2 py-0",
+  focusNoteText: "text-[11px] leading-4",
+  focusNoteAction: "h-7 px-2 text-[11px]",
+  noteBand_cta: "note-band__cta h-8 shrink-0 rounded-lg px-2 text-xs font-medium text-primary",
   conversationPanel: cn(String.raw`
     conversation-panel relative flex flex-1 min-w-0 min-h-0 flex-col
   `),
   messageList: cn(String.raw`
     message-list flex-1 min-h-0 overflow-y-auto overscroll-contain py-7 px-[clamp(20px,_4vw,_60px)]
+    [background-image:var(--chat-pattern,none)] [background-size:var(--chat-pattern-size,auto)]
     [&.message-list--empty]:[background-image:var(--surface-pattern,none)] [&.message-list--empty]:bg-size-[48px_48px]
     [&.message-list--empty]:flex [&.message-list--empty]:flex-col [&.message-list--empty]:justify-start
     max-[767px]:py-5.5 max-[767px]:px-4.5
@@ -55,68 +76,42 @@ export const chatStyles = {
     enabled:active:[transform:translateX(-50%)_scale(0.98)]
   `),
   generationComposer: cn(String.raw`
-    generation-composer w-full max-w-[810px] [align-self:center] shrink-0 [padding:10px_25px_14px]
+    generation-composer w-full max-w-[780px] [align-self:center] shrink-0 [padding:10px_25px_14px]
     [&_textarea]:block [&_textarea]:min-h-13 [&_textarea]:max-h-[min(180px,_22dvh)]
     [&_textarea]:field-sizing-content [&_textarea]:resize-none [&_textarea]:p-0 [&_textarea]:border-0
     [&_textarea]:rounded-none [&_textarea]:shadow-none [&_textarea]:bg-transparent
-    [&_textarea]:text-[13px] [&_textarea]:leading-[1.7]
+    [&_textarea]:text-base [&_textarea]:leading-6 [&_textarea]:tracking-[-0.01em]
     max-[767px]:[padding:10px_14px_max(12px,_env(safe-area-inset-bottom))]
   `),
-  generationComposer_models: cn(String.raw`
-    generation-composer__models flex items-center gap-1.5 flex-wrap [margin:0_8px_9px] text-[11px]
-    text-muted-foreground max-[767px]:mx-1
-  `),
-  generationComposer_label: cn(String.raw`
-    generation-composer__label mr-1 max-[767px]:hidden
-  `),
-  generationComposer_chip: cn(String.raw`
-    generation-composer__chip inline-flex items-center gap-[5px] max-w-[250px] overflow-hidden
-    text-ellipsis whitespace-nowrap rounded-[calc(var(--radius)*0.375)] bg-muted py-1 px-1.5 text-[11px]
-    [&_b]:font-medium max-[767px]:[&_b]:hidden max-[767px]:max-w-[150px]
-  `),
-  generationComposer_hint: cn(String.raw`
-    generation-composer__hint text-primary
-  `),
   generationComposer_box: cn(String.raw`
-    generation-composer__box px-4 pt-3.5 pb-2.5 rounded-[calc(var(--radius)*1.5)]
-    [border:1px_solid_var(--border-strong)] bg-popover
-    [box-shadow:0_8px_28px_-20px_color-mix(in_srgb,var(--primary)_25%,transparent)]
-    [transition:box-shadow_var(--duration),_border-color_var(--duration)] focus-within:border-ring
-    focus-within:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--primary)_8%,_transparent),_0_8px_28px_-20px_color-mix(in_srgb,var(--primary)_25%,transparent)]
-    [&_>_label]:block [&_>_label]:absolute [&_>_label]:w-[1px] [&_>_label]:h-[1px]
-    [&_>_label]:[clip-path:inset(50%)] [&_>_label]:overflow-hidden
-    max-[767px]:rounded-[calc(var(--radius)*1.3125)]
+    generation-composer__box @container border border-border-strong/70 bg-popover px-3.5 pt-4 pb-3
+    rounded-[clamp(14px,calc(var(--radius)*2),24px)]
+    [box-shadow:var(--composer-shadow)] transition-[box-shadow,border-color,translate]
+    focus-within:border-primary/55 focus-within:ring-3 focus-within:ring-primary/7
+    [&>label]:sr-only [&_textarea]:px-1.5 max-sm:px-2.5 max-sm:pb-2.5
   `),
   generationComposer_bar: cn(String.raw`
-    generation-composer__bar flex justify-between items-center gap-2.5 mt-2
+    generation-composer__bar mt-2 flex min-w-0 items-center justify-between gap-2 text-muted-foreground
   `),
   generationComposer_contextNote: cn(String.raw`
     generation-composer__context-note text-muted-foreground text-[10px] tracking-[0.01em]
   `),
   generationComposer_send: cn(String.raw`
     generation-composer__send w-[35px] h-[35px] p-0 bg-primary text-primary-foreground border-0
-    rounded-[calc(var(--radius)*0.75)] enabled:hover:bg-primary-hover
+    rounded-full enabled:hover:bg-primary-hover disabled:opacity-65 [&_svg]:size-[19px]
     enabled:hover:brightness-95
   `),
   generationComposer_mode: cn(String.raw`
     generation-composer__mode text-[11px] text-muted-foreground inline-flex items-center gap-[5px] [&_>_span]:w-[5px] [&_>_span]:h-[5px]
     [&_>_span]:rounded-full [&_>_span]:bg-primary
   `),
-  generationComposer_foot: cn(String.raw`
-    generation-composer__foot flex items-center justify-center gap-[5px] mt-[7px] text-muted-foreground
-    text-[10px] leading-[1.5] text-center [&_svg]:shrink-0 max-[767px]:text-[10px]
+  localOnly: cn(String.raw`
+    relative h-4 w-7 cursor-pointer rounded-full border-0 bg-muted-foreground/45
+    after:absolute after:left-0.5 after:size-3 after:rounded-full after:bg-primary-foreground
+    after:shadow-xs after:transition-transform data-[state=checked]:after:translate-x-3
+    data-[state=unchecked]:after:bg-popover [&>span]:hidden
   `),
-  noteBand: cn(String.raw`
-    note-band w-full max-w-[1060px] [align-self:center] py-2 px-[25px] shrink-0 max-[767px]:px-3.5
-  `),
-  noteBand_inner: cn(String.raw`
-    note-band__inner flex items-center gap-[9px] border border-border rounded-[calc(var(--radius)*0.875)]
-    bg-peach py-2.5 px-3 max-[767px]:flex-wrap
-  `),
-  noteBand_no: cn(String.raw`
-    note-band__no max-[767px]:hidden text-peach-foreground
-  `),
-  noteBand_text: cn(String.raw`
-    note-band__text max-[767px]:basis-full max-[767px]:text-[11px] flex-1 text-[10px] text-peach-foreground leading-[1.6]
-  `),
+  noteBand: "note-band mx-auto w-full max-w-[780px] shrink-0 px-6 max-sm:px-3",
+  noteBand_inner: "note-band__inner flex items-center gap-2 px-1 pt-2",
+  noteBand_text: "note-band__text min-w-0 flex-1 text-[13px] leading-5 text-muted-foreground max-sm:text-xs",
 } as const;

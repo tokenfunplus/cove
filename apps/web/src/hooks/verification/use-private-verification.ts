@@ -9,7 +9,7 @@ import {
 import {
   activePrivateConnectionPhase,
   type PrivateConnectionProgressPhase,
-} from "@/components/verification/PrivateConnectionProgress";
+} from "@/lib/verification/connection-progress";
 import { type GenerationState } from "@/hooks/chat/use-generation-state";
 import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { type WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";

@@ -1,3 +1,6 @@
+import { reduceChatMotion } from "@/theme/motion";
+import type { HistoryHandle } from "@/lib/chat/history-index";
+import { readPosition, savePosition, type Position } from "@/lib/chat/reading";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -9,6 +12,13 @@ import type { LiveTurn } from "@/lib/chat/live-turn";
 import type { ConversationNavigation } from "@/lib/workspace-types";
 
 const latestThreshold = 24;
+const articleSelector = "[data-generation-target],[data-timeline-anchor],[data-saved-message]";
+function articleKey(element?: HTMLElement | null) {
+  return element?.dataset.generationTarget ?? element?.dataset.timelineAnchor ?? element?.dataset.savedMessage;
+}
+function findArticle(node: HTMLElement, key: string) {
+  return [...node.querySelectorAll<HTMLElement>(articleSelector)].find(el => articleKey(el) === key);
+}
 
 type ScrollMode = "question" | "latest" | "reading";
 
@@ -24,6 +34,7 @@ export function useConversationScroll({
   isLoading,
   navigation,
   quickPanel = false,
+  windowed = false,
 }: {
   view?: ConversationView;
   liveTurn?: LiveTurn;
@@ -32,9 +43,11 @@ export function useConversationScroll({
   isLoading?: boolean;
   navigation?: ConversationNavigation;
   quickPanel?: boolean;
+  windowed?: boolean;
 }) {
   const active = useWorkspaceActive();
   const hasContent = Boolean(view?.messages.length || liveTurn);
+  const historyRef = useRef<HistoryHandle>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const readingAnchorRef = useRef<
@@ -56,6 +69,40 @@ export function useConversationScroll({
   const scrollPositionsRef = useRef<Record<string, number>>({});
   const [showReturnToLatest, setShowReturnToLatest] = useState(false);
 
+  const alignmentFrame = useRef<number | undefined>(undefined);
+  function cancelAlignment() {
+    if (alignmentFrame.current !== undefined) cancelAnimationFrame(alignmentFrame.current);
+    alignmentFrame.current = undefined;
+  }
+  useLayoutEffect(() => cancelAlignment, [view?.id, windowed, isLoading]);
+
+  function restorePosition(marker: Position) {
+    const node = messageListRef.current;
+    if (!node) return false;
+    const article = findArticle(node, marker.key);
+    const block = article?.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,li,pre")[marker.index] ?? article;
+    if (!block || !block.getBoundingClientRect().height) return false;
+    scrollModeRef.current = "reading";
+    node.scrollTop += block.getBoundingClientRect().top - node.getBoundingClientRect().top - marker.offset;
+    setShowReturnToLatest(true);
+    rememberReadingAnchor();
+    return true;
+  }
+
+  // Row refs measure before the virtualizer commits the corrected offsets.
+  // Retain the requested block across that commit, unless a gesture takes over.
+  function alignMeasuredBlock(marker: Position) {
+    cancelAlignment();
+    if (!restorePosition(marker)) return false;
+    if (windowed) {
+      alignmentFrame.current = requestAnimationFrame(() => {
+        alignmentFrame.current = undefined;
+        restorePosition(marker);
+      });
+    }
+    return true;
+  }
+
   function rememberReadingAnchor() {
     const node = messageListRef.current;
     if (!node || scrollModeRef.current !== "reading") return;
@@ -70,14 +117,11 @@ export function useConversationScroll({
       return rect.height > 0 && rect.bottom > top + 12;
     });
     if (!element) return;
-    const article = element.closest<HTMLElement>(
-      "[data-generation-target],[data-timeline-anchor]",
-    );
-    const key =
-      article?.dataset.generationTarget ?? article?.dataset.timelineAnchor;
+    const article = element.closest<HTMLElement>(articleSelector);
+    const key = articleKey(article);
     readingAnchorRef.current = {
       element,
-      top: element.getBoundingClientRect().top,
+      top: element.getBoundingClientRect().top - top,
       key,
       index: article
         ? [...article.querySelectorAll("p,h1,h2,h3,h4,li,pre")].indexOf(element)
@@ -114,15 +158,7 @@ export function useConversationScroll({
     if (anchor) {
       let element = anchor.element;
       if (!element.isConnected && anchor.key) {
-        const article = [
-          ...node.querySelectorAll<HTMLElement>(
-            "[data-generation-target],[data-timeline-anchor]",
-          ),
-        ].find(
-          (item) =>
-            (item.dataset.generationTarget ?? item.dataset.timelineAnchor) ===
-            anchor.key,
-        );
+        const article = findArticle(node, anchor.key);
         element =
           article?.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,li,pre")[
             anchor.index
@@ -131,7 +167,7 @@ export function useConversationScroll({
           element;
       }
       if (element.isConnected && element.getBoundingClientRect().height > 0)
-        node.scrollTop += element.getBoundingClientRect().top - anchor.top;
+        node.scrollTop += element.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.top;
     }
     if (quickPanel && view) {
       scrollPositionsRef.current[view.id] = node.scrollTop;
@@ -158,11 +194,21 @@ export function useConversationScroll({
     const node = messageListRef.current;
     if (!node || !view) return;
     const saved = scrollPositionsRef.current[view.id];
+    const marker = !quickPanel && navigation?.conversationId !== view.id && readPosition(view.id);
     explicitNavigationRef.current = false;
     readingAnchorRef.current = undefined;
     quickPanelQuestionIdRef.current = undefined;
     lengthsRef.current.clear();
     clearUpdatedReplies();
+    if (marker) {
+      if (alignMeasuredBlock(marker)) return;
+      if (historyRef.current?.reveal(marker.key, () => {
+        if (!alignMeasuredBlock(marker)) returnToLatest();
+      })) {
+        scrollModeRef.current = "reading";
+        return;
+      }
+    }
     if (saved !== undefined) {
       node.scrollTop = saved;
       scrollModeRef.current = distanceFromLatest(node) > latestThreshold
@@ -176,8 +222,26 @@ export function useConversationScroll({
     }
   }, [view?.id, isLoading]);
 
+  // The same row can move between natural flow and estimated positions
+  // when the user enables full-document Find. Keep the actual text in view.
+  const layout = useRef({ id: view?.id, windowed });
+  useLayoutEffect(() => {
+    const previous = layout.current;
+    layout.current = { id: view?.id, windowed };
+    if (previous.id !== view?.id || previous.windowed === windowed) return;
+    const anchor = readingAnchorRef.current;
+    if (anchor?.key && scrollModeRef.current === "reading") {
+      const marker = { key: anchor.key, index: anchor.index, offset: anchor.top };
+      if (alignMeasuredBlock(marker)) return;
+      if (historyRef.current?.reveal(anchor.key, () => alignMeasuredBlock(marker))) return;
+    }
+    preserveReadingPosition();
+  }, [view?.id, windowed]);
+
   useEffect(() => {
     if (!liveTurn || liveTurn.restored) return;
+    cancelAlignment();
+    if (!quickPanel && view) savePosition(view.id);
     const node = messageListRef.current;
     scrollModeRef.current = initialScrollMode;
     explicitNavigationRef.current = false;
@@ -209,6 +273,7 @@ export function useConversationScroll({
     return sizes;
   }, [view?.messages, view?.generation_batches]);
   function recordSizes(sizes: Map<string, number>) {
+    const count = updatedRepliesRef.current.size;
     for (const [id, size] of sizes) {
       const previous = lengthsRef.current.get(id);
       if (
@@ -219,10 +284,10 @@ export function useConversationScroll({
         updatedRepliesRef.current.add(id);
       lengthsRef.current.set(id, size);
     }
-    setUpdatedReplies(updatedRepliesRef.current.size);
+    if (updatedRepliesRef.current.size !== count) setUpdatedReplies(updatedRepliesRef.current.size);
   }
   useLayoutEffect(() => recordSizes(savedSizes), [savedSizes]);
-  useLayoutEffect(() => {
+  function onLiveFrame(liveTurn?: LiveTurn, lifecycle = false) {
     if (quickPanel && liveTurn) {
       quickPanelQuestionIdRef.current = liveTurn.userMessageId;
     }
@@ -234,9 +299,22 @@ export function useConversationScroll({
         ]),
       ),
     );
-    preserveReadingPosition();
-  }, [view?.messages, liveTurn, generationBatch?.state, generation?.state]);
+    // Following the latest reply depends only on content height. ResizeObserver
+    // reports that after layout, without forcing a layout on every text frame.
+    // Reading anchors can shift even when the total height is unchanged.
+    if (lifecycle || quickPanel || scrollModeRef.current !== "latest" || !contentRef.current)
+      preserveReadingPosition();
+  }
+  useLayoutEffect(() => onLiveFrame(liveTurn, true), [view?.messages, liveTurn, generationBatch?.state, generation?.state]);
 
+  function storeAnchor() {
+    if (quickPanel || !view) return;
+    const anchor = readingAnchorRef.current;
+    const node = messageListRef.current;
+    if (node && anchor?.key && scrollModeRef.current === "reading") {
+      savePosition(view.id, { key: anchor.key, index: anchor.index, offset: anchor.top });
+    } else if (scrollModeRef.current === "latest") savePosition(view.id);
+  }
   function handleMessageScroll() {
     const node = messageListRef.current;
     if (!node || !view) return;
@@ -264,33 +342,43 @@ export function useConversationScroll({
     );
     if (scrollModeRef.current === "latest") clearUpdatedReplies();
     else if (scrollModeRef.current === "reading") rememberReadingAnchor();
+
   }
 
   function returnToLatest() {
+    historyRef.current?.cancel();
+    cancelAlignment();
     const node = messageListRef.current;
     if (!node) return;
     userIntentRef.current = 0;
     scrollModeRef.current = "latest";
+    storeAnchor();
     explicitNavigationRef.current = false;
     setShowReturnToLatest(false);
     clearUpdatedReplies();
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     node.scrollTo({
       top: node.scrollHeight,
-      behavior: reducedMotion ? "auto" : "smooth",
+      behavior: reduceChatMotion() || windowed ? "instant" : "smooth",
     });
   }
 
-  function scrollToMessage(id: string) {
+  function scrollToMessage(id: string, mounted = false): boolean {
     const node = messageListRef.current;
     const anchor =
       node &&
       [...node.querySelectorAll<HTMLElement>("[data-timeline-anchor]")].find(
         (item) => item.dataset.timelineAnchor === id,
       );
-    if (!node || !anchor || !view) return false;
+    if (!node || !view) return false;
+    if (!anchor) {
+      if (mounted || !historyRef.current?.reveal(id, resolved => scrollToMessage(resolved ?? id, true))) return false;
+      scrollModeRef.current = "reading";
+      explicitNavigationRef.current = true;
+      readingAnchorRef.current = undefined;
+      return true;
+    }
+    if (!mounted) historyRef.current?.cancel();
+    cancelAlignment();
     // Stop following a stream before navigating to an earlier turn.
     explicitNavigationRef.current = true;
     scrollModeRef.current = "reading";
@@ -302,8 +390,10 @@ export function useConversationScroll({
         12,
       behavior: "instant",
     });
+    if (mounted) alignMeasuredBlock({ key: id, index: -1, offset: 12 });
     handleMessageScroll();
     rememberReadingAnchor();
+    storeAnchor();
     return true;
   }
 
@@ -328,6 +418,8 @@ export function useConversationScroll({
       )
         return;
       explicitNavigationRef.current = false;
+      historyRef.current?.cancel();
+      cancelAlignment();
       userIntentRef.current = performance.now() + 1200;
       if (quickPanel && view) scrollPositionsRef.current[view.id] = node.scrollTop;
       const scrollsUp = (event instanceof WheelEvent && event.deltaY < 0) || (
@@ -342,10 +434,18 @@ export function useConversationScroll({
         rememberReadingAnchor();
       }
     };
+    // A scroll gesture can fire dozens of events. Persist only the final position.
+    const save = () => {
+      if (!explicitNavigationRef.current) storeAnchor();
+    };
+    node.addEventListener("scrollend", save);
+    window.addEventListener("pagehide", save);
     const events = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
     for (const event of events)
       node.addEventListener(event, resumeUserScroll, { passive: true });
     return () => {
+      node.removeEventListener("scrollend", save);
+      window.removeEventListener("pagehide", save);
       for (const event of events)
         node.removeEventListener(event, resumeUserScroll);
     };
@@ -388,7 +488,13 @@ export function useConversationScroll({
     const index = view.messages.findIndex(
       (message) => message.id === navigation.messageId,
     );
-    if (index < 0) return;
+    if (index < 0) {
+      // Search and saved-answer links can address a message outside the
+      // resident pages. Resolve its owning turn, then align after hydration.
+      if (view.history_index)
+        historyRef.current?.reveal(navigation.messageId, () => {});
+      return;
+    }
     const batch = view.generation_batches?.find(
       (item) =>
         item.selected_answer?.assistant_message_id === navigation.messageId ||
@@ -415,9 +521,11 @@ export function useConversationScroll({
   ]);
 
   return {
+    historyRef,
     messageListRef,
     contentRef,
     updatedReplies,
+    onLiveFrame,
     composerRef,
     footerRef,
     footerHeight,

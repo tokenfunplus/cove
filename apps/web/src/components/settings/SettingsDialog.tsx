@@ -104,11 +104,21 @@ export function SettingsDialogContent({
   onSectionChange?: (section: SettingsDialogSection) => void;
 }) {
   const heading = title ?? <h2>{copy.settings}</h2>;
-  const [activeSection, setActiveSection] =
-    useState<SettingsDialogSection>(initialSection);
+  // Keep visited forms mounted for the lifetime of this dialog so switching
+  // sections preserves drafts without starting requests for unopened panels.
+  const [{ activeSection, visited }, setNavigation] = useState(() => ({
+    activeSection: initialSection,
+    visited: new Set([initialSection]),
+  }));
+  function setActiveSection(section: SettingsDialogSection) {
+    setNavigation(current => current.activeSection === section ? current : {
+      activeSection: section,
+      visited: current.visited.has(section) ? current.visited : new Set(current.visited).add(section),
+    });
+  }
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const contentRef = useRef<HTMLDivElement>(null);
-  useEffect(()=>setActiveSection(initialSection),[initialSection]);
+  useEffect(() => setActiveSection(initialSection), [initialSection]);
   useLayoutEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [activeSection]);
@@ -124,10 +134,22 @@ export function SettingsDialogContent({
     setActiveSection(section);
     onSectionChange?.(section);
   }
-  function jumpTo({ section, anchor }: SettingDestination) {
-    selectSection(section);
-    // The combobox restores input focus as it closes. Focus the destination afterwards.
-    requestAnimationFrame(() => {
+  const [destination, setDestination] = useState<SettingDestination>();
+  function jumpTo(item: SettingDestination) {
+    selectSection(item.section);
+    setDestination({ ...item });
+  }
+  useLayoutEffect(() => {
+    if (!destination) return;
+    const { section, anchor } = destination;
+    // Wait for the new section to mount and the combobox to return focus.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(focusDestination);
+    });
+    function focusDestination() {
+      setDestination(undefined);
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && !focused.matches("[data-settings-search], [role=option]")) return;
       const root = contentRef.current;
       if (!root || root.dataset.activeSettingsSection !== section) return;
       const target = anchor && root.querySelector<HTMLElement>(`[data-setting="${anchor}"]`);
@@ -138,8 +160,9 @@ export function SettingsDialogContent({
         root.scrollTop = 0;
         tabRefs.current[sections.findIndex(item => item.id === section)]?.focus();
       }
-    });
-  }
+    }
+    return () => cancelAnimationFrame(frame);
+  }, [destination]);
   return (
     <>
       <header className={settingsStyles.settingsDialog_header}>
@@ -172,12 +195,12 @@ export function SettingsDialogContent({
               }}
               tabIndex={activeSection === section.id ? 0 : -1}
               onKeyDown={(event) => {
-                const offset =
-                  event.key === "ArrowDown" || event.key === "ArrowRight"
-                    ? 1
-                    : event.key === "ArrowUp" || event.key === "ArrowLeft"
-                      ? -1
-                      : 0;
+                // The compact tab list has two rows of three buttons.
+                const row = window.matchMedia?.("(width < 48rem)").matches ? 3 : 1;
+                const offset = event.key === "ArrowDown" ? row
+                  : event.key === "ArrowUp" ? -row
+                  : event.key === "ArrowRight" ? 1
+                  : event.key === "ArrowLeft" ? -1 : 0;
                 if (!offset && event.key !== "Home" && event.key !== "End")
                   return;
                 event.preventDefault();
@@ -217,9 +240,20 @@ export function SettingsDialogContent({
             selectSection(section);
             tabRefs.current[sections.findIndex(item => item.id === section)]?.focus();
           }}>{Children.map(children, child => {
-            if (!isValidElement<{ "data-settings-section"?: SettingsDialogSection; hidden?: boolean; inert?: boolean }>(child) || !child.props["data-settings-section"]) return child;
-            const inactive = child.props["data-settings-section"] !== activeSection;
-            return cloneElement(child, { hidden: inactive, inert: inactive });
+            if (!isValidElement<{
+              "data-settings-section"?: SettingsDialogSection;
+              children?: ReactNode;
+              hidden?: boolean;
+              inert?: boolean;
+            }>(child)) return child;
+            const section = child.props["data-settings-section"];
+            if (!section) return child;
+            const inactive = section !== activeSection;
+            return cloneElement(child, {
+              hidden: inactive,
+              inert: inactive,
+              children: visited.has(section) ? child.props.children : null,
+            });
           })}</SettingsNavigation.Provider>
         </div>
       </div>

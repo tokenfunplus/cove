@@ -1,5 +1,5 @@
 import { useWorkspaceActive } from "@/lib/workspace-active";
-import { type PrivateConnectionProgressState } from "@/components/verification/PrivateConnectionProgress";
+import { type PrivateConnectionProgressState } from "@/lib/verification/connection-progress";
 import { type ConfirmationRequest } from "@/lib/workspace-types";
 import { type ConversationNavigation } from "@/lib/workspace-types";
 import {

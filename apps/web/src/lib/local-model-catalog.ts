@@ -2,10 +2,16 @@ import { curatedLocalModels } from "./local-model-catalog-data";
 import type { LocalModel, LocalModelAvailability, LocalModelLanguage, LocalModelPurpose } from "./local-model-types";
 
 export type { LocalModel, LocalModelAvailability, LocalModelLanguage, LocalModelPurpose } from "./local-model-types";
+export { coveIntentModel } from "./local-model-catalog-data";
 
 export const localModelCatalogReviewed = "2026-12-04";
 export const localModelCatalogMaxWeightMB = 2500;
 export const localModelCatalog: LocalModel[] = curatedLocalModels;
+
+export function modelWeightLabel({ weightMB }: LocalModel) {
+  return weightMB < 1 ? `~${Math.round(weightMB * 1000)} KB` : `~${weightMB} MB`;
+}
+
 export const localModelPurposes: LocalModelPurpose[] = ["search", "rerank", "write", "code", "translate", "ocr", "voice", "speak", "audio", "vision", "image_generation", "background_removal", "classify"];
 
 export function filterLocalModels(filters: {

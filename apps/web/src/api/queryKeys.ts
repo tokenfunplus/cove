@@ -2,6 +2,7 @@ export const conversationKeys = {
   all: ["conversations"] as const,
   lists: ["conversations", "list"] as const,
   list: (archived: boolean) => [...conversationKeys.lists, archived] as const,
+  completeList: (archived: boolean) => [...conversationKeys.lists, "complete", archived] as const,
   searches: ["conversations", "list", "search"] as const,
   search: (query: string, archived: boolean, filters?: import("@cove/api-contract").ConversationSearchFilter) => filters ? [...conversationKeys.searches, archived, query, filters] as const : [...conversationKeys.searches, archived, query] as const,
   detail: (id: string | undefined) =>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
-import { localVoice, parseHostTool, prepareLocalVoice, readTextFile, speakAppText, stopAppSpeech, textFileName } from "./browser-app-host-tools";
+import { appSpeechBusy, localVoice, parseHostTool, prepareLocalVoice, readTextFile, speakAppText, stopAppSpeech, textFileName } from "./browser-app-host-tools";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 test("host tools reject authority fields, active downloads and oversized or binary text", async () => {
@@ -14,6 +14,62 @@ test("host tools reject authority fields, active downloads and oversized or bina
   expect(await readTextFile(file([0xe3,0x81,0x82]))).toEqual({name:"notes.txt",text:"\u3042"});
   await expect(readTextFile(file([0xff]))).rejects.toThrow("UTF-8");
   await expect(readTextFile(file([0]))).rejects.toThrow("Binary");
+});
+
+test("camera capture defaults and bounds apply to the entire set of stills", () => {
+  const method = "camera.capture";
+  expect(parseHostTool(method, {})).toStrictEqual({method, count: 1, intervalMs: 3000, mirror: false});
+  const options = {count: 4, intervalMs: 0, mirror: true, cues: ["A", "B", "C", "\u{1f338}".repeat(64)]};
+  expect(parseHostTool(method, options)).toEqual({method, ...options});
+  expect(parseHostTool(method, {intervalMs: 10000})).toMatchObject({intervalMs: 10000});
+  for (const voiceLanguage of ["zh-CN", "ja-JP", "en-US"]) {
+    for (const effect of ["none", "sakura", "hearts", "sparkle", "bubbles", "confetti", "film", "rainbow", "snow"]) {
+      const enhanced = {...options, voiceLanguage, effect, sound: effect !== "none", voiceEngine: "local", faceMasks: [5,14]};
+      expect(parseHostTool(method, enhanced)).toStrictEqual({method, ...enhanced});
+    }
+  }
+  for (const input of [
+    {count: null}, {count: "1"}, {count: 0}, {count: 5}, {count: 1.1}, {count: NaN},
+    {intervalMs: -1}, {intervalMs: 10001}, {intervalMs: Infinity}, {intervalMs: 0.5}, {intervalMs: "0"},
+    {mirror: 1}, {mirror: null}, {cues: null}, {cues: "A"}, {cues: [1]}, {cues: Array(1)},
+    {cues: Array(5).fill("A")}, {cues: ["\u65e5".repeat(65)]}, {cues: ["A\nB"]},
+    {voiceLanguage: null}, {voiceLanguage: "en"}, {voiceLanguage: "fr-FR"}, {voiceLanguage: ["ja-JP"]},
+    {voiceEngine: "local"}, {voiceLanguage: "en-US", voiceEngine: "remote"},
+    {faceMasks: [0,3]}, {faceMasks: [15,0]}, {faceMasks: [2.5,4]}, {faceMasks: [-1,1]},
+    {faceMasks: [1]}, {faceMasks: [1,2,4]}, {faceMasks: ["1",2]}, {faceMasks: Array(2)}, {faceMasks: null},
+    {beauty: [[3,2,1,0]]}, {beauty: [Array(4),Array(4)]}, {beauty: [null,null]},
+    {beauty: [[1,1,1,1],[1,2,100.1,0]]}, {beauty: [[-1,0,0,0],[1,1,1,1]]},
+    {beauty: [[0,0,0,0],[0,0,0,"1"]]}, {backdrop: "https://example.org/file"}, {backdrop: null},
+    {backdrop: new Uint8ClampedArray(4)}, {backdrop: new Uint8Array(960*640*4)},
+    {widePortrait:true}, {backdrop:new Uint8ClampedArray(960*640*4),widePortrait:1},
+    {sound: null}, {sound: "false"}, {sound: 1}, {effect: null}, {effect: "unknown"}, {effect: ["snow"]},
+    {approved: true}, {deviceId: "default"}, {stream: true}, {audio: true},
+  ]) expect(() => parseHostTool(method, input)).toThrow();
+});
+
+test("preview takes a copy of bounded numbers and cannot be combined with portrait processing", () => {
+  const method = "camera.capture";
+  const look = {zoom:2, warmth:-60, contrast:150, exposure:.7};
+  const parsed = parseHostTool(method,{count:3,look,timerSeconds:10,highResolution:true});
+  look.zoom = 20;
+  expect(parsed).toMatchObject({count:3,timerSeconds:10,highResolution:true,
+    look:{zoom:2,warmth:-60,contrast:150,exposure:.7,saturation:100,grain:0,vignette:0,fade:0}});
+  for (const input of [
+    {look}, {look:null}, {look:[]}, {look:{shader:"x"}}, {look:{warmth:"2"}}, {look:{contrast:NaN}},
+    {look:{zoom:.9}}, {look:{grain:-1}}, {look:{exposure:Infinity}}, {look:{},effect:"snow"},
+    {look:{},faceMasks:[1,2]}, {timerSeconds:1}, {timerSeconds:"3"}, {highResolution:1},
+  ]) expect(() => parseHostTool(method,input)).toThrow();
+});
+
+test("camera review freezes the two sets of levels and the local backdrop", () => {
+  const beauty = [[20,30,0,10],[1,2,3,100]];
+  const backdrop = new Uint8ClampedArray(960*640*4);
+  const request = parseHostTool("camera.capture",{beauty,backdrop});
+  beauty[1][3] = 0;
+  backdrop[0] = 200;
+  if (request.method !== "camera.capture") throw new Error("Camera required.");
+  expect(request.beauty?.[1][3]).toBe(100);
+  expect(request.backdrop?.[0]).toBe(0);
 });
 
 test("webpage review shows the URL to fetch and rejects unsupported request options", () => {
@@ -48,6 +104,7 @@ test("speech selects local voices and isolates stopped playback callbacks from i
     const ended = vi.fn();
     const request = {method: "speech.speak", text: "\u3053\u3093\u306b\u3061\u306f", language: "ja-JP", rate: 1} as const;
     const start = speakAppText(owner, request, ended);
+    expect(appSpeechBusy()).toBe(true);
     const utterance = synth.speak.mock.calls[0][0];
     expect(utterance).toMatchObject({voice: local});
     const staleStart = utterance.onstart;
@@ -58,6 +115,7 @@ test("speech selects local voices and isolates stopped playback callbacks from i
     const stopped = expect(start).rejects.toThrow("stopped before it started");
     stopAppSpeech(owner);
     await stopped;
+    expect(appSpeechBusy()).toBe(false);
     expect(synth.cancel).toHaveBeenCalledTimes(1);
 
     const replacement = speakAppText(owner, request, ended);
@@ -115,4 +173,16 @@ test("voice preparation waits for asynchronous device voices and releases its li
     await cancelled;
     expect(vi.getTimerCount()).toBe(0);
   } finally { vi.useRealTimers(); }
+});
+
+test("recognition accepts bounded PNG previews and never fetches app image URLs", () => {
+  const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  const request = {prompt: "Describe this picture", image};
+  expect(parseHostTool("images.recognize", request)).toEqual({...request, method: "images.recognize"});
+  const bytes = Uint8Array.from(atob(image.slice(22)), c => c.charCodeAt(0));
+  new DataView(bytes.buffer).setUint32(16, 2049);
+  const oversized = image.slice(0,22) + btoa(String.fromCharCode(...bytes));
+  for (const invalid of ["https://example.org/a.png", "data:image/svg+xml;base64,AAA=", oversized])
+    expect(() => parseHostTool("images.recognize", {...request, image: invalid})).toThrow();
+  expect(() => parseHostTool("images.generate", request)).toThrow("Unexpected");
 });

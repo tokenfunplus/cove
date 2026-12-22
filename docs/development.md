@@ -38,7 +38,32 @@ The Go wrapper sets a macOS 13 deployment target and matching cgo compiler/linke
 
 See [local dependency patches](dependency-patches.md) before updating picomatch, Rollup, or the lockfile inventory.
 
+When updating `modernc.org/sqlite`, match `modernc.org/libc` to the exact version in that SQLite release's `go.mod`. Cove uses the low-level SQLite callback API for phone access. Follow the [driver's version guidance](https://pkg.go.dev/modernc.org/sqlite#hdr-Fragile_modernc_org_libc_dependency) and run the persistence tests after changing either module.
+
 For project-specific browser acceptance, use `COVE_BROWSER_SCENARIO=projects make test-web-browser`. The scenario checks creation, fixed-file upload, conversation moves, comparison inputs, immutable snapshots, preserved revision-conflict drafts, and reference-safe deletion with disposable data.
+
+## Paired phone camera checks
+
+Run `node --test scripts/browser-sdk.test.mjs` from the repository root,
+`../../scripts/go test -race ./internal/appruntime ./internal/phone ./internal/phoneweb`
+from `services/local-service`, and `swift test --filter PhoneAccessTests`
+from `apps/macos`.
+
+For the optional browser check, run a matching Cove Web test site with
+a disposable mailbox on IPv4 loopback. Set `COVE_TEST_PHONE_SITE` to its
+`http://127.0.0.1` origin including the port and `COVE_TEST_PHONE_APPS`
+to the absolute path of its `tests/phone-interactive.mjs`. From
+`services/local-service`, run
+`../../scripts/go test -race -count=1 -run '^TestPhoneBrowserInteractive$' ./internal/phone`.
+The Go test uses temporary copies and sends its one-time invitation
+through a private pipe. Keep the URL and comparison code out of logs.
+
+Before release, try a synthetic photo on iPhone Safari and Android Chrome
+in both pairing modes. Verify camera denial, cancellation, switching
+cameras, review and retake, the native picker, and disconnect during review.
+Confirm **Allow All** leaves camera access off and a camera-only grant
+cannot save a record. Pair again with **Add and edit records** to test
+a save and reopen the copy on the Mac.
 
 ## Brand assets
 
@@ -70,7 +95,7 @@ Local search uses `GET /api/conversations/search?q=...&archived=...` behind the 
 
 ## Chat storage and rendering compatibility
 
-Current source builds migrate the schema 16 database through schema 34. Schema 20 adds separate Debate Session, turn, and intervention records; schema 21 protects persisted summary and budget controls from older services. Schema 22 adds Web search settings, attempt policy, tool traces, and saved evidence. Schema 23 adds Projects, independent project context snapshots, fixed-source blobs and owning references. Schema 24 indexes project provenance and blob ownership lookups. Schema 25 adds the explicit local document library and embedding indexes. Schema 26 adds Project material use, scoped vector indexes, and saved local-only execution policy. Schema 27 adds independent local speech preferences and per-model voice profiles. Schema 28 stores refreshed PDF page text with its Project search index. Schema 29 stores interactive card definitions, values, revisions, and their submitted batch IDs. Selected answers retain cited web source text in later context. See [Debate mode](debate.md), [ADR-0037](adr/0037-add-service-owned-continuous-debate-sessions.md), and [ADR-0062](adr/0062-improve-pdf-extraction-and-local-search-review.md).
+Beta 29 migrates the schema 16 database through schema 38. The upgrade from version 37 shares saved memories between Studio and Tasks. The upgrade from version 36 builds a partial prompt index and backfills attachment headers one batch at a time in the migration transaction. Large libraries may take longer on first launch. Back up the database before upgrading if an older build will be needed. Schema 20 adds separate Debate Session, turn, and intervention records; schema 21 protects persisted summary and budget controls from older services. Schema 22 adds Web search settings, attempt policy, tool traces, and saved evidence. Schema 23 adds Projects, independent project context snapshots, fixed-source blobs and owning references. Schema 24 indexes project provenance and blob ownership lookups. Schema 25 adds the explicit local document library and embedding indexes. Schema 26 adds Project material use, scoped vector indexes, and saved local-only execution policy. Schema 27 adds independent local speech preferences and per-model voice profiles. Schema 28 stores refreshed PDF page text with its Project search index. Schema 29 stores interactive card definitions, values, revisions, and their submitted batch IDs. Selected answers retain cited web source text in later context. See [Debate mode](debate.md), [ADR-0037](adr/0037-add-service-owned-continuous-debate-sessions.md), and [ADR-0062](adr/0062-improve-pdf-extraction-and-local-search-review.md).
 
 Image attachments upgrade schema 32 to 33. Image-only turns have an empty user message body. The updated search triggers handle that case and preserve existing history. Reverting to a schema-32 service requires a pre-upgrade backup. See [screen captures](adr/0078-import-screen-regions-into-quick-panel.md).
 
@@ -98,14 +123,32 @@ automatically.
 | 32 | Mini App packages, instances, scoped records, attachments, task/receipt history, conversation scopes, activity and per-instance cloud permission | One additive migration from schema 29 preserves existing Chat data. Cloud access starts off. Compact fingerprints retain write idempotency after detailed results expire; browser-task receipts use request metadata. Earlier services reject this schema. |
 | 33 | Image-only user messages and updated history search triggers | Existing conversations are retained. Returning to beta 15 requires a pre-upgrade backup. |
 | 34 | Durable Chat, Browser and Debate history types | [ADR-0092](adr/0092-identify-browser-conversations-in-history.md) covers extension turn detection. Returning to beta 23 requires a pre-upgrade backup. |
+| 35 | Personal and project canvases, saved versions and memories | [ADR 0105](adr/0105-save-canvas-versions-and-explicit-memories.md) describes independent retention. Back up before upgrading from Beta 25. |
+| 36 | Explicit visual reply snapshots and independent copies in Mini Apps | [ADR 0108](adr/0108-extend-visual-replies-and-save-local-views.md) describes revision checks and deletion rules. Existing replies start with their original values. |
+| 37 | Segmented history and attachment headers | First launch builds a prompt index and fills in attachment headers. Returning to Beta 26 requires a pre-upgrade backup. |
+| 38 | Reviewed tasks and shared memory | Import preview task records and keep personal and project memories in Studio. Returning to Beta 28 or earlier requires a pre-upgrade backup. |
 
-Migrations run transactionally under persistence. An older service rejects a database with a newer schema. Quit Cove and retain a compatible backup before testing an upgrade if you need to return to the older build. See ADRs [0032](adr/0032-add-answer-tools-and-generation-measurements.md), [0033](adr/0033-separate-provider-reasoning-from-answer-text.md), and [0035](adr/0035-improve-model-selection-reading-and-edited-prompt-branches.md).
+Migrations run transactionally under persistence. An older service rejects a database with a newer schema. See ADRs [0032](adr/0032-add-answer-tools-and-generation-measurements.md), [0033](adr/0033-separate-provider-reasoning-from-answer-text.md), and [0035](adr/0035-improve-model-selection-reading-and-edited-prompt-branches.md).
+
+Before copying or restoring data, quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Each checkout tracks its own service. Stop manually launched services too. Confirm that all relevant `cove-local-service` processes have exited. Keep [separate backups](releases/0.1.0-beta.29.md#before-upgrading) of the Mac app's data directory and any distinct directories used with `COVE_DATA_DIR` or `--data-dir`.
+
+After a successful shutdown request, `make stop-local` waits for the recorded process to exit. A timeout returns an error and preserves the state file. Wait for the process to exit and retry `make stop-local` before starting another service, copying data or restoring a backup.
 
 The existing message submission accepts optional `edit_of_batch_id`; the returned Batch identifies its new branch Conversation. Separate reasoning, metrics, and branch provenance are additive API fields. HTTP adapts the request, Chat owns generation and context validation, and persistence owns copying and transactions. Raw request/response entities used by signature verification stay unchanged.
 
 Assistant Markdown protects math before emphasis parsing, bundles KaTeX 0.19.1 with local fonts, and preserves the original source for copying and export. Incomplete or unsupported expressions use escaped source. Typesetting is bounded to 16,000 UTF-16 code units, 1,000 macro expansions, and 20em user-defined sizes per expression. Trust-requiring commands are denied and macro state is isolated. Generated positioning attributes are parsed as inert data and applied through CSSOM, preserving the existing CSP. See [ADR-0036](adr/0036-render-local-math-in-assistant-markdown.md).
 
 Model brand SVGs are vendored locally with their MIT license. The existing catalog request supplies optional model details; no separate price service is added. Favorite/recent model identifiers, named combinations, and manual cost rates use browser storage. Working drafts remain window-local. Themed Radix Popover/Select controls preserve nested Escape and focus behavior in the workspace and Provider settings. See [catalog presentation](adr/0034-show-provider-model-catalog-details-and-local-brand-icons.md).
+
+### Encrypted data volume
+
+On macOS quit every Cove instance, stop local services and make a verified offline backup of the entire data directory before opting in. Run the same signed Local Service executable that will open the vault. Run `cove-local-service -protect-data -data-dir /absolute/path/to/cove` once. Omit `-data-dir` to use the normal Application Support location. Allow enough room for a second copy. This command never starts the HTTP service.
+
+The command creates an AES-256 APFS sparse bundle (128 GiB logical limit), stores a random key under `io.github.tokenfunplus.cove.data-volume` in the login Keychain, copies the main and Browser App databases and checks their files before and after remounting. Only verified originals are removed. Removal is not secure erasure. The encrypted volume is mounted while the service runs. It does not protect data from a process running as the same logged-in user. Downloads, browser state, test credentials, external exports and backups outside the volume are excluded.
+
+Keep the Keychain entry and an independent protected backup. Losing the key makes the volume inaccessible. Do not open this directory in an older binary. After a crash, with every service stopped, detach any remaining `.cove-volume` mount before restarting. A missing key, invalid marker or incomplete migration blocks startup. If cleanup alone was interrupted, verify your backup and rerun the command. Conflicting copies are never merged. For an incomplete migration, preserve the failed directory and restore the entire stopped-service backup into a separate empty directory. Back up a protected directory only after detaching, including `.cove-vault` and the entire sparse bundle.
+
+Run `COVE_TEST_DISK_IMAGE=1 ../../scripts/go test -count=1 ./internal/vault` from the service directory to exercise the macOS volume lifecycle with temporary files and an in-memory key store.
 
 ## Local code signing
 
@@ -138,9 +181,17 @@ Unit and component tests live beside the module they exercise as `*.test.ts` or 
 
 Tests are development checks and are excluded from the application import graph. Preserve behavioral, accessibility, protocol, and failure-recovery coverage when reorganizing them. Remove tests that exercise retired code rather than retaining obsolete production helpers solely for those tests. TypeScript checks unused locals and parameters as part of every normal check/build.
 
+### Chat workspace
+
+The main composer hosts the searchable model control from the workspace selector. The same selector handles model recovery, saved combinations and comparison setup. The destination line below the input reflects the current recipients. The answer header opens the saved response details. The day and night Continuum illustrations are bundled with the web assets.
+
+Below 620 CSS pixels of available comparison space, a model switcher shows one reply at a time. Switching replies leaves the next-turn context unchanged. The composer shows the current choice and allows explicit selection of an eligible viewed reply. On narrow screens the destination summary opens the complete recipient list. The main browser scenario checks these layouts, and the history scenario covers the sidebar on desktop and mobile.
+
+Run `COVE_BROWSER_SCENARIO=visual-replies make test-web-browser` to check Explore, illustrated choices, agenda adjustments, saved states, cross-window conflicts during version changes, draft preservation, quote restoration, and reading preferences with a synthetic Provider. The scenario checks the number of submitted requests. The three original illustrated cover backgrounds in `src/assets/idea-*.webp` are bundled with the two lighthouse scenes. Chat also renders Markdown block quotes and simple tables locally. See [ADR-0094](adr/0094-keep-visual-replies-and-highlights-local.md) for ownership and storage boundaries.
+
 ### Focus mode
 
-Focus is available beside Model comparison. It hides the sidebar, compacts the header and composer, and widens comparison responses. Exit Focus or Escape restores the normal layout and prior sidebar state. Escape dismisses an open dialog first and does not exit while the user is composing with an input method.
+Focus is available beside Compare. It hides the sidebar, compacts the header and composer, and widens comparison responses. Exit Focus or Escape restores the normal layout and prior sidebar state. Escape dismisses an open dialog first and does not exit while the user is composing with an input method.
 
 Focus is in-memory presentation state. It preserves drafts, attachments, model selection, active streams, and answer-selection requirements, without writing settings or changing Generation commands. The composer grows for multiline drafts and attachments. Model headers stay visible while reading long comparisons. Provider identity and verification remain available in the responses and the header's privacy action. The desktop conversation-search shortcut leaves Focus and reveals the sidebar search.
 
@@ -152,9 +203,34 @@ Debate has its own Focus header entry, participant activity strip, emphasized tr
 
 The history toolbar has a focused browser scenario: after building web assets and a Local Service, run `COVE_BROWSER_SCENARIO=history node apps/web/e2e/acceptance.mjs`. It uses only the harness's temporary SQLite data, synthetic Provider, and isolated browser profile. It exercises combined date/type filters, search, pin/archive scope, persisted enum preferences, status reconciliation without navigation, and nested mobile filter menus. `COVE_BROWSER_SERVICE_BIN` can point the harness at a separate fixture executable.
 
+### Long conversations
+
+After building the web assets and Local Service, run `COVE_BROWSER_SCENARIO=long-history node apps/web/e2e/acceptance.mjs`. The harness seeds 500 short, variable-height turns in a disposable database. Five cache-disabled reloads report navigation to the first frame showing the last answer, decoded JavaScript bytes and decoded conversation response bytes. The harness checks that only 40 turns, 40 question titles and the initial script arrive on first load. Set `COVE_HISTORY_TURNS=5000 COVE_HISTORY_MEASURE_ONLY=1` to measure a larger thread and jump to its midpoint without opening the full transcript. It also checks direct jumps, cross-page scrolling, resizing, restoring both questions and answers after reload, switching history modes, uncached search, complete JSON export, narrow layout and comparison selection. It measures cumulative Chrome script work across 30 input events after warm-up. The duration is a diagnostic rather than a pass threshold. To measure a previous paged build with a complete title index using the same fixture, set `COVE_BROWSER_SERVICE_BIN` to that binary and run the same harness with `COVE_BROWSER_SCENARIO=long-history-baseline`.
+
+For service-only measurements run `../../scripts/go test ./internal/persistence -run '^$' -bench '^Benchmark(ConversationPages|AttachmentPage)$' -benchmem -benchtime=50x -count=3` from `services/local-service`. Both fixtures include saved Batches and Targets. The attachment benchmark compares inline and deferred reads for 40 turns with a 48,000-byte text file each and measures one explicit snapshot read. The browser fixture intentionally isolates message history and uses a synthetic Provider for its final comparison. Use the `library-settings` browser scenario to check the modules requested before and after opening Settings and individual tabs.
+
+After `make build-service`, run `bash scripts/test-chat-performance.sh` to reproduce the CI checks. Both history scenarios use 5,000 synthetic turns. The median of five cold openings must stay under 500 ms on shared runners. The decoded JavaScript limits are 1,100,000 bytes for two models and 1,150,000 bytes for one. The synthetic first page must fit in 64 KiB. The instrumented service checks both model counts for render regressions and verifies saved output. The script restores the normal web assets on exit. Avoid concurrent builds in the same checkout.
+
+Use `COVE_BROWSER_SCENARIO=long-history-single` to measure the same opening with one selected model. This waits for the inline search control and counts its dependencies. Compare total decoded script bytes as well as the entry file. The two-model scenario keeps the full picker closed until the user asks for it.
+
+### Streaming render checks
+
+The optional probe counts component calls in a dedicated production-mode build. Run it from the repository root after installing dependencies. Build the normal assets again before packaging. The probe service embeds its own copy of the instrumented assets.
+
+```sh
+mkdir -p .artifacts
+(cd apps/web && node e2e/build-render-probe.mjs)
+(cd services/local-service && ../../scripts/go build -o ../../.artifacts/cove-render-probe ./cmd/cove-local-service)
+make build-web
+COVE_BROWSER_SERVICE_BIN=.artifacts/cove-render-probe COVE_BROWSER_SCENARIO=stream-render node apps/web/e2e/acceptance.mjs
+COVE_BROWSER_SERVICE_BIN=.artifacts/cove-render-probe COVE_BROWSER_SCENARIO=stream-render-single node apps/web/e2e/acceptance.mjs
+```
+
+The fixture seeds 500 turns, warms up five deltas, then acknowledges each of 36 further visible text updates before sending the next. In a comparison, the second model stays connected with an unchanged answer. The harness checks the saved text and rejects renders of the workspace, history articles, composer and comparison controls during the measured interval. Use `COVE_RENDER_BASELINE=1` only to record a pre-optimization probe build with the same instrumentation. Compare cumulative Chrome script and task time across repeated runs on the same machine. Start, verification and completion transitions are outside this interval.
+
 ### Conversation timeline
 
-The timeline beside the message list has one marker per user turn, including Model Comparisons. Its active marker follows the reading position. Hover or keyboard-focus a marker for a plain-text title and answer excerpt, click to jump, and use the preview's bookmark action to save or remove that position. The preview remains interactive across the gap to the rail; Escape dismisses it before leaving Focus.
+The timeline beside the message list has one marker per user turn in its current segment, including Model Comparisons. In compact mode the rail follows a window of up to 40 turns. Open Outline to browse earlier or later segments or enter a one-based turn number. A bookmark or decision outside the working set resolves by its saved message ID. Its active marker follows the reading position. Hover or keyboard-focus a marker for a plain-text title and answer excerpt. A short dwell requests the corresponding page if needed. Click to jump and use the preview bookmark to save or remove that position. The preview remains interactive across the gap to the rail; Escape dismisses it before leaving Focus.
 
 Bookmarks store only conversation/message identifiers in browser local storage, separately for each conversation. They survive reloads in the same browser profile and Local Service origin; they are not included in database backups or exports. Clearing browser data removes them. If browser storage is unavailable, the preview reports that a bookmark lasts for the current session only. Previews do not contact a Provider or change generation context.
 
@@ -188,7 +264,7 @@ Integration fixtures configure temporary directories. Never point tests at perso
 
 ## Troubleshooting
 
-For installation, Provider setup, file chat, and comparison behavior, see the [user guide](user-guide.md). The current beta's compatibility and update notes are in [0.1.0-beta.24](releases/0.1.0-beta.24.md).
+For installation, Provider setup, file chat, and comparison behavior, see the [user guide](user-guide.md). The current beta's compatibility and update notes are in [0.1.0-beta.29](releases/0.1.0-beta.29.md).
 
 - **Expired browser session:** reopen with `make start-local` or the Launcher. Restarting the service invalidates sessions.
 - **Provider unavailable:** verify endpoint, authentication, model catalog, and availability. The NearAI preset uses the fixed production endpoint `https://cloud-api.near.ai`.
@@ -211,6 +287,29 @@ endpoints. Start with the [browser App author guide](browser-app-authoring.md)
 and [installation workflow](browser-app-workflow.md). The separate
 [P0 Spike guide](mini-app-runtime-spike.md) documents the earlier isolated probe.
 The [legacy fixture guide](mini-apps.md) applies only to retired DSL tests.
+
+### Task acceptance on a Mac
+
+The default task scenario checks an empty inventory and creates disposable
+apps from different publishers. It needs no downloaded packages. For additional
+integration coverage with the packaged service and a temporary data directory,
+point `COVE_BROWSER_TASK_PACKAGES` at the five local candidate packages
+and `COVE_TASK_MODEL_DIR` at a models folder containing `pp-ocrv6-small`
+and `qwen-small-chat`. The harness copies only these two model directories
+into a fresh test profile. It measures OCR on five rendered examples, checks
+the parsed fields and tests four local transforms for preserved values.
+Review the transform text in the evidence directory for translation quality.
+
+```sh
+export COVE_BROWSER_SERVICE_BIN="$PWD/.artifacts/Cove.app/Contents/Resources/cove-local-service"
+export COVE_BROWSER_TASK_PACKAGES="$PWD/.artifacts/task-apps"
+export COVE_TASK_MODEL_DIR="$COVE_DATA_DIR/models"
+COVE_BROWSER_SCENARIO=tasks pnpm --filter @cove/web test:browser
+COVE_BROWSER_SCENARIO=local-suggestions pnpm --filter @cove/web test:browser
+```
+
+Omit the model variable to skip native inference and the packages variable
+to skip installed App handoff. These narrower runs do not cover those paths.
 
 ### Mini App acceptance on a Mac
 

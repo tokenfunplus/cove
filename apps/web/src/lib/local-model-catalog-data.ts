@@ -1,7 +1,35 @@
 import type { LocalModel } from "./local-model-types";
 
+// The catalog describes the reviewed release. The optional installer checks
+// for the latest compatible revision only on an explicit install or update.
+export const coveIntentModel: LocalModel = {
+  id: "cove-intent",
+  name: "Cove Intent",
+  publisher: "Cove",
+  purpose: "classify",
+  role: "Tool",
+  availability: "ready",
+  benefit: "Suggest actions as you type",
+  example: "A lightbulb in chat suggests tools, installed apps and saved memories.",
+  limitation: "Matching runs on this Mac. Downloads use GitHub and Hugging Face.",
+  languages: ["en", "zh"],
+  languageLabel: "English and Chinese",
+  weightMB: 0.156387,
+  format: "JSON",
+  runtime: "Cove Local Service",
+  license: "MIT",
+  licenseUrl: "https://github.com/tokenfunplus/cove-intent/blob/3a9694dec50b65417454d48d1a2bb57b207d4797/LICENSE",
+  files: ["model.json"],
+  setup: "Install to enable local draft suggestions. Manage updates and removal under Installed.",
+  modelUrl: "https://huggingface.co/italic-jinxin/cove-intent",
+  filesUrl: "https://huggingface.co/italic-jinxin/cove-intent/tree/1b9a2e2f9e09641c995104b58390a9cf1e053b4b",
+  source: "Publisher",
+  revision: "1b9a2e2f9e09641c995104b58390a9cf1e053b4b",
+};
+
 // Curated discovery metadata. Only entries marked ready have Cove installers.
 export const curatedLocalModels = [
+  coveIntentModel,
   {
     "id": "mini-pixel-art-m-p1",
     "name": "mini-pixel-art M-P1",
@@ -1264,31 +1292,304 @@ export const curatedLocalModels = [
     "revision": "bb53ee204431c90d314c1cc08d28d23e5b7927cc"
   },
   {
+    "id": "pp-lcnet-doc-ori",
+    "name": "PP-LCNet x1.0 Doc Ori",
+    "publisher": "PaddlePaddle",
+    "purpose": "ocr",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Identify the upright direction of a photographed page.",
+    "example": "Check a sideways scan before extracting text.",
+    "limitation": "Detects quarter turns only.",
+    "languages": [
+      "independent"
+    ],
+    "languageLabel": "Language-independent",
+    "weightMB": 6.789,
+    "format": "ONNX",
+    "runtime": "ONNX Runtime",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx",
+    "files": [
+      "inference.onnx",
+      "inference.yml"
+    ],
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Orient a page.",
+    "modelUrl": "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx",
+    "filesUrl": "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/tree/7330ab7039123e46af2dc03154b9969aa412c61d",
+    "source": "Publisher",
+    "revision": "7330ab7039123e46af2dc03154b9969aa412c61d"
+  },
+  {
+    "id": "slanet-plus",
+    "name": "SLANet Plus",
+    "publisher": "PaddlePaddle",
+    "purpose": "ocr",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Recover rows, columns and spans from one cropped table.",
+    "example": "Copy price lists into a spreadsheet.",
+    "limitation": "Cell text needs PP-OCRv6 Small. Check merged cells.",
+    "languages": [
+      "independent"
+    ],
+    "languageLabel": "Language-independent",
+    "weightMB": 7.784,
+    "format": "ONNX",
+    "runtime": "ONNX Runtime",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/PaddlePaddle/SLANet_plus_onnx",
+    "files": [
+      "inference.onnx",
+      "inference.yml"
+    ],
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Extract a table.",
+    "modelUrl": "https://huggingface.co/PaddlePaddle/SLANet_plus_onnx",
+    "filesUrl": "https://huggingface.co/PaddlePaddle/SLANet_plus_onnx/tree/7dbe640e127602bf506815e822c09758de73c482",
+    "source": "Publisher",
+    "revision": "7dbe640e127602bf506815e822c09758de73c482"
+  },
+  {
+    "id": "gtcrn",
+    "name": "GTCRN",
+    "publisher": "Xiaobin Rong",
+    "purpose": "audio",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Reduce background noise in voice recordings.",
+    "example": "Clean a voice memo before transcription.",
+    "limitation": "Speech processing can change music and quiet sounds.",
+    "languages": [
+      "independent"
+    ],
+    "languageLabel": "Language-independent",
+    "weightMB": 0.536,
+    "format": "ONNX",
+    "runtime": "ONNX Runtime",
+    "license": "MIT",
+    "licenseUrl": "https://huggingface.co/OpenVoiceOS-Model-Exports/gtcrn",
+    "files": [
+      "gtcrn_simple.onnx"
+    ],
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Clean up audio.",
+    "modelUrl": "https://github.com/Xiaobin-Rong/gtcrn",
+    "filesUrl": "https://huggingface.co/OpenVoiceOS-Model-Exports/gtcrn/tree/eeba5e9636e7e0aad93b25fad17471a9646d2640",
+    "source": "Community conversion",
+    "revision": "eeba5e9636e7e0aad93b25fad17471a9646d2640"
+  },
+  {
     "id": "silero-vad",
     "name": "Silero VAD",
     "publisher": "Silero",
     "purpose": "audio",
     "role": "Tool",
-    "benefit": "Detect when someone is speaking",
-    "example": "Separate speech from silence before transcribing a voice note.",
-    "limitation": "Detects speech segments only; does not transcribe words or identify speakers.",
+    "availability": "ready",
+    "benefit": "Locate speech intervals in an audio file.",
+    "example": "Jump to a spoken phrase or transcribe each segment.",
+    "limitation": "Times are approximate. Does not identify speakers.",
+    "languages": [
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual",
+    "weightMB": 2.329,
+    "format": "ONNX",
+    "runtime": "ONNX Runtime",
+    "license": "MIT",
+    "licenseUrl": "https://huggingface.co/Arm/silero-vad-fp32-onnx",
+    "files": [
+      "silero_vad.onnx",
+      "silero_vad.onnx.license"
+    ],
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Find speech.",
+    "modelUrl": "https://github.com/snakers4/silero-vad",
+    "filesUrl": "https://huggingface.co/Arm/silero-vad-fp32-onnx/tree/3f0e26baba5e8e1eb1ac97ad7e33a472f2316688",
+    "source": "Community conversion",
+    "revision": "3f0e26baba5e8e1eb1ac97ad7e33a472f2316688"
+  },
+  {
+    "id": "sam21-tiny",
+    "name": "SAM 2.1 Hiera Tiny INT8",
+    "publisher": "Meta",
+    "purpose": "vision",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Isolate a subject with positive and negative points.",
+    "example": "Make a transparent sticker from a photo.",
+    "limitation": "Fine edges may need extra points.",
     "languages": [
       "independent"
     ],
     "languageLabel": "Language-independent",
-    "weightMB": 2.3,
+    "weightMB": 61.973,
     "format": "ONNX",
     "runtime": "ONNX Runtime",
-    "license": "MIT",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX",
     "files": [
-      "silero_vad.onnx"
+      "onnx/vision_encoder_int8.onnx",
+      "onnx/vision_encoder_int8.onnx_data",
+      "onnx/prompt_encoder_mask_decoder_int8.onnx",
+      "onnx/prompt_encoder_mask_decoder_int8.onnx_data",
+      "config.json",
+      "preprocessor_config.json",
+      "processor_config.json"
     ],
-    "setup": "Requires audio preprocessing and stateful inference using the publisher's supported sample rates and window sizes.",
-    "modelUrl": "https://github.com/snakers4/silero-vad",
-    "filesUrl": "https://github.com/snakers4/silero-vad/blob/master/src/silero_vad/data/silero_vad.onnx",
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Select an object.",
+    "modelUrl": "https://huggingface.co/facebook/sam2.1-hiera-tiny",
+    "filesUrl": "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/tree/b9034919d2d898944252ac8984061e0efa48ed21",
+    "source": "Community conversion",
+    "revision": "b9034919d2d898944252ac8984061e0efa48ed21"
+  },
+  {
+    "id": "pp-doclayout-v3",
+    "name": "PP-DocLayoutV3",
+    "publisher": "PaddlePaddle",
+    "purpose": "ocr",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Locate text, figures, headings and tables in reading order.",
+    "example": "Find tables in a multi-column report.",
+    "limitation": "Regions describe the page structure. Text needs OCR.",
+    "languages": [
+      "independent"
+    ],
+    "languageLabel": "Language-independent",
+    "weightMB": 130.504,
+    "format": "ONNX",
+    "runtime": "ONNX Runtime",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_onnx",
+    "files": [
+      "inference.onnx",
+      "inference.yml"
+    ],
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Analyze page layout.",
+    "modelUrl": "https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_onnx",
+    "filesUrl": "https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_onnx/tree/46bbdf188bb0a772c08aed74882ce7e51a8f1ea6",
     "source": "Publisher",
-    "availability": "explore",
-    "licenseUrl": "https://github.com/snakers4/silero-vad"
+    "revision": "46bbdf188bb0a772c08aed74882ce7e51a8f1ea6"
+  },
+  {
+    "id": "uvdoc",
+    "name": "UVDoc",
+    "publisher": "PaddlePaddle",
+    "purpose": "ocr",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Reduce perspective and curvature in photographed pages.",
+    "example": "Straighten a bent book page before OCR.",
+    "limitation": "Warping may distort illustrations. Inspect the preview.",
+    "languages": [
+      "independent"
+    ],
+    "languageLabel": "Language-independent",
+    "weightMB": 31.684,
+    "format": "ONNX",
+    "runtime": "ONNX Runtime",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/PaddlePaddle/UVDoc_onnx",
+    "files": [
+      "inference.onnx",
+      "inference.yml"
+    ],
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Flatten a page.",
+    "modelUrl": "https://huggingface.co/PaddlePaddle/UVDoc_onnx",
+    "filesUrl": "https://huggingface.co/PaddlePaddle/UVDoc_onnx/tree/3bcf535371727d11e783101f79a504c68848aae3",
+    "source": "Publisher",
+    "revision": "3bcf535371727d11e783101f79a504c68848aae3"
+  },
+  {
+    "id": "depth-anything-v2-small",
+    "name": "Depth Anything V2 Small INT8",
+    "publisher": "Depth Anything",
+    "purpose": "vision",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Produce a relative depth map from one image.",
+    "example": "Separate near and distant objects for background effects.",
+    "limitation": "Depth values are relative to this image.",
+    "languages": [
+      "independent"
+    ],
+    "languageLabel": "Language-independent",
+    "weightMB": 27.259,
+    "format": "ONNX",
+    "runtime": "ONNX Runtime",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/onnx-community/depth-anything-v2-small",
+    "files": [
+      "onnx/model_int8.onnx",
+      "config.json",
+      "preprocessor_config.json"
+    ],
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Estimate depth.",
+    "modelUrl": "https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf",
+    "filesUrl": "https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d",
+    "source": "Community conversion",
+    "revision": "4472b7362082ad9968fee890ca0f1e5aca36b93d"
+  },
+  {
+    "id": "siglip2-base",
+    "name": "SigLIP 2 Base 224 INT8",
+    "publisher": "Google",
+    "purpose": "vision",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Compare images with descriptions or example images.",
+    "example": "Find a landscape in a set of selected photos.",
+    "limitation": "Short descriptions work best. Scores express similarity.",
+    "languages": [
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual",
+    "weightMB": 416.644,
+    "format": "ONNX",
+    "runtime": "ONNX Runtime",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX",
+    "files": [
+      "onnx/text_model_int8.onnx",
+      "onnx/vision_model_int8.onnx",
+      "config.json",
+      "preprocessor_config.json",
+      "tokenizer.json",
+      "tokenizer_config.json",
+      "special_tokens_map.json",
+      "tokenizer.model"
+    ],
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Match images and text.",
+    "modelUrl": "https://huggingface.co/google/siglip2-base-patch16-224",
+    "filesUrl": "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/tree/dedd1e35000301332db9d8d769b3c0f9d5af72ad",
+    "source": "Community conversion",
+    "revision": "dedd1e35000301332db9d8d769b3c0f9d5af72ad"
+  },
+  {
+    "id": "qwen3-reranker-06b",
+    "name": "Qwen3 Reranker 0.6B Q8_0",
+    "publisher": "Qwen",
+    "purpose": "rerank",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Order selected passages by relevance to a question.",
+    "example": "Find supporting evidence among similar paragraphs.",
+    "limitation": "Scores order the candidates and cannot verify facts.",
+    "languages": [
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual",
+    "weightMB": 639.153,
+    "format": "GGUF Q8_0",
+    "runtime": "llama.cpp",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF",
+    "files": [
+      "qwen3-reranker-0.6b-q8_0.gguf"
+    ],
+    "setup": "Install on Apple Silicon with macOS 13.3 or later and choose Rank passages.",
+    "modelUrl": "https://huggingface.co/Qwen/Qwen3-Reranker-0.6B",
+    "filesUrl": "https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/tree/a02f48bb4f057028298c21fa033da2b30d7742d5",
+    "source": "Community conversion",
+    "revision": "a02f48bb4f057028298c21fa033da2b30d7742d5"
   },
   {
     "id": "sentiment",

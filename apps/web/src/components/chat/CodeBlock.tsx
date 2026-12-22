@@ -1,5 +1,6 @@
 import { messagesStyles } from "@/styles/messages";
 import { useEffect, useState } from "react";
+import { Check, CodeXml, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/lib/clipboard";
 import { englishConversationCopy as copy } from "@/messages";
@@ -24,16 +25,20 @@ export function CodeBlock({
     <div className={messagesStyles.codeBlock}>
       <div className={messagesStyles.codeBlock_toolbar}>
         <span className={messagesStyles.codeBlock_language}>
-          {language || copy.code}
+          <CodeXml aria-hidden="true" className="size-4 shrink-0" />
+          <span className="truncate">{language || copy.code}</span>
         </span>
         <Button
+          type="button"
           variant="ghost"
           size="sm"
+          className={messagesStyles.codeBlock_copy}
           aria-label={copy.copyCode}
           onClick={async () =>
             setStatus((await copyText(content)) ? "copied" : "failed")
           }
         >
+          {status === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           {status === "copied" ? copy.copied : copy.copy}
         </Button>
       </div>
@@ -42,7 +47,7 @@ export function CodeBlock({
           {copy.copyFailed}
         </p>
       )}
-      <pre className={messagesStyles.codeBlock_pre}>
+      <pre className={messagesStyles.codeBlock_pre} tabIndex={0}>
         <code>{content}</code>
       </pre>
       <span className="sr-only" role="status">

@@ -3,20 +3,77 @@ import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/chat/CodeBlock";
 import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
-import { memo, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { MathFormula } from "@/components/chat/MathFormula";
-import { protectMarkdownMath } from "@/lib/chat/markdown-math";
+import { protectMarkdownMath, quoteMarker } from "@/lib/chat/markdown-math";
+import { tableHeader, tableRow } from "@/lib/chat/markdown-table";
 import {
   useSourceNavigation,
   type SourceNavigation,
 } from "@/components/chat/SourceDocuments";
 
+// Keep one bounded-by-the-message cache per mounted reply. On retries or
+// edits the prefix check discards the old boundaries, even at equal length.
+export function createStreamingChunks() {
+  let previous = "";
+  let start = 0;
+  let sealed: string[] = [];
+  return (content: string) => {
+    const text = content.replace(/\r\n?/g, "\n");
+    if (!text.startsWith(previous)) {
+      sealed = [];
+      start = 0;
+      previous = "";
+    }
+    const first = text.indexOf("\n\n", Math.max(start + 512, previous.length - 1));
+    previous = text;
+    if (first >= 0) {
+      const base = start;
+      const ranges: [number, number][] = [];
+      const tail = text.slice(base);
+      if (/[\x60~$\\]/.test(tail)) {
+        protectMarkdownMath(tail, {
+          skipQuotes: true,
+          protect: (from, to) => ranges.push([base + from, base + to]),
+        });
+      }
+      let range = 0;
+      for (let end = first; end >= 0;) {
+        while (range < ranges.length && ranges[range][1] <= end) range++;
+        if (range < ranges.length && ranges[range][0] <= end) {
+          const after = ranges[range][1];
+          if (!Number.isFinite(after)) break;
+          end = text.indexOf("\n\n", after);
+          continue;
+        }
+        sealed.push(text.slice(start, end));
+        start = end + 2;
+        end = text.indexOf("\n\n", start + 512);
+      }
+    }
+    return [...sealed, text.slice(start)];
+  };
+}
+
+export function streamingChunks(text: string) {
+  return createStreamingChunks()(text);
+}
+
+const StreamingBlocks = memo(function StreamingBlocks({
+  text, navigation,
+}: { text:string; navigation: SourceNavigation }) {
+  return <>{renderMarkdownBlocks(text, navigation)}</>;
+});
+
 export const MarkdownMessage = memo(function MarkdownMessage({
   content,
+  streaming = false,
 }: {
   content: string;
+  streaming?: boolean;
 }) {
   const navigation = useSourceNavigation();
+  const chunks = useMemo(createStreamingChunks, [streaming]);
   return (
     <div
       className={cn(
@@ -24,16 +81,25 @@ export const MarkdownMessage = memo(function MarkdownMessage({
         messagesStyles.message_markdown,
       )}
     >
-      {renderMarkdownBlocks(content, navigation)}
+      {streaming && content.length > 512
+        ? chunks(content).map((text,index) => (
+            <StreamingBlocks key={index} text={text} navigation={navigation}/>
+          ))
+        : renderMarkdownBlocks(content, navigation)}
     </div>
   );
 });
 
+function startsBlock(line: string) {
+  return quoteMarker.test(line) || /^(?:#{1,3}\s+|\s*(?:[-*]\s+|\d+\.\s+)|[ \t]*(?:`{3,}|~{3,}))/.test(line);
+}
+
 function renderMarkdownBlocks(
   content: string,
   navigation: SourceNavigation,
+  inQuote = false,
 ): ReactNode[] {
-  const math = protectMarkdownMath(content);
+  const math = protectMarkdownMath(content, { skipQuotes: !inQuote });
   const lines = math.text.split("\n");
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -82,6 +148,56 @@ function renderMarkdownBlocks(
       index += 1;
       continue;
     }
+    if (!inQuote && quoteMarker.test(line)) {
+      const quote: string[] = [];
+      while (index < lines.length && quoteMarker.test(lines[index])) {
+        quote.push(lines[index++].replace(quoteMarker, ""));
+      }
+      // Display math can move a mid-line quote marker to the start of a line.
+      const source = math.restore(quote.join("\n"));
+      blocks.push(
+        <blockquote key={`quote-${blocks.length}`} className={messagesStyles.markdownQuote}>
+          {renderMarkdownBlocks(source, navigation, true)}
+        </blockquote>,
+      );
+      continue;
+    }
+    const table = tableHeader(lines[index], lines[index + 1]);
+    if (table) {
+      index += 2;
+      const rows: string[][] = [];
+      while (index < lines.length && !startsBlock(lines[index])) {
+        const row = tableRow(lines[index]);
+        // Leave partial streamed rows and mismatched input visible as text.
+        if (!row || row.length !== table.headers.length) break;
+        rows.push(row);
+        index += 1;
+      }
+      blocks.push(
+        <div key={`table-${blocks.length}`} className={messagesStyles.markdownTable}
+          role="region" aria-label="Table" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>{table.headers.map((text, column) => (
+                <th key={column} scope="col" className={table.align[column]}>
+                  {renderInline(text, navigation, math)}
+                </th>
+              ))}</tr>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => (
+                <tr key={i}>{row.map((text, column) => (
+                  <td key={column} className={table.align[column]}>
+                    {renderInline(text, navigation, math)}
+                  </td>
+                ))}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
     if (/^\s*[-*]\s+/.test(line)) {
       const items: ReactNode[] = [];
       while (index < lines.length && /^\s*[-*]\s+/.test(lines[index] ?? "")) {
@@ -121,10 +237,8 @@ function renderMarkdownBlocks(
     while (
       index < lines.length &&
       lines[index]?.trim() !== "" &&
-      !/^(#{1,3})\s+/.test(lines[index] ?? "") &&
-      !/^\s*[-*]\s+/.test(lines[index] ?? "") &&
-      !/^\s*\d+\.\s+/.test(lines[index] ?? "") &&
-      !/^[ \t]*(`{3,}|~{3,})/.test(lines[index] ?? "")
+      !startsBlock(lines[index]) &&
+      !tableHeader(lines[index], lines[index + 1])
     ) {
       paragraph.push(lines[index] ?? "");
       index += 1;
@@ -200,7 +314,7 @@ function renderInline(
         ),
       );
     } else if (match[5] !== undefined) {
-      nodes.push(<code key={key}>{match[6].replace(math.pattern, token => math.expressions.get(token)?.source ?? token)}</code>);
+      nodes.push(<code key={key}>{math.restore(match[6])}</code>);
     } else if (match[7] !== undefined || match[8] !== undefined) {
       nodes.push(<strong key={key}>{renderText(match[7] ?? match[8])}</strong>);
     } else {

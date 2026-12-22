@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/cove-sdk.js"></script><title>Cove Health P0</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui;color:#203b34;background:#f5f7f2}main{max-width:730px;margin:auto;padding:clamp(14px,4vw,32px)}
+h1{font-size:25px;letter-spacing:-.7px;margin:4px 0 14px}small{font-weight:650;letter-spacing:1.3px;color:#526e5c}section{padding:20px;background:white;border-radius:18px;border:1px solid #dce5dd;margin:16px 0}
+#top{background:#153f35;color:#f2f8ed}#top small{color:#c5ebbc}#pin{display:block;letter-spacing:4px;color:#d4fa92;font:600 clamp(28px,5vw,42px) ui-monospace,monospace;margin:10px 0}
+code{overflow-wrap:anywhere;display:block;font-size:13px;margin:5px 0}p{margin:8px 0}h2{font-size:18px;margin:0}.values{display:flex;gap:30px;flex-wrap:wrap;margin:18px 0}.values b{display:block;font-size:26px}
+#state{font-weight:630}footer{font-size:13px;color:#566c60}
+#review{background:#fff7de;border-color:#e3cd8d}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:10px;background:white;color:#153f35;border:1px solid #ccd5cb;padding:10px 14px;margin:6px 6px 0 0}
+#save{background:#153f35;color:white}button:disabled{opacity:.5}
+</style></head><body><main>
+<small>HEALTH SYNC · @MODE@</small><h1>Apple Health to Cove</h1>
+<section id="top"><small>SESSION CODE · <span id="time"></span></small><b id="pin">@PIN@</b>
+<p>Enter this code on your iPhone. Verify the Mac fingerprint before you approve the first connection.</p>
+<code>@ADDR@</code><code>@KEY@</code></section>
+<section><small>CONNECTION</small><p id="progress" role="status">Waiting for an iPhone connection…</p></section>
+<section id="review" hidden>
+<h2>Confirm the date</h2>
+<p>The phone date was unreadable. Save only if this measurement is for the date shown on your Mac.</p>
+<b id="pending"></b>
+<div><button id="save"></button><button id="discard">Discard</button></div>
+<p role="status" id="issue"></p>
+</section>
+<section><h2 id="state" role="status">Waiting for the first summary…</h2>
+<div class="values"><div>Steps<b id="steps">—</b></div><div>Weight<b id="mass">—</b></div></div>
+<p id="source">Run the shortcut on an unlocked iPhone on the same Wi-Fi. Check steps against Health if both your phone and watch record activity.</p></section>
+<footer>Temporary Cove developer preview. No cloud model or login. Repeat imports replace the same day. Blank fields preserve earlier values. The test database is removed on normal shutdown. Close this tab after testing.</footer>
+<script>
+const el=id=>document.getElementById(id);
+const end=Date.parse('@END@');
+function clearPage(status){
+ el('review').hidden=true;
+ el('pending').textContent='';
+ for(const key of ['pin','steps','mass','progress','time','source']) el(key).textContent='—';
+ el('state').textContent=status;
+}
+const messages={
+ connecting:'Mac reached. Verify the host fingerprint on your phone.',
+ handshake:'Connection stopped before sign-in. Check the SSH fingerprint and local network permission.',
+ authentication:'Pairing failed. Check the current session code and SSH key.',
+ paired:'Paired. Waiting for the shortcut.',
+ command:'Unexpected shortcut action. Check the shortcut version.',
+ receiving:'Paired. Receiving shortcut input…',
+ input:'No usable input. Check the Text input on the SSH action.',
+ ...@FEEDBACK@,
+ storage:'Could not save in the preview database.',
+ checked:'Cove connection OK. No health data sent.',
+ review:'Received. Confirm the date below to save.',
+ discarded:'Pending measurement discarded.',
+ saved:'Transfer complete.'
+};
+let candidate, busy=false;
+async function decide(accept){
+ if (!candidate || busy || Date.now()>=end) return;
+ const {revision,day}=candidate;
+ busy=true;
+ el('save').disabled=el('discard').disabled=true;
+ try{
+  const ops=[];
+  if(accept) ops.push({sql:'INSERT INTO daily_health(day,steps,kg,received) SELECT day,steps,kg,received FROM date_review WHERE revision=? AND day=? ON CONFLICT(day) DO UPDATE SET steps=coalesce(excluded.steps,steps), kg=coalesce(excluded.kg,kg), received=excluded.received',params:[revision,day]});
+  ops.push({sql:'UPDATE sync_progress SET stage=? WHERE slot=1 AND EXISTS(SELECT 1 FROM date_review WHERE revision=?)',params:[accept?'saved':'discarded',revision]});
+  ops.push({sql:'DELETE FROM date_review WHERE revision=?',params:[revision]});
+  await cove.sql.transaction(ops);
+  el('review').hidden=true;
+  candidate=null;
+ }catch{
+  el('issue').textContent='Could not confirm the entry. Check the local session and retry.';
+ }finally{
+  el('save').disabled=el('discard').disabled=busy=false;
+ }
+}
+el('save').onclick=()=>decide(true);
+el('discard').onclick=()=>decide(false);
+async function refresh(){
+ const seconds=Math.ceil((end-Date.now())/1000);
+ if(seconds<=0){clearPage('Test session expired.');return;}
+ el('time').textContent=Math.floor(seconds/60)+'m '+seconds%60+'s left';
+ try{
+  await cove.ready;
+  const [progress]=await cove.sql.query('SELECT stage FROM sync_progress WHERE slot=1');
+   if(progress) el('progress').textContent=messages[progress.stage]||'Waiting for the shortcut.';
+   const [next]=await cove.sql.query('SELECT revision,day,steps,kg FROM date_review WHERE slot=1');
+   if(!busy && candidate?.revision!==next?.revision){
+    candidate=next;
+    el('review').hidden=!next;
+    el('issue').textContent='';
+    el('pending').textContent=next?[next.steps==null?'':next.steps.toLocaleString()+' steps',next.kg==null?'':next.kg+' kg'].filter(Boolean).join(' · '):'';
+    if(next) el('save').textContent='Save for '+next.day;
+   }
+   const [row]=await cove.sql.query('SELECT day,steps,kg,received FROM daily_health ORDER BY day DESC LIMIT 1');
+  if(row){
+   el('state').textContent='Measurements for '+row.day;
+   el('steps').textContent=row.steps==null?'—':row.steps.toLocaleString();
+   el('mass').textContent=row.kg==null?'—':row.kg+' kg';
+   el('source').textContent='Last saved at '+new Date(row.received).toLocaleTimeString()+' on this Mac.';
+  }
+ }catch{el('state').textContent='Waiting for the local database…'}
+ setTimeout(refresh,1500)
+}
+refresh();
+</script></main></body></html>

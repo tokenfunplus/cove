@@ -889,6 +889,12 @@ func TestServiceReportsAnOutputLimitWhenAProviderCompletesWithoutContent(t *test
 	}
 }
 
+type batchOnlyStore struct{ *persistence.SQLiteStore }
+
+func (batchOnlyStore) LoadConversation(context.Context, string) (persistence.ConversationView, error) {
+	return persistence.ConversationView{}, errors.New("retry must not reload conversation history")
+}
+
 func TestServiceRetriesATargetWithItsFrozenModelAndCurrentConfiguration(t *testing.T) {
 	store, err := persistence.OpenSQLite(filepath.Join(t.TempDir(), "chat.sqlite"))
 	if err != nil {
@@ -909,7 +915,7 @@ func TestServiceRetriesATargetWithItsFrozenModelAndCurrentConfiguration(t *testi
 			&fakeStream{events: []provider.Event{{Type: provider.EventStarted}, {Type: provider.EventDelta, Delta: "Recovered"}, {Type: provider.EventCompleted}}},
 		},
 	}}
-	service := NewServiceWithSettings(store, fakeProviderProfiles("provider-a"), upstream, store)
+	service := NewServiceWithSettings(batchOnlyStore{store}, fakeProviderProfiles("provider-a"), upstream, store)
 	first, err := service.StartGenerationBatch(context.Background(), SendInput{ConversationID: conversation.ID, ClientRequestID: "retry-target-1", Body: "Question"})
 	if err != nil {
 		t.Fatalf("start batch: %v", err)
@@ -937,6 +943,9 @@ func TestServiceRetriesATargetWithItsFrozenModelAndCurrentConfiguration(t *testi
 	calls := upstream.messagesFor("model-a")
 	if len(calls) != 2 {
 		t.Fatalf("provider calls = %#v, want initial and retry inputs", calls)
+	}
+	if !containsProviderMessage(calls[1], provider.ProviderMessage{Role: "user", Content: "Question"}) {
+		t.Fatal("retry lost the submitted prompt")
 	}
 	if !containsProviderMessage(calls[1], provider.ProviderMessage{Role: "system", Content: "Changed after the original Batch."}) || containsProviderMessage(calls[1], provider.ProviderMessage{Role: "system", Content: "Original retry instructions."}) {
 		t.Fatalf("retry provider context = %#v, want the current workspace system prompt", calls[1])

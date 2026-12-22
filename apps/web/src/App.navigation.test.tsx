@@ -176,10 +176,10 @@ test("navigation preserves replace-state metadata and does not duplicate the cur
   }
 });
 
-test("Quick Panel stays separate from the retained full Chat surface", () => {
+test("Quick Panel stays separate from the retained full Chat surface", async () => {
   window.history.replaceState(null, "", "/?surface=quick-panel");
   render(<App />);
-  expect(screen.getByText("Quick Panel")).toBeDefined();
+  expect(await screen.findByText("Quick Panel")).toBeDefined();
   expect(screen.queryByRole("heading", { name: "Chat" })).toBeNull();
 });
 

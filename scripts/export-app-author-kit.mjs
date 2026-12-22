@@ -11,11 +11,20 @@ const sources = {
   "examples/starter/manifest.json": "docs/browser-app-starter/manifest.json",
   "examples/starter/index.html": "docs/browser-app-starter/index.html",
 };
+const pageList = "services/local-service/internal/appruntime/testdata/page-list";
 const optional = {
+  "examples/page-list/manifest.json": `${pageList}/manifest.json`,
+  "examples/page-list/index.html": `${pageList}/index.html`,
+  "examples/page-list/list.js": `${pageList}/list.js`,
+  "examples/page-list/cove-optional-inputs.json": `${pageList}/cove-optional-inputs.json`,
+  "examples/local-studio/manifest.json": "docs/browser-app-examples/local-studio/manifest.json",
+  "examples/local-studio/index.html": "docs/browser-app-examples/local-studio/index.html",
   "examples/local-images/manifest.json": "docs/browser-app-examples/local-images/manifest.json",
   "examples/local-images/index.html": "docs/browser-app-examples/local-images/index.html",
   "cove-sdk.d.ts": "docs/cove-sdk.d.ts",
   "images/browser-app-saved-proofs.png": "docs/images/browser-app-saved-proofs.png",
+  "images/browser-app-saved-summary.png": "docs/images/browser-app-saved-summary.png",
+  "images/browser-app-interactive-comparison.png": "docs/images/browser-app-interactive-comparison.png",
   "examples/starter/agent.md": "docs/browser-app-starter/agent.md",
   "examples/starter/inline.html": "docs/browser-app-starter/inline.html",
 };
@@ -56,7 +65,10 @@ export async function exportAuthorKit({ root = project, output, ref } = {}) {
       throw error;
     }
     if (name.endsWith(".md")) {
-      bytes = Buffer.from(bytes.toString().replaceAll("docs/browser-app-examples/local-images", "examples/local-images").replaceAll("](browser-app-examples/local-images/)", "](examples/local-images/)").replaceAll("](development.md)",
+      bytes = Buffer.from(bytes.toString()
+        .replaceAll(`](../${pageList}/`, "](examples/page-list/")
+        .replaceAll("](browser-app-examples/local-studio/)", "](examples/local-studio/)")
+        .replaceAll("docs/browser-app-examples/local-images", "examples/local-images").replaceAll("](browser-app-examples/local-images/)", "](examples/local-images/)").replaceAll("](development.md)",
         `](https://github.com/tokenfunplus/cove/blob/${revision}/docs/development.md)`));
     }
     await mkdir(dirname(resolve(output, name)), { recursive: true });

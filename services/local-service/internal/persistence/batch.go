@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
 )
 
 var ErrContextDispositionRequired = errors.New("each earlier Generation Batch needs a Selected Answer or context skip")
@@ -88,6 +89,11 @@ func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginG
 	} else if *input.ExpectedProject != expectedProject {
 		return GenerationBatch{}, ErrProjectChanged
 	}
+	if input.SteeringGenerationID != "" {
+		if err := checkSteeringTurn(ctx, tx, input); err != nil {
+			return GenerationBatch{}, err
+		}
+	}
 	if input.Card != nil && input.EditOfBatchID != "" {
 		return GenerationBatch{}, ErrCardConflict
 	}
@@ -102,10 +108,15 @@ func (store *SQLiteStore) BeginGenerationBatch(ctx context.Context, input BeginG
 		return GenerationBatch{}, ErrCardConflict
 	}
 	requestPrefix := input.ConversationID + "/"
+	if input.Phone {
+		requestPrefix = "phone/"
+	}
 	if input.ContinueAfterUnanswered && input.LocalOnly && strings.HasPrefix(input.ClientRequestID, requestPrefix) {
 		// An older, still-paired extension can send its first turn after the upgrade.
-		if _, err := tx.ExecContext(ctx, `UPDATE conversations SET kind='browser' WHERE id=? AND kind='chat'`, input.ConversationID); err != nil {
-			return GenerationBatch{}, fmt.Errorf("record browser conversation: %w", err)
+		if !input.Phone {
+			if _, err := tx.ExecContext(ctx, `UPDATE conversations SET kind='browser' WHERE id=? AND kind='chat'`, input.ConversationID); err != nil {
+				return GenerationBatch{}, fmt.Errorf("record browser conversation: %w", err)
+			}
 		}
 		// Preserve selected answers and commit the disposition only if the follow-up is admitted.
 		if _, err := tx.ExecContext(ctx, `UPDATE generation_batches SET context_skipped = 1, updated_at = ?
@@ -168,6 +179,9 @@ WHERE conversation_id = ? AND substr(client_request_id, 1, ?) = ? AND local_only
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE generation_batches SET input_content = ?, attachments = ?, attachment_data = ? WHERE id = ?`, input.InputContent, string(metadata), string(originals), batchID); err != nil {
 			return GenerationBatch{}, fmt.Errorf("save attachment snapshots: %w", err)
+		}
+		if err := saveAttachmentHeaders(ctx, tx, batchID, snapshots); err != nil {
+			return GenerationBatch{}, err
 		}
 	}
 	if input.Card != nil {
@@ -245,27 +259,37 @@ type batchReader interface {
 
 // The current turn belongs to the immutable user message referenced by the batch.
 // InputContent may additionally contain provider-formatted attachment or card text.
-const selectGenerationBatch = `SELECT id, conversation_id, client_request_id, user_message_id,
-    (SELECT body FROM messages WHERE id = generation_batches.user_message_id),
+const batchPrefix = `SELECT id, conversation_id, client_request_id, user_message_id,
+    (SELECT body FROM messages WHERE id = generation_batches.user_message_id
+        AND conversation_id = generation_batches.conversation_id AND role = 'user'),
     system_prompt, temperature, top_p, max_tokens, state, selected_generation_id,
-    context_skipped, context_frozen, created_at, updated_at, input_content, attachments,
-    web_search_policy, local_only, interactive FROM generation_batches`
+    context_skipped, context_frozen, created_at, updated_at, `
+const selectGenerationBatch = batchPrefix + "input_content, attachments," + batchSuffix
+const selectCompactBatch = batchPrefix + `
+ CASE WHEN state NOT IN ('pending','streaming') AND EXISTS (SELECT 1 FROM generation_attachment_headers WHERE batch_id=generation_batches.id)
+      THEN '' ELSE input_content END,
+ CASE WHEN state IN ('pending','streaming') THEN attachments
+      ELSE COALESCE((SELECT payload FROM generation_attachment_headers WHERE batch_id=generation_batches.id), attachments) END,` + batchSuffix
+const batchSuffix = `
+    web_search_policy, local_only, interactive, project_context_required,
+    COALESCE((SELECT payload FROM generation_project_contexts WHERE batch_id = generation_batches.id), '')
+    FROM generation_batches`
 
-func getGenerationBatch(ctx context.Context, db batchReader, id string, caches ...map[string]*ProjectContext) (GenerationBatch, error) {
+func getGenerationBatch(ctx context.Context, db batchReader, id string) (GenerationBatch, error) {
 	row := db.QueryRowContext(ctx, selectGenerationBatch+` WHERE id = ?`, id)
-	batch, err := scanGenerationBatch(row)
+	batch, err := scanGenerationBatch(row, nil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return GenerationBatch{}, fmt.Errorf("generation batch %q: %w", id, sql.ErrNoRows)
 	}
 	if err != nil {
 		return GenerationBatch{}, fmt.Errorf("get generation batch: %w", err)
 	}
-	return populateGenerationBatchTargets(ctx, db, batch, caches...)
+	return populateGenerationBatchTargets(ctx, db, batch)
 }
 
 func (store *SQLiteStore) GetGenerationBatchByClientRequestID(ctx context.Context, clientRequestID string) (GenerationBatch, error) {
 	row := store.db.QueryRowContext(ctx, selectGenerationBatch+` WHERE client_request_id = ?`, strings.TrimSpace(clientRequestID))
-	batch, err := scanGenerationBatch(row)
+	batch, err := scanGenerationBatch(row, nil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return GenerationBatch{}, fmt.Errorf("generation batch request %q: %w", clientRequestID, sql.ErrNoRows)
 	}
@@ -275,60 +299,16 @@ func (store *SQLiteStore) GetGenerationBatchByClientRequestID(ctx context.Contex
 	return populateGenerationBatchTargets(ctx, store.db, batch)
 }
 
-func populateGenerationBatchTargets(ctx context.Context, db batchReader, batch GenerationBatch, caches ...map[string]*ProjectContext) (GenerationBatch, error) {
-	var projectErr error
-	batch.ProjectContext, projectErr = loadProjectContext(ctx, db, batch.ID, caches...)
-	if projectErr != nil {
-		return GenerationBatch{}, projectErr
+func populateGenerationBatchTargets(ctx context.Context, db batchReader, batch GenerationBatch) (GenerationBatch, error) {
+	if err := readBatchTargets(ctx, db, map[string]*GenerationBatch{batch.ID: &batch}, "t.generation_batch_id = ?", batch.ID); err != nil {
+		return GenerationBatch{}, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT id, generation_batch_id, provider_id, model_id, position, latest_generation_id FROM generation_targets WHERE generation_batch_id = ? ORDER BY position ASC`, batch.ID)
-	if err != nil {
-		return GenerationBatch{}, fmt.Errorf("list generation targets: %w", err)
-	}
-	defer rows.Close()
-	type pendingTarget struct {
-		target       GenerationTarget
-		generationID string
-	}
-	pending := make([]pendingTarget, 0)
-	for rows.Next() {
-		var target GenerationTarget
-		var generationID string
-		if err := rows.Scan(&target.ID, &target.BatchID, &target.ProviderID, &target.ModelID, &target.Position, &generationID); err != nil {
-			return GenerationBatch{}, fmt.Errorf("scan generation target: %w", err)
-		}
-		pending = append(pending, pendingTarget{target: target, generationID: generationID})
-	}
-	if err := rows.Err(); err != nil {
-		return GenerationBatch{}, fmt.Errorf("iterate generation targets: %w", err)
-	}
-	if err := rows.Close(); err != nil {
-		return GenerationBatch{}, fmt.Errorf("close generation targets: %w", err)
-	}
-	batch.Targets = make([]GenerationTarget, 0, len(pending))
-	var selected Generation
-	for _, item := range pending {
-		generation, err := scanGeneration(db.QueryRowContext(ctx, generationQuery+` WHERE id = ?`, item.generationID))
+	if batch.SelectedGenerationID != "" && batch.SelectedAnswer == nil {
+		selected, err := scanGeneration(db.QueryRowContext(ctx, generationQuery+` WHERE id = ?`, batch.SelectedGenerationID))
 		if err != nil {
-			return GenerationBatch{}, fmt.Errorf("load target generation: %w", err)
+			return GenerationBatch{}, fmt.Errorf("load selected answer: %w", err)
 		}
-		item.target.Generation = generation
-		if generation.ID == batch.SelectedGenerationID {
-			selected = generation
-		}
-		batch.Targets = append(batch.Targets, item.target)
-	}
-	if batch.SelectedGenerationID != "" {
-		if selected.ID == "" {
-			selected, err = scanGeneration(db.QueryRowContext(ctx, generationQuery+` WHERE id = ?`, batch.SelectedGenerationID))
-			if err != nil {
-				return GenerationBatch{}, fmt.Errorf("load selected answer: %w", err)
-			}
-		}
-		batch.SelectedAnswer = &SelectedAnswer{
-			GenerationID: selected.ID, AssistantMessageID: selected.AssistantMessageID,
-			ProviderName: selected.Snapshot.ProviderName, ModelID: selected.Snapshot.ModelID,
-		}
+		batch.SelectedAnswer = selectedAnswerFor(selected)
 	}
 	return batch, nil
 }
@@ -493,13 +473,13 @@ WHERE id = ? AND context_frozen = 0 AND state IN (?, ?, ?, ?)`,
 
 func (store *SQLiteStore) LoadBatchContext(ctx context.Context, conversationID string) ([]ContextItem, error) {
 	rows, err := store.db.QueryContext(ctx, `
-SELECT b.user_message_id, b.selected_generation_id, COALESCE(NULLIF(b.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), b.interactive
+SELECT b.user_message_id, b.selected_generation_id, COALESCE(NULLIF(b.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), b.interactive, instr(selected_generation.system_prompt, ?) > 0
 FROM generation_batches b
 JOIN messages user_message ON user_message.id = b.user_message_id
 JOIN generations selected_generation ON selected_generation.id = b.selected_generation_id
 JOIN messages assistant_message ON assistant_message.id = selected_generation.assistant_message_id
 WHERE b.conversation_id = ? AND b.context_skipped = 0 AND b.selected_generation_id IS NOT NULL
-ORDER BY b.created_at ASC, b.id ASC`, conversationID)
+ORDER BY b.created_at ASC, b.id ASC`, interactive.VisualMarker, conversationID)
 	if err != nil {
 		return nil, fmt.Errorf("load batch context: %w", err)
 	}
@@ -507,7 +487,7 @@ ORDER BY b.created_at ASC, b.id ASC`, conversationID)
 	items := make([]ContextItem, 0)
 	for rows.Next() {
 		var item ContextItem
-		if err := rows.Scan(&item.UserMessageID, &item.SelectedGenerationID, &item.UserBody, &item.AssistantBody, &item.Interactive); err != nil {
+		if err := rows.Scan(&item.UserMessageID, &item.SelectedGenerationID, &item.UserBody, &item.AssistantBody, &item.Interactive, &item.VisualReplies); err != nil {
 			return nil, fmt.Errorf("scan batch context: %w", err)
 		}
 		items = append(items, item)
@@ -521,14 +501,14 @@ func (store *SQLiteStore) LoadGenerationBatchContext(ctx context.Context, batchI
 
 func loadGenerationBatchContext(ctx context.Context, db batchReader, batchID string) ([]ContextItem, error) {
 	rows, err := db.QueryContext(ctx, `
-SELECT item.user_message_id, item.selected_generation_id, COALESCE(NULLIF(source_batch.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), COALESCE(source_batch.interactive,0)
+SELECT item.user_message_id, item.selected_generation_id, COALESCE(NULLIF(source_batch.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), COALESCE(source_batch.interactive,0), instr(selected_generation.system_prompt, ?) > 0
 FROM batch_context_items item
 JOIN messages user_message ON user_message.id = item.user_message_id
 LEFT JOIN generation_batches source_batch ON source_batch.user_message_id = item.user_message_id
 JOIN generations selected_generation ON selected_generation.id = item.selected_generation_id
 JOIN messages assistant_message ON assistant_message.id = selected_generation.assistant_message_id
 WHERE item.generation_batch_id = ?
-ORDER BY item.position ASC`, batchID)
+ORDER BY item.position ASC`, interactive.VisualMarker, batchID)
 	if err != nil {
 		return nil, fmt.Errorf("load saved generation batch context: %w", err)
 	}
@@ -536,7 +516,7 @@ ORDER BY item.position ASC`, batchID)
 	items := make([]ContextItem, 0)
 	for rows.Next() {
 		var item ContextItem
-		if err := rows.Scan(&item.UserMessageID, &item.SelectedGenerationID, &item.UserBody, &item.AssistantBody, &item.Interactive); err != nil {
+		if err := rows.Scan(&item.UserMessageID, &item.SelectedGenerationID, &item.UserBody, &item.AssistantBody, &item.Interactive, &item.VisualReplies); err != nil {
 			return nil, fmt.Errorf("scan saved generation batch context: %w", err)
 		}
 		items = append(items, item)
@@ -610,8 +590,10 @@ func isTerminalGenerationState(state GenerationState) bool {
 	return state == GenerationCompleted || state == GenerationFailed || state == GenerationStopped
 }
 
-func scanGenerationBatch(row rowScanner) (GenerationBatch, error) {
+func scanGenerationBatch(row rowScanner, cache map[string]*ProjectContext) (GenerationBatch, error) {
 	var batch GenerationBatch
+	var projectPayload string
+	var projectRequired bool
 	var attachmentsJSON string
 	var webPolicy string
 	var selected sql.NullString
@@ -619,9 +601,14 @@ func scanGenerationBatch(row rowScanner) (GenerationBatch, error) {
 	var maxTokens sql.NullInt64
 	var skipped, frozen int
 	var createdAt, updatedAt int64
-	if err := row.Scan(&batch.ID, &batch.ConversationID, &batch.ClientRequestID, &batch.UserMessageID, &batch.SubmittedPrompt, &batch.SystemPrompt, &temperature, &topP, &maxTokens, &batch.State, &selected, &skipped, &frozen, &createdAt, &updatedAt, &batch.InputContent, &attachmentsJSON, &webPolicy, &batch.LocalOnly, &batch.Interactive); err != nil {
+	if err := row.Scan(&batch.ID, &batch.ConversationID, &batch.ClientRequestID, &batch.UserMessageID, &batch.SubmittedPrompt, &batch.SystemPrompt, &temperature, &topP, &maxTokens, &batch.State, &selected, &skipped, &frozen, &createdAt, &updatedAt, &batch.InputContent, &attachmentsJSON, &webPolicy, &batch.LocalOnly, &batch.Interactive, &projectRequired, &projectPayload); err != nil {
 		return GenerationBatch{}, err
 	}
+	project, err := decodeProjectContext(projectPayload, projectRequired, cache)
+	if err != nil {
+		return GenerationBatch{}, err
+	}
+	batch.ProjectContext = project
 	if webPolicy != "" {
 		if err := json.Unmarshal([]byte(webPolicy), &batch.WebSearch); err != nil {
 			return GenerationBatch{}, err
@@ -649,7 +636,7 @@ func scanGenerationBatch(row rowScanner) (GenerationBatch, error) {
 }
 
 func getGenerationBatchByRequestTx(ctx context.Context, tx *sql.Tx, clientRequestID string) (GenerationBatch, error) {
-	return scanGenerationBatch(tx.QueryRowContext(ctx, selectGenerationBatch+` WHERE client_request_id = ?`, clientRequestID))
+	return scanGenerationBatch(tx.QueryRowContext(ctx, selectGenerationBatch+` WHERE client_request_id = ?`, clientRequestID), nil)
 }
 
 func ensureContextDispositionTx(ctx context.Context, tx *sql.Tx, conversationID string) error {

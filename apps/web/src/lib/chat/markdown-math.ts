@@ -1,3 +1,8 @@
+import { codeSpanEnd } from "./markdown-code";
+
+// Match indentation on this line only, including non-breaking spaces.
+export const quoteMarker = /^[^\S\n]*> ?/;
+
 export type MathExpression = {
   source: string;
   expression: string;
@@ -7,31 +12,40 @@ export type MathExpression = {
 
 // Protect math before Markdown sees TeX's underscores, asterisks, or line breaks.
 // Placeholders exist only during rendering and cannot collide with message text.
-export function protectMarkdownMath(content: string) {
+export function protectMarkdownMath(content: string, {
+  skipQuotes = false, protect,
+}: { skipQuotes?: boolean; protect?: (start: number, end: number) => void } = {}) {
   const text = content.replace(/\r\n?/g, "\n");
   let prefix = "\uE000COVE";
   while (text.includes(prefix)) prefix += ":";
   const expressions = new Map<string, MathExpression>();
   const parts: string[] = [];
-  const syntax = /^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n|$)|`+|!\[[^\]\n]*\]\([^\s)]*\)|\]\([^\s)]*\)|\\[\s\S]|\$\$|\$/gm;
+  const baseSyntax = /^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n|$)|`+|!\[[^\]\n]*\]\([^\s)]*\)|\]\([^\s)]*\)|\\[\s\S]|\$\$|\$/gm;
+  const syntax = skipQuotes ? new RegExp(`${baseSyntax.source}|(${quoteMarker.source})`, "gm") : baseSyntax;
   let copied = 0;
   let match: RegExpExecArray | null;
   while ((match = syntax.exec(text))) {
     const opener = match[0];
+    // The block renderer strips quote markers before processing math inside them.
+    if (match[2]) {
+      const newline = text.indexOf("\n", syntax.lastIndex);
+      if (newline < 0) break;
+      syntax.lastIndex = newline + 1;
+      continue;
+    }
     if (match[1]) {
       const fence = match[1];
       const close = new RegExp(`^[ \\t]*${fence[0]}{${fence.length},}[ \\t]*(?:\\n|$)`, "gm");
       close.lastIndex = syntax.lastIndex;
       const end = close.exec(text);
       syntax.lastIndex = end ? close.lastIndex : text.length;
+      protect?.(match.index, end ? close.lastIndex - 1 : Infinity);
       continue;
     }
     if (opener.startsWith("`")) {
-      const runs = /`+/g;
-      runs.lastIndex = syntax.lastIndex;
-      let closing = runs.exec(text);
-      while (closing && closing[0] !== opener) closing = runs.exec(text);
-      syntax.lastIndex = closing ? runs.lastIndex : text.indexOf("\n", syntax.lastIndex);
+      const close = codeSpanEnd(text, syntax.lastIndex, opener);
+      protect?.(match.index, close ?? Infinity);
+      syntax.lastIndex = close ?? text.indexOf("\n", syntax.lastIndex);
       if (syntax.lastIndex < 0) syntax.lastIndex = text.length;
       continue;
     }
@@ -49,6 +63,7 @@ export function protectMarkdownMath(content: string) {
     const complete = end !== undefined;
     const expressionEnd = end ?? fallbackEnd;
     const sourceEnd = complete ? expressionEnd + closer.length : expressionEnd;
+    if (display) protect?.(match.index, complete ? sourceEnd : Infinity);
     const token = `${prefix}${expressions.size}\uE001`;
     expressions.set(token, {
       source: text.slice(match.index, sourceEnd),
@@ -61,7 +76,11 @@ export function protectMarkdownMath(content: string) {
     syntax.lastIndex = sourceEnd;
   }
   parts.push(text.slice(copied));
-  return { text: parts.join(""), expressions, pattern: new RegExp(`${prefix}\\d+\uE001`, "g") };
+  const pattern = new RegExp(`${prefix}\\d+\uE001`, "g");
+  function restore(value: string) {
+    return value.replace(pattern, token => expressions.get(token)?.source ?? token);
+  }
+  return { text: parts.join(""), expressions, pattern, restore };
 }
 
 function findClosingDelimiter(

@@ -12,6 +12,9 @@ export async function runWebSearchAcceptance({ api, cdp, evaluate, until, click,
     await evaluate("document.querySelector('[data-search-action]')?.removeAttribute('data-search-action')");
   }
   async function accessible() {
+    // Measure the dialog at full opacity, after both entrance animations.
+    await until(`[...document.querySelector('[role=dialog]').getAnimations({subtree:true})]
+      .every(animation => animation.playState !== 'running' || !Number.isFinite(animation.effect?.getComputedTiming().endTime))`);
     await evaluate(axeSource);
     const violations = await evaluate("axe.run(document.querySelector('[role=dialog]'), {runOnly: {type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}).then(result=>result.violations.filter(item=>item.impact==='serious'||item.impact==='critical').map(item=>({id:item.id,targets:item.nodes.map(node=>node.target)})))");
     assert.deepEqual(violations, [], "Web search settings accessibility violations");
@@ -88,7 +91,14 @@ export async function runWebSearchAcceptance({ api, cdp, evaluate, until, click,
   try {
     db.function("cove_search_text", { deterministic: true }, value => Buffer.from(value).toString("utf8").toLowerCase().replaceAll("\u0000", "\ufffd"));
     db.prepare("UPDATE messages SET web_sources=? WHERE id=?").run(JSON.stringify([source]), saved.targets[0].generation.assistant_message_id);
+    // The fixture replaces immutable metadata directly. Mirror the write to
+    // the derived header, preserving the section ranges from ingestion.
+    db.exec("BEGIN");
     db.prepare("UPDATE generation_batches SET attachments=? WHERE id=?").run(JSON.stringify([source]), saved.id);
+    db.prepare(`UPDATE generation_attachment_headers SET payload=json_set(payload,
+      '$[0].name', ?, '$[0].media_type', ?, '$[0].extraction_version', ?, '$[0].web', json(?))
+      WHERE batch_id=?`).run(source.name, source.media_type, source.extraction_version, JSON.stringify(source.web), saved.id);
+    db.exec("COMMIT");
   } finally { db.close(); }
   await reloadPage();
   await until("document.body.textContent.includes('Research references fixture')");
@@ -99,7 +109,7 @@ export async function runWebSearchAcceptance({ api, cdp, evaluate, until, click,
   await snapshot("web-search-references-desktop");
   await click('[aria-label="References"] button');
   await until("!!document.querySelector('[role=dialog]')");
-  assert(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Saved synthetic webpage evidence.')"));
+  await until("document.querySelector('[role=dialog]')?.textContent.includes('Saved synthetic webpage evidence.')");
   await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   assert(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
   await snapshot("web-search-source-mobile");

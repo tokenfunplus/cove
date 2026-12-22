@@ -43,5 +43,11 @@ curl -fsS "$cove_url/api/health" >/dev/null
 "$cove_root/scripts/start-local.sh" >/dev/null
 curl -fsS "$cove_url/api/health" >/dev/null
 
+cove_pid="$(sed -n 's/^pid=//p' "$cove_state")"
+kill -0 "$cove_pid"
 "$cove_root/scripts/stop-local.sh" >/dev/null
+if kill -0 "$cove_pid" 2>/dev/null; then
+  printf '%s\n' 'stop-local.sh returned before the Local Service exited' >&2
+  exit 1
+fi
 test ! -f "$cove_state"

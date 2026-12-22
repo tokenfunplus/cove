@@ -369,23 +369,35 @@ export async function runInteractiveAcceptance({
     deviceScaleFactor: 1,
     mobile: true,
   });
-  await evaluate(`(async () => {
-    const list = document.querySelector('ol[aria-label="Afternoon itinerary"]');
-    list.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: -500}));
-    list.scrollIntoView({block: 'center'});
-    await new Promise(requestAnimationFrame);
-    await new Promise(requestAnimationFrame);
-  })()`);
+  // Enabling touch changes the viewport. Let the reading anchor and the
+  // restored cards settle before taking coordinates for a real gesture.
   await cdp("Emulation.setTouchEmulationEnabled", { enabled: true });
-  const dragPoints = await evaluate(`(() => {
-    const grip = document.querySelector('button[aria-label="Drag Lunch with a friend to reorder"]').getBoundingClientRect();
-    const first = document.querySelector('ol[aria-label="Afternoon itinerary"] li').getBoundingClientRect();
-    return {x: grip.x + grip.width / 2, from: grip.y + grip.height / 2, to: first.y + first.height / 2};
+  const dragPoints = await evaluate(`(async () => {
+    const list = document.querySelector('ol[aria-label="Afternoon itinerary"]');
+    const handle = list.querySelector('button[aria-label="Drag Lunch with a friend to reorder"]');
+    const first = list.querySelector("li");
+    list.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: -500}));
+    await document.fonts.ready;
+    let previous;
+    let stable = 0;
+    for (let i = 0; i < 90; i++) {
+      if (!previous) list.scrollIntoView({block: 'center', behavior: 'instant'});
+      await new Promise(requestAnimationFrame);
+      const grip = handle.getBoundingClientRect();
+      const row = first.getBoundingClientRect();
+      const x = grip.x + grip.width / 2;
+      const from = grip.y + grip.height / 2;
+      const to = row.y + row.height / 2;
+      const visible = handle.contains(document.elementFromPoint(x, from)) &&
+        first.contains(document.elementFromPoint(x, to));
+      if (visible && previous?.from === from && previous.to === to && previous.x === x) {
+        if (++stable === 3) return {x, from, to};
+      } else stable = 0;
+      previous = visible ? {x, from, to} : undefined;
+    }
+    return null;
   })()`);
-  assert(
-    dragPoints.from > 0 && dragPoints.from < 844 && dragPoints.to > 0,
-    "Ranking drag targets must be visible: " + JSON.stringify(dragPoints),
-  );
+  assert(dragPoints, "Ranking drag handle and target must be stable and visible");
   await cdp("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [{ x: dragPoints.x, y: dragPoints.from, id: 1 }],
@@ -461,7 +473,8 @@ export async function runInteractiveAcceptance({
   await until(
     "document.querySelector('[role=checkbox][aria-label=\"Include current card\"]')?.getAttribute('aria-checked')==='true'",
   );
-  await button("Review context");
+  await click('.generation-composer button[aria-label="Tools"]');
+  await button("Review context", '[aria-label="Chat tools"] button');
   await until(
     "document.querySelector('[role=dialog]')?.textContent.includes('\"remaining\":45') && document.querySelector('[role=dialog]').textContent.includes('A freshly edited invitation.')",
   );

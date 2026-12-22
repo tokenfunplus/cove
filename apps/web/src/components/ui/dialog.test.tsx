@@ -33,6 +33,7 @@ test.each(["app", "study", "legacy"] as const)(
     const opener = screen.getByRole("button", { name: "Discard unsaved result" });
     await user.click(opener);
     const confirmation = await screen.findByRole("dialog", { name: "Discard this result?" });
+    expect(document.getElementById(confirmation.getAttribute("aria-describedby")!)?.textContent).toBe("Saved records stay in place.");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
     expect(confirmation.closest<HTMLElement>('[data-slot="dialog-portal"]')?.style.zIndex).toBe("130");
     for (let index = 0; index < 5; index++) {
@@ -82,4 +83,10 @@ test("inactive Chat releases its portaled dialog without closing its saved UI st
   expect(close).not.toHaveBeenCalled();
   view.rerender(tree(true));
   await screen.findByRole("dialog", { name: "Retained Chat dialog" });
+});
+
+test("a pending transfer focuses Cancel while confirmation is disabled", async () => {
+  render(<ConfirmationDialog open title="Transfer" description="Waiting" confirmLabel="Share"
+    cancelLabel="Cancel transfer" confirmDisabled onCancel={vi.fn()} onConfirm={vi.fn()} />);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel transfer" })));
 });

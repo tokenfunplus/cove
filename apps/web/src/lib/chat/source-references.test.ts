@@ -46,3 +46,14 @@ test("nested citations retain first-reference order and deduplicate saved source
   const second = { ...first, id: "b".repeat(64), name: "Second" };
   expect(citedSources(`1. Evidence:\n\n    [Second](cove:${second.id}:L2)\n\n> [First](cove:${first.id}:L1)\n\n[Duplicate](cove:${second.id}:L1)`, [first, second])).toEqual([{ source: second, section: "L2" }, { source: first, section: "L1" }]);
 });
+
+test("deferred sources resolve exact ranges and preserve retrieval gaps", () => {
+  const source: AttachmentSnapshot = {
+    id: "c".repeat(64), name: "Excerpt", media_type: "text/plain", extraction_version: "v1",
+    characters: 100, size: 100, sections: [], deferred: true, section_ranges: [["L8", "L11"], ["L35", "L35"]],
+  };
+  for (const id of ["L8", "L10", "L11", "L35", "L12", "P9", "L34", "L7", "L01"]) {
+    expect(citedSources("[text](cove:" + source.id + ":" + id + ")", [source]))
+      .toHaveLength(["L8", "L10", "L11", "L35"].includes(id) ? 1 : 0);
+  }
+});

@@ -1,0 +1,12 @@
+{
+  "format": "cove.browser-app/1",
+  "min_host_version": "0.1.0-beta.26",
+  "publisher": "example",
+  "app": "page-list",
+  "name": "Page List",
+  "version": "1.2.1",
+  "description": "Review a list from the active tab and jump to its entries.",
+  "entry": "index.html",
+  "views": {"panel":"index.html"},
+  "capabilities": []
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestKeychainReadsReuseOneAuthorizedSecretAcrossConcurrentRequests(t *testing.T) {
@@ -136,5 +137,40 @@ func TestMissingSecretIsNotCachedAndCanBeRepaired(t *testing.T) {
 	current, err := store.Get(context.Background(), "provider")
 	if err != nil || current.Value != "repaired" || backend.getCalls != 2 {
 		t.Fatal("failed authorization prevented a later explicit recovery")
+	}
+}
+
+func TestIdleAndManualKeyEviction(t *testing.T) {
+	b := &recordingKeychainBackend{value: []byte(encodeSecret(Secret{Version: 1, Value: "fixture"}))}
+	s := &KeychainStore{backend: b, idle: 15 * time.Millisecond}
+	read := func() {
+		t.Helper()
+		if _, err := s.Get(t.Context(), "id"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read()
+	s.ClearCache()
+	read()
+	if b.getCalls != 2 {
+		t.Fatal("manual eviction did not require new read")
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		s.mu.Lock()
+		n := len(s.cache)
+		s.mu.Unlock()
+		if n == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("idle secret retained")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	read()
+	s.ClearCache()
+	if b.getCalls != 3 {
+		t.Fatal("expected a fresh read after idle expiry")
 	}
 }

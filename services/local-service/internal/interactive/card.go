@@ -11,7 +11,6 @@ import (
 	"io"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -25,8 +24,8 @@ var CatalogV2JSON string
 //go:embed catalog-v3.json
 var CatalogV3JSON string
 var ErrInvalid = errors.New("interactive card is invalid or unsupported")
-var unfencedUI = regexp.MustCompile(`^[ \t]*\{[ \t\r\n]*"cove_ui"[ \t\r\n]*:[ \t\r\n]*1(?:[,} \t\r\n]|$)`)
-var partialUIMarker = regexp.MustCompile(`^[ \t\r\n]*\{[ \t\r\n]*"(?:cove_ui"[ \t\r\n]*:[ \t\r\n]*1(?:[,} \t\r\n]|$)|version"[ \t\r\n]*:[ \t\r\n]*"cove-card-v)`)
+var unfencedUI = regexp.MustCompile(`^[ \t]*\{[ \t\r\n]*"cove_ui"[ \t\r\n]*:[ \t\r\n]*[12](?:[,} \t\r\n]|$)`)
+var partialUIMarker = regexp.MustCompile(`^[ \t\r\n]*\{[ \t\r\n]*"(?:cove_ui"[ \t\r\n]*:[ \t\r\n]*[12](?:[,} \t\r\n]|$)|version"[ \t\r\n]*:[ \t\r\n]*"cove-card-v)`)
 var openingFence = regexp.MustCompile("^(`{3,}|~{3,})(.*)$")
 var identifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 var fieldIdentifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
@@ -72,6 +71,7 @@ type Submission struct {
 	Checks       map[string]string `json:"checks"`
 }
 type Run struct {
+	Visual           Visual            `json:"visual,omitempty"`
 	GenerationID     string            `json:"generation_id"`
 	Definition       Definition        `json:"definition"`
 	Values           map[string]any    `json:"values"`
@@ -83,7 +83,23 @@ type Run struct {
 
 // Decode rejects duplicate keys, excess nesting, trailing data, and invalid Unicode.
 func Decode(raw []byte) (any, error) {
-	if len(raw) > 32768 || !utf8.Valid(raw) {
+	return decodeData(raw, false)
+}
+
+func decodeData(raw []byte, visual bool) (any, error) {
+	return decodeBounded(raw, 32768, func(x json.Number) bool {
+		if visual && decimal.MatchString(string(x)) {
+			return true
+		}
+		_, e := x.Int64()
+		return e == nil
+	})
+}
+
+// Both model documents and local snapshots require bounded depth, unique keys
+// and exactly one root. Their limits and numeric domains differ.
+func decodeBounded(raw []byte, limit int, numberOK func(json.Number) bool) (any, error) {
+	if len(raw) > limit || !utf8.Valid(raw) {
 		return nil, ErrInvalid
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -149,7 +165,7 @@ func Decode(raw []byte) (any, error) {
 			}
 			return x, nil
 		case json.Number:
-			if _, e := strconv.ParseInt(string(x), 10, 64); e != nil {
+			if !numberOK(x) {
 				return nil, ErrInvalid
 			}
 			return x, nil

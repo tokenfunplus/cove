@@ -24,3 +24,19 @@ func TestRecognizeLocalImageValidatesTargetQuestionAndPNG(t *testing.T) {
 		}
 	}
 }
+
+func TestAppImageRecognitionSampling(t *testing.T) {
+	small := appImageParameters(localmodels.SmolVLMID)
+	if small.Temperature == nil || *small.Temperature != 0 {
+		t.Fatal("small local image recognition should use greedy decoding")
+	}
+	other := appImageParameters(localmodels.InternVLID)
+	if other.Temperature != nil {
+		t.Fatal("keep other models' sampling defaults")
+	}
+	for _, limit := range []*int{small.MaxTokens, other.MaxTokens} {
+		if limit == nil || *limit != 512 {
+			t.Fatal("image answer budget changed")
+		}
+	}
+}

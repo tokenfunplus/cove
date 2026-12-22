@@ -1,3 +1,4 @@
+import { useDraftProtection } from "@/hooks/chat/use-composer-draft";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { useGenerationCache } from "@/api/hooks/useGenerations";
 import {
@@ -10,15 +11,13 @@ import { type GenerationCommands } from "@/hooks/chat/use-generation-commands";
 import { type GenerationState } from "@/hooks/chat/use-generation-state";
 import { type AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 import { type ConversationActions } from "@/hooks/conversations/use-conversation-actions";
-import { useEffect } from "react";
 import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { type WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import {
-  type ConversationExportFormat,
-  downloadWorkspaceExport,
-  loadWorkspaceExportViews,
+  type ConversationExportFormat, type ExportOptions,
 } from "@/lib/conversation-export";
 import { type ApplicationCopy } from "@/messages";
+import { getConversation as getCompleteConversation, getConversations as listForExport } from "@/api";
 import { loadDebateForExport } from "@/api/debates";
 
 type Dependencies = Pick<
@@ -102,33 +101,22 @@ export function useConversationLifecycle({
   const clearChatData = useClearChatData().mutateAsync;
   const deleteConversation = useDeleteConversation().mutateAsync;
   const {
-    loadConversation: getConversation,
     loadConversations: getConversations,
   } = useConversationCache();
   const interactiveDirty = useInteractiveDraftWarning();
-  const hasDraft =
-    interactiveDirty ||
-    Boolean(draft.trim() || attachmentDraft.attachments.length);
+  const otherDirty = interactiveDirty || attachmentDraft.attachments.length > 0;
+  useDraftProtection(draft, otherDirty);
+  const hasDraft = () => otherDirty || Boolean(draft.get().trim());
   const activeGeneration = Boolean(
     isSending ||
       generationBatch?.state === "pending" ||
       generationBatch?.state === "streaming",
   );
 
-  useEffect(() => {
-    if (!hasDraft) return;
-    const protectDraft = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", protectDraft);
-    return () => window.removeEventListener("beforeunload", protectDraft);
-  }, [hasDraft]);
-
-  async function withNavigationBusy(action: () => Promise<unknown>) {
+  async function withNavigationBusy<T>(action: () => Promise<T>) {
     setIsNavigating(true);
     try {
-      await action();
+      return await action();
     } finally {
       setIsNavigating(false);
     }
@@ -139,26 +127,26 @@ export function useConversationLifecycle({
     initialDraft?: string,
   ) {
     if (isNavigating) return;
-    if (hasDraft || activeGeneration) {
+    if (hasDraft() || activeGeneration) {
       setConfirmation({
         kind: "new",
         projectId,
         initialDraft,
-        discardDraft: hasDraft,
+        discardDraft: hasDraft(),
         stopGeneration: activeGeneration,
       });
       return;
     }
-    await withNavigationBusy(() => createConversation(projectId, initialDraft));
+    return withNavigationBusy(() => createConversation(projectId, initialDraft));
   }
 
   async function handleConversationListMode(archived: boolean) {
     if (isNavigating) return;
     if (archived === showingArchived) return;
-    if (hasDraft || activeGeneration) {
+    if (hasDraft() || activeGeneration) {
       setConfirmation({
         kind: "navigate",
-        discardDraft: hasDraft,
+        discardDraft: hasDraft(),
         stopGeneration: activeGeneration,
         navigationAction: () => changeListMode(archived),
       });
@@ -174,10 +162,10 @@ export function useConversationLifecycle({
       id === selectedId &&
       input.archived !== undefined &&
       input.archived !== showingArchived;
-    if (changesSelection && (hasDraft || activeGeneration)) {
+    if (changesSelection && (hasDraft() || activeGeneration)) {
       setConfirmation({
         kind: "navigate",
-        discardDraft: hasDraft,
+        discardDraft: hasDraft(),
         stopGeneration: activeGeneration,
         navigationAction: () => updateConversation(id, input),
       });
@@ -205,12 +193,12 @@ export function useConversationLifecycle({
       navigateToConversation(id, messageId);
       return;
     }
-    if (activeGeneration || hasDraft) {
+    if (activeGeneration || hasDraft()) {
       setConfirmation({
         kind: "switch",
         conversationId: id,
         messageId,
-        discardDraft: hasDraft,
+        discardDraft: hasDraft(),
         stopGeneration: activeGeneration,
       });
       return;
@@ -343,16 +331,13 @@ export function useConversationLifecycle({
     if (request.kind === "clear") await clearConfirmedChatData();
   }
 
-  async function handleExportChatData(format: ConversationExportFormat) {
-    try {
-      const views = await loadWorkspaceExportViews(
-        (archived) => getConversations({ archived }),
-        async (id) => loadDebateForExport(await getConversation(id)),
-      );
-      downloadWorkspaceExport(views, format);
-    } catch {
-      setFeedback(copy.downloadFailed);
-    }
+  async function handleExportChatData(format: ConversationExportFormat, options: ExportOptions) {
+    const { streamWorkspaceExport } = await import("@/lib/conversation-export");
+    await streamWorkspaceExport(format,
+      archived => listForExport({ archived }, options.signal),
+      async id => loadDebateForExport(await getCompleteConversation(id, undefined, options.signal), options.signal),
+      options,
+    );
   }
 
   return {

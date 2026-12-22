@@ -10,9 +10,9 @@ import (
 
 var ErrInvalidBranch = errors.New("the edited turn must be terminal and belong to the source conversation")
 
-func (store *SQLiteStore) loadConversationBranch(ctx context.Context, id string) (*ConversationBranch, error) {
+func loadConversationBranch(ctx context.Context, db batchReader, id string) (*ConversationBranch, error) {
 	var branch ConversationBranch
-	err := store.db.QueryRowContext(ctx, `SELECT source_conversation_id, source_batch_id, source_title FROM conversation_branches WHERE conversation_id = ?`, id).Scan(&branch.SourceConversationID, &branch.SourceBatchID, &branch.SourceTitle)
+	err := db.QueryRowContext(ctx, `SELECT source_conversation_id, source_batch_id, source_title FROM conversation_branches WHERE conversation_id = ?`, id).Scan(&branch.SourceConversationID, &branch.SourceBatchID, &branch.SourceTitle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -89,6 +89,10 @@ func copyBranchTurnTx(ctx context.Context, tx *sql.Tx, conversationID string, it
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO generation_batches (id, conversation_id, client_request_id, user_message_id, system_prompt, temperature, top_p, max_tokens, state, selected_generation_id, context_skipped, context_frozen, created_at, updated_at, input_content, attachments, attachment_data, web_search_policy)
  SELECT ?, ?, ?, ?, system_prompt, temperature, top_p, max_tokens, 'completed', ?, 0, 1, ?, ?, input_content, attachments, attachment_data, web_search_policy FROM generation_batches WHERE user_message_id = ?`, batchID, conversationID, "branch:"+batchID, userID, generationID, timestamp, timestamp, item.UserMessageID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO generation_attachment_headers(batch_id,payload)
+        SELECT ?,payload FROM generation_attachment_headers WHERE batch_id=?`, batchID, generation.GenerationBatchID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO generation_targets (id, generation_batch_id, provider_id, model_id, position, latest_generation_id) VALUES (?, ?, ?, ?, 0, ?)`, targetID, batchID, generation.Snapshot.ProviderID, generation.Snapshot.ModelID, generationID); err != nil {

@@ -20,12 +20,13 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
-func TestChromeReadingInboxClippings(t *testing.T) {
+func extensionAppTest(t *testing.T) (*appruntime.Service, func(string, string, string, string, int) []byte, func() []extensionAppItem) {
+	t.Helper()
 	store, err := persistence.OpenBrowserApps(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { store.Close() })
 	runtime := appruntime.New(store, nil, nil, nil)
 	server := NewServer(Config{BrowserApps: runtime})
 	code, err := server.extensionAccess.IssueCode()
@@ -68,6 +69,85 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 		}
 		return result.Apps
 	}
+	return runtime, call, catalog
+}
+
+func TestChromeBrowserTableInputs(t *testing.T) {
+	for _, tc := range []struct {
+		name, optional    string
+		required, enabled bool
+	}{
+		{"selection only", "", false, false},
+		{"unknown", `["cove.browser-table/2","files.open"]`, false, false},
+		{"invalid", `["cove.browser-table/1",null]`, false, false},
+		{"optional", `["cove.browser-table/1","future.input/1"]`, false, true},
+		{"required", "", true, true},
+		{"both", `["cove.browser-table/1"]`, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, call, catalog := extensionAppTest(t)
+			base := appruntime.InputDeclarations{{Type: appruntime.BrowserSelection}}
+			want := append(slices.Clone(base), appruntime.InputDeclaration{Type: appruntime.BrowserTable})
+			if tc.required {
+				base = want
+			}
+			if !tc.enabled {
+				want = base
+			}
+			manifest, err := json.Marshal(appruntime.Manifest{
+				Publisher: "example", App: "receiver", Name: "Receiver", Format: appruntime.Format,
+				Version: "1.0.0", Entry: "index.html", Accepts: base,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := map[string][]byte{"manifest.json": manifest, "index.html": []byte("<title>Receiver</title>")}
+			if tc.optional != "" {
+				files["cove-optional-inputs.json"] = []byte(tc.optional)
+			}
+			pkg, err := appruntime.FromFiles(files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview, err := rt.Preview("owner", pkg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app, err := rt.Install(t.Context(), "owner", preview.ID, "", "Receiver", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(app.Manifest.Accepts, base) || len(app.Grants) != 0 {
+				t.Fatal("optional inputs changed the base manifest or installed permissions")
+			}
+			items := catalog()
+			if len(items) != 1 || !slices.Equal(items[0].Accepts, want) {
+				t.Fatal("unexpected catalog inputs")
+			}
+			var opened struct {
+				View    string
+				Accepts appruntime.InputDeclarations
+			}
+			prefix := "apps/" + app.ID + "/"
+			if err := json.Unmarshal(call("POST", prefix+"open", "", "", http.StatusCreated), &opened); err != nil || !slices.Equal(opened.Accepts, want) {
+				t.Fatal("opened inputs must agree with the catalog")
+			}
+			status := http.StatusForbidden
+			if tc.enabled {
+				status = http.StatusOK
+			}
+			call("POST", prefix+"browser-session", "", "", http.StatusForbidden)
+			call("POST", prefix+"browser-session", opened.View, "", status)
+			if _, err := rt.Configure(app.ID, app.Revision, app.Name, false, nil, false, "", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			call("POST", prefix+"browser-session", opened.View, "", http.StatusConflict)
+		})
+	}
+}
+
+func TestChromeReadingInboxClippings(t *testing.T) {
+	runtime, call, catalog := extensionAppTest(t)
 	if len(catalog()) != 0 {
 		t.Fatal("Expected an empty catalog before installation")
 	}
@@ -113,6 +193,8 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 	if opened.ReleaseID != items[0].ReleaseID || !slices.Equal(opened.Accepts, items[0].Accepts) {
 		t.Fatal("Opening the same release must return the advertised selection input")
 	}
+	call("POST", prefix+"browser-session", "", "", http.StatusForbidden)
+	call("POST", prefix+"browser-session", opened.View, "", http.StatusForbidden)
 	action := prefix + "actions/inbox.browserClippings"
 	input := `{"input":{"operation":"list"}}`
 	call("POST", action, "", input, http.StatusForbidden)
@@ -128,6 +210,7 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 		t.Fatal("Disabled copies must leave the catalog")
 	}
 	call("POST", action, opened.View, input, http.StatusConflict)
+	call("POST", prefix+"browser-session", opened.View, "", http.StatusConflict)
 }
 
 func TestChromeClippingProjectSourceUsesProjectLimits(t *testing.T) {

@@ -16,7 +16,7 @@ History stays on your Mac. Prompts, selected context, and extracted attachment t
 
 History, settings, and original attachments are stored in the local SQLite database. Provider Keys use macOS Keychain by default. Skins, timeline bookmark identifiers, favorite/recent model identifiers, saved model combinations, and manual cost rates are saved in browser storage for the Local Service address. Working drafts and undo history remain in window memory. See the [storage reference](configuration.md#local-storage).
 
-The database is not encrypted by Cove. Quit Cove before backing it up, and protect exports like the original history. A database backup does not include Keychain credentials or browser preferences. Bookmarks stay in the browser profile and origin where they were saved. If browser storage is unavailable, the bookmark preview reports that changes are session-only.
+The default database is unencrypted. On macOS you can opt into an [encrypted data volume](development.md#encrypted-data-volume). [Stop all Local Services before backing up or restoring data](user-guide.md#install-and-upgrade) and protect exports like the original history. A database backup does not include Keychain credentials or browser preferences. Bookmarks stay in the browser profile and origin where they were saved. If browser storage is unavailable, the bookmark preview reports that changes are session-only.
 
 ## Why does macOS ask for Keychain access?
 

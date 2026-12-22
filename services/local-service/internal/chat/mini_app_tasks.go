@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 
@@ -144,7 +143,7 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 		if len(in.CandidateSchema) > 0 && (c.profile.Kind == provider.KindLocal || c.metadata.Owner == "llamacpp" || c.metadata.Owner == "llama.cpp") {
 			input.StructuredOutput = &provider.StructuredOutput{Type: "json_schema", JSONSchema: provider.NamedOutputSchema{Name: "app_candidates", Schema: in.CandidateSchema}}
 		}
-		if slices.Contains(c.metadata.Capabilities, "tools") {
+		if c.metadata.ForProvider(c.profile.Kind).Tools {
 			input.Tools = in.ProposalTools
 		}
 		result, err := s.readAppCompletion(run, input)

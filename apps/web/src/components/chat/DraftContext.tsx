@@ -3,7 +3,7 @@ import {
   prepareComposerCard,
 } from "@/lib/chat/interactive-context";
 import { ProjectContextUsage } from "./ProjectContextUsage";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { usePreviewGenerationContext } from "@/api/hooks/useGenerations";
 import { LocalServiceError } from "@/api";
 import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
@@ -11,10 +11,17 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { englishConversationCopy as copy } from "@/messages";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { ListFilter } from "lucide-react";
+
+const SmartContext = lazyPanel(
+  "context estimate",
+  async () => (await import("../studio/SmartContext")).SmartContext,
+);
 
 export function DraftContext({
   interactive,
+  visualReplies,
   conversationId,
   body,
   attachments,
@@ -23,9 +30,11 @@ export function DraftContext({
   destinations = [],
   hasLocal,
   searchNotice,
-  renderTrigger,
+  showTrigger = true,
+  renderTools,
 }: {
   interactive?: boolean;
+  visualReplies?: boolean;
   conversationId: string;
   body: string;
   attachments: AttachmentDraft;
@@ -34,7 +43,8 @@ export function DraftContext({
   destinations?: string[];
   hasLocal?: boolean;
   searchNotice?: string;
-  renderTrigger?: (open: () => void, disabled: boolean) => ReactNode;
+  showTrigger?: boolean;
+  renderTools?: (open: () => void, disabled: boolean) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [cardError, setCardError] = useState<string>();
@@ -63,6 +73,7 @@ export function DraftContext({
       preview.mutate({
         ...(interaction ? { interaction } : {}),
         ...(interactive ? { interactive: true } : {}),
+        ...(interactive && visualReplies ? { visualReplies: true } : {}),
         conversationId,
         body,
         attachments: attachments.attachments.flatMap((item) =>
@@ -88,15 +99,19 @@ export function DraftContext({
     : (preview.data?.messages ?? []);
   const projectPreview =
     preview.data && !Array.isArray(preview.data) ? preview.data : undefined;
-  const characters = messages.reduce(
-    (sum, item) => sum + Array.from(item.content).length,
-    0,
-  );
+  const characters = useMemo(() => {
+    if (!open) return 0;
+    let count = 0;
+    for (const item of messages) {
+      for (const _ of item.content) count++;
+    }
+    return count;
+  }, [open, messages]);
   return (
     <>
-      {renderTrigger ? (
-        renderTrigger(review, triggerDisabled)
-      ) : (
+      {/* Keep local dialogs mounted when the context action moves into Tools. */}
+      {renderTools?.(review, triggerDisabled)}
+      {showTrigger && (
         <Tooltip content={copy.reviewContext} suppressRestoredFocus>
           <Button
             type="button"
@@ -170,12 +185,19 @@ export function DraftContext({
             )}
             {preview.isSuccess && (
               <>
+                <SmartContext
+                  messages={messages}
+                  body={body}
+                  id={conversationId}
+                  selection={projectPreview?.expected_project.project_id ? undefined : projectPreview?.selected_generation_ids}
+                  close={() => setOpen(false)}
+                />
                 <p className="text-sm">
                   {characters.toLocaleString()} / 240,000 {copy.characters} ·{" "}
                   {copy.contextBudgetNotice}
                 </p>
                 <div
-                  className="min-h-0 space-y-4 overflow-auto"
+                  className="min-h-40 space-y-4 overflow-auto"
                   tabIndex={0}
                   aria-label={copy.reviewContext}
                 >

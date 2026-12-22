@@ -8,17 +8,17 @@ export interface CardBlock {
 }
 function marked(json: string): boolean {
   try {
-    const m = parseCardJSON(json);
+    const m = parseCardJSON(json, true);
     return Boolean(
       m &&
         typeof m === "object" &&
-        (("cove_ui" in m && m.cove_ui === 1) ||
+        (("cove_ui" in m && (m.cove_ui === 1 || m.cove_ui === 2)) ||
           ("version" in m &&
             typeof m.version === "string" &&
             m.version.startsWith("cove-card-v"))),
     );
   } catch {
-    return /^[ \t\r\n]*\{[ \t\r\n]*"(?:cove_ui"[ \t\r\n]*:[ \t\r\n]*1(?:[,} \t\r\n]|$)|version"[ \t\r\n]*:[ \t\r\n]*"cove-card-v)/.test(
+    return /^[ \t\r\n]*\{[ \t\r\n]*"(?:cove_ui"[ \t\r\n]*:[ \t\r\n]*[12](?:[,} \t\r\n]|$)|version"[ \t\r\n]*:[ \t\r\n]*"cove-card-v)/.test(
       json,
     );
   }
@@ -139,7 +139,7 @@ export function cardBlock(content: string): CardBlock | undefined {
           jsonStart = offset + raw.length + 1;
         }
       } else if (
-        /^[ \t]*\{[ \t\r\n]*"cove_ui"[ \t\r\n]*:[ \t\r\n]*1(?:[,} \t\r\n]|$)/.test(
+        /^[ \t]*\{[ \t\r\n]*"cove_ui"[ \t\r\n]*:[ \t\r\n]*[12](?:[,} \t\r\n]|$)/.test(
           content.slice(offset),
         )
       ) {
@@ -186,7 +186,7 @@ export function cardBlock(content: string): CardBlock | undefined {
 }
 export function cardFallback(json: string): string | undefined {
   try {
-    const m = parseCardJSON(json);
+    const m = parseCardJSON(json, true);
     if (
       m &&
       typeof m === "object" &&

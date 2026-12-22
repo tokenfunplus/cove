@@ -3,15 +3,24 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import vm from "node:vm";
+import {parseMediaExport} from "../apps/web/src/lib/browser-app-export.ts";
 
-async function fixture() {
+async function fixture(phone = false, schedule = setTimeout, clock = undefined) {
  const source=await readFile(new URL("../services/local-service/internal/appruntime/assets/cove-sdk.js",import.meta.url),"utf8");
  const listeners=new Map(), listenerOptions=new Map(), sent=[]; let tick;
  const parent={postMessage:message=>sent.push(message)};
  const document={documentElement:{dataset:{},style:{setProperty(){}}}};
- const window={};
- vm.runInNewContext(source,{window,parent,document,crypto:{randomUUID},setTimeout,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
- return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>listeners.get("message")({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
+ class MessagePort { postMessage(message){sent.push(message)} }
+ const window=phone?{covePhonePort:new MessagePort()}:{};
+ class FileReader {
+   async readAsDataURL(blob) {
+     this.result = "data:"+blob.type+";base64,"+Buffer.from(await blob.arrayBuffer()).toString("base64");
+     this.onload();
+   }
+ }
+ vm.runInNewContext(source,{window,parent,document,MessagePort,Blob,FileReader,TextEncoder,atob,performance:clock,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
+ const receive = phone ? window.covePhonePort.onmessage : listeners.get("message");
+ return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>receive({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
 }
 test("SDK requests context before load, retries and resolves only after context and theme",async()=>{
  const f=await fixture();assert.equal(f.sent[0].type,"sdk-ready");f.tick();assert.equal(f.sent.length,2);
@@ -63,6 +72,91 @@ test("SDK host tools preserve the RPC envelope and return user choices",async()=
  }
 });
 
+test("media transfer uses bounded messages and reconstructs the original photo", async () => {
+  const f = await fixture();
+  await f.emit({type:"host-context",value:{methods:["media.put", "media.get"]}});
+  const dataUrl = "data:image/jpeg;base64," + Buffer.alloc(168*1024+2, 255).toString("base64");
+  const stored = f.cove.media.put({dataUrl});
+  const head = f.sent.at(-1);
+  assert.equal(head.method, "media.put");
+  assert.ok(JSON.stringify(head).length < 256*1024);
+  assert.equal(head.params.media.final, false);
+  await f.emit({type:"response",id:head.id,value:{id:"upload"}});
+  const tail = f.sent.at(-1);
+  assert.equal(tail.params.media.id, "upload");
+  assert.equal(tail.params.media.part, 1);
+  assert.equal(tail.params.media.final, true);
+  await f.emit({type:"response",id:tail.id,value:{id:"photo"}});
+  assert.equal((await stored).id, "photo");
+  const loaded = f.cove.media.get({id:"photo"});
+  for (const {params:{media}} of [head, tail]) {
+    const req = f.sent.at(-1);
+    assert.equal(req.method, "media.get");
+    assert.equal(req.params.media.id, "photo");
+    assert.equal(req.params.media.part, media.part);
+    await f.emit({type:"response",id:req.id,value:media});
+  }
+  assert.equal((await loaded).dataUrl, dataUrl);
+});
+
+test("large photo reads fit the shared 64 requests per second budget", async () => {
+  let now = 1000;
+  const f = await fixture(false,(fn,ms) => {
+    if (ms >= 10000) return;
+    now += ms;
+    queueMicrotask(fn);
+  },{now:()=>now});
+  await f.emit({type:"host-context",value:{methods:["media.get"]}});
+  const read = f.cove.media.get({id:"photo"});
+  for (let part = 0; part < 65; part++) {
+    await new Promise(setImmediate);
+    const req = f.sent.at(-1);
+    assert.equal(req.params.media.part,part);
+    assert.equal(req.documentId,f.sent[0].documentId);
+    await f.emit({type:"response",id:req.id,value:{mime:"image/jpeg",chunk:"AAAA",final:part===64}});
+  }
+  await read;
+  assert.ok(now >= 2000);
+});
+
+test("a phone transfer cannot resume across a connection change", async () => {
+  const f = await fixture(true);
+  const connect = connected => f.emit({type:"host-context",value:{phone:true,methods:["media.put"],connected}});
+  await connect(true);
+  const upload = f.cove.media.put({dataUrl:"data:image/png;base64," + "A".repeat(224*1024+4)});
+  const request = f.sent.at(-1);
+  await connect(false);
+  await connect(true);
+  await f.emit({type:"response",id:request.id,value:{id:"upload"}});
+  await assert.rejects(upload,/interrupted/);
+  assert.equal(f.sent.at(-1),request);
+});
+
+test("SDK albums export only flat, matching photo entries under review", async () => {
+  const f = await fixture(true);
+  await f.emit({type:"host-context",value:{phone:true,connected:true,methods:["media.export"]}});
+  const entry = {name:"one.png",dataUrl:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="};
+  await assert.rejects(f.cove.media.export({name:"photos.zip",files:[entry,{...entry,name:"ONE.PNG"}]}),/distinct/);
+  const promise = f.cove.media.export({name:"photos.zip",files:[entry,{...entry,name:"two.png"}]});
+  await new Promise(setImmediate);
+  const req = f.sent.at(-1);
+  assert.equal(req.method,"media.export");
+  assert.equal(req.documentId,f.sent[0].documentId);
+  const result = parseMediaExport(req.params.name,req.params.dataUrl);
+  assert.equal(result.file.type,"application/zip");
+  const zip = Buffer.from(await result.file.arrayBuffer());
+  assert.ok(zip.includes(Buffer.from(entry.dataUrl.split(",")[1],"base64")));
+  zip[30] = "/".charCodeAt(0);
+  const damaged = () => parseMediaExport("photos.zip","data:application/zip;base64,"+zip.toString("base64"));
+  assert.throws(damaged,/match/);
+  zip[zip.lastIndexOf("one.png")] = zip[30];
+  assert.throws(damaged,/match/);
+  assert.throws(() => parseMediaExport("../shot.png",entry.dataUrl),/filename/);
+  assert.throws(() => parseMediaExport("shot.pdf",entry.dataUrl),/format/);
+  await f.emit({type:"response",id:req.id,documentId:req.documentId,value:{downloaded:true}});
+  assert.equal((await promise).downloaded,true);
+});
+
 test("SDK cancels pending host tools on pagehide and reannounces the document after cache restoration", async () => {
  const f = await fixture();
  const documentId = f.sent[0].documentId;
@@ -94,6 +188,113 @@ test("SDK requests automatic speech only from a host that offers view approval",
  assert.equal(f.sent.at(-1).params.autoplay, true);
  f.listeners.get("pagehide")();
  await assert.rejects(pending, /cancelled/);
+});
+
+test("camera capture stays off for inline views, old hosts and mismatched phone contexts", async () => {
+  const method = "camera.capture";
+  const f = await fixture();
+  for (const value of [{surface: "page", methods: []}, {surface: "inline", methods: [method]},
+    {surface: "page", phone: true, camera: true, connected: true, methods: [method]}]) {
+    await f.emit({type: "host-context", value});
+    assert.equal(f.cove.supports(method), false);
+    await assert.rejects(f.cove.camera.capture(), /camera capture/);
+  }
+  const phone = await fixture(true);
+  await phone.window.covePhonePort.onmessage({data: {
+    namespace: "cove-spike", type: "host-context", value: {surface: "page", methods: [method]},
+  }});
+  assert.equal(phone.cove.supports(method), false);
+  await assert.rejects(phone.cove.camera.capture(), /camera capture/);
+  assert.equal([...f.sent, ...phone.sent].some(message => message.type === "request"), false);
+});
+
+test("a current, connected phone page can return one reviewed photo on its private port", async () => {
+  const f = await fixture(true), documentId = f.sent[0].documentId;
+  const receive = data => f.window.covePhonePort.onmessage({data: {namespace: "cove-spike", ...data}});
+  const method = "camera.capture";
+  const context = {surface: "page", phone: true, connected: true, camera: true, phoneCanEdit: false, methods: [method]};
+  await receive({type: "host-context", value: context});
+  assert.equal(f.cove.supports(method), false);
+  for (const mismatch of [{phone: false}, {surface: "inline"}, {camera: false}, {methods: []}, {connected: false}]) {
+    await receive({type: "host-context", documentId, value: {...context, ...mismatch}});
+    assert.equal(f.cove.supports(method), false);
+    await assert.rejects(f.cove.camera.capture({count: 1}), /camera capture/);
+  }
+  await receive({type: "host-context", documentId, value: context});
+  assert.equal(f.cove.supports(method), true);
+  assert.equal(f.cove.ui.getContext().phoneCanEdit, false);
+  for (const options of [{count: 2}, {count: 1, cues: ["Smile"]}, null, []]) {
+    await assert.rejects(f.cove.camera.capture(options), /one photo/);
+  }
+  assert.equal(f.sent.some(message => message.type === "request"), false);
+  const pending = f.cove.camera.capture({count: 1});
+  const request = f.sent.at(-1);
+  assert.equal(request.documentId, documentId);
+  assert.equal(request.method, method);
+  assert.deepEqual(request.params, {count: 1});
+  const value = {photos: [{dataUrl: "data:image/jpeg;base64,/9j/2Q==", mimeType: "image/jpeg", width: 320, height: 240}]};
+  await receive({type: "response", id: request.id, value: null});
+  await receive({type: "response", id: request.id, documentId: "other", value: null});
+  await receive({type: "response", id: request.id, documentId, value});
+  assert.equal(await pending, value);
+  const cancelled = f.cove.camera.capture();
+  await receive({type: "response", id: f.sent.at(-1).id, documentId, value: null});
+  assert.equal(await cancelled, null);
+  await receive({type: "host-context", value: {connected: false}});
+  assert.equal(f.cove.supports(method), false);
+  assert(!JSON.stringify(f.sent).includes("data:image/"));
+});
+
+test("phone camera looks require explicit capability negotiation and return on the requesting port", async () => {
+  const f = await fixture(true), documentId = f.sent[0].documentId;
+  const receive = data => f.window.covePhonePort.onmessage({data:{namespace:"cove-spike",documentId,...data}});
+  const context = {surface:"page",phone:true,connected:true,camera:true,methods:["camera.capture"]};
+  const options = {count:3,timerSeconds:3,look:{zoom:2},highResolution:true};
+  await receive({type:"host-context",value:context});
+  await assert.rejects(f.cove.camera.capture(options),/one photo/);
+  await receive({type:"host-context",value:{...context,cameraLooks:true}});
+  assert.equal(f.cove.ui.getContext().cameraLooks,true);
+  for (const params of [{count:2},{count:4},{effect:"film"},{audio:true}])
+    await assert.rejects(f.cove.camera.capture(params),/one or three/);
+  const pending = f.cove.camera.capture(options);
+  const request = f.sent.at(-1);
+  assert.deepEqual(request.params,options);
+  const value = {photos:Array(3).fill({dataUrl:"data:image/jpeg;base64,/9j/2Q=="}),look:{zoom:3}};
+  await receive({type:"response",id:request.id,value});
+  assert.equal(await pending,value);
+});
+
+test("camera capture binds a single foreground burst to the requesting document for two minutes", async () => {
+  let timer;
+  const f = await fixture(false, (expire, ms) => { timer = {expire, ms}; });
+  const method = "camera.capture", documentId = f.sent[0].documentId;
+  await f.emit({type: "host-context", value: {surface: "panel", methods: [method]}});
+  assert.equal(f.cove.supports(method), true);
+  const options = {count: 2, intervalMs: 3000, mirror: true, cues: ["Smile", "Wave"],
+    voiceLanguage: "en-US", voiceEngine: "local", faceMasks: [5, 14], sound: false, effect: "sakura",
+    beauty: [[30, 20, 15, 10], [0, 0, 0, 0]]};
+  const result = f.cove.camera.capture(options);
+  const request = f.sent.at(-1);
+  assert.equal(timer.ms, 120000);
+  assert.equal(request.method, method);
+  assert.equal(request.documentId, documentId);
+  assert.deepEqual(request.params, options);
+  const photo = {dataUrl: "data:image/jpeg;base64,/9j/2Q==", mimeType: "image/jpeg", width: 320, height: 240};
+  const value = {photos: [photo, photo]};
+  await f.emit({type: "response", id: request.id, documentId: "another", value: null});
+  await f.emit({type: "response", id: request.id, documentId, value});
+  assert.equal(await result, value);
+  const cancelled = f.cove.camera.capture();
+  assert.deepEqual(Object.keys(f.sent.at(-1).params), []);
+  await f.emit({type: "response", id: f.sent.at(-1).id, documentId, value: null});
+  assert.equal(await cancelled, null);
+  const expired = f.cove.camera.capture();
+  timer.expire();
+  await assert.rejects(expired, /interrupted/);
+  const pending = f.cove.camera.capture();
+  f.listeners.get("pagehide")();
+  await assert.rejects(pending, /cancelled/);
+  assert(!JSON.stringify(f.sent).includes("data:image/"));
 });
 
 test("image methods require a foreground image host and bind results to the App document", async () => {
@@ -245,7 +446,15 @@ test("the SDK only accepts suggested text addressed to its document", async () =
   assert.equal(f.cove.ui.getContext().suggestedText, undefined);
 });
 
-test("the container drops queued suggested text when its recipient navigates", async () => {
+for (const [kind, value] of Object.entries({
+  suggestion: {suggestedText: {origin: "passage", text: "Selected meeting notes"}},
+  selection: {handoff: {id: 1, snapshot: {text: "Saved"}, text: "Trial"}},
+  browserSelection: {browserSelection: {id: "excerpt", text: "Selected text"}},
+  browserTable: {browserTable: {id: "table", rows: [["Reviewed"]]}},
+  browserSession: {browserSession: {id: "session", activeAnchor: "reviewed-row"}},
+  browserReply: {rows: [["Picked"]], anchors: ["reviewed-row"]},
+  capture: {photos: []},
+})) test(`the container drops a queued ${kind} when its recipient navigates`, async () => {
   const source = await readFile(new URL("../services/local-service/internal/appruntime/assets/container.js", import.meta.url), "utf8");
   const received = [];
   let onMessage, onLoad;
@@ -254,11 +463,10 @@ test("the container drops queued suggested text when its recipient navigates", a
   const contentWindow = {postMessage: message => received.push(message)};
   const frame = {contentWindow, addEventListener: (_, listener) => { onLoad = listener; }};
   const document = {querySelector: () => frame, documentElement: {dataset: {}}};
-  vm.runInNewContext(source, {document, location: {origin}, parent, addEventListener: (_, listener) => { onMessage = listener; }});
+  vm.runInNewContext(source, {performance, document, location: {origin}, parent, addEventListener: (_, listener) => { onMessage = listener; }});
 
-  const message = (source, data) => onMessage({source, origin, data: {namespace: "cove-spike", ...data}});
-  const value = {suggestedText: {origin: "passage", text: "Selected meeting notes"}};
-  const handoff = {type: "host-context", documentId: "recipient", value};
+  const message = (source, data) => onMessage({source, origin: source === parent ? origin : "null", data: {namespace: "cove-spike", ...data}});
+  const handoff = {type: (kind === "browserReply" || kind === "capture") ? "response" : "host-context", documentId: "recipient", value};
   message(parent, handoff);
   message(contentWindow, {type: "sdk-ready", documentId: "recipient"});
   onLoad();
@@ -335,4 +543,196 @@ test("excerpt fixture saves and acknowledges a selection while history reads fai
   historyRead.reject(new Error("History read failed"));
   await started;
   assert.equal(status.textContent, "History read failed");
+});
+
+test("saved view height and panel draft requests are tied to the SDK document", async () => {
+  const f = await fixture();
+  for (const [method, value, key] of [["reviewContext",undefined,"text"],["setInlineHeight",240,"height"],["openPanelWithDraft","trial","text"]]) {
+    const pending = f.cove.ui[method](value);
+    const message = f.sent.at(-1);
+    assert.equal(message.documentId, f.sent[0].documentId);
+    assert.equal(message.method,"ui."+method);
+    assert.equal(message.params[key],value);
+    await f.emit({type:"response",id:message.id,value:{ok:true}});
+    assert.equal((await pending).ok,true);
+  }
+});
+
+test("panel handoffs require the intended SDK document", async () => {
+  const f = await fixture();
+  const handoff = {id: 1, snapshot: {text: "Saved"}, text: "Trial"};
+  const context = {type: "host-context", value: {surface: "panel", handoff}};
+  await f.emit(context);
+  await f.emit({...context, documentId: "different"});
+  assert.equal(f.cove.ui.getContext().handoff, undefined);
+  await f.emit({...context, documentId: f.sent[0].documentId});
+  assert.equal(f.cove.ui.getContext().handoff, handoff);
+});
+
+test("host SDK functions and author declarations match the method registry", async () => {
+  const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
+  const { cove } = await fixture();
+  const methods = Object.entries(cove).flatMap(([group, members]) =>
+    members && typeof members === "object"
+      ? Object.keys(members).filter(key => typeof members[key] === "function").map(key => group + "." + key)
+      : []);
+  assert.equal(cove.sdkVersion, "1.23.0");
+  assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
+
+  // Parse the author kit separately so its global `cove` never enters the host's type environment.
+  const { createRequire } = await import("node:module");
+  const ts = createRequire(new URL("../apps/web/package.json", import.meta.url))("typescript");
+  const source = await readFile(new URL("../docs/cove-sdk.d.ts", import.meta.url), "utf8");
+  const file = ts.createSourceFile("cove-sdk.d.ts", source, ts.ScriptTarget.Latest);
+  const sdk = file.statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === "CoveSDK");
+  const declared = [];
+  for (const group of sdk.members) {
+    if (!group.type || !ts.isTypeLiteralNode(group.type)) continue;
+    for (const method of group.type.members.filter(ts.isMethodSignature)) {
+      const name = group.name.text + "." + method.name.text;
+      declared.push(name);
+      const options = method.parameters[0]?.type;
+      if (sdkMethods[name]?.route === "tool" && options && ts.isTypeLiteralNode(options)) {
+        assert.deepEqual(options.members.map(field => field.name.text).sort(), [...sdkMethods[name].params].sort(), name);
+      }
+    }
+  }
+  assert.deepEqual(declared.sort(), methods);
+});
+
+test("each SDK request uses its registered wire name and document binding", async () => {
+  const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
+  const f = await fixture();
+  const documentId = f.sent[0].documentId;
+  await f.emit({ type: "host-context", documentId, value: { methods: Object.keys(sdkMethods) } });
+  for (const [name, entry] of Object.entries(sdkMethods)) {
+    if (entry.route === "context" || entry.route === "action") continue;
+    const [group, method] = name.split(".");
+    const response = f.cove[group][method](name === "media.put" ? {dataUrl:"data:image/jpeg;base64,/9j/"} : {});
+    const message = f.sent.at(-1);
+    assert.equal(message.type, "request", name);
+    assert.equal(message.method, name);
+    const bound = ["tool", "extension", "review", "inline", "transfer"].includes(entry.route) || name.startsWith("media.") || name === "ai.generateLocal" || name === "ui.openChromeSetup";
+    assert.equal(message.documentId, bound ? documentId : undefined, name);
+    if (entry.route === "service") {
+      assert.deepEqual(Object.keys(message.params), entry.service.fields, name);
+    }
+    await f.emit({ type: "response", id: message.id, value: name === "media.get" ? null : {} });
+    await response;
+  }
+});
+
+test("browser tools require a live document and bind replies to the requesting frame", async () => {
+  const f = await fixture();
+  const {documentId} = f.sent[0];
+  await assert.rejects(f.cove.browser.requestSession({purpose:"Offers"}), /side panel/);
+  await assert.rejects(f.cove.browser.openSource({}), /side panel/);
+  const value = {surface:"panel", methods:["browser.openSource","browser.requestSession","browser.pick","browser.nextPage","browser.extend","browser.highlight","browser.close"]};
+  await f.emit({type:"host-context", documentId:"wrong", value});
+  assert.equal(f.cove.supports("browser.pick"),false);
+  await f.emit({type:"host-context",documentId,value});
+  const source = {url:"https://books.example/",quote:"A book",captured:1,proof:"test"};
+  const opened = f.cove.browser.openSource(source);
+  const sent = f.sent.at(-1);
+  assert.equal(sent.method,"browser.openSource");
+  assert.equal(sent.documentId,documentId);
+  assert.deepEqual({...sent.params},{source});
+  await f.emit({type:"response",id:sent.id,documentId,value:{ok:true}});
+  assert.equal((await opened).ok,true);
+  const pending = f.cove.browser.requestSession({purpose:"Offers"});
+  const request = f.sent.at(-1);
+  await f.emit({type:"response",id:request.id,documentId:"wrong",value:{id:"wrong"}});
+  await f.emit({type:"response",id:request.id,documentId,value:{id:"test",domain:"example.test"}});
+  const session = await pending;
+  assert.equal(session.id,"test");
+  for (const [method,params] of [["highlight",{id:"test",anchor:"row"}],["highlight",{id:"test",anchor:null}],["extend",{id:"test"}]]) {
+    const task = session[method](params.anchor, "ignored");
+    const msg = f.sent.at(-1);
+    assert.equal(msg.documentId,documentId);
+    assert.equal(msg.method,"browser." + method);
+    assert.deepEqual({...msg.params},params);
+    await f.emit({type:"response",id:msg.id,documentId,value:null});
+    await task;
+  }
+  const navigation = session.nextPage("https://ignored.test/");
+  const next = f.sent.at(-1);
+  assert.equal(next.method, "browser.nextPage");
+  assert.equal(next.documentId,documentId);
+  assert.deepEqual(Object.keys(next.params),["id"]);
+  assert.equal(next.params.id,"test");
+  await f.emit({type:"response",id:next.id,documentId,value:null});
+  assert.equal(await navigation,null);
+  const pick = session.pick();
+  assert.equal(f.sent.at(-1).params.id, "test");
+  f.listeners.get("pagehide")({});
+  await assert.rejects(pick, /cancelled/);
+});
+
+test("database change tokens are read without parameters or a copy identifier", async()=>{
+ const f=await fixture();
+ const version=f.cove.sql.dataVersion();
+ const request=f.sent.at(-1);
+ assert.equal(request.method,"sql.dataVersion");
+ assert.deepEqual(Object.keys(request.params),[]);
+ await f.emit({type:"response",id:request.id,value:"session-2"});
+ assert.equal(await version,"session-2");
+});
+
+test("phone SDK preserves the same port and pending host request across cache restoration", async()=>{
+ const f=await fixture(true);
+ const pending=f.cove.ui.confirm({title:"Continue?"});
+ const request=f.sent.at(-1);
+ f.listeners.get("pagehide")({persisted:true});
+ f.listeners.get("pageshow")({persisted:true});
+ await f.window.covePhonePort.onmessage({data:{namespace:"cove-spike",type:"response",id:request.id,value:true}});
+ assert.equal(await pending,true);
+ assert.deepEqual(f.sent.map(x=>x.type),["sdk-ready","request","sdk-ready"]);
+});
+
+test("the host container limits requests and suspends only the noisy document", async () => {
+  const code = await readFile(new URL("../services/local-service/internal/appruntime/assets/container.js", import.meta.url), "utf8");
+  const sent = [];
+  let receive, stopped = 0;
+  const frame = { contentWindow: {}, addEventListener() {}, remove() { stopped++; } };
+  const document = { querySelector: () => frame, documentElement: { dataset: {} } };
+  vm.runInNewContext(code, { performance: { now: () => 0 }, document, location: { origin: "https://host.example" },
+    parent: { postMessage: msg => sent.push(msg.type) }, addEventListener: (_, fn) => { receive = fn; } });
+  const event = { source: frame.contentWindow, origin: "null", data: { namespace: "cove-spike", type: "request" } };
+  receive({ ...event, source: {} });
+  assert.equal(sent.length, 0);
+  for (let i = 0; i < 300; i++) receive(event);
+  assert.equal(stopped, 1);
+  assert.equal(sent.filter(x => x === "request").length, 240);
+  assert.equal(sent.at(-1), "host-suspended");
+});
+
+test("local tools compose reviewed results and stay bound to the active App", async () => {
+  const f = await fixture();
+  const methods = ["local.orient", "local.table", "local.denoise", "local.segments"];
+  const documentId = f.sent[0].documentId;
+  for (const surface of ["inline", "page"]) {
+    await f.emit({type: "host-context", value: {surface, methods, phone: surface === "page"}});
+    assert.equal(f.cove.supports("local.orient"), false);
+    await assert.rejects(f.cove.local.orient(), /Mac/);
+  }
+  await f.emit({type: "host-context", value: {surface: "panel", methods, phone: false}});
+  assert.equal(f.cove.supports("local.orient"), true);
+  await assert.rejects(f.cove.local.depth(), /Mac/);
+  const pending = f.cove.local.orient();
+  const first = f.sent.at(-1);
+  assert.equal(first.documentId, documentId);
+  assert.equal(first.method, "local.orient");
+  const image = "data:image/png;base64,AAAA";
+  await f.emit({type: "response", id: first.id, documentId: "stale", value: null});
+  await f.emit({type: "response", id: first.id, documentId, value: {dataUrl: image, angle: 90}});
+  const second = f.cove.local.table({image: (await pending).dataUrl, readText: true});
+  const request = f.sent.at(-1);
+  assert.equal(request.documentId, documentId);
+  assert.equal(request.method, "local.table");
+  assert.deepEqual(request.params, {image, readText:true});
+  await f.emit({type: "response", id:request.id, documentId, value: null});
+  assert.equal(await second, null);
+  const audio = f.cove.local.denoise();
+  f.listeners.get("pagehide")();
+  await assert.rejects(audio, /cancelled/);
 });

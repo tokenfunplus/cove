@@ -1,3 +1,7 @@
+import { LoadingStatus } from "@/components/ui/loading-status";
+import { discardReview, useImportReview } from "./useImportReview";
+import { providerCatalogQueryOptions, useProviders } from "@/api/hooks/useProviders";
+import { ChromeExtensionSettings } from "@/components/settings/ChromeExtensionSettings";
 import { AppLibrary } from "./AppLibrary";
 import { RestoreDatabase, useAppStorageActions } from "./AppStorage";
 import { useConfirmation } from "@/components/ui/use-confirmation";
@@ -21,7 +25,7 @@ import {
   subscribeAddress,
   rememberApp,
 } from "@/lib/browser-app-workspace";
-import { ArrowLeft, ArrowUpRight, ChevronRight, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronRight, Globe, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   browserApps,
@@ -44,6 +48,17 @@ const capabilityLabels: Record<string, string> = {
   "chat.attach": "Add reference text to my Chat draft",
   "ai.generate": "Use Cove's selected AI model",
   "web.readPage": "Read public webpages I approve",
+  "camera.capture": "Receive up to four still photos per Mac camera session or up to three photos I review on a paired phone",
+  "local.orient": "Receive the rotated page image I approve",
+  "local.table": "Receive a reviewed table and optional cell text",
+  "local.denoise": "Receive a cleaned copy of audio I approve",
+  "local.segments": "Receive speech intervals and any transcript I approve",
+  "local.cutout": "Receive a selected cutout after review",
+  "local.layout": "Receive page regions and any text I approve",
+  "local.unwarp": "Receive the flattened page image I approve",
+  "local.depth": "Receive a depth map I approve",
+  "local.embed": "Receive a visual search vector for an approved image or description",
+  "local.rerank": "Rank passages I review on this Mac",
   "files.open": "Read a text file I choose",
   "images.recognize": "Receive a local model’s answer about a PNG I choose",
   "images.generate": "Request a local image and use the PNG I approve",
@@ -51,19 +66,41 @@ const capabilityLabels: Record<string, string> = {
   "speech.record": "Record microphone audio and transcribe it on this Mac",
   "images.extractText": "Receive text I approve from an image or PDF",
   "images.removeBackground": "Receive a transparent PNG I approve",
-  "files.save": "Offer text files for me to download",
+  "files.save": "Offer text, photo, PDF or photo archive downloads for review",
   "speech.speak": "Read text aloud on this Mac",
 };
+
+function ChromeSetup({ name, open, setOpen }: { name: string; open: boolean; setOpen: (show: boolean) => void }) {
+  return (
+    <>
+      <Button type="button" size="sm" variant="ghost" aria-label="Connect Chrome"
+        title="Connect Chrome" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Globe aria-hidden="true" /><span className="max-sm:sr-only">Connect Chrome</span>
+      </Button>
+      {open && (
+        <Dialog open layer="app" onClose={() => setOpen(false)}
+          className="fixed inset-0 flex items-center justify-center p-4">
+          <DialogOverlay />
+          <DialogContent className="grid max-h-[90dvh] w-full max-w-md gap-4 overflow-auto rounded-2xl bg-background p-6">
+            <DialogTitle>Connect Chrome</DialogTitle>
+            <ChromeExtensionSettings setup />
+            <p className="text-sm wrap-anywhere">In Ask Cove, choose Apps → <strong>{name}</strong>.</p>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
 
 export function BrowserAppsPage({
   attach,
 }: {
-  attach: (body: string) => Promise<void>;
+  attach: (body: string, reference?: import("@cove/api-contract").AppReference) => Promise<void>;
 }) {
   const session = useLocalSession();
   const client = useQueryClient();
   const [settings, setSettings] = useState(false),
-    [preview, setPreview] = useState<ImportPreview>(),
     [cloudEnabled, setCloudEnabled] = useState(false),
     [target, setTarget] = useState(""),
     [name, setName] = useState(""),
@@ -76,6 +113,8 @@ export function BrowserAppsPage({
     subscribeAddress,
     () => window.location.pathname,
   );
+  const reviewDialog = useImportReview(path);
+  const { preview } = reviewDialog;
   const route = readAppRoute(path);
   const mounted = useRef(true);
   useEffect(() => {
@@ -99,6 +138,11 @@ export function BrowserAppsPage({
     enabled: session.status === "success",
   });
   const current = apps.data?.apps.find((app) => app.id === route.id);
+  const [setupFor, setSetupFor] = useState<string>();
+  const canPair = current?.enabled && current.manifest.accepts?.some(input =>
+    input.type === "cove.browser-selection/1" || input.type === "cove.browser-table/1"
+  );
+  useEffect(() => setSetupFor(undefined), [current?.id, current?.generation]);
   function setCurrent(app?: BrowserApp, manage = false) {
     // Async completions retain the route of their originating render.
     if (!onThisPage()) return;
@@ -116,10 +160,15 @@ export function BrowserAppsPage({
     setGrants(installGrants(preview.manifest.capabilities, copy && {
       declared: copy.manifest.capabilities, grants: copy.grants,
     }));
-    setCloudEnabled(copy?.manifest.capabilities.includes("ai.generate") ? copy.cloudEnabled : preview.manifest.capabilities.includes("ai.generate"));
+    setCloudEnabled(Boolean(copy?.grants.includes("ai.generate") && copy.cloudEnabled));
+  }
+  function dismissImportReview() {
+    if (busy) return;
+    reviewDialog.dismiss();
+    setError("");
   }
   function showImportReview(incoming: ImportPreview) {
-    setPreview(incoming);
+    reviewDialog.show(incoming);
     chooseInstallTarget(incoming, incoming.matches[0]);
     setName(incoming.manifest.name);
   }
@@ -128,14 +177,27 @@ export function BrowserAppsPage({
     const review = requestedReview();
     if (session.status !== "success" || path !== "/apps" || !review) return;
     const controller = new AbortController();
+    let pending = true;
     const isCurrent = () => !controller.signal.aborted && window.location.pathname === path && requestedReview() === review;
+    // Before the dialog takes ownership, the launch URL is the only handle to this review.
+    const leave = (event: PageTransitionEvent) => {
+      if (event.persisted || !pending) return;
+      pending = false;
+      controller.abort();
+      discardReview(review);
+    };
+    window.addEventListener("pagehide", leave, { signal: controller.signal });
     setReviewLoading(true);
     setError("");
     void browserApps.importReview(review, controller.signal).then(incoming => {
-      if (isCurrent()) showImportReview(incoming);
+      if (isCurrent()) {
+        pending = false;
+        showImportReview(incoming);
+      }
     }).catch(error => {
       if (isCurrent()) setError(String(error));
     }).finally(() => {
+      window.removeEventListener("pagehide", leave);
       if (!controller.signal.aborted) setReviewLoading(false);
       if (!isCurrent()) return;
       const address = new URL(window.location.href);
@@ -144,6 +206,8 @@ export function BrowserAppsPage({
     });
     return () => {
       controller.abort();
+      // Effect replay on the same launch URL still needs this review.
+      if (pending && requestedReview() !== review) discardReview(review);
       setReviewLoading(false);
     };
   }, [path, session.status]);
@@ -154,7 +218,7 @@ export function BrowserAppsPage({
     setError("");
     try {
       const preview = await browserApps.preview(files, isFolder);
-      if (!onThisPage()) return;
+      if (!onThisPage()) return discardReview(preview.id);
       showImportReview(preview);
     } catch (e) {
       if (onThisPage()) setError(String(e));
@@ -169,16 +233,16 @@ export function BrowserAppsPage({
     setBusy(true);
     setError("");
     try {
-      const app = await browserApps.install(preview.id, target, name, grants, grants.includes("ai.generate") && cloudEnabled);
+      const app = await reviewDialog.install(target, name, grants, grants.includes("ai.generate") && cloudEnabled);
+      if (!app) return;
       await reload();
       if (!onThisPage()) return;
       setFailed(value => ({ ...value, [app.id]: "" }));
-      setPreview(undefined);
       setCurrent(app);
       setSettings(false);
     } catch (e) {
       if (onThisPage()) {
-        setError(String(e));
+        setError(e instanceof Error ? e.message : "Could not install this app.");
         const copy = preview.matches.find(item => item.id === target);
         if (copy) setFailed(value => ({ ...value, [copy.id]: copy.releaseId }));
       }
@@ -221,6 +285,8 @@ export function BrowserAppsPage({
         </>}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {current && <>
+            {canPair && <ChromeSetup key={current.id} name={current.name} open={setupFor === current.id}
+              setOpen={show => setSetupFor(show ? current.id : undefined)} />}
             <Button type="button" size="sm" variant="ghost" aria-label="Use in Chat" title="Use in Chat"
               onClick={() => navigateWorkspace("/?app=" + current.id)}>
               <MessageSquare aria-hidden="true" /><span className="max-sm:sr-only">Use in Chat</span>
@@ -331,6 +397,8 @@ export function BrowserAppsPage({
             <BrowserAppFrame
               key={current.id + ":" + current.generation}
               app={current}
+              allowContextReview
+              openChromeSetup={canPair ? () => setSetupFor(current.id) : undefined}
               attach={attach}
             />
           ) : (
@@ -338,7 +406,7 @@ export function BrowserAppsPage({
           )}
         </>
       ) : (
-        apps.isPending ? <p role="status">Loading apps…</p> : apps.isError ? (
+        apps.isPending ? <LoadingStatus>Loading apps…</LoadingStatus> : apps.isError ? (
           <div className="browser-library-empty">
             <h1>My apps</h1><p role="alert">Could not load installed apps.</p>
             <Button onClick={() => void apps.refetch()}>Try again</Button>
@@ -355,7 +423,7 @@ export function BrowserAppsPage({
         <Dialog
           open
           layer="app"
-          onClose={() => !busy && setPreview(undefined)}
+          onClose={dismissImportReview}
           className="fixed inset-0 flex items-center justify-center p-4"
         >
           <DialogOverlay />
@@ -398,7 +466,7 @@ export function BrowserAppsPage({
             )}
             <h3>Optional access</h3>
             <p>
-              Review the access this copy can use. You can change these choices in App settings.
+              New permissions start off. Turn on only the features this copy needs. You can revoke them in App settings.
             </p>
             {preview.manifest.capabilities.map((grant) => (
               <label key={grant} className="browser-grant">
@@ -425,7 +493,7 @@ export function BrowserAppsPage({
               <Button
                 variant="ghost"
                 disabled={busy}
-                onClick={() => setPreview(undefined)}
+                onClick={dismissImportReview}
               >
                 Cancel
               </Button>
@@ -460,21 +528,9 @@ function AppSettings({
   const { ask, dialog } = useConfirmation();
   const storage = useAppStorageActions(app, restored, busy);
   const [value, setValue] = useState(app);
-  const profiles = useQuery({
-    queryKey: ["browser-app-providers"],
-    queryFn: () =>
-      request<{ id: string; name: string; endpoint: string }[]>("/api/models"),
-  });
-  const models = useQuery({
-    queryKey: ["browser-app-models", value.providerId],
-    queryFn: () =>
-      request<{ models: string[] }>(
-        "/api/models/" +
-          encodeURIComponent(value.providerId ?? "") +
-          "/catalog",
-      ),
-    enabled: !!value.providerId,
-  });
+  const profiles = useProviders();
+  const allowAI = value.grants.includes("ai.generate");
+  const models = useQuery(providerCatalogQueryOptions(allowAI ? value.providerId ?? "" : ""));
   const tasks = useQuery({
     queryKey: ["browser-app-tasks", app.id],
     queryFn: () =>
@@ -537,7 +593,7 @@ function AppSettings({
           {capabilityLabels[grant] ?? grant}
         </label>
       ))}
-      {value.grants.includes("ai.generate") && (
+      {allowAI && (
         <>
           <FrontSelect
             label="Model provider"
@@ -559,6 +615,12 @@ function AppSettings({
               ...(models.data?.models ?? []).map(model => ({ value: model, label: model })),
             ]}
           />}
+          {models.isError && (
+            <p role="alert">
+              Could not load this provider's models.{" "}
+              <Button size="sm" variant="link" onClick={() => void models.refetch()}>Retry</Button>
+            </p>
+          )}
           <label className="browser-grant">
             <Checkbox
               checked={value.cloudEnabled}
@@ -570,7 +632,7 @@ function AppSettings({
           </label>
         </>
       )}
-      {(value.grants.includes("ai.generate") || value.grants.includes("speech.speak")) && (
+      {(allowAI || value.grants.includes("speech.speak")) && (
         <AppModelRoles app={value} providers={profiles.data ?? []}
           change={modelRoles => setValue({...value, modelRoles})} />
       )}
@@ -631,15 +693,16 @@ function AppSettings({
           </Button>
         )}
         <Button variant="outline" disabled={storage.busy} onClick={() => void storage.run(async () => {
-            if (await ask({ title: "Delete app copy?", confirmLabel: "Delete app copy", destructive: true, description: "Delete this app copy, its local database and backups? Export your data first." })) await remove();
+            if (await ask({ title: "Delete app copy?", confirmLabel: "Delete app copy", destructive: true, description: "Delete this app copy, its local photos, database and backups? Export any photos separately before deleting." })) await remove();
           })}>
           Delete app copy
         </Button>
       </div>
       {storage.error && <p role="alert">{storage.error}</p>}
       <p>
-        Updates back up this copy before switching versions. Deleting a copy
-        removes its database and local backups.
+        Updates back up the database before switching versions. Local photos
+        stay with this copy and require a separate export. Deleting the copy
+        removes its photos, database and local backups.
       </p>
     </section>
   );

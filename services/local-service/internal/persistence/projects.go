@@ -56,6 +56,7 @@ type Project struct {
 	Sources           []ProjectSource `json:"sources"`
 	ConversationCount int             `json:"conversation_count"`
 	MembershipToken   string          `json:"membership_token"`
+	LibraryToken      string          `json:"library_token,omitempty"`
 	HistoricalCopies  int             `json:"historical_copies"`
 	CreatedAt         time.Time       `json:"created_at"`
 	UpdatedAt         time.Time       `json:"updated_at"`
@@ -87,7 +88,7 @@ type ProjectStore interface {
 	RemoveProjectSource(context.Context, string, string, int64) (Project, error)
 	CreateProjectConversation(context.Context, string, string, string) (Conversation, error)
 	MoveConversation(context.Context, string, string, int64) error
-	DeleteProject(context.Context, string, int64, bool, string) error
+	DeleteProject(context.Context, string, int64, bool, string, string) error
 	PreviewProjectContext(context.Context, string) (*ProjectContext, ProjectExpectation, error)
 }
 
@@ -135,6 +136,10 @@ func (s *SQLiteStore) GetProject(ctx context.Context, id string) (Project, error
 		return p, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM conversations WHERE project_id=?),(SELECT COUNT(*) FROM generation_project_contexts pc INDEXED BY project_context_project_idx JOIN generation_batches b ON b.id=pc.batch_id JOIN conversations c ON c.id=b.conversation_id WHERE json_extract(pc.payload,'$.project_id')=? AND COALESCE(c.project_id,'')!=?)`, id, id, id).Scan(&p.ConversationCount, &p.HistoricalCopies)
+	if err != nil {
+		return p, err
+	}
+	p.LibraryToken, err = projectLibraryToken(ctx, tx, id)
 	if err != nil {
 		return p, err
 	}
@@ -394,7 +399,7 @@ func (s *SQLiteStore) MoveConversation(ctx context.Context, id, projectID string
 	}
 	return tx.Commit()
 }
-func (s *SQLiteStore) DeleteProject(ctx context.Context, id string, rev int64, deleteConversations bool, membershipToken string) error {
+func (s *SQLiteStore) DeleteProject(ctx context.Context, id string, rev int64, deleteConversations bool, membershipToken, libraryToken string) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
 		return e
@@ -402,6 +407,13 @@ func (s *SQLiteStore) DeleteProject(ctx context.Context, id string, rev int64, d
 	defer tx.Rollback()
 	if _, e = checkProjectRevision(ctx, tx, id, rev); e != nil {
 		return e
+	}
+	library, err := projectLibraryToken(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if library != libraryToken {
+		return ErrProjectChanged
 	}
 	if deleteConversations {
 		current, err := projectMembershipToken(ctx, tx, id)
@@ -496,32 +508,34 @@ func saveProjectContext(ctx context.Context, tx *sql.Tx, batchID string, p *Proj
 	}
 	return nil
 }
-func loadProjectContext(ctx context.Context, db projectReader, id string, caches ...map[string]*ProjectContext) (*ProjectContext, error) {
+func loadProjectContext(ctx context.Context, db projectReader, id string) (*ProjectContext, error) {
 	var raw string
 	var required bool
 	err := db.QueryRowContext(ctx, `SELECT COALESCE(p.payload,''),b.project_context_required FROM generation_batches b LEFT JOIN generation_project_contexts p ON p.batch_id=b.id WHERE b.id=?`, id).Scan(&raw, &required)
 	if err != nil {
 		return nil, err
 	}
+	return decodeProjectContext(raw, required, nil)
+}
+
+func decodeProjectContext(raw string, required bool, cache map[string]*ProjectContext) (*ProjectContext, error) {
 	if raw == "" {
 		if required {
 			return nil, errors.New("the saved project context is unavailable")
 		}
 		return nil, nil
 	}
-	if len(caches) > 0 {
-		if p := caches[0][raw]; p != nil {
-			return p, nil
-		}
+	if p := cache[raw]; p != nil {
+		return p, nil
 	}
 	var p ProjectContext
-	if err = json.Unmarshal([]byte(raw), &p); err != nil {
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return nil, err
 	}
 	hash := sha256.Sum256([]byte(raw))
 	p.Hash = hex.EncodeToString(hash[:])
-	if len(caches) > 0 {
-		caches[0][raw] = &p
+	if cache != nil {
+		cache[raw] = &p
 	}
 	return &p, nil
 }

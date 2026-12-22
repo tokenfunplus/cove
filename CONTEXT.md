@@ -143,8 +143,14 @@ A separate locally saved conversation opened beside a source answer. Its first u
 _Avoid_: Hidden context, merged conversation
 
 **Working Draft**:
-An editable, window-local copy of a saved answer. Manual edits and explicitly applied model revisions do not modify the original answer, verification evidence, or Provider context. Downloading preserves the draft outside this window.
+An editable, window-local copy of a saved answer. Manual edits and explicitly applied model revisions do not modify the original answer, verification evidence, or Provider context. Downloading or explicitly saving a Canvas preserves a copy outside this window.
 _Avoid_: Edited Generation, verified revision
+
+**Canvas**:
+An independently saved Working Draft in the personal or project library. The latest 12 explicit saves are retained. See [ADR 0105](docs/adr/0105-save-canvas-versions-and-explicit-memories.md).
+
+**Memory**:
+A named reference the user saves locally and can explicitly add to a draft. A project memory is available within its project. Saving a Memory changes no generation context.
 
 **Generation Metrics**:
 Observed per-attempt elapsed times and optional Provider-reported input/output token counts. Browser measurements include the private-inference verification path. Missing measurements are unavailable, not zero; costs calculated from user-supplied rates are estimates.
@@ -187,6 +193,33 @@ installation, permissions, instance SQL and model tasks. See
 A particular installed workspace on this Mac, with its own database and grants.
 Updates back up that database, preserve the instance identity and invalidate old
 pages. Conversation deletion does not remove App data.
+
+**Reviewed Local Tool**:
+One user-initiated operation on selected media or text. The user can
+pass a result to another compatible tool. Mini Apps need an individual
+grant and foreground review for every operation. See
+[ADR 0110](docs/adr/0110-compose-reviewed-local-tools.md).
+
+**Mini App Camera Session**:
+An optional, foreground photo session for one installed App document.
+On Mac, the user starts the disclosed sequence in Cove. The App receives the complete
+set of still photos or no photos. Cove owns the preview and camera stream.
+Optional portrait and background effects stay in the preview. Users can
+adjust portrait strengths before starting a sequence. Spoken cues can use a device
+voice or an installed local model with a separate speech grant.
+On a paired phone, the user approves the copy for the current channel
+and reviews one or three stills before sharing with the App. Both hosts
+can preview a look while preserving the unfiltered frame. Saving to the Mac
+requires separate record editing permission.
+See [Mac camera sessions](docs/adr/0109-capture-foreground-mini-app-photos.md),
+[paired phone photos](docs/adr/0111-review-one-photo-on-a-paired-phone.md)
+and [camera looks](docs/adr/0112-preview-and-review-camera-looks.md).
+
+**Mini App photo library**:
+JPEG and PNG originals held by one installed copy on the Mac. The App
+keeps its references in SQLite. A paired page can read that copy's
+photos and needs editing permission to add one. The user reviews each
+file export separately. See [ADR 0113](docs/adr/0113-store-photos-in-installed-copies.md).
 
 **App Workspace**:
 A visible installed-copy interface in the right-hand Chat panel, at its own

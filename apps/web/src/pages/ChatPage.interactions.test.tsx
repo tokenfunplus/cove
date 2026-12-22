@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createHash, webcrypto } from "node:crypto";
 import { setupControlTests, chooseOption } from "@/test/control-helpers";
 
 import * as transport from "@/api";
@@ -59,6 +60,7 @@ vi.mock("@/api", async (importOriginal) => {
     createConversation: vi.fn(),
     updateConversation: vi.fn(),
     getConversation: vi.fn(),
+    conversationExists: vi.fn(),
     getProviderProfiles: vi.fn(),
     getProviderCatalog: vi.fn(),
     testProviderConnection: vi.fn(),
@@ -282,6 +284,21 @@ async function openWorkspace() {
   return { composer, user: userEvent.setup() };
 }
 
+test("Explore opens an editable visual prompt and selects its topic without sending", async () => {
+  fixture.settings.active_model_set = fixture.settings.active_model_set.slice(0, 1);
+  const { composer, user } = await openWorkspace();
+  await user.click(await screen.findByRole("button", { name: "Explore" }));
+  await user.click(await screen.findByRole("button", { name: /Brainstorm names/ }));
+  const field = composer as HTMLTextAreaElement;
+  await waitFor(() => {
+    expect(document.activeElement).toBe(field);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe("our seaside reading club");
+  });
+  await user.keyboard("my bakery");
+  expect(field.value).toContain("Suggest three names for my bakery.");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
 async function sendPrompt() {
   const workspace = await openWorkspace();
   await workspace.user.type(workspace.composer, "A test prompt");
@@ -312,11 +329,11 @@ test("staying on a conversation preserves unsent text and attachments; discardin
   await user.click(within(dialog).getByRole("button", { name: "Stay" }));
   expect((composer as HTMLTextAreaElement).value).toContain("An unsent prompt");
   expect(screen.getByRole("button", { name: "Remove attachment: draft.md" })).toBeTruthy();
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.secondConversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.secondConversation.id);
   await selectSecond();
   dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Discard and continue" }));
-  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id));
+  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id, { turns: 40 }, expect.any(AbortSignal)));
   await waitFor(() => expect(document.querySelector(".masthead__title")?.textContent).toBe("Second chat"));
   expect((screen.getByRole("textbox", { name: "Send message" }) as HTMLTextAreaElement).value).toBe("");
   expect(screen.queryByRole("button", { name: "Remove attachment: draft.md" })).toBeNull();
@@ -359,7 +376,7 @@ test.each(["switch", "archive", "launcher"])("failed cancellation keeps the curr
   await waitFor(() => expect((within(dialog).getByRole("button", { name: "Stay" }) as HTMLButtonElement).disabled).toBe(false));
   expect(document.querySelector(".masthead__title")?.textContent).toBe("First chat");
   expect((composer as HTMLTextAreaElement).value).toBe("Keep this next draft");
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.secondConversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.secondConversation.id);
   expect(transport.getConversations).not.toHaveBeenCalledWith({ archived: true });
   expect(transport.createConversation).not.toHaveBeenCalled();
 });
@@ -382,7 +399,7 @@ test("a failed batch cancellation also blocks switching away from a private run"
   await user.click(within(dialog).getByRole("button", { name: "Discard and continue" }));
   await waitFor(() => expect(transport.cancelGenerationBatch).toHaveBeenCalled());
   await waitFor(() => expect((within(dialog).getByRole("button", { name: "Stay" }) as HTMLButtonElement).disabled).toBe(false));
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.secondConversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.secondConversation.id);
   expect(document.querySelector(".masthead__title")?.textContent).toBe("First chat");
   expect((composer as HTMLTextAreaElement).value).toBe("Keep private draft");
 });
@@ -465,7 +482,7 @@ test("history filters compose with local search and preserve the open conversati
   expect(transport.searchConversations).toHaveBeenCalledWith("needle", false, expect.any(AbortSignal), { ...historyQueryFilter({ activity: "7d", kind: "debate" }), projectId: "" });
   expect(JSON.parse(window.localStorage.getItem(historyFiltersStorageKey)!)).toEqual({ activity: "7d", kind: "debate" });
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.secondConversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.secondConversation.id);
 });
 
 test("Browser history filters by source, composes with search and leaves the draft intact", async () => {
@@ -520,7 +537,7 @@ test("an empty draft switches immediately, and body search opens its matching co
   await user.type(screen.getByRole("textbox", { name: "Search conversations" }), "SQLite migration checklist");
   const result = await screen.findByRole("button", { name: /Second chat.*SQLite migration checklist/ });
   await user.click(result);
-  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id));
+  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id, { turns: 40 }, expect.any(AbortSignal)));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(transport.searchConversations).toHaveBeenCalledWith("SQLite migration checklist", false, expect.any(AbortSignal), { projectId: "" });
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
@@ -675,22 +692,25 @@ test("Escape closes a Focus context dialog before exiting Focus", async () => {
   expect(screen.getByRole("button", { name: "Read webpage" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Review context" }));
   await screen.findByText("Synthetic Focus context");
+  expect(screen.queryByRole("dialog", { name: "Chat tools", hidden: true })).toBeNull();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Review context" })).toBeNull());
-  expect(screen.getByRole("main").getAttribute("data-focus-mode")).toBe("true");
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat tools" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Tools" })));
   expect(screen.getByRole("main").getAttribute("data-focus-mode")).toBe("true");
   await user.keyboard("{Escape}");
   expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(false);
 });
 
-test("conversation search exits Focus and reveals the search field", async () => {
+test("global search preserves Focus and returns to the conversation on Escape", async () => {
+  vi.spyOn(projectApi, "getProjects").mockResolvedValue([]);
   const { user } = await openWorkspace();
   await user.click(screen.getByRole("button", { name: "Enter Focus mode" }));
   await user.keyboard("{Control>}k{/Control}");
-  await waitFor(() => expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(false));
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search conversations" })));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search Cove" })));
+  await user.keyboard("needle");
+  await waitFor(() => expect(transport.searchConversations).toHaveBeenCalledWith("needle", false, expect.any(AbortSignal)));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(true));
 });
 
 test.each(["before opening", "during streaming"])("local Qwen starts and stops when internet is lost %s", async (offlineAt) => {
@@ -776,6 +796,7 @@ test("a streamed answer reconciles with saved history without appearing twice", 
     {
       body: "A test prompt",
       interactive: true,
+      visualReplies: true,
       clientRequestId: expect.any(String),
       expectedTargets: [{ provider_id: "provider-one", model_id: "model-one", require_private_tee: false }],
     },
@@ -1208,9 +1229,7 @@ test("switching an active conversation requires confirmation and sends a stop co
     within(confirmation).getByRole("button", { name: "Switch conversation" }),
   );
   await waitFor(() =>
-    expect(transport.getConversation).toHaveBeenCalledWith(
-      fixture.secondConversation.id,
-    ),
+    expect(transport.getConversation).toHaveBeenCalledWith(fixture.secondConversation.id, { turns: 40 }, expect.any(AbortSignal)),
   );
   expect(transport.cancelGenerationBatch).toHaveBeenCalledWith(
     fixture.pendingBatch.id,
@@ -1375,6 +1394,10 @@ test("a failed local session shows unavailable state without loading a conversat
 });
 
 test("clearing history also removes cached conversation content", async () => {
+  const saved = ["cove.chat.highlights.one", "cove.chat.highlights.two"];
+  saved.forEach(key => localStorage.setItem(key, "[]"));
+  const other = "cove.chat.highlights-other";
+  localStorage.setItem(other, "keep");
   vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
   vi.mocked(transport.clearChatData).mockImplementation(async () => {
     vi.mocked(transport.getConversations).mockResolvedValue([]);
@@ -1387,7 +1410,7 @@ test("clearing history also removes cached conversation content", async () => {
     queryClient.getQueryData(conversationKeys.detail(fixture.conversation.id)),
   ).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: /Chat data/i }));
+  await user.click(await screen.findByRole("tab", { name: /Chat data/i }));
   await user.click(screen.getByRole("button", { name: "Clear chat data" }));
   const confirmation = await screen.findByRole("dialog", {
     name: "Clear chat data",
@@ -1396,6 +1419,9 @@ test("clearing history also removes cached conversation content", async () => {
     within(confirmation).getByRole("button", { name: "Clear chat data" }),
   );
   await waitFor(() => expect(transport.clearChatData).toHaveBeenCalledTimes(1));
+  await waitFor(() => saved.forEach(key => expect(localStorage.getItem(key)).toBeNull()));
+  expect(localStorage.getItem(other)).toBe("keep");
+  localStorage.removeItem(other);
   await waitFor(() =>
     expect(
       queryClient.getQueryData(
@@ -1429,7 +1455,7 @@ test("Provider settings test the active chat connection when a similarly named c
 
   const { user } = await openWorkspace();
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: /Provider settings/ }));
+  await user.click(await screen.findByRole("tab", { name: /Provider settings/ }));
   expect(
     (screen.getByRole("textbox", { name: "Endpoint" }) as HTMLInputElement).value,
   ).toBe(production.endpoint);
@@ -1447,10 +1473,10 @@ test("local model discovery is reachable from settings without starting generati
   const { user, composer } = await openWorkspace();
   await user.type(composer, "Keep this draft");
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: "On this Mac" }));
+  await user.click(await screen.findByRole("tab", { name: "On this Mac" }));
   expect(screen.getByRole("tab", { name: "On this Mac" }).getAttribute("aria-selected")).toBe("true");
   const panel = document.getElementById("settings-local-models")!;
-  await user.click(within(panel).getByRole("button",{name:"Discover"}));
+  await user.click(await within(panel).findByRole("button", { name: "Discover" }));
   for (const model of ["SD-Turbo", "LCM DreamShaper v7", "SmolVLM2 500M", "InternVL3 1B"]) {
     expect(within(panel).getByText(model, {exact:true})).toBeTruthy();
   }
@@ -1485,9 +1511,9 @@ test.each(["Installed", "Discover"].flatMap(view => [
   const { user, composer } = await openWorkspace();
   await user.type(composer, "Keep this local trial draft");
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: "On this Mac" }));
+  await user.click(await screen.findByRole("tab", { name: "On this Mac" }));
   const panel = document.getElementById("settings-local-models")!;
-  if (view === "Discover") await user.click(within(panel).getByRole("button", { name: "Discover" }));
+  if (view === "Discover") await user.click(await within(panel).findByRole("button", { name: "Discover" }));
   const heading = await within(panel).findByText(name);
   await user.click(within(heading.closest("article")!).getByRole("button", { name: "Use in this chat" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1501,7 +1527,7 @@ test("settings tabs support arrow keys and restore focus after Escape", async ()
   const user = userEvent.setup();
   const trigger = screen.getByRole("button", { name: "Settings" });
   await user.click(trigger);
-  const general = screen.getByRole("tab", { name: /General/ });
+  const general = await screen.findByRole("tab", { name: /General/ });
   const providers = screen.getByRole("tab", { name: /Provider settings/ });
   const data = screen.getByRole("tab", { name: /Chat data/i });
   general.focus();
@@ -1704,7 +1730,7 @@ test("changing appearance preserves an unsaved settings form and saves only appe
     async (settings) => settings,
   );
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  const prompt = screen.getByRole("textbox", { name: /System Prompt/ });
+  const prompt = await screen.findByRole("textbox", { name: /System Prompt/ });
   await user.type(prompt, "Unsaved prompt");
   await user.click(screen.getByRole("button", { name: /^Dark$/ }));
   await waitFor(() => expect(transport.updateSettings).toHaveBeenCalled());
@@ -1726,7 +1752,7 @@ test("clearing active ordinary history stops the batch before deleting data", as
     vi.mocked(transport.getConversations).mockResolvedValue([]);
   });
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(screen.getByRole("tab", { name: /Chat data/ }));
+  await user.click(await screen.findByRole("tab", { name: /Chat data/ }));
   await user.click(screen.getByRole("button", { name: "Clear chat data" }));
   await user.click(
     within(
@@ -2144,7 +2170,7 @@ test.each(["ordinary", "NearAI"])("webpages are previewed, included in context, 
   expect((within(dialog).getByRole("textbox", { name: "Webpage URL" }) as HTMLInputElement).value).toBe(snapshot.web.original_url);
   await user.click(within(dialog).getByRole("button", { name: "Read webpage" }));
   await user.click(await screen.findByRole("button", { name: /Preview extracted text/ }));
-  expect(screen.getByRole("link", { name: "Open original webpage" }).getAttribute("href")).toBe(snapshot.web.final_url);
+  expect((await screen.findByRole("link", { name: "Open original webpage" })).getAttribute("href")).toBe(snapshot.web.final_url);
   expect(screen.getByText("Saved webpage evidence")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Close" }));
   await user.click(screen.getByRole("button", { name: "Review context" }));
@@ -2426,7 +2452,7 @@ test("Quick Panel prewarms without catalog reads and keeps a pasted draft and dr
   });
   const user = userEvent.setup();
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
-  const panel = screen.getByRole("main", { name: "Cove Quick Panel" });
+  const panel = await screen.findByRole("main", { name: "Cove Quick Panel" });
   const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
   expect(document.activeElement).toBe(composer);
   expect(screen.queryByRole("button", { name: "Continue in Cove" })).toBeNull();
@@ -2487,9 +2513,10 @@ test("Quick Panel groups extra tools, restores menu focus, and shows the local-o
   window.history.replaceState(null, "", "/?surface=quick-panel");
   const user = userEvent.setup();
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event("cove-quick-panel-focus")); });
 
-  const tools = screen.getByRole<HTMLButtonElement>("button", { name: "Tools" });
+  const tools = await screen.findByRole<HTMLButtonElement>("button", { name: "Tools" });
   await waitFor(() => expect(tools.disabled).toBe(false));
   expect(screen.getByRole("button", { name: "Attach files" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Read webpage" })).toBeNull();
@@ -2534,6 +2561,7 @@ test("Quick Panel imports and appends macOS text selections without sending them
   window.history.replaceState(null, "", "/?surface=quick-panel");
   const user = userEvent.setup();
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event(quickPanelFocusEvent)); });
   const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
   await waitFor(() => expect(composer.value).toBe(selection));
@@ -2560,7 +2588,7 @@ test("Quick Panel imports and appends macOS text selections without sending them
 
 const screenPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNo+A8AAgIBgG5WixMAAAAASUVORK5CYII=";
 
-function openCapturePanel() {
+async function openCapturePanel() {
   const postMessage = vi.fn();
   vi.stubGlobal("webkit", { messageHandlers: { coveQuickPanel: { postMessage } } });
   vi.mocked(transport.createConversation).mockResolvedValue(fixture.conversation);
@@ -2570,6 +2598,7 @@ function openCapturePanel() {
   });
   window.history.replaceState(null, "", "/?surface=quick-panel");
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event(quickPanelFocusEvent)); });
   const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
   const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send message" });
@@ -2582,7 +2611,7 @@ function openCapturePanel() {
 }
 
 test("Quick Panel sends an image without text only after the user reviews and submits", async () => {
-  const { deliver, composer, send, user } = openCapturePanel();
+  const { deliver, composer, send, user } = await openCapturePanel();
   deliver("", screenPNG, "No text was recognized.");
   const preview = await screen.findByRole("button", { name: "Preview image" });
   expect(screen.getByText("No text was recognized.")).toBeTruthy();
@@ -2602,7 +2631,7 @@ test("Quick Panel sends an image without text only after the user reviews and su
 });
 
 test("Quick Panel adds captured content to the current question and sends the edited text with the PNG", async () => {
-  const { deliver, composer, send, user } = openCapturePanel();
+  const { deliver, composer, send, user } = await openCapturePanel();
   await user.type(composer, "Explain this");
   deliver("Rec0gnized");
   const review = screen.getByRole("region", { name: "Content from macOS" });
@@ -2619,7 +2648,7 @@ test("Quick Panel adds captured content to the current question and sends the ed
 });
 
 test("Quick Panel starts a new capture draft from a saved conversation and preserves edits on rejection", async () => {
-  const { deliver, composer, send, user } = openCapturePanel();
+  const { deliver, composer, send, user } = await openCapturePanel();
   await user.type(composer, "First question");
   await waitFor(() => expect(send.disabled).toBe(false));
   await user.click(send);
@@ -2657,7 +2686,7 @@ test("Quick Panel starts a new capture draft from a saved conversation and prese
 });
 
 test("Quick Panel rejects malformed screenshot imports without applying their text", async () => {
-  const { deliver, composer, postMessage } = openCapturePanel();
+  const { deliver, composer, postMessage } = await openCapturePanel();
   deliver("Text in a malformed capture", "iVBORw0KGgo!");
   await waitFor(() => expect(postMessage).toHaveBeenCalledWith({
     action: "import-rejected", id: "00000000-0000-0000-0000-000000000001",
@@ -2675,7 +2704,7 @@ test("Quick Panel blocks a PNG for a mixed vision and text-only comparison until
       { id: "model-two", privacy_mode: "incognito", verifiable: false, capabilities: ["text_input", "image_output"] },
     ],
   });
-  const { deliver, composer, send, user } = openCapturePanel();
+  const { deliver, composer, send, user } = await openCapturePanel();
   deliver("Recognized words");
   await screen.findByRole("button", { name: "Preview image" });
   expect(await screen.findByText(/Choose a model that accepts images/)).toBeTruthy();
@@ -2696,6 +2725,7 @@ test("Quick Panel stages macOS selections during generation and can start a sepa
   vi.mocked(transport.createConversation).mockResolvedValue(fixture.conversation);
   const user = userEvent.setup();
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event(quickPanelFocusEvent)); });
   const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
   await user.type(composer, "Original request");
@@ -2759,6 +2789,22 @@ function mountWorkspaceController() {
   });
 }
 
+test("draft edits do not rerender the workspace and an existing navigation command sees the latest value", async () => {
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
+  const workspace = result.current;
+  act(() => workspace.setDraft("First line"));
+  act(() => workspace.setDraft(text => text + "\nPasted content"));
+  expect(result.current).toBe(workspace);
+  expect(workspace.draft.get()).toBe("First line\nPasted content");
+  expect(workspace.answerTools.state.draft.get()).toBe("");
+  await act(async () => {
+    await workspace.handleSelectConversation(fixture.secondConversation.id);
+  });
+  expect(result.current.confirmation?.discardDraft).toBe(true);
+  expect(result.current.selectedId).toBe(fixture.conversation.id);
+});
+
 test.each(["stop", "load failure"] as const)("an accepted private branch remains owned through %s during adoption", async action => {
   configureNearAITarget(0, "incognito");
   const source = fixture.completedView;
@@ -2774,7 +2820,7 @@ test.each(["stop", "load failure"] as const)("an accepted private branch remains
   await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
   let sending!: Promise<void>;
   act(() => { sending = result.current.handleSend({ body: "Edited private question", editOfBatchId: fixture.completedBatch.id }); });
-  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(branch.id));
+  await waitFor(() => expect(transport.getConversation).toHaveBeenCalledWith(branch.id, { turns: 40 }, expect.any(AbortSignal)));
   expect(result.current.generationBatch?.id).toBe(branchBatch.id);
   if (action === "stop") {
     await act(async () => { expect(await result.current.handleCancel()).toBe(true); });
@@ -2963,7 +3009,11 @@ test("project-page New chat opts into its project and retains that choice throug
 
 
 test("project cards expose deletion directly and cancel keeps the project", async () => {
+  vi.stubGlobal("crypto", webcrypto);
   const {p} = projectNavigationFixture();
+  p.membership_token = createHash("sha256").update(JSON.stringify([fixture.conversation.id])).digest("hex");
+  const highlights = "cove.chat.highlights." + fixture.conversation.id;
+  localStorage.setItem(highlights, "[]");
   const remove = vi.spyOn(projectApi, "deleteProject").mockResolvedValue(undefined);
   const {user} = await openWorkspace();
   await user.click(screen.getByRole("button", {name: "Projects"}));
@@ -2973,14 +3023,16 @@ test("project cards expose deletion directly and cancel keeps the project", asyn
   expect(screen.queryByRole("textbox", {name: "Project name"})).toBeNull();
   expect(remove).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", {name: "Cancel removal"}));
+  expect(localStorage.getItem(highlights)).toBe("[]");
   expect(screen.getByRole("button", {name: `Open project ${p.name}`})).toBeTruthy();
   expect(remove).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", {name: `Project actions: ${p.name}`}));
   await user.click(screen.getByRole("menuitem", {name: "Delete project"}));
   vi.mocked(projectApi.getProjects).mockResolvedValue([]);
   await user.click(screen.getByRole("button", {name: "Confirm deletion"}));
-  await waitFor(() => expect(remove).toHaveBeenCalledWith(p.id, p.revision, true, p.membership_token));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(p.id, p.revision, true, p.membership_token, p.library_token));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(localStorage.getItem(highlights)).toBeNull();
   await waitFor(() => expect(screen.queryByRole("button", {name: `Open project ${p.name}`})).toBeNull());
 });
 
@@ -3005,11 +3057,33 @@ test("ordinary history and search exclude project chats while project home retai
 });
 
 
+test.each([true, false])("only a successful deletion removes that chat's highlights (success %s)", async success => {
+  const current = "cove.chat.highlights." + fixture.conversation.id;
+  const other = "cove.chat.highlights." + fixture.secondConversation.id;
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.connection).toBe("ready"));
+  const remove = vi.spyOn(transport, "deleteConversation");
+  if (success) remove.mockResolvedValue(undefined);
+  else remove.mockRejectedValue(new Error("Deletion failed"));
+  localStorage.setItem(current, "[]");
+  localStorage.setItem(other, "[]");
+  try {
+    act(() => result.current.handleDeleteConversation(fixture.conversation.id));
+    await act(async () => { await result.current.confirmRequestedAction(); });
+    expect(remove).toHaveBeenCalled();
+    expect(localStorage.getItem(current)).toBe(success ? null : "[]");
+    expect(localStorage.getItem(other)).toBe("[]");
+  } finally {
+    localStorage.removeItem(current);
+    localStorage.removeItem(other);
+  }
+});
+
 test.each(["delete", "archive"] as const)("%s of the selected project chat keeps its project home open", async action => {
   const {p} = projectNavigationFixture();
   const {result} = mountWorkspaceController();
   await waitFor(() => expect(result.current.selectedId).toBe(fixture.secondConversation.id));
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.conversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.conversation.id);
   await act(async () => { await result.current.handleSelectConversation(fixture.conversation.id); });
   await waitFor(() => expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
   act(() => result.current.setProjectPage({projectId:p.id}));
@@ -3025,7 +3099,7 @@ test.each(["delete", "archive"] as const)("%s of the selected project chat keeps
   }
   await waitFor(() => expect(result.current.selectedId).toBe(fixture.secondConversation.id));
   expect(result.current.projectPage).toEqual({projectId:p.id});
-  expect(transport.getConversation).not.toHaveBeenCalledWith(hidden.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(hidden.id);
   await act(async () => { await result.current.handleSelectConversation(fixture.secondConversation.id); });
   expect(result.current.projectPage).toBeUndefined();
 });
@@ -3050,7 +3124,7 @@ test.each(["startup", "delete", "archive", "archived view"] as const)("%s select
     }
   }
   await waitFor(() => expect(result.current.selectedId).toBeUndefined());
-  expect(transport.getConversation).not.toHaveBeenCalledWith(fixture.conversation.id);
+  expect(vi.mocked(transport.getConversation).mock.calls.map(([id]) => id)).not.toContain(fixture.conversation.id);
 });
 
 
@@ -3091,11 +3165,11 @@ test.each(["success", "failure"])("project draft continuation locks edits and pr
  await waitFor(()=>expect(result.current.isNavigating).toBe(true));
  await act(async()=>{await result.current.continueProjectDraft();});
  expect(transport.createConversation).toHaveBeenCalledOnce();
- expect(result.current.draft).toBe("Preserved continuation draft");
+ expect(result.current.draft.get()).toBe("Preserved continuation draft");
  expect(result.current.attachmentDraft.attachments).toHaveLength(1);
  await act(async()=>{if(outcome==="success")settle(created);else reject(new Error("Creation failed"));await continuing;});
  await waitFor(()=>expect(result.current.isNavigating).toBe(false));
- expect(result.current.draft).toBe("Preserved continuation draft");
+ expect(result.current.draft.get()).toBe("Preserved continuation draft");
  expect(result.current.attachmentDraft.attachments).toEqual([attachment]);
  if(outcome==="success")expect(result.current.selectedId).toBe(created.id);
  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
@@ -3343,7 +3417,7 @@ test("Quick Panel new chat and replacement imports protect a card question", asy
     });
     expect(consume).toHaveBeenCalledOnce();
     expect(result.current.selectedId).toBeUndefined();
-    expect(result.current.draft).toBe("Imported text");
+    expect(result.current.draft.get()).toBe("Imported text");
   } finally {
     act(() => setInteractiveDraftDirty("quick-question", false));
   }
@@ -3412,6 +3486,22 @@ test("overlapping standalone App handoffs cannot create two destinations", async
   });
   expect(transport.createConversation).toHaveBeenCalledOnce();
   await act(async()=>{finish({...fixture.conversation,id:"app-draft-destination"});await first});
+});
+
+test("a failed Use in Chat request waits for an explicit retry of the same app", async () => {
+  const path = "/?app=00000000-0000-4000-8000-000000000001";
+  const create = vi.mocked(transport.createConversation).mockRejectedValue(new Error("Cannot create"));
+  window.history.replaceState(null, "", path);
+  firstLaunch();
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  expect(create).toHaveBeenCalledTimes(1);
+  act(() => {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(window.location.search).toBe(""));
 });
 
 function firstLaunch() {
@@ -3527,6 +3617,25 @@ test("catalog failure leaves a writable draft and retries only on request", asyn
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
+test("keyboard selection in the composer changes the model without sending the draft", async () => {
+  vi.mocked(transport.getProviderCatalog).mockResolvedValue({ models: ["model-one", "model-two"] });
+  vi.mocked(transport.updateSettings).mockImplementation(async settings => settings);
+  const { user, composer } = await openWorkspace();
+  await user.type(composer, "Keep this draft");
+  const picker = screen.getByRole("combobox", { name: "Model" });
+  expect(picker.closest("form")).toBe(composer.closest("form"));
+  await user.click(picker);
+  await user.clear(picker);
+  await user.type(picker, "model-two");
+  await screen.findByRole("option", { name: /model-two/ });
+  await user.keyboard("{ArrowDown}{Enter}{Enter}");
+  await waitFor(() => expect(vi.mocked(transport.updateSettings).mock.calls.at(-1)?.[0].active_model_set).toEqual([
+    { provider_id: fixture.profile.id, model_id: "model-two" },
+  ]));
+  expect((composer as HTMLTextAreaElement).value).toBe("Keep this draft");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
 test("combined model search distinguishes the same model ID on different providers", async () => {
   const second = {...fixture.profile, id:"other", name:"Another connection"};
   vi.mocked(transport.getProviderProfiles).mockResolvedValue([fixture.profile,second]);
@@ -3548,6 +3657,7 @@ test("combined model search distinguishes the same model ID on different provide
 test("Quick Panel writing actions can be changed or removed without sending", async () => {
   window.history.replaceState(null, "", "/?surface=quick-panel");
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event("cove-quick-panel-focus")); });
   const user = userEvent.setup();
   const input = await screen.findByRole<HTMLTextAreaElement>("textbox",{name:"Send message"});
@@ -3737,6 +3847,7 @@ test("Quick Panel restores an editable shortcut after the first send is rejected
     error: { code: "provider_unconfigured", message: "Missing key", details: null, request_id: "synthetic" },
   }));
   render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  await screen.findByRole("main", { name: "Cove Quick Panel" });
   act(() => { window.dispatchEvent(new Event(quickPanelFocusEvent)); });
   const user = userEvent.setup();
   const input = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Send message" });
@@ -3773,4 +3884,158 @@ test("the picker can replace a failed comparison slot while another catalog is o
   expect(screen.getByRole<HTMLButtonElement>("button", {name: "Send message"}).disabled).toBe(true);
   expect((composer as HTMLTextAreaElement).value).toBe("Pending comparison");
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
+const reviewedReference = {
+  format: "cove.app-context/1" as const, instance: "copy", release: "release",
+  name: "Notes", publisher: "example", app: "notes", version: "1.0.0",
+  result: { items: [{ label: "Selected", content: "Reviewed data" }] }, capturedAt: "2026-12-14",
+};
+const reviewedSnapshot = {
+  id: "a".repeat(64), name: "App context.covecontext", media_type: "text/plain" as const,
+  size: 32, characters: 13, extraction_version: "cove-text-v1",
+  sections: [{ id: "L1", text: "Reviewed data" }], app_context: reviewedReference,
+};
+
+test.each(["completed", "archived"])("a standalone selection goes to a fresh draft from a %s chat", async state => {
+  vi.mocked(transport.getConversation).mockResolvedValue(
+    state === "completed" ? fixture.completedView : { ...fixture.conversation, archived: true },
+  );
+  vi.mocked(transport.previewAttachment).mockResolvedValue(reviewedSnapshot);
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
+  const handoff = result.current.bindStandaloneAppDraft();
+  vi.mocked(transport.createConversation).mockResolvedValue({ ...fixture.conversation, id: "new-destination" });
+  await act(async () => { await handoff("", () => true, reviewedReference); });
+  expect(result.current.selectedId).toBe("new-destination");
+  await waitFor(() => expect(result.current.attachmentDraft.attachments[0]?.snapshot?.app_context).toEqual(reviewedReference));
+  expect(result.current.draft.get()).toBe("");
+});
+
+test.each(["busy", "edited"])("standalone review stops if Chat becomes %s during preparation", async change => {
+  if (change === "edited") vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  let finish!: (snapshot: typeof reviewedSnapshot) => void;
+  vi.mocked(transport.previewAttachment).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.conversationView?.id).toBe(fixture.conversation.id));
+  const handoff = result.current.bindStandaloneAppDraft();
+  let pending!: Promise<void>;
+  act(() => { pending = handoff("", () => true, reviewedReference); });
+  await waitFor(() => expect(transport.previewAttachment).toHaveBeenCalled());
+  act(() => {
+    if (change === "busy") result.current.setIsSending(true);
+    else result.current.setDraft("Keep this draft");
+  });
+  await act(async () => {
+    finish(reviewedSnapshot);
+    await expect(pending).rejects.toThrow("destination changed");
+  });
+  expect(transport.createConversation).not.toHaveBeenCalled();
+  expect(result.current.selectedId).toBe(fixture.conversation.id);
+  expect(result.current.attachmentDraft.attachments).toHaveLength(0);
+  if (change === "edited") expect(result.current.draft.get()).toBe("Keep this draft");
+});
+
+test("keeps OCR edits when the viewport crosses the narrow breakpoint", async () => {
+  const callbacks = new Set<() => void>();
+  const media = {
+    matches: false,
+    addEventListener: (_type: string, callback: () => void) => callbacks.add(callback),
+    removeEventListener: (_type: string, callback: () => void) => callbacks.delete(callback),
+  };
+  vi.mocked(window.matchMedia).mockImplementation((query) => (
+    query.includes("490px") ? media : { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+  ) as unknown as MediaQueryList);
+  vi.spyOn(localApi, "getLocalModels").mockResolvedValue([{
+    id: "pp-ocrv6-small", name: "OCR", role: "ocr", state: "installed", runtime_ready: true,
+    bytes: 123, downloaded_bytes: 123, revision: "fixture", sha256: "a".repeat(64),
+    runtime_version: "fixture", filename: "fixture.onnx", source_url: "https://example.test/model",
+  }]);
+  vi.spyOn(localApi, "processLocalFile").mockResolvedValue({ text: "Fixture result" });
+  const { user } = await openWorkspace();
+  await user.click(screen.getByRole("button", { name: "Tools" }));
+  await user.click(await screen.findByRole("button", { name: "Extract text" }));
+  const dialog = await screen.findByRole("dialog", { name: "Extract text" });
+  const input = await within(dialog).findByLabelText("Choose a file");
+  await user.upload(input, new File(["test"], "example.png", { type: "image/png" }));
+  await user.click(within(dialog).getByRole("button", { name: "Extract text" }));
+  const field = { name: "Recognized text" };
+  const result = await within(dialog).findByRole<HTMLTextAreaElement>("textbox", field);
+  await user.type(result, " edited");
+  expect(result.value).toBe("Fixture result edited");
+  expect(callbacks.size).toBeGreaterThan(0);
+  for (const narrow of [true, false]) {
+    act(() => {
+      media.matches = narrow;
+      callbacks.forEach(update => update());
+    });
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", field).value).toBe("Fixture result edited");
+  }
+  expect(localApi.processLocalFile).toHaveBeenCalledOnce();
+});
+
+test("shows mixed delivery before long model IDs in Focus", async () => {
+  const local = { ...fixture.profile, id: "cove-local", kind: "local" as const, name: "On this Mac", model_id: "" };
+  const model = "qwen-small-chat-with-a-long-model-name-1234567890";
+  fixture.settings.active_model_set.unshift({ provider_id: local.id, model_id: model });
+  vi.mocked(transport.getProviderProfiles).mockResolvedValue([local, fixture.profile]);
+  vi.mocked(transport.getProviderCatalog).mockImplementation(async id => ({
+    models: id === local.id ? [model] : fixture.models,
+  }));
+  const { user } = await openWorkspace();
+  const line = () => screen.getByRole("button", { name: /Change answer models/ }).textContent;
+  await waitFor(() => expect(line()).toMatch(/^External \+ On this Mac/));
+  await user.click(screen.getByRole("button", { name: "Enter Focus mode" }));
+  expect(line()).toMatch(/^External \+ On this Mac/);
+});
+
+test("blocks quotes and follow-ups while chat history is being cleared", async () => {
+  vi.mocked(transport.conversationExists).mockResolvedValue(true);
+  fixture.completedBatch.selected_generation_id = fixture.completedBatch.targets[0].generation.id;
+  fixture.completedView.messages[0].body = "Explain the lunar cycle";
+  fixture.completedView.messages[1].body = "The moon takes about a month to go through its phases.";
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  let finish!: () => void;
+  vi.mocked(transport.clearChatData).mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+  const { user } = await openWorkspace();
+  const key = "cove.chat.highlights." + fixture.conversation.id;
+  try {
+    await screen.findByRole("button", { name: "Give an example" });
+    await user.click(await screen.findByRole("button", { name: "Save answer" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(await screen.findByRole("tab", { name: /Chat data/i }));
+    await user.click(screen.getByRole("button", { name: "Clear chat data" }));
+    const confirmation = await screen.findByRole("dialog", { name: "Clear chat data" });
+    await user.click(within(confirmation).getByRole("button", { name: "Clear chat data" }));
+    await waitFor(() => expect(transport.clearChatData).toHaveBeenCalled());
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "Chat highlights" }));
+    const panel = await screen.findByRole("dialog", { name: "Chat highlights" });
+    expect(within(panel).getByText(fixture.completedView.messages[1].body)).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Quote in reply" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Give an example" })).toBeNull();
+  } finally {
+    await act(async () => { finish(); });
+    localStorage.removeItem(key);
+  }
+});
+
+test("preserves a save from another tab before its storage event arrives", async () => {
+  configureWorkspace(2);
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  const { user } = await openWorkspace();
+  const saves = await screen.findAllByRole("button", { name: "Save answer" });
+  const key = "cove.chat.highlights." + fixture.conversation.id;
+  const { id, body } = fixture.completedView.messages[1];
+  try {
+    // Another tab has written the first bookmark. This tab still renders the old snapshot.
+    localStorage.setItem(key, JSON.stringify([
+      { id, kind: "answer", from: 0, to: body.length, length: body.length },
+    ]));
+    await user.click(saves[1]);
+    const saved: { id: string }[] = JSON.parse(localStorage.getItem(key) ?? "[]");
+    expect(saved.map(item => item.id).sort()).toEqual([id, fixture.completedView.messages[2].id]);
+  } finally {
+    localStorage.removeItem(key);
+  }
 });

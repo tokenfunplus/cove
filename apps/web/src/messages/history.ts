@@ -1,5 +1,6 @@
 export const historyCopy = {
   title: "History",
+  search: "Search",
   archived: "Archived",
   filters: "History filters",
   filterAction: "Filter history",

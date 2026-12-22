@@ -13,6 +13,7 @@ export const answerToolsCopy = {
   appUnavailable: (name: string) => `${name} is no longer available for this action.`,
   checkAppFailed: "Could not check installed apps. Try again.",
   selectedTextActions: "Selected text actions",
+  copyAnswer: "Copy answer",
   askAnswer: "Ask about this",
   askExcerpt: "Ask about excerpt",
   editAnswer: "Edit in workbench",
@@ -52,7 +53,7 @@ export const answerToolsCopy = {
   rewriteSelection: "Rewrite selection",
   reviseDraft: "Revise draft",
   revisionNotice:
-    "Revisions send the current draft to your active models using your System Prompt. Your working draft stays in this window; download it to keep a copy.",
+    "Revisions send the draft to your active models with your System Prompt.",
   emptyWorkbench:
     "Choose “Edit in workbench” below an answer to start a working draft.",
   replaceDraft: "Replace draft",

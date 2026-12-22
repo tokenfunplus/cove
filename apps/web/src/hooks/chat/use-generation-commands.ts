@@ -1,19 +1,17 @@
 import { prepareComposerCard } from "@/lib/chat/interactive-context";
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { GenerationInput, ProjectExpectation } from "@cove/api-contract";
 import { flushSync } from "react-dom";
 import type { ActiveModelSet } from "@/components/providers/model-selection";
 import { LocalServiceError, releaseWebSource } from "@/api";
 import { useConversationCache } from "@/api/hooks/useConversations";
-import { conversationKeys } from "@/api/queryKeys";
+import { useAnswerSelection } from "./use-answer-selection";
 import {
   useCancelGeneration,
   useCancelGenerationBatch,
   useCreateGenerationBatch,
   useGenerationCache,
   useRetryGenerationTarget,
-  useSelectGenerationAnswer,
-  useSkipGenerationBatchContext,
 } from "@/api/hooks/useGenerations";
 import {
   inferenceModeForSnapshot,
@@ -38,8 +36,6 @@ import { generationErrorMessage } from "@/lib/error-messages";
 import { type ApplicationCopy } from "@/messages";
 import { type GenerationBatch } from "@cove/api-contract";
 import { type AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
-
-type ContextChange = "saving" | "stale" | null;
 
 type Dependencies = Pick<
   WorkspaceState,
@@ -74,6 +70,7 @@ type Dependencies = Pick<
     copy: ApplicationCopy;
     attachmentDraft: AttachmentDraft;
     interactiveEnabled?: boolean;
+    visualReplies?: boolean;
     webSearchEnabled?: boolean;
     expectedWebSearch?: GenerationInput["expected_web_search"];
     invalidateWebSearch?: () => void;
@@ -84,6 +81,7 @@ type Dependencies = Pick<
 export function useGenerationCommands({
   localOnly = false,
   interactiveEnabled,
+  visualReplies,
   webSearchEnabled,
   expectedWebSearch,
   invalidateWebSearch,
@@ -121,20 +119,11 @@ export function useGenerationCommands({
   const cancelGenerationBatch = useCancelGenerationBatch().mutateAsync;
   const createGenerationBatch = useCreateGenerationBatch().mutateAsync;
   const retryGenerationTarget = useRetryGenerationTarget().mutateAsync;
-  const selectGenerationAnswer = useSelectGenerationAnswer().mutateAsync;
-  const skipGenerationBatchContext =
-    useSkipGenerationBatchContext().mutateAsync;
-  // Chat and Answer Tools can show the same conversation. Both observe the
-  // hold and check it synchronously before React renders disabled controls.
-  const { data: contextStatus } = useQuery<ContextChange>({
-    queryKey: conversationKeys.contextChange(selectedId),
-    queryFn: skipToken,
+  const { contextChange, ...contextActions } = useAnswerSelection({
+    selectedId, selectedIdRef, isSending, pendingSubmissionRef, setFeedback, setGenerationBatch, copy,
   });
-  const contextChange = (id: string) =>
-    cache.getQueryData<ContextChange>(conversationKeys.contextChange(id));
   const {
     loadConversation: getConversation,
-    loadConversations: getConversations,
   } = useConversationCache();
   const { loadBatch: getGenerationBatch } = useGenerationCache();
   function imageTargetWarning(targets: ActiveModelSet) {
@@ -151,6 +140,7 @@ export function useGenerationCommands({
     optimisticBody?: string;
     expectedProject?: ProjectExpectation;
     editOfBatchId?: string;
+    steering?: GenerationInput["steering"];
     onAccepted?: () => void;
     onFailure?: (message: string) => void;
     targets?: ActiveModelSet;
@@ -163,7 +153,7 @@ export function useGenerationCommands({
       override?.onFailure?.("Wait for the context change to finish saving.");
       return;
     }
-    const submittedBody = (override?.body ?? draft).trim();
+    const submittedBody = (override?.body ?? draft.get()).trim();
     const requestedTargets = override?.targets ?? activeModelSet;
     const selectedTargets = requestedTargets.filter((target) =>
       providerProfiles.some(
@@ -270,8 +260,10 @@ export function useGenerationCommands({
           ? (cardReference as import("@cove/api-contract").CardSubmission)
           : undefined);
       const selection = {
+        ...(override?.steering ? { steering: override.steering } : {}),
         ...(override?.miniApp ? { miniApp:override.miniApp } : {}),
         ...(interactive ? { interactive: true } : {}),
+        ...(interactive && visualReplies && !webSearchEnabled ? { visualReplies: true } : {}),
         ...(interaction ? { interaction } : {}),
         ...(localOnly ? { localOnly: true } : {}),
         ...(override?.expectedProject
@@ -438,11 +430,8 @@ export function useGenerationCommands({
         await refreshCurrentConversation();
         return;
       }
-      void Promise.all([
-        getConversation(conversationId),
-        getConversations({ archived: showingArchived }),
-      ])
-        .then(([view]) => {
+      void getConversation(conversationId, { syncList: showingArchived })
+        .then((view) => {
           if (selectedIdRef.current === conversationId) {
             setConversationView(view);
           }
@@ -479,6 +468,11 @@ export function useGenerationCommands({
         sourcesRestored = true;
       }
       setIsSending(false);
+      if (error instanceof LocalServiceError && ["review_cancelled", "private_project", "review_required"].includes(error.envelope.error.code)) {
+        setLiveTurn(undefined);
+        setFeedback(generationErrorMessage(error, copy));
+        return;
+      }
       setLiveTurn((current) =>
         current
           ? {
@@ -674,54 +668,13 @@ export function useGenerationCommands({
     }
   }
 
-  function markContext(id: string, status: ContextChange) {
-    cache.setQueryData<ContextChange>(conversationKeys.contextChange(id), status);
-  }
-
-  async function changeContext(save?: () => Promise<void>) {
-    if (!selectedId || isSending || pendingSubmissionRef.current) return;
-    const status = contextChange(selectedId);
-    if (save ? status != null : status !== "stale") return;
-    markContext(selectedId, "saving");
-    try {
-      await save?.();
-    } catch (error) {
-      if (selectedIdRef.current === selectedId)
-        setFeedback(generationErrorMessage(error, copy));
-    }
-    // A lost write response can still mean the choice was committed. Never
-    // reuse an in-flight read that might have seen the previous disposition.
-    try {
-      const view = await getConversation(selectedId, { requireFresh: true });
-      if (selectedIdRef.current === selectedId) {
-        setGenerationBatch(current =>
-          current && view.generation_batches?.find(batch => batch.id === current.id),
-        );
-      }
-      markContext(selectedId, null);
-    } catch {
-      markContext(selectedId, "stale");
-    }
-  }
-
-  function handleSelectAnswer(_batchID: string, generationID: string) {
-    return changeContext(() => selectGenerationAnswer(generationID));
-  }
-
-  function handleSkipContext(batchID: string) {
-    return changeContext(() => skipGenerationBatchContext(batchID));
-  }
-
   return {
-    contextChangePending: contextStatus != null,
-    retryContextRefresh: contextStatus === "stale" ? () => changeContext() : undefined,
     imageTargetWarning: imageTargetWarning(activeModelSet),
     handleSend,
     handleCancel,
     handleCancelTarget,
     handleRetry,
-    handleSelectAnswer,
-    handleSkipContext,
+    ...contextActions,
   };
 }
 

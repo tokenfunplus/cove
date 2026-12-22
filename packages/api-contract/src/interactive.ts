@@ -99,7 +99,7 @@ const unique = (a: unknown[]) => new Set(a).size === a.length;
 
 // A small JSON reader preserves duplicate-key/depth checks before JSON.parse
 // could discard information. No expression or application code is evaluated.
-export function parseCardJSON(source: string): unknown {
+export function parseCardJSON(source: string, visual = false): unknown {
   if (bytes(source) > 32768) fail();
   let pos = 0;
   const ws = () => {
@@ -168,13 +168,14 @@ export function parseCardJSON(source: string): unknown {
       return fail();
     }
     pos--;
-    const match = /^(?:true|false|null|-?(?:0|[1-9]\d*))/.exec(
-      source.slice(pos),
-    );
+    const pattern = visual
+      ? /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d{1,2})?)/
+      : /^(?:true|false|null|-?(?:0|[1-9]\d*))/;
+    const match = pattern.exec(source.slice(pos));
     if (!match) return fail();
     pos += match[0].length;
     const value = JSON.parse(match[0]);
-    if (typeof value === "number" && !Number.isSafeInteger(value)) fail();
+    if (typeof value === "number" && !Number.isSafeInteger(value) && !(visual && value >= 0 && value < 1e9)) fail();
     return value;
   };
   const result = read(0);

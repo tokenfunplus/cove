@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createHash, webcrypto } from "node:crypto";
+import { highlightPrefix } from "@/lib/chat/answer-highlights";
 import { setupControlTests, chooseOption } from "@/test/control-helpers";
 import { afterEach, expect, test, vi } from "vitest";
 import { useState } from "react";
@@ -33,6 +35,7 @@ setupControlTests();
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   for (const name of browserMethods.splice(0)) Reflect.deleteProperty(Element.prototype, name);
   vi.unstubAllGlobals();
   vi.resetAllMocks();
@@ -328,7 +331,88 @@ test("removing a fixed source keeps the editor open with the saved revision", as
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
+function member(id: string) {
+  return { id, title: id, created_at: "", updated_at: "", project_id: savedProject.id };
+}
+
+function membershipToken(...ids: string[]) {
+  return createHash("sha256").update(JSON.stringify(ids.sort())).digest("hex");
+}
+
+function renderRemoval(deleteConversations = true) {
+  vi.stubGlobal("crypto", webcrypto);
+  const project = {
+    ...savedProject, conversation_count: 2, membership_token: membershipToken("live", "archived"),
+  };
+  const beforeRemove = vi.fn().mockResolvedValue(undefined);
+  const removed = vi.fn().mockResolvedValue(undefined);
+  vi.mocked(api.getProject).mockResolvedValue(project);
+  for (const id of ["live", "archived", "other"]) localStorage.setItem(highlightPrefix + id, "[]");
+  render(<ProjectRemovalDialog project={project} deleteConversations={deleteConversations}
+    close={vi.fn()} beforeRemove={beforeRemove} removed={removed} />);
+  const user = userEvent.setup();
+  const confirm = () => user.click(screen.getByRole("button", {
+    name: deleteConversations ? "Confirm deletion" : "Confirm dissolution",
+  }));
+  return { user, confirm, beforeRemove, removed };
+}
+
+test("a failed list is retryable and highlights are removed only after successful deletion", async () => {
+  const list = vi.spyOn(transport, "getConversations")
+    .mockResolvedValueOnce([member("live")])
+    .mockRejectedValueOnce(new Error("Could not load archived chats."))
+    .mockImplementation(async options => [member(options?.archived ? "archived" : "live")]);
+  vi.mocked(api.deleteProject).mockRejectedValueOnce(new Error("Deletion failed.")).mockResolvedValue(undefined);
+  const { confirm, beforeRemove, removed } = renderRemoval();
+  await confirm();
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not load archived chats.");
+  expect(beforeRemove).not.toHaveBeenCalled();
+  expect(api.deleteProject).not.toHaveBeenCalled();
+  await confirm();
+  expect((await screen.findByRole("alert")).textContent).toContain("Deletion failed.");
+  expect(localStorage.getItem(highlightPrefix + "live")).toBe("[]");
+  expect(localStorage.getItem(highlightPrefix + "archived")).toBe("[]");
+  await confirm();
+  await waitFor(() => expect(removed).toHaveBeenCalledWith(true));
+  expect(list).toHaveBeenCalledTimes(6);
+  expect(localStorage.getItem(highlightPrefix + "live")).toBeNull();
+  expect(localStorage.getItem(highlightPrefix + "archived")).toBeNull();
+  expect(localStorage.getItem(highlightPrefix + "other")).toBe("[]");
+});
+
+test.each(["live", "other"])("a duplicate or unexpected member (%s) requires a refresh and confirmation", async id => {
+  vi.spyOn(transport, "getConversations")
+    .mockResolvedValueOnce([member("live")])
+    .mockResolvedValueOnce([member(id)])
+    .mockResolvedValueOnce([member("live")])
+    .mockResolvedValueOnce([member("archived")]);
+  const { user, confirm, beforeRemove, removed } = renderRemoval();
+  await confirm();
+  expect((await screen.findByRole("alert")).textContent).toContain("changed");
+  expect(beforeRemove).not.toHaveBeenCalled();
+  expect(localStorage.getItem(highlightPrefix + "archived")).toBe("[]");
+  await user.click(screen.getByRole("button", { name: "Refresh project details" }));
+  expect(api.deleteProject).not.toHaveBeenCalled();
+  await confirm();
+  await waitFor(() => expect(removed).toHaveBeenCalledWith(true));
+});
+
+test("dissolution keeps highlights and does not need a member list", async () => {
+  const list = vi.spyOn(transport, "getConversations").mockRejectedValue(new Error("Unexpected list"));
+  const { confirm, removed } = renderRemoval(false);
+  await confirm();
+  await waitFor(() => expect(removed).toHaveBeenCalledWith(false));
+  expect(list).not.toHaveBeenCalled();
+  expect(localStorage.getItem(highlightPrefix + "live")).toBe("[]");
+  expect(localStorage.getItem(highlightPrefix + "archived")).toBe("[]");
+});
+
 test("a changed project must be reviewed and explicitly confirmed again before deletion", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  const token = membershipToken("a", "b", "c");
+  vi.spyOn(transport, "getConversations").mockImplementation(async options =>
+    options?.archived ? [member("a")] : [member("c"), member("b")],
+  );
   vi.mocked(api.deleteProject)
     .mockRejectedValueOnce(
       new LocalServiceError({
@@ -344,7 +428,7 @@ test("a changed project must be reviewed and explicitly confirmed again before d
   vi.mocked(api.getProject).mockResolvedValue({
     ...savedProject,
     revision: 2,
-    membership_token: "b".repeat(64), conversation_count: 3,
+    membership_token: token, conversation_count: 3, library_token: "library-v2",
   });
   const removed = vi.fn().mockResolvedValue(undefined);
   render(
@@ -377,7 +461,8 @@ test("a changed project must be reviewed and explicitly confirmed again before d
       savedProject.id,
       2,
       true,
-      "b".repeat(64),
+      token,
+      "library-v2",
     ),
   );
   await waitFor(() => expect(removed).toHaveBeenCalledWith(true));

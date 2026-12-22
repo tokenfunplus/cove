@@ -207,7 +207,18 @@ async function fetchJSON<T>(path: string, init: RequestInit): Promise<T> {
     });
   }
   if (!response.ok) {
-    throw new LocalServiceError(payload as ErrorEnvelope);
+    const envelope = payload as ErrorEnvelope;
+    const token = response.headers?.get("X-Cove-Review");
+    const headers = new Headers(init.headers);
+    if (response.status === 409 && envelope.error?.code === "review_required" &&
+        token && !headers.has("X-Cove-Review")) {
+      if (!window.confirm(envelope.error.message)) {
+        throw new LocalServiceError({ error: { ...envelope.error, code: "review_cancelled", message: "Sharing cancelled. Nothing was sent." } });
+      }
+      headers.set("X-Cove-Review", token);
+      return fetchJSON<T>(path, { ...init, headers });
+    }
+    throw new LocalServiceError(envelope);
   }
   return payload as T;
 }

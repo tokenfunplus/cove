@@ -1,51 +1,75 @@
 import { cn } from "@/lib/utils";
 
-// Tailwind recipes for comparison presentation. Semantic colors come from theme/tokens.css.
+// Respond to the available reading width, including the space left by the workbench.
 export const comparisonStyles = {
   modelComparisonGrid: cn(String.raw`
-    model-comparison-grid max-w-[1120px] mx-auto mt-0 mb-6 min-w-0
+    model-comparison-grid @container/comparison max-w-[1040px] mx-auto mb-6 min-w-0
   `),
+  switcher: cn(String.raw`
+    model-comparison-grid__switcher mb-2.5 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1
+    @min-[620px]/comparison:hidden
+  `),
+  switcherItem: cn(String.raw`
+    flex min-w-0 items-center justify-center gap-1.5 rounded-lg border-transparent px-2
+    text-xs text-muted-foreground data-[state=checked]:border-transparent
+    data-[state=checked]:bg-popover data-[state=checked]:font-medium
+    data-[state=checked]:text-foreground data-[state=checked]:shadow-xs
+    hover:text-foreground pointer-coarse:min-h-11
+  `),
+  switcherIcon: "size-4 @max-[320px]/comparison:hidden",
   modelComparisonGrid_cards: cn(String.raw`
-    model-comparison-grid__cards grid grid-cols-2 gap-3.5 items-stretch max-[1000px]:grid-cols-1
+    model-comparison-grid__cards grid grid-cols-1 gap-4 items-stretch
+    @min-[620px]/comparison:grid-cols-2
   `),
   modelComparisonGrid_page: cn(String.raw`
     model-comparison-grid__page min-w-0 relative flex
+    @max-[620px]/comparison:data-[viewed=false]:hidden
   `),
   modelAnswerCard: cn(String.raw`
-    model-answer-card w-full flex flex-col border border-border rounded-[calc(var(--radius)*1.375)] p-4.5
-    min-w-0 bg-popover [transition:border-color_200ms,_box-shadow_200ms]
+    model-answer-card flex w-full min-w-0 flex-col rounded-2xl border border-border
+    bg-popover px-3.5 pb-3.5 pt-3 shadow-xs @min-[620px]/comparison:px-[18px]
+    @min-[620px]/comparison:pt-4 @min-[860px]/comparison:px-[22px]
+    @min-[860px]/comparison:pb-4 [transition:border-color_200ms,_box-shadow_200ms]
     [&.model-answer-card--selected]:border-primary
-    [&.model-answer-card--selected]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--primary)_10%,_transparent)]
-    max-[767px]:p-[15px] max-[767px]:rounded-[calc(var(--radius)*1.125)]
+    [&.model-answer-card--selected]:ring-2 [&.model-answer-card--selected]:ring-primary/10
   `),
   modelAnswerCard_header: cn(String.raw`
-    model-answer-card__header flex items-start gap-[9px] flex-wrap pb-3.5 border-b border-border
-    [&_>_div:first-of-type]:flex-1 [&_>_div:first-of-type]:min-w-0 [&_p]:text-[11px]
-    [&_p]:text-muted-foreground [&_p]:mt-1 [&_h3]:text-sm [&_h3]:[overflow-wrap:anywhere]
-  `),
-  modelAnswerCard_identity: cn(String.raw`
-    model-answer-card__identity flex items-center flex-wrap gap-[7px] w-full order-2 empty:hidden
+    model-answer-card__header -ml-1.5 mb-3 min-w-0
   `),
   modelAnswerCard_selected: cn(String.raw`
-    model-answer-card__selected inline-flex py-[3px] px-[7px] bg-accent text-primary
-    rounded-[calc(var(--radius)*0.5)] text-[9px] font-semibold
-  `),
-  modelAnswerCard_time: cn(String.raw`
-    model-answer-card__time text-[11px] text-muted-foreground
+    model-answer-card__selected ml-1.5 mt-1 inline-flex items-center gap-1 rounded-md
+    bg-accent px-2 py-1 text-xs font-medium text-primary
   `),
   modelAnswerCard_body: cn(String.raw`
-    model-answer-card__body px-0 pt-4 pb-2.5 min-w-0 [&_.message\_\_markdown]:text-sm
-    [&_.message\_\_markdown]:leading-[1.9]
+    model-answer-card__body flex min-w-0 flex-1 flex-col gap-4
+    [&_.message\_\_markdown]:text-[15px] [&_.message\_\_markdown]:leading-[1.69]
   `),
   modelAnswerCard_actions: cn(String.raw`
-    model-answer-card__actions flex flex-wrap gap-2 pt-3.5 mt-auto [&_button]:text-xs
+    model-answer-card__actions mt-4 flex flex-wrap items-center justify-end gap-2
+    border-t border-border pt-3 empty:hidden
   `),
   pick: cn(String.raw`
-    pick bg-accent text-primary [border-color:transparent] [&[aria-pressed="true"]]:bg-primary
-    [&[aria-pressed="true"]]:text-primary-foreground
+    pick ml-auto rounded-lg border-border-strong/60 px-2.5 text-xs font-medium text-foreground
+    hover:border-primary/50 hover:bg-accent hover:text-primary pointer-coarse:min-h-11
+    aria-pressed:cursor-default aria-pressed:border-primary aria-pressed:bg-primary
+    aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary
+    aria-pressed:hover:text-primary-foreground
+    @max-[296px]/answer:mt-1.5 @max-[296px]/answer:w-full
+    @min-[296px]/answer:@max-[332px]/answer:pointer-coarse:px-1.5
+    @min-[296px]/answer:@max-[332px]/answer:pointer-coarse:text-[11px]
+    @min-[296px]/answer:@max-[332px]/answer:pointer-coarse:[&_svg]:hidden
   `),
   modelComparisonGrid_spec: cn(String.raw`
-    model-comparison-grid__spec flex flex-wrap items-center gap-x-4 gap-y-1 pt-2.5 text-[11px]
-    text-muted-foreground [&_b]:font-medium [&_b]:text-foreground [&_b]:tabular-nums
+    model-comparison-grid__spec flex flex-wrap items-center gap-x-4 gap-y-1 pt-2.5 text-xs
+    text-muted-foreground [&_b]:font-medium [&_b]:tabular-nums
   `),
+  context: cn(String.raw`
+    flex min-w-0 items-center gap-1.5
+    [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-primary
+    [&_strong]:font-medium [&_strong]:text-foreground
+  `),
+  contextStack: "flex-wrap gap-x-1 gap-y-1",
+  viewing: "min-w-0 flex-1 text-xs text-muted-foreground [&>span:first-child]:text-[11px]",
+  useViewed: "rounded-lg border-primary/30 bg-accent px-2 text-xs font-medium text-primary hover:text-primary pointer-coarse:min-h-10",
+  skip: "conversation-panel__skip-context hover:text-primary pointer-coarse:min-h-10",
 } as const;

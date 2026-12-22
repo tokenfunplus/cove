@@ -10,10 +10,13 @@ import (
 // User-mediated effects run in the trusted browser host. Admission still checks
 // the enabled copy, current generation and grant in the Local Service.
 func hostToolCapability(method string) (string, bool) {
+	if _, ok := localmodels.ToolModel(method); ok {
+		return method, true
+	}
 	switch method {
 	case "ui.confirm", "ui.toast":
 		return "", true
-	case "web.readPage", "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
+	case "camera.capture", "web.readPage", "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
 		"speech.transcribe", "speech.record", "images.extractText", "images.removeBackground":
 		return method, true
 	case "speech.read", "speech.stop", "speech.setAutoplay", "speech.autoplay":
@@ -22,14 +25,19 @@ func hostToolCapability(method string) (string, bool) {
 		return "speech.record", true
 	case "images.generatePixel":
 		return "images.generate", true
+	case "media.export":
+		return "files.save", true
 	default:
 		return "", false
 	}
 }
 
 func isHostReview(method string) bool {
+	if _, ok := localmodels.ToolModel(method); ok {
+		return true
+	}
 	switch method {
-	case "web.readPage", "images.recognize", "images.generate", "speech.read", "speech.setAutoplay", "speech.autoplay",
+	case "camera.capture", "media.export", "web.readPage", "images.recognize", "images.generate", "speech.read", "speech.setAutoplay", "speech.autoplay",
 		"speech.transcribe", "speech.record", "images.generatePixel", "images.extractText", "images.removeBackground":
 		return true
 	default:

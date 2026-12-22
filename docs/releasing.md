@@ -27,9 +27,9 @@ Without a signing identity, packages are ad-hoc signed. Gatekeeper may require e
 
 ## Signed and notarized builds
 
-For a local distributable build, set `COVE_RELEASE=1`, `COVE_SIGNING_IDENTITY`, `COVE_NOTARIZE=1`, and `COVE_NOTARY_PROFILE`. The identity and profile must already exist in the local keychain. Release mode rejects plaintext secrets and requires signing, notarization, stapling, and Gatekeeper validation.
+For a local distributable build, set `COVE_RELEASE=1`, `COVE_SIGNING_IDENTITY`, `COVE_NOTARIZE=1`, and `COVE_NOTARY_PROFILE`. The identity and profile must already exist in the local keychain. Both signing paths verify the Reader and Local Service, submit the app and the final signed DMG separately, validate each stapled ticket and compute the checksum after stapling. Release mode rejects plaintext secrets and requires signing, notarization, stapling, and Gatekeeper validation.
 
-The GitHub workflow uses repository variable `COVE_REQUIRE_NOTARIZATION` (default `0`). Set it to `1` for Developer ID signing and notarization and configure:
+Tag builds require Developer ID signing and notarization. For manual test runs only, the repository variable `COVE_REQUIRE_NOTARIZATION` selects the same checks when set to `1` (default `0`). Configure these secrets for tag builds.
 
 - `MACOS_DEVELOPER_ID_CERTIFICATE`: base64-encoded `.p12`
 - `MACOS_DEVELOPER_ID_CERTIFICATE_PASSWORD`
@@ -38,11 +38,16 @@ The GitHub workflow uses repository variable `COVE_REQUIRE_NOTARIZATION` (defaul
 - `APPLE_NOTARY_KEY_ID`
 - `APPLE_NOTARY_ISSUER_ID`
 
-Without notarization, the workflow still uses Keychain and produces ad-hoc signed artifacts. Imported certificate and notary files are removed during runner cleanup.
+Manual ad-hoc builds use Keychain and never create a release draft. The runner removes imported signing material during cleanup.
+
+Cove releases are independent of Mini App releases. The repository tests check
+the reviewed action contracts against local fixtures with zero or multiple
+installed copies. To verify integration with specific packages, run the
+[optional Mac acceptance tests](development.md#task-acceptance-on-a-mac).
 
 ## Versioning and releases
 
-The current release metadata is `0.1.0-beta.24`, build `24`, with marketing version `0.1.0`. Use `make version VERSION=0.1.0-beta.25` to prepare the next beta. The command synchronizes the root and workspace package versions, the embedded Mini App host version, `CoveReleaseVersion`, `CFBundleShortVersionString`, and `CFBundleVersion`. Omitting `BUILD` increments the existing build number. Use `BUILD=n` to override it. Keep build numbers increasing for subsequent published packages.
+The current release metadata is `0.1.0-beta.29`, build `29`, with marketing version `0.1.0`. Use `make version VERSION=0.1.0-beta.30` to prepare the next beta. The command synchronizes the root and workspace package versions, the embedded Mini App host version, `CoveReleaseVersion`, `CFBundleShortVersionString`, and `CFBundleVersion`. Omitting `BUILD` increments the existing build number. Use `BUILD=n` to override it. Keep build numbers increasing for subsequent published packages.
 
 Use `alpha.N`, `beta.N`, and `rc.N` suffixes for test releases, then the plain version for stable releases. Git tags add a `v` prefix, as in `v0.1.0-beta.16`. A prerelease is published with GitHub's prerelease flag and does not enter the stable `releases/latest` update feed. Updated Launchers offer explicit beta discovery from published GitHub releases, without changing the stable manifest or automatically installing updates. Beta and release-candidate versions are eligible for that action; alpha and draft releases are excluded. Older builds can use the Releases page.
 
@@ -97,7 +102,7 @@ scripts/notarize-macos-package.sh path/to/Cove.app .artifacts/notarized
 
 This command checks the source app's identity, version, build number, architecture, binary deployment targets, license notices, and Secret Store mode. It signs the bundled inference, diffusion, and speech binaries, Local Service, and `coveapp` CLI before signing the app. It then notarizes and staples the app, creates and signs the disk image, and notarizes and staples the final DMG. Both artifacts must pass Gatekeeper assessment before the final checksum and update manifest are written. The command requires Command Line Tools, not a full Xcode installation, and leaves the source bundle unchanged.
 
-After committing and pushing the matching version tag, wait for the release workflow to finish its checks and create a draft release. When CI signing is not configured, its draft artifacts are ad-hoc signed. Replace those draft artifacts with the locally signed, notarized DMG, its matching checksum, and `update.json` before publishing. Verify the uploaded bytes match the local checksum, preserve the prerelease flag, and publish only after the local package passes notarization, stapling, Gatekeeper, and installation acceptance. Do not upload private keys merely to publish a local package.
+Before publishing, run `scripts/verify-macos-distribution.sh path/to/Cove.app path/to/Cove.dmg` on the final artifacts. Check the uploaded bytes against the final checksum, preserve the prerelease flag, and test installation on a clean Mac. Tag builds stop before a draft if the signing, notarization or verification steps fail. A locally signed package can be verified independently without exporting the signing key.
 
 Releases attach a DMG, checksum, and `update.json` containing `version` and `download_url`. The manual **Check for Updates** action reads the latest stable manifest and opens a download page; it does not install updates. Forks should update `CoveUpdateManifestURL`, their bundle identifier, and repository links.
 

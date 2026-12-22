@@ -63,3 +63,19 @@ test("boxed operation names cannot evade the bridge's AI approval branch", () =>
     }),
   ).toThrow("Unsupported");
 });
+
+test("reviewed tool admission forwards the host revision and never forwards App tool input", () => {
+  for (const method of ["camera.capture", "web.readPage", "images.recognize", "images.generate", "images.generatePixel",
+    "images.extractText", "images.removeBackground", "speech.read", "speech.record", "speech.transcribe",
+    "speech.setAutoplay", "speech.autoplay"]) {
+    expect(browserAppRequest(7, method, {}, 9)).toEqual({ method, generation: 7, revision: 9 });
+    expect(() => browserAppRequest(7, method, { revision: 10 }, 9)).toThrow("Unexpected");
+  }
+  for (const key of ["cues", "photos", "count", "intervalMs", "mirror", "dataUrl"])
+    expect(() => browserAppRequest(7, "camera.capture", { [key]: "private" }, 9)).toThrow("Unexpected");
+  expect(() => browserAppRequest(7, "files.save", { text: "File contents" }, 9)).toThrow("Unexpected");
+  expect(browserAppRequest(7, "files.save", {}, 9)).toEqual({ method: "files.save", generation: 7 });
+  expect(browserAppRequest(7, "ai.generate", { role: "guide" }, 9)).toHaveProperty("revision", 9);
+  expect(browserAppRequest(7, "ai.generate", {}, 9)).not.toHaveProperty("revision");
+  expect(() => browserAppRequest(7, "ai.generateLocal", { approved: true }, 9)).toThrow("Unexpected");
+});

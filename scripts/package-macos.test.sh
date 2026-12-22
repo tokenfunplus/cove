@@ -106,15 +106,28 @@ cove_kit="$cove_app/Contents/Resources/mini-apps"
 "$cove_app/Contents/MacOS/coveapp" validate "$cove_kit/examples/starter" >/dev/null
 "$cove_app/Contents/MacOS/coveapp" pack "$cove_kit/examples/starter" "$cove_package_dir/starter.coveapp" >/dev/null
 "$cove_app/Contents/MacOS/coveapp" validate "$cove_package_dir/starter.coveapp" >/dev/null
+"$cove_app/Contents/MacOS/coveapp" validate "$cove_kit/examples/local-studio" >/dev/null
+grep -Fq "](examples/local-studio/)" "$cove_kit/authoring.md"
+"$cove_app/Contents/MacOS/coveapp" validate "$cove_kit/examples/page-list" >/dev/null
+for file in manifest.json index.html list.js cove-optional-inputs.json; do
+  test -f "$cove_kit/examples/page-list/$file"
+  grep -Fq "](examples/page-list/$file)" "$cove_kit/authoring.md"
+done
 test -f "$cove_kit/browser-app-manifest.schema.json"
 test -f "$cove_kit/images/browser-app-saved-proofs.png"
+test -f "$cove_kit/images/browser-app-saved-summary.png"
+test -f "$cove_kit/images/browser-app-interactive-comparison.png"
 test ! -f "$cove_kit/mini-app-v1.schema.json"
 test ! -f "$cove_kit/examples/japanese-review-book.coveapp"
 test ! -f "$cove_kit/examples/reading-inbox.coveapp"
 test -x "$cove_app/Contents/Resources/cove-local-service"
-test -d "$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle"
-test -f "$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle/CoveMenuBarTemplate.png"
-test -f "$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle/CoveMenuBarTemplate@2x.png"
+# SwiftPM can emit a flat bundle or use the macOS resource directory.
+cove_icons="$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle"
+if [ -d "$cove_icons/Contents/Resources" ]; then
+  cove_icons="$cove_icons/Contents/Resources"
+fi
+test -f "$cove_icons/CoveMenuBarTemplate.png"
+test -f "$cove_icons/CoveMenuBarTemplate@2x.png"
 test -f "$cove_app/Contents/Resources/AppIcon.icns"
 test -f "$cove_dmg"
 test -f "$cove_dmg.sha256"

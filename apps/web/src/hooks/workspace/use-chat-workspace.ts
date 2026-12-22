@@ -1,8 +1,11 @@
+import { useHistoryReview } from "@/api/hooks/useHistoryPages";
+import { useChatAppearance } from "@/theme/chat-appearance";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useCreateConversation } from "@/api/hooks/useConversations";
 import { type AppDraftTarget } from "@/lib/app-draft-bridge";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { privacyStatusFromConversation } from "@/lib/verification/privacy-status";
 import { flushSync } from "react-dom";
 import { useAnswerTools } from "@/hooks/chat/use-answer-tools";
 import { useConversationSearch } from "@/api/hooks/useConversationSearch";
@@ -38,6 +41,8 @@ export function useChatWorkspace({
   const workspaceState = useWorkspaceState(
     workspaceUi.showingArchived,
     quickPanel,
+    !!workspaceUi.settingsEntry || workspaceUi.historyFilters.kind !== "all" ||
+      workspaceUi.historyFilters.activity !== "all",
   );
   const conversationSearch = useConversationSearch(
     workspaceUi.conversationSearchQuery,
@@ -55,6 +60,11 @@ export function useChatWorkspace({
   } = workspaceState;
   const { setFeedback, setMobileSidebarOpen } = workspaceUi;
   const generationState = useGenerationState();
+  useHistoryReview(workspaceState.history, workspaceUi.privacyStatusOpen);
+  const privacySummary = useMemo(
+    () => privacyStatusFromConversation(conversationView, generationState.generationBatch, providerProfiles),
+    [conversationView, generationState.generationBatch, providerProfiles],
+  );
   const attachmentDraft = useAttachmentDraft(
     quickPanel ? undefined : selectedId,
     workspaceUi.localOnly,
@@ -209,6 +219,7 @@ export function useChatWorkspace({
   });
 
   const privateGeneration = usePrivateGeneration({
+    ...batchEvents,
     ...workspaceState,
     ...workspaceUi,
     ...generationState,
@@ -228,8 +239,10 @@ export function useChatWorkspace({
       workspaceUi.isClearingChatData,
   });
 
+  const { visualReplies } = useChatAppearance();
   const generationCommands = useGenerationCommands({
     interactiveEnabled,
+    visualReplies: visualReplies && !quickPanel && !workspaceUi.focusMode,
     webSearchEnabled: webSearch.enabled && !workspaceUi.localOnly,
     expectedWebSearch: webSearch.expectation,
     invalidateWebSearch: webSearch.invalidate,
@@ -302,7 +315,7 @@ export function useChatWorkspace({
       workspaceState.connection !== "ready"
     )
       return;
-    const body = generationState.draft;
+    const body = generationState.draft.get();
     if (selectedId) {
       await generationCommands.handleSend({ body, draftOnFailure: body });
       return;
@@ -354,7 +367,7 @@ export function useChatWorkspace({
       onReset?.();
     };
     if (
-      generationState.draft.trim() ||
+      generationState.draft.get().trim() ||
       attachmentDraft.attachments.length ||
       interactiveDirty
     ) {
@@ -378,7 +391,7 @@ export function useChatWorkspace({
       return;
     continuingProjectDraft.current = true;
     workspaceUi.setIsNavigating(true);
-    const body = generationState.draft;
+    const body = generationState.draft.get();
     const items = [...attachmentDraft.attachments];
     try {
       const next = await createConversation({
@@ -408,6 +421,7 @@ export function useChatWorkspace({
     draft: generationState.draft,
     attachments: attachmentDraft.attachments,
     interactiveDirty,
+    navigating: workspaceUi.isNavigating,
     busy: false,
   });
   useLayoutEffect(() => {
@@ -418,10 +432,10 @@ export function useChatWorkspace({
       draft: generationState.draft,
       attachments: attachmentDraft.attachments,
       interactiveDirty,
+      navigating: workspaceUi.isNavigating,
       busy:
         generationState.isSending ||
         answerTools.busy ||
-        workspaceUi.isNavigating ||
         workspaceUi.isClearingChatData ||
         !!workspaceUi.confirmation ||
         conversationView?.active_generation_batch?.state === "pending" ||
@@ -430,7 +444,9 @@ export function useChatWorkspace({
   });
   const emptyGlobal = (state: typeof appDraftState.current) =>
     !!state.selectedId &&
-    !!state.conversationView &&
+    state.conversationView?.id === state.selectedId &&
+    !state.conversationView.archived &&
+    !state.conversationView.debate_id &&
     !state.conversationView.project_id &&
     !state.conversationView.messages.length &&
     !state.conversationView.debate_status;
@@ -438,45 +454,60 @@ export function useChatWorkspace({
     const opening = appDraftState.current;
     const target = opening.selectedId;
     const wasEmptyGlobal = emptyGlobal(opening);
-    return async (body, isCurrent) => {
+    return async (body, isCurrent, reference) => {
       const current = appDraftState.current;
-      if (
-        !isCurrent() ||
-        current.selectedId !== target ||
-        emptyGlobal(current) !== wasEmptyGlobal
-      )
+      const sameDestination = () => isCurrent() && appDraftState.current.selectedId === target &&
+        emptyGlobal(appDraftState.current) === wasEmptyGlobal;
+      if (!sameDestination())
         throw new Error(
           "The destination changed. Reopen the app to add this reference.",
         );
       if (appDraftClaim.current) throw new Error("An App reference handoff is already in progress");
-      if (current.busy)
+      if (current.busy || current.navigating)
         throw new Error(
           "Chat is busy. Wait for it to finish, then reopen the app.",
         );
       if (wasEmptyGlobal) {
+        if (reference) {
+          const claim = {};
+          appDraftClaim.current = claim;
+          try {
+            await attachmentDraft.addAppContext(reference, () =>
+              sameDestination() && !appDraftState.current.busy && !appDraftState.current.navigating,
+            );
+            workspaceUi.setProjectPage(undefined);
+          } finally {
+            if (appDraftClaim.current === claim) appDraftClaim.current = undefined;
+          }
+          return;
+        }
         setDraft((previous) => (previous ? previous + "\n\n" + body : body));
         workspaceUi.setProjectPage(undefined);
         return;
       }
       if (current.interactiveDirty)
         throw new Error("Your current answer has unsaved changes. Save it before adding this App reference.");
-      if (current.draft.trim() || current.attachments.length)
+      if (current.draft.get().trim() || current.attachments.length)
         throw new Error(
           "Your current chat has an unsent draft. Open the app from that composer's Tools menu to append without discarding it.",
         );
       const claim: { destination?: string } = {};
       appDraftClaim.current = claim;
       let adopted = false;
+      // This handoff owns the navigation flag while preparing the new draft.
+      function checkDestination() {
+        const live = appDraftState.current;
+        if (!sameDestination() || live.busy || live.interactiveDirty || live.draft.get().trim() || live.attachments.length)
+          throw new Error("The destination changed. Reopen the app to add this reference.");
+      }
       workspaceUi.setIsNavigating(true);
       try {
+        const source = reference ? await attachmentDraft.prepareAppContext(reference) : undefined;
+        checkDestination();
         const next = await createConversation();
-        if (!isCurrent() || appDraftState.current.selectedId !== target ||
-          appDraftState.current.interactiveDirty || appDraftState.current.draft.trim() ||
-          appDraftState.current.attachments.length)
-          throw new Error(
-            "The destination changed. Reopen the app to add this reference.",
-          );
+        checkDestination();
         pendingDraftTransfer.current = { id: next.id, body };
+        if (source) attachmentDraft.transferToConversation(next.id, [source]);
         claim.destination = next.id;
         adopted = true;
         workspaceState.setSelectedId(next.id);
@@ -490,6 +521,7 @@ export function useChatWorkspace({
   }
   return {
     bindStandaloneAppDraft,
+    privacySummary,
     appDraftReady:
       workspaceState.initialSelectionReady &&
       workspaceState.connection === "ready" &&

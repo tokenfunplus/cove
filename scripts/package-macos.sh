@@ -103,6 +103,25 @@ if [ "$cove_release" = "1" ] && [ "$cove_insecure_file_secret_store" = "1" ]; th
   fail 'COVE_RELEASE=1 cannot use COVE_INSECURE_FILE_SECRET_STORE=1'
 fi
 
+cove_signing_identity="${COVE_SIGNING_IDENTITY:-}"
+if [ "$cove_release" = "1" ]; then
+  test -n "$cove_signing_identity" || fail 'COVE_SIGNING_IDENTITY is required for a distributable release build'
+  test "${COVE_NOTARIZE:-0}" = "1" || fail 'COVE_NOTARIZE=1 is required for a distributable release build'
+  test -n "${COVE_NOTARY_PROFILE:-}" || fail 'COVE_NOTARY_PROFILE is required for a distributable release build'
+fi
+case "${COVE_NOTARIZE:-0}" in
+  0) ;;
+  1)
+    [ -n "$cove_signing_identity" ] && [ "$cove_signing_identity" != '-' ] || fail 'Notarization requires a Developer ID Application identity'
+    [ -n "${COVE_NOTARY_PROFILE:-}" ] || fail 'COVE_NOTARY_PROFILE is required when COVE_NOTARIZE=1'
+    [ "$cove_insecure_file_secret_store" = 0 ] || fail 'Notarization cannot use file-based Provider secrets'
+    require_command ditto
+    require_command spctl
+    ;;
+  *) fail 'COVE_NOTARIZE must be 0 or 1' ;;
+esac
+. "$cove_root/scripts/macos-distribution.sh"
+
 mkdir -p "$cove_package_dir"
 rm -rf "$cove_app"
 mkdir -p "$cove_app/Contents/MacOS" "$cove_app/Contents/Helpers" "$cove_app/Contents/Resources"
@@ -134,9 +153,15 @@ MACOSX_DEPLOYMENT_TARGET="$cove_minimum" \
   MACOSX_DEPLOYMENT_TARGET="$cove_minimum" "$cove_root/scripts/go" build -C "$cove_root/services/local-service" -o "$cove_app/Contents/MacOS/coveapp" ./cmd/coveapp
   cp -R "$cove_root/docs/browser-app-starter" "$cove_author_kit/examples/starter"
   cp -R "$cove_root/docs/browser-app-examples/local-images" "$cove_author_kit/examples/local-images"
+  cp -R "$cove_root/docs/browser-app-examples/local-studio" "$cove_author_kit/examples/local-studio"
+  cp -R "$cove_root/services/local-service/internal/appruntime/testdata/page-list" "$cove_author_kit/examples/page-list"
   cp "$cove_root/docs/browser-app-manifest.schema.json" "$cove_root/docs/cove-sdk.d.ts" "$cove_author_kit/"
   cp "$cove_root/docs/images/browser-app-saved-proofs.png" "$cove_author_kit/images/"
+  cp "$cove_root/docs/images/browser-app-saved-summary.png" "$cove_author_kit/images/"
+  cp "$cove_root/docs/images/browser-app-interactive-comparison.png" "$cove_author_kit/images/"
   sed -e 's#](browser-app-starter/#](examples/starter/#g' -e 's#browser-app-examples/local-images#examples/local-images#g' -e 's#docs/examples/local-images#examples/local-images#g' \
+      -e 's#](browser-app-examples/local-studio/)#](examples/local-studio/)#g' \
+      -e 's#]([.][.]/services/local-service/internal/appruntime/testdata/page-list/#](examples/page-list/#g' \
       "$cove_root/docs/browser-app-authoring.md" > "$cove_author_kit/authoring.md"
   cd "$cove_root/apps/macos"
   xcrun swift build -c release --product CoveLauncherApp
@@ -214,6 +239,8 @@ assert_arm64 "$cove_app/Contents/MacOS/Cove"
 assert_arm64 "$cove_app/Contents/Resources/cove-local-service"
 assert_deployment_target "$cove_app/Contents/MacOS/Cove"
 assert_deployment_target "$cove_app/Contents/Resources/cove-local-service"
+assert_arm64 "$cove_app/Contents/Resources/cove-reader"
+assert_deployment_target "$cove_app/Contents/Resources/cove-reader"
 assert_plist_value CFBundleIdentifier io.github.tokenfunplus.cove
 assert_plist_value CFBundleExecutable Cove
 assert_plist_value CFBundlePackageType APPL
@@ -225,26 +252,9 @@ if [ "$cove_insecure_file_secret_store" = "1" ]; then
   assert_plist_value CoveInsecureFileSecretStore true
 fi
 
-cove_signing_identity="${COVE_SIGNING_IDENTITY:-}"
-if [ "$cove_release" = "1" ]; then
-  test -n "$cove_signing_identity" || fail 'COVE_SIGNING_IDENTITY is required for a distributable release build'
-  test "${COVE_NOTARIZE:-0}" = "1" || fail 'COVE_NOTARIZE=1 is required for a distributable release build'
-  test -n "${COVE_NOTARY_PROFILE:-}" || fail 'COVE_NOTARY_PROFILE is required for a distributable release build'
-fi
 if [ -n "$cove_signing_identity" ]; then
   require_command codesign
-  find "$cove_app/Contents/Resources/diffusion" -type f ! -name "*.txt" -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
-  find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
-  find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_signing_identity" {} \;
-  codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Resources/cove-reader"
-  codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Resources/cove-local-service"
-  codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/MacOS/coveapp"
-  codesign --force --options runtime --timestamp --sign "$cove_signing_identity" "$cove_app/Contents/Helpers/cove"
-  codesign --force --options runtime --timestamp --entitlements "$cove_quick_look_source/Preview.entitlements" \
-    --sign "$cove_signing_identity" "$cove_quick_look"
-  codesign --force --options runtime --timestamp --entitlements "$cove_root/apps/macos/Resources/Cove.entitlements" \
-    --sign "$cove_signing_identity" "$cove_app"
-  codesign --verify --deep --strict "$cove_app"
+  sign_distribution_app "$cove_app" "$cove_signing_identity"
 else
   require_command codesign
   find "$cove_app/Contents/Resources/diffusion" -type f ! -name "*.txt" -exec codesign --force --sign - --timestamp=none {} \;
@@ -262,26 +272,15 @@ else
   printf '%s\n' 'package-macos: no COVE_SIGNING_IDENTITY configured; built an ad-hoc signed package'
 fi
 
-case "${COVE_NOTARIZE:-0}" in
-  0) ;;
-  1)
-    test -n "$cove_signing_identity" || fail 'COVE_SIGNING_IDENTITY is required when COVE_NOTARIZE=1'
-    test -n "${COVE_NOTARY_PROFILE:-}" || fail 'COVE_NOTARY_PROFILE is required when COVE_NOTARIZE=1'
-    require_command ditto
-    require_command xcrun
-    cove_archive="$cove_package_dir/Cove.zip"
-    ditto -c -k --keepParent "$cove_app" "$cove_archive"
-    xcrun notarytool submit "$cove_archive" --keychain-profile "$COVE_NOTARY_PROFILE" --wait
-    xcrun stapler staple "$cove_app"
-    xcrun stapler validate "$cove_app"
-    require_command spctl
-    spctl --assess --type execute --verbose "$cove_app"
-    ;;
-  *) fail 'COVE_NOTARIZE must be 0 or 1' ;;
-esac
+if [ "${COVE_NOTARIZE:-0}" = 1 ]; then
+  notarize_distribution_app "$cove_app" "$cove_package_dir" "$COVE_NOTARY_PROFILE"
+fi
 
 rm -f "$cove_dmg" "$cove_dmg_checksum"
 "$cove_root/scripts/create-macos-dmg.sh" "$cove_app" "$cove_dmg"
+if [ "${COVE_NOTARIZE:-0}" = 1 ]; then
+  notarize_distribution_image "$cove_dmg" "$cove_package_dir" "$COVE_NOTARY_PROFILE" "$cove_signing_identity"
+fi
 (cd "$cove_package_dir" && shasum -a 256 "$(basename "$cove_dmg")" > "$(basename "$cove_dmg_checksum")")
 
 printf '%s\n' "package-macos: created $cove_app"

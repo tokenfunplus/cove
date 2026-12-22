@@ -25,7 +25,7 @@ func (s *imageReviewChat) RecognizeLocalImage(context.Context, string, string, [
 	panic("recognition must be denied before inference")
 }
 
-func installImageReviewApp(t *testing.T) (*appruntime.Service, appruntime.Installed) {
+func installImageReviewApp(t *testing.T, extraGrants ...string) (*appruntime.Service, appruntime.Installed) {
 	t.Helper()
 	store, err := persistence.OpenBrowserApps(t.TempDir())
 	if err != nil {
@@ -33,7 +33,7 @@ func installImageReviewApp(t *testing.T) (*appruntime.Service, appruntime.Instal
 	}
 	t.Cleanup(func() { store.Close() })
 	rt := appruntime.New(store, nil, nil, nil)
-	grants := []string{"images.generate", "images.extractText", "images.removeBackground"}
+	grants := append([]string{"images.generate", "images.extractText", "images.removeBackground"}, extraGrants...)
 	raw, _ := json.Marshal(appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "images", Name: "Images", Version: "1.0.0", Entry: "index.html", Capabilities: append(grants, "images.recognize")})
 	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Images</title>")})
 	if err != nil {

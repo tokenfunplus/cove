@@ -1,16 +1,21 @@
+import { LocalToolDialog } from "@/components/settings/LocalTools";
+import { isLocalToolMethod, isToolRequest } from "@/lib/local-tools";
+import { hostGrant } from "@/lib/browser-app-contract";
 import { FilePicker } from "@/components/ui/file-input";
 import { BrowserAppImageReview, isReadyPixelModel, type GeneratedImage } from "./BrowserAppImageReview";
+import { CameraCapture } from "./CameraCapture";
 import { LocalFileToolsDialog } from "@/components/settings/LocalFileToolsDialog";
 import { browserFileTools, isBrowserFileTool } from "@/lib/local-file-tools";
 import { getLocalModels } from "@/api/local-models";
 import { recordMicrophone, type MicrophoneRecording } from "@/lib/microphone-recording";
 import type { VoiceActivity } from "@/lib/voice-turn";
 import { readFileBase64 } from "@/lib/read-file-base64";
-import { useEffect, useRef, useState } from "react";
+import { useWorkspaceActive } from "@/lib/workspace-active";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { browserApps, resolveModelRole, type BrowserApp, type BrowserSpeechVoice } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
-import { parseHostTool, prepareLocalVoice, readAppSpeech, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
+import { appSpeechBusy, canCapturePhotos, parseHostTool, prepareLocalVoice, readAppSpeech, readTextFile, speakAppText, stopAppSpeech, textFileAccept, type CameraCaptureResult, type HostToolMethod, type HostToolRequest } from "@/lib/browser-app-host-tools";
 
 type Pending = {
   request: HostToolRequest;
@@ -41,6 +46,8 @@ export function useBrowserAppHostTools(
   onSpeechOutputLevel?: (level: number) => void,
 ) {
   const owner = useRef(Symbol("App host tools"));
+  const workspaceActive = useWorkspaceActive();
+  const activeWorkspace = useRef(workspaceActive);
   const current = useRef(app); current.current = app;
   const pending = useRef<Pending | undefined>(undefined);
   const alive = useRef(false);
@@ -62,7 +69,8 @@ export function useBrowserAppHostTools(
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [readingPage, setReadingPage] = useState(false);
   const [savingApproval, setSavingApproval] = useState<Pending>();
-  const [dialog, setDialog] = useState<HostToolRequest>();
+  const [dialogItem, setDialogItem] = useState<Pending>();
+  const dialog = dialogItem?.request;
   const [notice, setNotice] = useState("");
   const playback = useRef<SpeechPlayback>("idle");
   const playbackError = useRef<string | undefined>(undefined);
@@ -83,14 +91,13 @@ export function useBrowserAppHostTools(
     clearTimeout(item.timer);
     item.imageReviewChanged?.(false);
     if (dialogOwner === owner.current) dialogOwner = undefined;
-    setReadingPage(false); setSavingApproval(undefined); setDialog(undefined); setError("");
-    if (failure) {
-      item.controller?.abort();
-      item.reject(failure);
-    } else item.resolve(value);
+    setReadingPage(false); setSavingApproval(undefined); setDialogItem(undefined); setError("");
+    if (failure || item.request.method === "camera.capture") item.controller?.abort();
+    if (failure) item.reject(failure);
+    else item.resolve(value);
   }
   function clearView() {
-    setReadingPage(false); setSavingApproval(undefined); setDialog(undefined); setNotice(""); setError("");
+    setReadingPage(false); setSavingApproval(undefined); setDialogItem(undefined); setNotice(""); setError("");
     if (playback.current !== "idle") setPlayback("idle");
   }
   function recordingContext(): RecordingContext {
@@ -202,6 +209,14 @@ export function useBrowserAppHostTools(
   useEffect(() => {
     updatePixelApproval({appID: app.id, model: app.pixelModelId ?? "", revision: app.pixelModelRevision ?? 0});
   }, [app.id, app.pixelModelId, app.pixelModelRevision]);
+  useLayoutEffect(() => {
+    activeWorkspace.current = workspaceActive;
+    if (!workspaceActive && pending.current?.request.method.startsWith("local.")) settle(null);
+  }, [workspaceActive]);
+  const cameraAllowed = workspaceActive && app.enabled && app.grants.includes("camera.capture");
+  useLayoutEffect(() => {
+    if (!cameraAllowed && pending.current?.request.method === "camera.capture") settle(null);
+  }, [cameraAllowed]);
   useEffect(() => {
     start();
     const hide = () => {
@@ -215,6 +230,7 @@ export function useBrowserAppHostTools(
     };
     const visibility = () => {
       if (document.visibilityState === "hidden") {
+        if (pending.current?.request.method === "camera.capture" || pending.current?.request.method.startsWith("local.")) settle(null);
         stopSpeech(!callActive.current);
         endCall();
         cancelRecording();
@@ -233,13 +249,13 @@ export function useBrowserAppHostTools(
   async function authorize(method: HostToolMethod | "speech.autoplay", signal?: AbortSignal) {
     const version = epoch.current;
     const frozen = current.current;
-    const capability = method === "speech.stop" || method === "speech.read" || method === "speech.setAutoplay" || method === "speech.autoplay" ? "speech.speak" :
-      method === "images.generatePixel" ? "images.generate" : method;
-    if (!method.startsWith("ui.") && !frozen.grants.includes(capability))
+    const capability = hostGrant(method);
+    if (capability && !frozen.grants.includes(capability))
       throw new Error(`Allow ${capability} in App settings first.`);
     if (signal) await browserApps.rpc(frozen, method, {}, signal);
     else await browserApps.rpc(frozen, method);
-    if (!alive.current || version !== epoch.current || frozen.generation !== current.current.generation || frozen.revision !== current.current.revision)
+    if (!alive.current || version !== epoch.current || frozen.id !== current.current.id ||
+        frozen.generation !== current.current.generation || frozen.revision !== current.current.revision)
       throw new Error("App changed before the host request completed.");
   }
   async function handle(method: HostToolMethod, params: unknown, onImageReviewChange?: (open: boolean) => void) {
@@ -247,6 +263,14 @@ export function useBrowserAppHostTools(
     const request = parseHostTool(method, params);
     const version = epoch.current;
     if (!alive.current) throw new Error("App closed.");
+    if (request.method === "camera.capture") {
+      if ((surface !== "page" && surface !== "panel") || !current.current.enabled || !canCapturePhotos())
+        throw new Error("Open an enabled App in a Cove page or panel with camera support.");
+      if (!workspaceActive || document.visibilityState !== "visible" || !document.hasFocus() || navigator.userActivation?.isActive !== true)
+        throw new Error("Click the App camera button in the active tab to take photos.");
+      // Reserve the dialog before admission so hiding the page cancels a slow check.
+      return reviewTool(request, current.current, onImageReviewChange);
+    }
     if (request.method === "images.clearPixelModel") {
       const app = current.current;
       await authorize("images.generatePixel");
@@ -305,6 +329,8 @@ export function useBrowserAppHostTools(
       return startAutomaticReading(request, frozen);
     const permissionVersion = autoplayRevision.current;
     await authorize(method);
+    if (isToolRequest(request) && (!activeWorkspace.current || document.visibilityState !== "visible" ||
+      (surface !== "page" && surface !== "panel"))) throw new Error("Open this App in an active page or panel.");
     const approval = pixelApproval.current;
     if (request.method === "images.generatePixel" && approval.appID === frozen.id && approval.model && (!request.model || request.model === approval.model)) {
       const result = await generateApprovedPixel(frozen, request.prompt, approval);
@@ -323,17 +349,62 @@ export function useBrowserAppHostTools(
       noticeTimer.current = setTimeout(() => { if (alive.current && version === epoch.current) setNotice(""); }, 5000);
       return {ok: true};
     }
+    return reviewTool(request, frozen, onImageReviewChange);
+  }
+  function reviewTool(request: HostToolRequest, frozen: BrowserApp, onImageReviewChange?: (open: boolean) => void) {
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
     if (recordingOwner) throw new Error("Finish recording before opening another App request.");
     dialogOwner = owner.current;
     return new Promise((resolve, reject) => {
-      const isImageReview = method.startsWith("images.") || isBrowserFileTool(method);
-      const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), isImageReview ? 600000 : 90000);
-      const imageReviewChanged = isImageReview || method === "web.readPage" ? onImageReviewChange : undefined;
-      pending.current = {request, app: frozen, resolve, reject, timer, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
+      const method = request.method;
+      const isImageReview = method.startsWith("images.") || isBrowserFileTool(method) || isLocalToolMethod(method);
+      const timeout = method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000;
+      const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), timeout);
+      const imageReviewChanged = isImageReview || method === "web.readPage" || method === "camera.capture" ? onImageReviewChange : undefined;
+      const item: Pending = {request, app: frozen, resolve, reject, timer, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
+      pending.current = item;
       imageReviewChanged?.(true);
-      setError(""); setDialog(request);
+      setError("");
+      if (method === "camera.capture") {
+        item.controller = new AbortController();
+        void checkCamera(item);
+      } else setDialogItem(item);
     });
+  }
+  function cameraActive(item: Pending) {
+    const copy = current.current;
+    return pending.current === item && !item.controller?.signal.aborted && alive.current && workspaceActive &&
+      document.visibilityState === "visible" && document.hasFocus() && copy.enabled && copy.grants.includes("camera.capture") &&
+      copy.id === item.app.id && copy.generation === item.app.generation && copy.revision === item.app.revision;
+  }
+  // Speech is optional and never settles the camera request.
+  async function authorizeCameraSpeech(item: Pending, mode?: "fallback") {
+    function check() {
+      if (!cameraActive(item) || item.busy || !current.current.grants.includes("speech.speak") || appSpeechBusy())
+        throw new Error("Voice prompts are unavailable for this camera session.");
+    }
+    check();
+    const signal = item.controller?.signal;
+    if (mode === "fallback") {
+      // Match the managed endpoint's revision and grant checks before switching engines.
+      await Promise.all([authorize("speech.read", signal), authorize("camera.capture", signal)]);
+    } else await authorize("speech.speak", signal);
+    check();
+  }
+  // Only authorize the operation. Neither App cues nor JPEGs belong in the RPC.
+  async function checkCamera(item: Pending, result?: CameraCaptureResult) {
+    if (pending.current !== item || item.busy) return;
+    item.busy = true;
+    try {
+      await authorize("camera.capture", item.controller?.signal);
+      if (pending.current !== item) return;
+      if (!cameraActive(item)) return settle(null);
+      if (result) return settle(result);
+      item.busy = false;
+      setDialogItem(item);
+    } catch (failure) {
+      if (pending.current === item) settle(undefined, failure instanceof Error ? failure : new Error("Camera approval failed."));
+    }
   }
   async function generateApprovedPixel(app: BrowserApp, prompt: string, approval: PixelApproval): Promise<GeneratedImage | undefined> {
     if (dialogOwner || pixelGeneration.current) throw new Error("Another App request is in progress.");
@@ -395,7 +466,7 @@ export function useBrowserAppHostTools(
   function cancel() {
     pending.current?.controller?.abort();
     const method = pending.current?.request.method;
-    settle(method === "speech.setAutoplay" ? {enabled: false} : method === "ui.confirm" ? {confirmed: false} : (method === "web.readPage" || method === "files.open" || method?.startsWith("images.") || method === "speech.transcribe") ? null : method === "files.save" ? {downloaded: false} : method === "speech.read" ? {accepted: false} : {started: false});
+    settle(method === "speech.setAutoplay" ? {enabled: false} : method === "ui.confirm" ? {confirmed: false} : (method === "web.readPage" || method === "files.open" || method?.startsWith("images.") || method?.startsWith("local.") || method === "speech.transcribe") ? null : (method === "files.save" || method === "media.export") ? {downloaded: false} : method === "speech.read" ? {accepted: false} : {started: false});
   }
   async function approveAutoplay(_request: HostToolRequest, item: Pending) {
     const audio = typeof AudioContext === "function" ? new AudioContext() : undefined;
@@ -556,11 +627,22 @@ export function useBrowserAppHostTools(
     if (active() && !finished) setPlayback("playing", request.controls !== "app");
     return {started: true};
   }
-  const title = dialog?.method === "images.generatePixel" ? "Remember a pixel model?" : dialog?.method === "speech.setAutoplay" ? "Allow automatic reading?" : dialog?.method === "web.readPage" ? "Read a public webpage" : dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
+  const title = dialog?.method === "images.generatePixel" ? "Remember a pixel model?" : dialog?.method === "speech.setAutoplay" ? "Allow automatic reading?" : dialog?.method === "web.readPage" ? "Read a public webpage" : dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "media.export" ? "Save media from this App?" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
   const fileMethod = dialog && isBrowserFileTool(dialog.method) ? dialog.method : undefined;
+  const cameraSpeaker = dialog?.method === "camera.capture" && dialog.voiceLanguage &&
+    app.grants.includes("speech.speak") && dialogItem?.app.grants.includes("speech.speak") ? dialogItem.app : undefined;
   const view = <>
     {notice && <div role="status" className="rounded-lg border border-border bg-muted p-3 text-sm"><strong>{app.name}</strong><p className="whitespace-pre-wrap">{notice}</p></div>}
     {showHostStop && <Button className="absolute right-3 top-3 z-10" variant="outline" size="sm" onClick={() => stopAppSpeech(owner.current)}>Stop reading</Button>}
+    {dialogItem && dialog && isToolRequest(dialog) && <LocalToolDialog onClose={cancel} app={{
+      request: dialog, copy: dialogItem.app,
+      async share(result) {
+        if (pending.current !== dialogItem) throw new Error("App request changed.");
+        await authorize(dialog.method);
+        if (pending.current !== dialogItem) throw new Error("App request changed.");
+        settle(result);
+      },
+    }} />}
     {fileMethod && <LocalFileToolsDialog tool={browserFileTools[fileMethod]} onClose={cancel} app={{
       name: app.name,
       async run(file, signal, language, model) {
@@ -578,7 +660,16 @@ export function useBrowserAppHostTools(
           : {text: result.text});
       },
     }} />}
-    <Dialog open={!!dialog && !fileMethod} onClose={() => { if (!savingApproval) cancel(); }} layer="confirmation" className="fixed inset-0">
+    {dialog?.method === "camera.capture" && dialogItem?.controller &&
+      <CameraCapture appName={dialogItem.app.name} request={dialog} signal={dialogItem.controller.signal}
+        speechApp={cameraSpeaker} authorizeSpeech={cameraSpeaker ? mode => authorizeCameraSpeech(dialogItem, mode) : undefined}
+        onFinish={result => {
+          if (pending.current !== dialogItem) return;
+          if (result) void checkCamera(dialogItem, result);
+          else settle(null);
+        }}
+        onError={error => { if (pending.current === dialogItem) settle(undefined, error); }} />}
+    <Dialog open={!!dialog && !fileMethod && !isToolRequest(dialog) && dialog.method !== "camera.capture"} onClose={() => { if (!savingApproval) cancel(); }} layer="confirmation" className="fixed inset-0">
       <DialogOverlay />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogContent className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6">
@@ -597,6 +688,7 @@ export function useBrowserAppHostTools(
               if (file) void act(() => readTextFile(file));
             }} />
           </div>}
+          {dialog?.method === "media.export" && <><p className="my-3 break-all text-sm">{dialog.name}</p><p className="text-sm text-muted-foreground">{dialog.file.type} · {(dialog.file.size / 1048576).toFixed(2)} MiB. Your browser controls the save location.</p></>}
           {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
           {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : dialog.language ? "Cove will read this on your Mac using a voice for the selected language." : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.language ?? (dialog.role ? undefined : "ja")}>{[dialog.text, ...(dialog.continuation ?? [])].join("\n\n")}</pre></>}
@@ -611,9 +703,9 @@ export function useBrowserAppHostTools(
               return browserApps.readWebpage(item.app, dialog.url, item.controller.signal);
             })}>{readingPage ? "Reading…" : "Read and share"}</Button>}
             {dialog?.method === "ui.confirm" && <Button onClick={() => void act(() => ({confirmed: true}))}>Confirm</Button>}
-            {dialog?.method === "files.save" && <Button onClick={() => void act(request => {
-              if (request.method !== "files.save") throw new Error("Export request changed.");
-              const url = URL.createObjectURL(new Blob([request.text], {type: "text/plain;charset=utf-8"}));
+            {(dialog?.method === "files.save" || dialog?.method === "media.export") && <Button onClick={() => void act(request => {
+              if (request.method !== "files.save" && request.method !== "media.export") throw new Error("Export request changed.");
+              const url = URL.createObjectURL(request.method === "media.export" ? request.file : new Blob([request.text], {type: "text/plain;charset=utf-8"}));
               const link = document.createElement("a"); link.href = url; link.download = request.name;
               document.body.append(link);
               try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }

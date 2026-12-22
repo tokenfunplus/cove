@@ -24,7 +24,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/local-service/go.mod
           cache: true
@@ -41,11 +41,14 @@ jobs:
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=debate-focus COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/debate-focus node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=history COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/history node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=library-settings COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/library-settings node apps/web/e2e/acceptance.mjs
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=local-suggestions COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/local-suggestions node apps/web/e2e/acceptance.mjs
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=tasks COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/tasks node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=projects COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/projects node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=browser-apps COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/browser-apps node apps/web/e2e/acceptance.mjs
           node scripts/test-browser-app-installation.mjs .artifacts/cove-local-service
           node scripts/test-browser-app-startup.mjs .artifacts/cove-local-service
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=interactive COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/interactive node apps/web/e2e/acceptance.mjs
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=visual-replies COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/visual-replies node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=local-capabilities COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/local-capabilities node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=debate-controls COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/debate-controls node apps/web/e2e/acceptance.mjs
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" COVE_BROWSER_SCENARIO=web-sources COVE_BROWSER_ARTIFACT_DIR=.artifacts/frontend-acceptance/web-sources node apps/web/e2e/acceptance.mjs
@@ -55,6 +58,10 @@ jobs:
           browser_binary="$(command -v google-chrome || command -v chromium)"
           (cd services/local-service && ../../scripts/go build -o ../../.artifacts/coveapp-preview ./cmd/coveapp)
           dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" node scripts/test-browser-app-preview.mjs .artifacts/coveapp-preview
+      - name: Check long histories, JavaScript size and stream renders
+        run: |
+          browser_binary="$(command -v google-chrome || command -v chromium)"
+          dbus-run-session -- env COVE_BROWSER_BIN="$browser_binary" bash scripts/test-chat-performance.sh
       - name: Upload browser acceptance evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -82,7 +89,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/local-service/go.mod
           cache: true

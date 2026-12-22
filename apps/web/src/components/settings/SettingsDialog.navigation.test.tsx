@@ -36,3 +36,41 @@ test("external local-model navigation works again after returning through the Pr
  const user=userEvent.setup();render(<Settings/>);
  for(let i=0;i<2;i++){await user.click(screen.getByRole("button",{name:"Manage fixture models"}));expect(screen.getByRole("tab",{name:"On this Mac"}).getAttribute("aria-selected")).toBe("true");await user.click(screen.getByRole("tab",{name:"Provider settings"}));expect(screen.getByRole("tab",{name:"Provider settings"}).getAttribute("aria-selected")).toBe("true");}
 });
+
+test("unvisited settings do not mount and visited forms keep unsaved input", async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <SettingsDialogContent>
+      <section data-settings-section="general">General content</section>
+      <section id="settings-network" data-settings-section="network">
+        <input aria-label="Proxy draft" />
+      </section>
+    </SettingsDialogContent>,
+  );
+  const panel = container.querySelector("#settings-network")!;
+  expect(panel.hasAttribute("hidden")).toBe(true);
+  expect(panel.childElementCount).toBe(0);
+  await user.click(screen.getByRole("tab", { name: "Network" }));
+  const input = screen.getByRole("textbox", { name: "Proxy draft" });
+  await user.type(input, "draft");
+  await user.click(screen.getByRole("tab", { name: "General" }));
+  expect(screen.queryByRole("textbox", { name: "Proxy draft" })).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "Network" }));
+  expect(screen.getByRole("textbox", { name: "Proxy draft" })).toBe(input);
+  expect(input).toHaveProperty("value", "draft");
+});
+
+test("vertical arrow keys follow the visible settings rows after a resize", async () => {
+  const user = userEvent.setup();
+  let compact = true;
+  vi.stubGlobal("matchMedia", () => ({ matches: compact }));
+  render(<SettingsDialogContent>{null}</SettingsDialogContent>);
+  await user.click(screen.getByRole("tab", { name: "General" }));
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Network", selected: true }));
+  await user.keyboard("{ArrowRight}{ArrowUp}");
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Provider settings", selected: true }));
+  compact = false;
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "On this Mac", selected: true }));
+});

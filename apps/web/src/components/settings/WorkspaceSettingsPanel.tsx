@@ -1,8 +1,9 @@
+import { ChromeExtensionSettings } from "./ChromeExtensionSettings";
 import { setAppSuggestionsPreference, useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SkinPicker } from "@/components/settings/SkinPicker";
-import { type ChromePairing } from "@/api/chrome-extension";
-import { useChromeExtension } from "@/api/hooks/useChromeExtension";
+import { IntentModelSettings } from "./IntentModelSettings";
+import { ChatAppearanceSettings } from "./ChatAppearanceSettings";
 import { settingsStyles } from "@/styles/settings";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,7 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { type ProviderFeedback } from "@/components/providers/provider-feedback";
 import {
-  isSystemPromptWithinLimit,
+  systemPromptLimit,
+  systemPromptSize,
   modelParameterFormValue,
   parseModelParameters,
 } from "@/components/settings/settings-model";
@@ -24,7 +26,7 @@ import {
   type ThemePreference,
   type WorkspaceSettings,
 } from "@cove/api-contract";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, Globe, Monitor, Moon, Sun } from "lucide-react";
 
 export function WorkspaceSettingsPanel({
@@ -49,6 +51,10 @@ export function WorkspaceSettingsPanel({
   );
   const [feedback, setFeedback] = useState<ProviderFeedback>();
 
+  const [saving, setSaving] = useState<"theme" | "defaults">();
+  const { length: promptLength, tooLong: promptTooLong } = useMemo(
+    () => systemPromptSize(systemPrompt), [systemPrompt],
+  );
   const parameters = parseModelParameters({ temperature, topP, maxTokens });
   const changed =
     systemPrompt !== settings.system_prompt ||
@@ -72,6 +78,9 @@ export function WorkspaceSettingsPanel({
   useEffect(() => setTheme(settings.theme), [settings.theme]);
 
   async function persistAppearance(next: { theme?: ThemePreference }) {
+    if (saving) return;
+    setSaving("theme");
+    setFeedback(undefined);
     const nextTheme = next.theme ?? theme;
     if (next.theme !== undefined) {
       setTheme(nextTheme);
@@ -83,19 +92,20 @@ export function WorkspaceSettingsPanel({
       setTheme(settings.theme);
       applyDocumentTheme(settings.theme);
       setFeedback({ text: copy.settingsFailed, tone: "error" });
+    } finally {
+      setSaving(undefined);
     }
   }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!isSystemPromptWithinLimit(systemPrompt)) {
-      setFeedback({ text: copy.promptTooLong, tone: "error" });
-      return;
-    }
+    if (saving || promptTooLong) return;
     if (!parameters) {
       setFeedback({ text: copy.modelParametersInvalid, tone: "error" });
       return;
     }
+    setSaving("defaults");
+    setFeedback(undefined);
     try {
       await onSave({
         theme,
@@ -110,6 +120,8 @@ export function WorkspaceSettingsPanel({
       });
     } catch {
       setFeedback({ text: copy.settingsFailed, tone: "error" });
+    } finally {
+      setSaving(undefined);
     }
   }
 
@@ -140,7 +152,7 @@ export function WorkspaceSettingsPanel({
                 ["dark", copy.dark, Moon],
                 ["system", copy.followSystem, Monitor],
               ] as const).map(([value, label, Icon]) => (
-                <Button variant="outline" aria-pressed={theme === value}
+                <Button variant="outline" aria-pressed={theme === value} disabled={!!saving}
                   className={theme === value ? "is-on" : ""}
                   key={value} onClick={() => void persistAppearance({ theme: value })} type="button">
                   <Icon className="size-3.5 max-[420px]:hidden" aria-hidden="true" />{label}
@@ -151,6 +163,7 @@ export function WorkspaceSettingsPanel({
           <div className="pt-4" data-setting="skin" tabIndex={-1} role="group" aria-label="Workspace skin">
             <SkinPicker />
           </div>
+          <ChatAppearanceSettings />
           <div className="flex items-center justify-between gap-3 py-3.5" data-setting="language" tabIndex={-1} role="group" aria-label="Interface language">
             <span className="text-[13px] font-semibold">{copy.language}</span>
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-label={copy.language} title={copy.settingsLanguageDetail}>
@@ -170,11 +183,12 @@ export function WorkspaceSettingsPanel({
           <Checkbox id="chat-app-suggestions" data-setting="suggestions" aria-describedby="app-suggestions-detail"
             className="size-5" checked={suggestApps} onCheckedChange={checked => setAppSuggestionsPreference(checked === true)} />
         </div>
+        <IntentModelSettings />
         <label className={settingsStyles.workspaceSettings_prompt}>
           <span className="flex items-center justify-between gap-2">
             {copy.systemPrompt}
-            <span className="text-xs font-normal tabular-nums text-muted-foreground" aria-hidden="true">
-              {Array.from(systemPrompt).length.toLocaleString("en-US")} / 8,192
+            <span className={cn("text-xs font-normal tabular-nums", promptTooLong ? "text-destructive" : "text-muted-foreground")} aria-hidden="true">
+              {promptLength.toLocaleString("en-US")} / {systemPromptLimit.toLocaleString("en-US")}
             </span>
           </span>
           <Textarea
@@ -182,16 +196,19 @@ export function WorkspaceSettingsPanel({
             aria-label={copy.systemPrompt}
             value={systemPrompt}
             rows={4}
-            aria-describedby="system-prompt-hint"
-            onChange={(event) => {
-              if (isSystemPromptWithinLimit(event.target.value)) {
-                setSystemPrompt(event.target.value);
-              }
-            }}
+            readOnly={saving === "defaults"}
+            aria-invalid={promptTooLong || undefined}
+            aria-describedby={promptTooLong ? "system-prompt-error system-prompt-hint" : "system-prompt-hint"}
+            onChange={(event) => setSystemPrompt(event.target.value)}
           />
+          {promptTooLong && (
+            <span id="system-prompt-error" role="alert" className="text-xs font-medium text-destructive">
+              {copy.promptTooLong}
+            </span>
+          )}
           <small id="system-prompt-hint">{copy.systemPromptHint}</small>
         </label>
-        <fieldset className={settingsStyles.workspaceSettings_parameters} data-setting="parameters" tabIndex={-1}>
+        <fieldset disabled={saving === "defaults"} className={settingsStyles.workspaceSettings_parameters} data-setting="parameters" tabIndex={-1}>
           <legend>{copy.modelParameters}</legend>
           <small id="model-parameters-hint">{copy.modelParametersHint}</small>
           <div className={settingsStyles.workspaceSettings_parameterFields}>
@@ -240,8 +257,8 @@ export function WorkspaceSettingsPanel({
         </fieldset>
         <div className={settingsStyles.workspaceSettings_actions}>
           <p className="text-xs leading-relaxed text-muted-foreground">Save your prompt and model parameters for future messages.</p>
-          <Button variant="default" type="submit">
-            {copy.saveSettings}
+          <Button variant="default" type="submit" disabled={!!saving || promptTooLong} aria-busy={saving === "defaults"}>
+            {saving === "defaults" ? copy.saving : copy.saveSettings}
           </Button>
         </div>
       </form>
@@ -257,80 +274,6 @@ export function WorkspaceSettingsPanel({
         </p>
       ) : null}
       <ChromeExtensionSettings />
-    </section>
-  );
-}
-
-function ChromeExtensionSettings() {
-  const [pairing, setPairing] = useState<ChromePairing>();
-  const [feedback, setFeedback] = useState("");
-  const { busy, createPairing, revokeAccess } = useChromeExtension();
-  const code = pairing?.code;
-
-  useEffect(() => {
-    if (!pairing) return;
-    const timeout = window.setTimeout(() => setPairing(undefined), pairing.expires_in * 1000);
-    return () => window.clearTimeout(timeout);
-  }, [pairing]);
-
-  async function createCode() {
-    setPairing(undefined);
-    setFeedback("");
-    try {
-      setPairing(await createPairing());
-    } catch {
-      setFeedback("Could not create a pairing code. Open Cove from the Launcher and try again.");
-    }
-  }
-
-  async function revoke() {
-    setFeedback("");
-    try {
-      await revokeAccess();
-      setPairing(undefined);
-      setFeedback("Chrome access revoked.");
-    } catch {
-      setFeedback("Could not revoke Chrome access. Try again.");
-    }
-  }
-
-  async function copyCode() {
-    if (!code) return;
-    try {
-      await navigator.clipboard.writeText(code);
-      setFeedback("Pairing code copied.");
-    } catch {
-      setFeedback("Select and copy the pairing code.");
-    }
-  }
-
-  return (
-    <section aria-labelledby="chrome-extension-heading" className="mt-6 grid gap-3 border-t pt-5">
-      <h3 className="scroll-mt-5 text-base font-semibold" id="chrome-extension-heading" data-setting="chrome" tabIndex={-1}>Chrome extension</h3>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        Ask Cove uses a local model selected in Chrome. Changing it leaves your chat models here unchanged. Pairing a new browser replaces the previous connection.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={busy} onClick={createCode}>
-          Create pairing code
-        </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={revoke}>
-          Revoke Chrome access
-        </Button>
-      </div>
-      {code ? (
-        <div className="grid gap-2">
-          <label className="grid gap-1">
-            Pairing code
-            <Input readOnly value={code} onFocus={(event) => event.target.select()} />
-          </label>
-          <p>Paste this code into the Ask Cove side panel within five minutes.</p>
-          <Button className="justify-self-start" type="button" variant="outline" onClick={copyCode}>
-            Copy code
-          </Button>
-        </div>
-      ) : null}
-      {feedback ? <p role="status">{feedback}</p> : null}
     </section>
   );
 }

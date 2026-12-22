@@ -335,6 +335,11 @@ func validatePackage(pkg *Package) (*Package, error) {
 
 func authorWarnings(pkg *Package) []string {
 	var warnings []string
+	if raw, ok := pkg.Files[optionalInputsFile]; ok {
+		if _, err := optionalInputs(raw); err != nil {
+			warnings = append(warnings, err.Error())
+		}
+	}
 	for name, raw := range pkg.Files {
 		if path.Ext(name) != ".html" && path.Ext(name) != ".js" && path.Ext(name) != ".mjs" {
 			continue
@@ -347,7 +352,19 @@ func authorWarnings(pkg *Package) []string {
 		}
 		for _, item := range []struct{ code, capability string }{
 			{"cove.ai.generate", "ai.generate"}, {"cove.chat.addToDraft", "chat.attach"},
+			{"cove.camera.capture", "camera.capture"},
+			{"cove.local.orient", "local.orient"},
+			{"cove.local.table", "local.table"},
+			{"cove.local.denoise", "local.denoise"},
+			{"cove.local.segments", "local.segments"},
+			{"cove.local.cutout", "local.cutout"},
+			{"cove.local.layout", "local.layout"},
+			{"cove.local.unwarp", "local.unwarp"},
+			{"cove.local.depth", "local.depth"},
+			{"cove.local.embed", "local.embed"},
+			{"cove.local.rerank", "local.rerank"},
 			{"cove.web.readPage", "web.readPage"}, {"cove.files.open", "files.open"}, {"cove.files.save", "files.save"},
+			{"cove.media.export", "files.save"},
 			{"cove.speech.speak", "speech.speak"}, {"cove.speech.transcribe", "speech.transcribe"},
 			{"cove.speech.record", "speech.record"},
 			{"cove.images.recognize", "images.recognize"}, {"cove.images.generate", "images.generate"},

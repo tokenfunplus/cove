@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'self'; script-src 'self'; connect-src 'none'">
+  <title>Phone access · Cove for Mac</title>
+  <link rel="stylesheet" href="preview.css">
+  <script src="preview.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="../../../apps/macos/Resources/AppIcon.svg" width="48" height="48" alt="">
+      <div><small>Cove for Mac</small><h1>Phone access</h1></div>
+    </div>
+    <nav aria-label="Preview a step">
+      <button data-go="scan">Scan</button>
+      <button data-go="compare">Compare</button>
+      <button data-go="chat">Chat</button>
+      <button data-go="apps">Mini Apps</button>
+      <button data-go="ended">End</button>
+    </nav>
+    <button id="reset" data-go="scan">↺ &nbsp; Restart demo</button>
+  </header>
+
+  <main>
+    <div id="stage">
+      <section class="mac" aria-label="Cove menu bar panel">
+        <div class="bar"><i></i><i></i><i></i><strong>Cove for Mac</strong></div>
+        <div id="desktop"></div>
+      </section>
+      <section class="phone" aria-label="Phone screen">
+        <div class="status">
+          <b>9:41</b><i></i>
+          <svg width="42" height="14" viewBox="0 0 42 14" fill="none" aria-hidden="true">
+            <path d="M1 4Q8 -1 15 4M3.5 7Q8 3.5 12.5 7M6 10Q8 8 10 10" stroke="currentColor" stroke-linecap="round" stroke-width="2"/>
+            <rect x="20" y="2" width="19" height="10" rx="3" stroke="currentColor"/>
+            <rect x="22" y="4" width="15" height="6" rx="1.5" fill="currentColor"/>
+            <path d="M41 5v4" stroke="currentColor" stroke-width="1.5"/>
+          </svg>
+        </div>
+        <div id="mobile"></div>
+        <div class="address">pair.hicove.io</div>
+      </section>
+    </div>
+    <aside>
+      <div><small>Interactive preview</small><p id="hint" aria-live="polite"></p></div>
+      <div id="scenario"></div>
+    </aside>
+  </main>
+  <footer>Simulation only. The QR pattern and messages are examples. No camera, network or model is used.</footer>
+</body>
+</html>

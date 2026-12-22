@@ -37,6 +37,7 @@ export interface Manifest {
     contextAction?: string;
     fields?: { name: string; description: string }[];
   };
+  accepts?: { type: string }[];
   views?: { suggestFor?: string[]; accepts?: string[]; inline?: string; panel?: string; page?: string };
 }
 export interface BrowserModelRole {
@@ -138,7 +139,7 @@ export const browserApps = {
   list: () => request<{ enabled: boolean; apps: BrowserApp[] }>(base),
   status: () => request<Record<string, LibraryStatus>>(base + "/status"),
   updates: () => request<Record<string, AppUpdate>>(base + "/updates", { method: "POST" }),
-  storage: (id: string) => request<{ database: number; backups: number; package: number }>(
+  storage: (id: string) => request<{ database: number; photos?: number; backups: number; package: number }>(
     base + "/instances/" + id + "/storage",
   ),
   activity: (id: string, generation: number, frame: string, state: "ready" | "approval" | "failed" | "closed") =>
@@ -184,6 +185,8 @@ export const browserApps = {
   },
   importReview: (id: string, signal: AbortSignal) =>
     request<ImportPreview>(base + "/import/" + encodeURIComponent(id), { signal }),
+  discardReview: (id: string) =>
+    request<void>(base + "/import/" + encodeURIComponent(id), { method: "DELETE", keepalive: true }),
   async install(preview: string, target: string, name: string, grants: string[], cloud: boolean) {
     const app = await request<BrowserApp>(base + "/install", {
       method: "POST",
@@ -230,7 +233,7 @@ export const browserApps = {
   ) =>
     request<T>(base + "/instances/" + app.id + "/rpc", {
       method: "POST", signal,
-      body: JSON.stringify({ ...browserAppRequest(app.generation, method, params), ...((method === "web.readPage" || method.startsWith("images.") || method === "speech.read" || method === "speech.transcribe" || method === "speech.record" || method === "speech.setAutoplay" || method === "speech.autoplay" || (method === "ai.generate" && params.role !== undefined)) && {revision: app.revision}) }),
+      body: JSON.stringify(browserAppRequest(app.generation, method, params, app.revision)),
     }),
   async setSpeechAutoplay(app: BrowserApp, enabled: boolean) {
     const result = await request<{enabled: boolean}>(base + "/instances/" + encodeURIComponent(app.id) + "/speech/autoplay", {
@@ -240,10 +243,11 @@ export const browserApps = {
     announceMiniAppInventoryChange();
     return result;
   },
-  async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string, autoplay?: boolean, language?: "en" | "zh" | "ja", calm?: boolean) {
+  async readSpeech(app: BrowserApp, text: string, rate: number, signal: AbortSignal, role?: string, autoplay?: boolean,
+    language?: "en" | "zh" | "ja", calm?: boolean, cameraModelId?: string) {
     const response = await fetchLocalService(base + "/instances/" + encodeURIComponent(app.id) + "/speech", {
       method: "POST", signal, headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate, role, autoplay, language, calm}),
+      body: JSON.stringify({generation: app.generation, revision: app.revision, text, rate, role, autoplay, language, calm, cameraModelId}),
     });
     if (!response.ok) {
       const error = new LocalServiceError(await response.json());

@@ -23,13 +23,24 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   }
   async function key(key) {
     for (const type of ["keyDown", "keyUp"]) {
-      await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "Escape" ? 27 : 13 });
+      await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: { Escape: 27, Enter: 13, ArrowUp: 38, ArrowDown: 40 }[key] });
     }
   }
   await resize(1360, 880);
+  const fetched = name => evaluate(`performance.getEntriesByType("resource").some(entry =>
+    new URL(entry.name).pathname === "/assets/chunk-${name}.js")`);
+  for (const name of ["WorkspaceSettings", "LocalModelsPanel", "WebSearchSettingsPanel",
+    "QuickPanelPage", "ProjectControls", "DebateSetupDialog", "InteractiveAnswer", "AnswerToolsPanel"]) {
+    assert.equal(await fetched(name), false, name + " should stay out of initial Chat");
+  }
   await click('button[aria-label="Settings"]');
   await until("!!document.querySelector('#settings-general')");
   await capture("settings");
+  assert(await fetched("WorkspaceSettings"), "Settings should load on demand");
+  assert.equal(await fetched("LocalModelsPanel"), false);
+  assert.equal(await fetched("WebSearchSettingsPanel"), false);
+  assert(await evaluate(`[...document.querySelectorAll('[data-settings-section][hidden]')].every(e => !e.childElementCount)`),
+    "Unvisited settings should not mount their forms");
   const search = "[data-settings-search]";
   await fill(search, "prompt");
   await until(`document.querySelector('[role="option"]')?.textContent.includes("System Prompt")`);
@@ -55,12 +66,33 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   for (const section of ["network", "provider", "chat-data", "local-models", "web-search", "general"]) {
     await click("#settings-tab-" + section);
     await until(`document.querySelector('#settings-tab-${section}').getAttribute("aria-selected")==="true"`);
+    if (section === "local-models") {
+      await until(`!!document.querySelector('#settings-local-models [aria-label="On this Mac"]')`);
+      assert(await fetched("LocalModelsPanel"));
+      assert.equal(await fetched("WebSearchSettingsPanel"), false);
+    } else if (section === "web-search") {
+      await until(`!!document.querySelector('#settings-web-search [aria-label="Web search settings"]')`);
+      assert(await fetched("WebSearchSettingsPanel"));
+    }
     assert(await evaluate(`["navigation", "sections"].every(part => {
       const panel = document.querySelector(".settings-dialog__" + part);
       return panel.scrollWidth <= panel.clientWidth + 1;
     })`), "Narrow Settings overflowed in " + section);
   }
+  await key("ArrowDown");
+  await until(`document.activeElement.id === "settings-tab-network"`);
+  await key("ArrowUp");
+  await until(`document.activeElement.id === "settings-tab-general"`);
   await capture("settings-mobile");
+  const prompt = '[data-setting="prompt"]';
+  await evaluate(`document.querySelector('[data-setting="prompt"]').scrollIntoView({block:"center"})`);
+  await fill(prompt, "Draft ".repeat(1366));
+  await until(`!!document.querySelector('#system-prompt-error') && document.querySelector('#settings-general button[type=submit]').disabled`);
+  assert.equal(await evaluate(`document.querySelector('[data-setting="prompt"]').value.length`), 8196);
+  await capture("settings-prompt-limit");
+  await fill(prompt, "Use concise answers.");
+  await until(`!document.querySelector('#system-prompt-error') && !document.querySelector('#settings-general button[type=submit]').disabled`);
+  await evaluate(`document.querySelector(".settings-dialog__sections").scrollTop = 0`);
   await resize(320, 640);
   await capture("settings-small");
   await resize(1360, 880);
@@ -115,4 +147,34 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   assert(await evaluate(`document.activeElement.matches('input[aria-label="Find an installed app"]')`));
   await click('button[aria-label="Grid view"]');
   await until("document.querySelectorAll('.browser-app-card').length===8");
+
+  // Exercise the same exported package through the UI beyond the eight-review cap.
+  const [copy] = (await api("/api/browser-apps")).apps;
+  const copyPath = "/api/browser-apps/instances/" + copy.id;
+  const archive = await fetch(origin + copyPath + "?export=package", { headers });
+  assert.equal(archive.status, 200);
+  const bytes = Buffer.from(await archive.arrayBuffer()).toString("base64");
+  for (let attempt = 0; attempt < 9; attempt++) {
+    await evaluate(`(() => {
+      const dataTransfer = new DataTransfer();
+      const bytes = Uint8Array.from(atob(${JSON.stringify(bytes)}), c => c.charCodeAt(0));
+      dataTransfer.items.add(new File([bytes], "example.coveapp"));
+      window.dispatchEvent(new DragEvent("drop", { dataTransfer }));
+    })()`);
+    await until(`document.querySelector(".browser-import-dialog")?.textContent.includes("Back up & update")`);
+    if (attempt === 0) {
+      // A different session edits this copy between review and submission.
+      await api(copyPath, "POST", { revision: copy.revision, name: "Revised", enabled: true, grants: [] });
+      await evaluate(`[...document.querySelectorAll(".browser-import-dialog button")]
+        .find(button => button.textContent === "Back up & update").click()`);
+      await until(`document.querySelector(".browser-import-dialog [role=alert]")?.textContent.includes("copy changed")`);
+      await snapshot("apps-review-conflict");
+    }
+    await key("Escape");
+    await until('!document.querySelector(".browser-import-dialog")');
+  }
+  const current = await api(copyPath);
+  assert.equal(current.name, "Revised");
+  assert.equal(current.revision, copy.revision + 1);
+  assert.equal(current.generation, copy.generation);
 }

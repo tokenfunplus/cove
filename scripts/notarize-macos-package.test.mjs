@@ -106,6 +106,7 @@ test("local notarization signs workers, CLI tools and the Quick Look extension b
     await copyFile(path.join(root, "apps/macos/QuickLook/Info.plist"), path.join(app, preview, "Contents/Info.plist"));
     await copyFile("/usr/bin/true", path.join(resources, "cove-local-service"));
     await writeFile(path.join(resources, "THIRD_PARTY_LICENSES.txt"), "Fixture notices\n");
+    await copyFile("/usr/bin/true", path.join(resources, "cove-reader"));
     const workers = ["diffusion/cove-image-worker", "diffusion/libstable-diffusion.dylib", "inference/llama-server", "inference/libggml.dylib", "speech/cove-speech-worker", "speech/cove-processing-worker", "speech/cove-pixel-worker", "speech/pocket-tts", "speech/libonnxruntime.dylib", "speech/kitten/cove-speech-worker", "speech/kitten/libespeak-ng.dylib"];
     for (const file of [...workers, "diffusion/ggml.txt", "inference/LICENSE", "speech/SPEECH_NOTICES.md"]) {
       await writeFile(path.join(resources, file), "Fixture native file\n");
@@ -138,10 +139,60 @@ test("local notarization signs workers, CLI tools and the Quick Look extension b
       assert.deepEqual(call.slice(0, workerOptions.length), workerOptions);
       return call.slice(workerOptions.length);
     });
-    const expectedWorkers = workers.map(worker => path.join(stagedApp, "Contents/Resources", worker));
+    const expectedWorkers = [...workers, "cove-reader"].map(worker => path.join(stagedApp, "Contents/Resources", worker));
     assert.deepEqual(signedWorkers.toSorted(), expectedWorkers.toSorted());
     assert.equal(await readFile(path.join(resources, workers[0]), "utf8"), "Fixture native file\n");
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("distribution checks both Apple responses before accepting either ticket", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "cove-notary-flow-"));
+  try {
+    // Shell functions intercept every external Apple operation. No submission leaves the fixture.
+    const script = `
+      set -eu
+      . "$1/scripts/macos-distribution.sh"
+      fail() { echo "$1" >&2; exit 1; }
+      ditto() { :; }
+      codesign() { echo "signature $1"; }
+      spctl() { echo "gatekeeper $3"; }
+      plutil() { cat "$6"; }
+      xcrun() {
+        if [ "$1" = notarytool ]; then
+          case "$3" in
+            *.zip) echo "$APP_STATUS" ;;
+            *.dmg) echo "$DMG_STATUS" ;;
+            *) exit 2 ;;
+          esac
+        else
+          echo "$1 $2"
+        fi
+      }
+      notarize_distribution_app "$2/Cove.app" "$2" fixture
+      notarize_distribution_image "$2/Cove.dmg" "$2" fixture fixture
+    `;
+    function run(app, image) {
+      return spawnSync("sh", ["-c", script, "distribution-test", root, dir], {
+        encoding: "utf8", env: { ...process.env, APP_STATUS: app, DMG_STATUS: image },
+      });
+    }
+    const app = run("Invalid", "Accepted");
+    assert.equal(app.status, 1);
+    assert.match(app.stderr, /app-notarization\.json/);
+    assert.equal(app.stdout, "");
+    const image = run("Accepted", "Rejected");
+    assert.equal(image.status, 1);
+    assert.match(image.stderr, /dmg-notarization\.json/);
+    assert.equal(image.stdout.trim().split("\n").at(-1), "signature --force");
+    const ok = run("Accepted", "Accepted");
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(ok.stdout.trim().split("\n"), [
+      "stapler staple", "stapler validate", "gatekeeper execute", "signature --force",
+      "stapler staple", "stapler validate", "signature --verify", "gatekeeper open",
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

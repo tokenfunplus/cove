@@ -5,6 +5,7 @@ vi.mock("./client", () => ({
   fetchLocalService: vi.fn(),
 }));
 import { browserApps, type BrowserApp } from "./browser-apps";
+import { fetchLocalService } from "./client";
 beforeEach(() => calls.request.mockClear());
 test("the forwarding transport rejects an App's operation/generation/approval override before HTTP", () => {
   const app = { id: "copy", generation: 1 } as BrowserApp;
@@ -40,4 +41,20 @@ test("a boxed AI operation is rejected before transport", () => {
     ),
   ).toThrow("Unsupported");
   expect(calls.request).not.toHaveBeenCalled();
+});
+
+test("the camera model is scoped to its approved local WAV request", async () => {
+  const signal = new AbortController().signal;
+  const app = {id:"booth", generation:3, revision:9} as BrowserApp;
+  const fetch = vi.mocked(fetchLocalService);
+  fetch.mockResolvedValueOnce(new Response("wave")).mockResolvedValueOnce(new Response("wave"));
+  await browserApps.readSpeech(app, "Smile", 1, signal, "guide", undefined, "en", undefined, "kokoro-en");
+  const [path, init] = fetch.mock.lastCall!;
+  expect(path).toBe("/api/browser-apps/instances/booth/speech");
+  expect(init!.signal).toBe(signal);
+  expect(JSON.parse(String(init!.body))).toEqual({
+    generation:3, revision:9, text:"Smile", rate:1, language:"en", role:"guide", cameraModelId:"kokoro-en",
+  });
+  await browserApps.readSpeech(app, "Hi", 1, signal);
+  expect(JSON.parse(String(fetch.mock.lastCall![1]!.body))).toEqual({generation:3, revision:9, text:"Hi", rate:1});
 });

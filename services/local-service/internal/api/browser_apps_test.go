@@ -31,7 +31,7 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	}
 	defer core.Close()
 	runtime := appruntime.New(store, nil, nil, nil)
-	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach"}, Assistant: &appruntime.Assistant{Guide: "agent.md"}, Views: &appruntime.Views{Inline: "inline.html"}}
+	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach", "camera.capture"}, Assistant: &appruntime.Assistant{Guide: "agent.md"}, Views: &appruntime.Views{Inline: "inline.html"}}
 	raw, _ := json.Marshal(manifest)
 	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>"), "agent.md": []byte("A local notebook."), "inline.html": []byte("<title>Saved notes</title>"), "other.html": []byte("<title>Undeclared entry</title>"), "music/theme.mp3": []byte("test audio")})
 	if err != nil {
@@ -97,8 +97,31 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if contextDenied := call("POST", "/api/browser-apps/instances/"+app.ID+"/context", "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`); contextDenied.Code != 400 {
 		t.Fatal("context without chat.attach grant admitted")
 	}
-	if _, err := runtime.Configure(app.ID, app.Revision, "Notes", true, []string{"chat.attach"}, false, "", "", nil); err != nil {
+	review, err := runtime.Preview(token, pkg)
+	if err != nil {
 		t.Fatal(err)
+	}
+	updated, err := runtime.Configure(app.ID, app.Revision, "Notes", true, manifest.Capabilities, false, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only admission crosses HTTP. The trusted browser retains options and photos.
+	admission := map[string]any{"method": "camera.capture", "generation": updated.Generation, "revision": updated.Revision}
+	capture, _ := json.Marshal(admission)
+	if w := call("POST", prefix+"/rpc", host, string(capture)); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"ok":true}` {
+		t.Fatalf("unexpected camera admission response: %d", w.Code)
+	}
+	for _, field := range []string{"count", "cues", "photos", "dataUrl"} {
+		admission[field] = nil
+		payload, _ := json.Marshal(admission)
+		if w := call("POST", prefix+"/rpc", host, string(payload)); w.Code != http.StatusBadRequest {
+			t.Fatalf("camera admission accepted browser-only field %q", field)
+		}
+		delete(admission, field)
+	}
+	body := `{"preview":"` + review.ID + `","target":"` + app.ID + `","name":"Notes","grants":[],"cloud":false}`
+	if stale := call("POST", "/api/browser-apps/install", host, body); stale.Code != http.StatusConflict || responseErrorCode(t, stale) != "refresh_required" {
+		t.Fatalf("stale update review status = %d", stale.Code)
 	}
 	if allowed := call("POST", "/api/browser-apps/instances/"+app.ID+"/rpc", "http://127.0.0.1:47123", `{"generation":1,"method":"chat.attach"}`); allowed.Code != 200 {
 		t.Fatal("granted RPC failed", allowed.Code, allowed.Body)
@@ -167,6 +190,9 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 		t.Fatal("retired HEAD bypassed method guard", head.Code)
 	}
 	resource := call("GET", "/browser-app-assets/"+app.ReleaseID+"/index.html", "", "")
+	if !strings.Contains(resource.Header().Get("Permissions-Policy"), "camera=()") {
+		t.Fatal("camera grant enabled direct camera access in the App frame")
+	}
 	if resource.Code != 200 || !strings.Contains(resource.Header().Get("Content-Security-Policy"), "sandbox allow-scripts;") || !strings.Contains(resource.Header().Get("Content-Security-Policy"), "connect-src 'none'") {
 		t.Fatal("app document missing isolation", resource.Code)
 	}

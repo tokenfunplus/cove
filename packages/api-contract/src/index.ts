@@ -226,7 +226,21 @@ export interface Message {
   created_at: string;
 }
 
+/** Compact pages carry their own timeline segment. Only prompt titles are indexed. */
+export interface HistoryIndexEntry {
+  /** Zero-based prompt ordinal within a segmented history. */
+  position?: number;
+  id: string;
+  title: string;
+  /** At least an hour since the preceding question. */
+  gap?: boolean;
+}
+
 export interface ConversationView extends Conversation {
+  /** Present when the workspace has not loaded the whole conversation. */
+  history_total?: number;
+  history_index?: HistoryIndexEntry[];
+  history_batch_count?: number;
   /** Populated by local export loading, rather than the bounded workspace query. */
   debate_export?: DebateView;
   branch?: { source_conversation_id: string; source_batch_id: string; source_title: string };
@@ -414,8 +428,11 @@ export interface ExpectedGenerationTarget {
 }
 
 export interface GenerationInput {
+  /** Bind a queued follow-up or redirect to the exact turn and provider revision. */
+  steering?: { generation_id: string; provider_updated_at: string };
   mini_app?: MiniAppTurnScope;
   interactive?: boolean;
+  visual_replies?: boolean;
   interaction?: import("./interactive").CardSubmission;
   local_only?: boolean;
   expected_project?: ProjectExpectation;
@@ -459,6 +476,10 @@ export interface AppReference {
  capturedAt: string;
 }
 export interface AttachmentSnapshot {
+  /** The complete sections are available from the batch snapshot endpoint. */
+  deferred?: boolean;
+  section_ranges?: [string, string][];
+ memory?: { id: string; scope: MemoryScope; revision: number };
  app_context?: AppReference;
   retrieval?: { project_id?: string; model_id: string; model_sha256: string; index_version: string };
   /** File content hash, or the identity of an immutable webpage capture. */
@@ -487,8 +508,53 @@ export interface PreparedWebSource {
   snapshot: AttachmentSnapshot;
 }
 
+export interface IntentModelStatus {
+  revision: number;
+  installed: boolean;
+}
+
+export type IntentKind = "skill" | "app" | "memory";
+export type MemoryScope = "global" | "project" | "conversation";
+export interface LocalMemory {
+  id: string;
+  revision: number;
+  scope: MemoryScope;
+  text: string;
+}
+export interface LocalSuggestions {
+  matches: { kind: IntentKind; id: string; name: string; description: string }[];
+  memories: LocalMemory[];
+  correction_count: number;
+  semantic_available: boolean;
+  semantic_used: boolean;
+}
+
+export interface InlineSuggestions {
+  suppressed?: boolean;
+  matches: { kind: "app" | "skill"; id: string; name: string }[];
+  memory_count: number;
+  proposals: string[];
+}
+
+export const taskSteps = ["ocr", "transcribe", "translate", "summarize", "todos",
+  "flashcard", "recall", "custom", "receipt", "reading", "calendar", "japanese",
+  "calculate", "memory", "draft", "cutout", "illustrate"] as const;
+export type TaskStep = typeof taskSteps[number];
+export interface PersonalSkill {
+  id: string;
+  revision: number;
+  name: string;
+  trigger: string;
+  instruction: string;
+  steps: TaskStep[];
+}
+export interface LocalRecall {
+  chats: ConversationSearchResult[];
+  memories: LocalMemory[];
+}
+
 export interface LocalModelStatus {
-  id: string; name: string; role: "embedding" | "chat" | "tts" | "text_to_image" | "transcription" | "ocr" | "background_removal";
+  id: string; name: string; role: "embedding" | "chat" | "tts" | "text_to_image" | "transcription" | "ocr" | "background_removal" | "tool" | "rerank";
   sprite_size?: number;
   projector?: { filename: string; sha256: string; bytes: number };
   revision: string; sha256: string;
@@ -521,7 +587,7 @@ export interface LocalDocument {
 }
 export interface LocalSearchSelection { document_id: string; ordinal: number; extraction_version?: string }
 export interface LocalSearchHit extends LocalSearchSelection { score: number; text: string; source: AttachmentSnapshot }
-export interface LocalSearchResults { hits: LocalSearchHit[]; elapsed_ms: number; model_sha256: string; index_version: string }
+export interface LocalSearchResults { reranked?: boolean; rerank_unavailable?: boolean; hits: LocalSearchHit[]; elapsed_ms: number; model_sha256: string; index_version: string }
 
 export type GenerationEventType = "started" | "delta" | "activity" | "web_activity" | "completed" | "stopped" | "failed";
 
@@ -668,6 +734,7 @@ export interface Project {
   sources: ProjectSource[];
   conversation_count: number;
   membership_token: string;
+  library_token?: string;
   historical_copies: number;
   created_at: string;
   updated_at: string;
@@ -691,6 +758,8 @@ export interface ContextUsage {
   limit: number;
 }
 export interface ProjectContextPreview {
+  /** Selected generations in the same order as the preview's history pairs. */
+  selected_generation_ids?: string[];
   messages: GenerationPromptMessage[];
   project_context: ProjectContext | null;
   expected_project: ProjectExpectation;
@@ -720,5 +789,64 @@ export interface DownloadNetworkTest {
 
 export * from "./interactive";
 export * from "./interactive-source";
+export * from "./visual";
+export * from "./visual-storage";
 
 export type * from "./mini-apps";
+
+/** Canvas text is omitted from library listings. Load a version to read it. */
+export interface LibraryItem {
+  id: string;
+  project_id: string;
+  kind: "canvas" | "memory";
+  title: string;
+  body: string;
+  paused: boolean;
+  revision: number;
+  updated_at: number;
+}
+
+export type CanvasVersion = Pick<LibraryItem, "body" | "revision" | "updated_at">;
+
+export type BranchLink = { id: string; parent: string; batch: string };
+export type RelatedMemories = { model: string; ids: string[] };
+export type ModelUsage = {
+  provider: string;
+  model: string;
+  replies: number;
+  metered: number;
+  input: number;
+  output: number;
+  first_ms: number;
+  timed: number;
+  streamed_tokens: number;
+  output_ms: number;
+};
+export type UsageReport = { today: string; days: number[]; models: ModelUsage[] };
+
+export interface LocalToolPoint { x: number; y: number; exclude?: boolean }
+export interface LocalToolInput {
+  file?: AttachmentInput;
+  page?: number;
+  previewPage?: boolean;
+  points?: LocalToolPoint[];
+  query?: string;
+  passages?: string[];
+  readText?: boolean;
+  transcriber?: string;
+}
+export interface LocalToolCell {
+  row: number; column: number; rowSpan: number; columnSpan: number;
+  box: [number, number, number, number]; text: string;
+}
+export interface LocalToolResult {
+  dataUrl?: string;
+  width?: number;
+  height?: number;
+  angle?: number;
+  cells?: LocalToolCell[];
+  regions?: { label: string; score: number; box: [number, number, number, number]; text?: string }[];
+  segments?: { start: number; end: number; text?: string }[];
+  vector?: number[];
+  ranking?: { index: number; score: number }[];
+}

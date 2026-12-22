@@ -23,7 +23,7 @@ test("a saved screenshot is read from its batch on preview and shown as a PNG", 
   const blob = new Blob([Uint8Array.from(bytes, char => char.charCodeAt(0))], { type: "application/octet-stream" });
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob: async () => blob });
   vi.stubGlobal("fetch", fetchMock);
-  render(<BatchSources batch={batch} userBody="" />);
+  render(<BatchSources batch={batch} />);
   expect(fetchMock).not.toHaveBeenCalled();
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Screenshot.png" }));
@@ -71,4 +71,30 @@ test("only citations with an existing document and section open saved source tex
   ));
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("deferred text is read on demand, retries safely, and aborts on close", async () => {
+  const batch = createWorkspaceFixture().completedBatch;
+  const id = "c".repeat(64);
+  batch.attachments = [{
+    id, name: "notes.md", media_type: "text/plain", size: 15, characters: 15, extraction_version: "v1",
+    sections: [], deferred: true, section_ranges: [["L1", "L2"]],
+  }];
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response("{}", { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ id, sections: [{ id: "L2", text: "Requested line" }] }))
+    .mockImplementationOnce(() => new Promise(() => {}));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<BatchSources batch={batch} />);
+  expect(fetchMock).not.toHaveBeenCalled();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "notes.md" }));
+  await user.click(await screen.findByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Requested line")).toBeTruthy();
+  expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/generation-batches/" + batch.id + "/attachments/" + id + "/snapshot");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "notes.md" }));
+  await screen.findByText("Loading source text…");
+  await user.keyboard("{Escape}");
+  expect(fetchMock.mock.calls[2]?.[1].signal.aborted).toBe(true);
 });

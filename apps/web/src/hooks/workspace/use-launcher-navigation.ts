@@ -5,7 +5,7 @@ import type { ConnectionState } from "@/lib/workspace-types";
 
 type Dependencies = {
   connection: ConnectionState;
-  onNewChat: () => Promise<void>;
+  onNewChat: () => Promise<boolean | void>;
   onOpenSettings: (entry: "general" | "provider" | "local-models") => void;
   onDiscoverModels?: (purpose: "vision" | "image_generation") => void;
   onOpenConversation?: (id: string) => Promise<void>;

@@ -25,9 +25,11 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
+	"github.com/tokenfunplus/cove/services/local-service/internal/intentupdate"
 	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+	"github.com/tokenfunplus/cove/services/local-service/internal/phone"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
@@ -36,6 +38,8 @@ import (
 const maxNvidiaEvidenceBytes = 2 << 20
 
 type Config struct {
+	Privacy                *chat.Privacy
+	ClearKeyCache          func()
 	ExtensionGrants        localsecurity.GrantStorage
 	ExtensionPort          int
 	BrowserAppsUnavailable bool
@@ -43,6 +47,7 @@ type Config struct {
 	AppCatalog             *appcatalog.Directory
 	SearchService          *websearch.Service
 	DownloadNetwork        *downloadnetwork.Service
+	IntentUpdates          *intentupdate.Service
 	Security               *localsecurity.Manager
 	LaunchToken            string
 	ControlToken           string
@@ -57,6 +62,9 @@ type Config struct {
 }
 
 type Server struct {
+	privacy                *chat.Privacy
+	clearKeyCache          func()
+	phones                 *phone.Manager
 	browserAppsUnavailable bool
 	browserAppsRuntime     *appruntime.Service
 	apps                   *miniapps.Service
@@ -65,6 +73,7 @@ type Server struct {
 	catalog                *appcatalog.Directory
 	searchService          *websearch.Service
 	downloadNetwork        *downloadnetwork.Service
+	intentUpdates          *intentupdate.Service
 	security               *localsecurity.Manager
 	extensionAccess        *localsecurity.ExtensionAccess
 	controlToken           string
@@ -122,7 +131,11 @@ func NewServer(config Config) *Server {
 	if config.AppCatalog == nil {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
-	return &Server{browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	phoneChat, _ := chatService.(*chat.Service)
+	if phoneChat != nil && config.BrowserApps != nil && !config.BrowserAppsUnavailable {
+		phoneChat.SetSuggestionApps(config.BrowserApps)
+	}
+	return &Server{privacy: config.Privacy, clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, intentUpdates: config.IntentUpdates, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {
@@ -132,12 +145,30 @@ func (server *Server) Handler() http.Handler {
 	server.miniAppRoutes(mux, browserSession)
 	server.browserAppRoutes(mux, browserSession)
 	server.extensionAppDocuments(mux)
+	mux.Handle("POST /api/privacy/archives", browserSession(http.HandlerFunc(server.retainArchives)))
+	mux.Handle("POST /api/privacy/clear-keys", browserSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if server.clearKeyCache != nil {
+			server.clearKeyCache()
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"cleared": true})
+	})))
+	mux.Handle("GET /api/privacy/projects/{project}", browserSession(http.HandlerFunc(server.projectPrivacy)))
+	mux.Handle("PUT /api/privacy/projects/{project}", browserSession(http.HandlerFunc(server.projectPrivacy)))
 	mux.HandleFunc("GET /launch", server.launch)
 	mux.Handle("GET /api/session", browserSession(http.HandlerFunc(server.session)))
 	mux.HandleFunc("GET /api/health", server.health)
 	mux.Handle("POST /api/chat/app-suggestions", browserSession(http.HandlerFunc(server.suggestChatApps)))
 	mux.Handle("GET /api/conversations", browserSession(http.HandlerFunc(server.listConversations)))
 	mux.Handle("GET /api/conversations/search", browserSession(http.HandlerFunc(server.searchConversations)))
+	mux.Handle("POST /api/local-suggestions/{action}", browserSession(http.HandlerFunc(server.localSuggestions)))
+	mux.Handle("POST /api/chat-library/related", browserSession(http.HandlerFunc(server.relatedMemories)))
+	mux.Handle("GET /api/studio/insights", browserSession(http.HandlerFunc(server.usageReport)))
+	mux.Handle("GET /api/studio/branches", browserSession(http.HandlerFunc(server.branchLinks)))
+	mux.Handle("GET /api/chat-library", browserSession(http.HandlerFunc(server.chatLibrary)))
+	mux.Handle("POST /api/chat-library", browserSession(http.HandlerFunc(server.chatLibrary)))
+	mux.Handle("GET /api/chat-library/{item}/versions", browserSession(http.HandlerFunc(server.chatLibrary)))
+	mux.Handle("DELETE /api/chat-library/{item}", browserSession(http.HandlerFunc(server.chatLibrary)))
+	mux.Handle("POST /api/temporary-chat", browserSession(http.HandlerFunc(server.temporaryChat)))
 	mux.Handle("GET /api/projects", browserSession(http.HandlerFunc(server.projects)))
 	mux.Handle("POST /api/projects", browserSession(http.HandlerFunc(server.projects)))
 	mux.Handle("GET /api/projects/{project}", browserSession(http.HandlerFunc(server.projects)))
@@ -166,11 +197,15 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/conversations/{id}", browserSession(http.HandlerFunc(server.deleteConversation)))
 	mux.Handle("DELETE /api/data", browserSession(http.HandlerFunc(server.clearChatData)))
 	mux.Handle("GET /api/conversations/{id}/messages", browserSession(http.HandlerFunc(server.getConversationMessages)))
+	for _, path := range []string{"GET /api/visual-apps", "POST /api/visual-apps", "GET /api/visual-apps/{item}", "POST /api/visual-apps/{item}", "DELETE /api/visual-apps/{item}", "GET /api/generations/{id}/visual-state", "POST /api/generations/{id}/visual-state", "DELETE /api/generations/{id}/visual-state"} {
+		mux.Handle(path, browserSession(http.HandlerFunc(server.visualRecords)))
+	}
 	mux.Handle("POST /api/generations/{id}/interactive-card", browserSession(http.HandlerFunc(server.interactiveCard)))
 	mux.Handle("PATCH /api/generations/{id}/interactive-card", browserSession(http.HandlerFunc(server.interactiveCard)))
 	mux.Handle("POST /api/conversations/{id}/messages", browserSession(http.HandlerFunc(server.createGeneration)))
 	mux.Handle("POST /api/attachments/preview", browserSession(http.HandlerFunc(server.previewAttachment)))
 	mux.Handle("POST /api/local-models/{model}/generate-image", browserSession(http.HandlerFunc(server.generateLocalImage)))
+	mux.Handle("POST /api/local-tools/{operation}", browserSession(http.HandlerFunc(server.runLocalTool)))
 	mux.Handle("POST /api/local-models/{model}/process", browserSession(http.HandlerFunc(server.processLocalFile)))
 	mux.Handle("GET /api/local-models", browserSession(http.HandlerFunc(server.localModelCommand)))
 	mux.Handle("POST /api/local-models/{model}/{action}", browserSession(http.HandlerFunc(server.localModelCommand)))
@@ -202,6 +237,7 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("POST /api/web-sources/prepare", browserSession(http.HandlerFunc(server.prepareWebSource)))
 	mux.Handle("DELETE /api/web-sources/{token}", browserSession(http.HandlerFunc(server.releaseWebSource)))
 	mux.Handle("POST /api/conversations/{id}/context-preview", browserSession(http.HandlerFunc(server.previewGenerationContext)))
+	mux.Handle("GET /api/generation-batches/{id}/attachments/{document}/snapshot", browserSession(http.HandlerFunc(server.attachmentSnapshot)))
 	mux.Handle("GET /api/generation-batches/{id}/attachments/{document}", browserSession(http.HandlerFunc(server.downloadAttachment)))
 	mux.Handle("GET /api/generation-batches/{id}", browserSession(http.HandlerFunc(server.getGenerationBatch)))
 	mux.Handle("GET /api/generation-batches/{id}/context", browserSession(http.HandlerFunc(server.getGenerationBatchContext)))
@@ -233,6 +269,7 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("POST /api/nearai/{providerID}/v1/responses", browserSession(http.HandlerFunc(server.forwardNearAI)))
 	mux.Handle("GET /api/nearai/{providerID}/v1/signature/{completionID}", browserSession(http.HandlerFunc(server.forwardNearAI)))
 	control := localsecurity.RequireControlToken(server.controlToken, server.writeSecurityError)
+	mux.Handle("POST /internal/control/phone", control(http.HandlerFunc(server.phoneControl)))
 	mux.Handle("POST /internal/control/shutdown", control(http.HandlerFunc(server.controlShutdown)))
 	mux.Handle("POST /internal/control/launch-token", control(http.HandlerFunc(server.controlLaunchToken)))
 	mux.Handle("POST /internal/control/status", control(http.HandlerFunc(server.launcherStatus)))
@@ -433,7 +470,23 @@ func (server *Server) listConversations(writer http.ResponseWriter, request *htt
 	}
 	var conversations []persistence.Conversation
 	var err error
-	if request.URL.Query().Has("project_id") {
+	if query := request.URL.Query(); query.Has("sidebar_limit") {
+		limit, le := strconv.Atoi(query.Get("sidebar_limit"))
+		offset, oe := strconv.Atoi(query.Get("offset"))
+		if le != nil || oe != nil || limit < 1 || limit > 101 || offset < 0 || query.Has("project_id") {
+			writeError(writer, 400, "validation", "Invalid sidebar page.")
+			return
+		}
+		if server.appStore == nil {
+			writeError(writer, 503, "unavailable", "History is unavailable.")
+			return
+		}
+		conversations, err = server.appStore.ListSidebarPage(request.Context(), archived, limit, offset)
+		if err != nil {
+			writeError(writer, 500, "internal_error", "Local history is unavailable.")
+			return
+		}
+	} else if request.URL.Query().Has("project_id") {
 		p, ok := server.chat.(chat.ProjectChat)
 		if !ok {
 			writeError(writer, 503, "unavailable", "Project history is unavailable.")
@@ -555,8 +608,50 @@ func (server *Server) searchConversations(writer http.ResponseWriter, request *h
 	writeJSON(writer, http.StatusOK, results)
 }
 
+func parseConversationPage(raw string) (*persistence.ConversationPage, error) {
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return nil, err
+	}
+	if !q.Has("turns") && !q.Has("before") && !q.Has("around") && !q.Has("compact") && !q.Has("start") {
+		return nil, nil
+	}
+	turns, err := strconv.ParseUint(q.Get("turns"), 10, 8)
+	if err != nil || len(q["turns"]) != 1 || turns < 1 || turns > persistence.MaxHistoryTurns || (q.Has("before") && q.Has("around")) {
+		return nil, errors.New("invalid history page")
+	}
+	for _, key := range []string{"before", "around"} {
+		if q.Has(key) && (len(q[key]) != 1 || strings.TrimSpace(q.Get(key)) == "" || len(q.Get(key)) > 256) {
+			return nil, errors.New("invalid history cursor")
+		}
+	}
+	page := &persistence.ConversationPage{Turns: int(turns), Before: q.Get("before"), Around: q.Get("around"), Compact: q.Get("compact") == "1"}
+	if q.Has("compact") && (!page.Compact || len(q["compact"]) != 1) {
+		return nil, errors.New("invalid compact option")
+	}
+	if q.Has("start") {
+		offset, err := strconv.ParseUint(q.Get("start"), 10, 31)
+		if err != nil || len(q["start"]) != 1 || !page.Compact || q.Has("before") || q.Has("around") {
+			return nil, errors.New("invalid history start")
+		}
+		start := int(offset)
+		page.Start = &start
+	}
+	return page, nil
+}
+
 func (server *Server) getConversation(writer http.ResponseWriter, request *http.Request) {
-	view, err := server.loadConversation(request)
+	page, err := parseConversationPage(request.URL.RawQuery)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "validation", "Request 1 to 100 turns with at most one history cursor.")
+		return
+	}
+	var view persistence.ConversationView
+	if page != nil && server.chat != nil {
+		view, err = server.chat.ReadConversationPage(request.Context(), request.PathValue("id"), *page)
+	} else {
+		view, err = server.loadConversation(request)
+	}
 	if err != nil {
 		writeConversationError(writer, err)
 		return
@@ -653,6 +748,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 	}
 	var input struct {
 		MiniApp           *persistence.MiniAppScope       `json:"mini_app"`
+		VisualReplies     bool                            `json:"visual_replies"`
 		Interactive       bool                            `json:"interactive"`
 		Card              *interactive.Submission         `json:"interaction"`
 		ExpectedProject   *persistence.ProjectExpectation `json:"expected_project"`
@@ -665,6 +761,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		WebSearchEnabled  bool                            `json:"web_search_enabled"`
 		ExpectedWebSearch *chat.WebSearchExpectation      `json:"expected_web_search"`
 		WebSourceTokens   []string                        `json:"web_source_tokens"`
+		Steering          *chat.SteeringExpectation       `json:"steering"`
 		ExpectedTargets   []chat.ExpectedGenerationTarget `json:"expected_targets"`
 	}
 	request.Body = http.MaxBytesReader(writer, request.Body, documents.MaxRequestBytes)
@@ -673,14 +770,15 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		return
 	}
 	session, _ := localsecurity.SessionFromRequest(request)
-	started, err := server.chat.StartGenerationBatch(request.Context(), chat.SendInput{
-		MiniApp: input.MiniApp, Interactive: input.Interactive, Card: input.Card,
+	started, err := server.chat.StartGenerationBatch(chat.WithApproval(request.Context(), session.ID, request.Header.Get("X-Cove-Review")), chat.SendInput{
+		MiniApp: input.MiniApp, Interactive: input.Interactive, VisualReplies: input.VisualReplies, Card: input.Card,
 		LocalOnly: input.LocalOnly, ExpectedProject: input.ExpectedProject,
 		EditOfBatchID: input.EditOfBatchID, ConversationID: request.PathValue("id"),
 		ClientRequestID: input.ClientRequestID, Body: input.Body, Attachments: input.Attachments,
 		WebSearchEnabled: input.WebSearchEnabled, ExpectedWebSearch: input.ExpectedWebSearch,
 		WebSourceTokens: input.WebSourceTokens, WebSourceOwner: session.ID,
 		ExpectedTargets: input.ExpectedTargets,
+		Steering:        input.Steering,
 	})
 	if err != nil {
 		if errors.Is(err, persistence.ErrProjectChanged) {
@@ -777,7 +875,8 @@ func (server *Server) retryGenerationTarget(writer http.ResponseWriter, request 
 		writeError(writer, http.StatusBadRequest, "validation", "The retry request is invalid.")
 		return
 	}
-	started, err := server.chat.RetryGenerationTarget(request.Context(), request.PathValue("id"), input.ClientRequestID, input.LocalOnly)
+	session, _ := localsecurity.SessionFromRequest(request)
+	started, err := server.chat.RetryGenerationTarget(chat.WithApproval(request.Context(), session.ID, request.Header.Get("X-Cove-Review")), request.PathValue("id"), input.ClientRequestID, input.LocalOnly)
 	if err != nil {
 		writeGenerationError(writer, err)
 		return
@@ -1024,8 +1123,11 @@ type generationTargetAttemptEnvelope struct {
 }
 
 type conversationViewEnvelope struct {
-	ProjectContexts map[string]*persistence.ProjectContext `json:"project_contexts,omitempty"`
-	Branch          *persistence.ConversationBranch        `json:"branch,omitempty"`
+	HistoryTotal      int                                    `json:"history_total,omitempty"`
+	HistoryIndex      []persistence.HistoryEntry             `json:"history_index,omitempty"`
+	HistoryBatchCount *int                                   `json:"history_batch_count,omitempty"`
+	ProjectContexts   map[string]*persistence.ProjectContext `json:"project_contexts,omitempty"`
+	Branch            *persistence.ConversationBranch        `json:"branch,omitempty"`
 	persistence.Conversation
 	Messages              []persistence.Message     `json:"messages"`
 	ActiveGenerationBatch *generationBatchEnvelope  `json:"active_generation_batch,omitempty"`
@@ -1075,7 +1177,7 @@ func generationEnvelopeFor(generation persistence.Generation) generationEnvelope
 }
 
 func conversationViewEnvelopeFor(view persistence.ConversationView) conversationViewEnvelope {
-	result := conversationViewEnvelope{Branch: view.Branch, Conversation: view.Conversation, Messages: view.Messages, GenerationBatches: make([]generationBatchEnvelope, 0, len(view.GenerationBatches))}
+	result := conversationViewEnvelope{HistoryTotal: view.HistoryTotal, HistoryIndex: view.HistoryIndex, HistoryBatchCount: view.HistoryBatchCount, Branch: view.Branch, Conversation: view.Conversation, Messages: view.Messages, GenerationBatches: make([]generationBatchEnvelope, 0, len(view.GenerationBatches))}
 	result.ProjectContexts = make(map[string]*persistence.ProjectContext)
 	reference := func(batch persistence.GenerationBatch) generationBatchEnvelope {
 		envelope := generationBatchEnvelopeFor(batch)
@@ -1294,7 +1396,13 @@ func writeConversationError(writer http.ResponseWriter, err error) {
 }
 
 func writeGenerationError(writer http.ResponseWriter, err error) {
+	var review *chat.ReviewRequired
 	switch {
+	case errors.As(err, &review):
+		writer.Header().Set("X-Cove-Review", review.Token)
+		writeError(writer, 409, "review_required", review.Prompt)
+	case errors.Is(err, chat.ErrPrivateProject):
+		writeError(writer, 403, "private_project", err.Error())
 	case errors.Is(err, interactive.ErrInvalid):
 		var detail *interactive.ValidationError
 		if errors.As(err, &detail) {
@@ -1436,4 +1544,27 @@ func (s *Server) browserAppTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) retainArchives(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.chat.(*chat.Service)
+	if !ok || s.appStore == nil {
+		writeError(w, 503, "unavailable", "Archive cleanup is unavailable.")
+		return
+	}
+	var input struct {
+		Days           int
+		Keep, Revision string
+	}
+	if decodeJSON(r, &input) != nil {
+		writeError(w, 400, "bad_request", "Choose a retention period.")
+		return
+	}
+	plan, err := svc.RetainArchives(r.Context(), s.appStore, input.Days, input.Keep, input.Revision)
+	if err != nil {
+		writeError(w, 409, "review_archives", "Wait for active work to finish and review the archives again.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, plan)
 }

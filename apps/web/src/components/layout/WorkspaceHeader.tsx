@@ -1,4 +1,4 @@
-import { resolvedThemePreference } from "@/theme/theme";
+import { WorkspaceThemeToggle } from "./WorkspaceThemeToggle";
 import { workspaceStyles } from "@/styles/workspace";
 import { primitivesStyles } from "@/styles/primitives";
 import { cn } from "@/lib/utils";
@@ -9,7 +9,7 @@ import {
   type ModelCatalogs,
   type ModelCatalogState,
 } from "@/components/providers/model-selection";
-import { ModelSelector } from "@/components/providers/ModelSelector";
+import { ModelSelector } from "@/components/providers/WorkspaceModelSelector";
 import { type ConnectionState } from "@/lib/workspace-types";
 import { englishConversationCopy, type ApplicationCopy } from "@/messages";
 import { type ProviderProfile, type ThemePreference } from "@cove/api-contract";
@@ -19,14 +19,15 @@ import {
   ChevronDown,
   Maximize,
   Minimize,
-  Moon,
+  Shield,
   PanelLeftOpen,
   ShieldCheck,
-  Sun,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export function WorkspaceHeader({
+  actions,
+  modelPickerHost,
   hideModelControls,
   onOpenLocalModels,
 	debateMode = false,
@@ -61,6 +62,8 @@ export function WorkspaceHeader({
 }: {
 	debateMode?: boolean;
   focusMode?: boolean;
+  actions?: ReactNode;
+  modelPickerHost?: HTMLDivElement | null;
   hideModelControls?: boolean;
   onOpenLocalModels?: () => void;
   onEnterFocus?: () => void;
@@ -91,7 +94,6 @@ export function WorkspaceHeader({
   disabled?: boolean;
   copy?: ApplicationCopy;
 }) {
-  const effectiveTheme = appearance ?? resolvedThemePreference(theme);
   const enterFocusRef = useRef<HTMLButtonElement>(null);
   const exitFocusRef = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef(false);
@@ -143,12 +145,15 @@ export function WorkspaceHeader({
         hidden={focusMode || debateMode || hideModelControls}
         data-workspace-model-controls="compact"
       >
-        <ModelSelector onOpenLocalModels={onOpenLocalModels}
+        <ModelSelector
+          workspace
+          composerHost={focusMode || debateMode || hideModelControls ? null : modelPickerHost}
+          onOpenLocalModels={onOpenLocalModels}
           trailingAction={onEnterFocus && !debateMode ? (
             <Button
               ref={enterFocusRef}
               type="button"
-              variant="outline"
+              variant="ghost"
               className={workspaceStyles.focusEnter}
               aria-label={copy.enterFocus}
               title={copy.enterFocus}
@@ -188,37 +193,19 @@ export function WorkspaceHeader({
             {copy.focusMode}
           </Button>
         )}
-        {onToggleTheme ? (
-          <Button
-            variant="outline"
-            aria-label={copy.toggleTheme}
-            className={cn(workspaceStyles.themeBtn, focusMode && "size-8")}
-            data-theme-preference={theme}
-            onClick={onToggleTheme}
-            title={copy.toggleTheme}
-            type="button"
-          >
-            {effectiveTheme === "dark" ? (
-              <Moon
-                aria-hidden="true"
-                className="ic-moon"
-                size={15}
-                strokeWidth={1.8}
-              />
-            ) : (
-              <Sun
-                aria-hidden="true"
-                className="ic-sun"
-                size={15}
-                strokeWidth={1.8}
-              />
-            )}
-          </Button>
-        ) : null}
+        {onToggleTheme && (
+          <WorkspaceThemeToggle
+            className={workspaceStyles.themeBtn}
+            theme={theme}
+            appearance={appearance}
+            onToggleTheme={onToggleTheme}
+            copy={copy}
+          />
+        )}
         <div
           className={cn(
             primitivesStyles.status,
-            focusMode ? "p-1.5" : workspaceStyles.masthead_connection,
+            connection === "ready" ? "sr-only" : workspaceStyles.masthead_connection,
             `status status--${connection} masthead__connection`,
           )}
           title={copy[connection]}
@@ -281,7 +268,7 @@ export function WorkspaceHeader({
         ) : null}
         {!debateMode && onOpenPrivacyStatus ? (
           <Button
-            variant="outline"
+            variant="ghost"
             aria-label={copy.privacyStatus}
             className={cn(workspaceStyles.workspace_privacyStatus, "pill", focusMode && "size-8 p-0 [&>span]:sr-only")}
             title={privacyLabel ?? copy.privacyStatus}
@@ -289,10 +276,15 @@ export function WorkspaceHeader({
             onClick={onOpenPrivacyStatus}
             type="button"
           >
-            <ShieldCheck aria-hidden="true" size={16} strokeWidth={1.8} />
-            <span>{privacyLabel ?? copy.privacyStatus}</span>
+            {privacyTone === "confidential" ? (
+              <ShieldCheck aria-hidden="true" strokeWidth={1.8} />
+            ) : (
+              <Shield aria-hidden="true" strokeWidth={1.8} />
+            )}
+            <span>{privacyTone === "empty" ? copy.localHistory : privacyLabel ?? copy.privacyStatus}</span>
           </Button>
         ) : null}
+        {actions}
         {focusMode && onExitFocus && (
           <Button
             ref={exitFocusRef}

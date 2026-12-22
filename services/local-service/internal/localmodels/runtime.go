@@ -40,6 +40,33 @@ func (manager *Manager) stopWorker(id string) {
 	}
 }
 
+// PrepareTaskModel overlaps the small model's cold start with foreground
+// review. Never queue speculative work or evict another model to do it.
+func (manager *Manager) PrepareTaskModel(ctx context.Context, id string) bool {
+	if id != ChatID || ctx.Err() != nil {
+		return false
+	}
+	select {
+	case manager.gate <- struct{}{}:
+		defer manager.release()
+	default:
+		return false
+	}
+	if manager.lifetime.Err() != nil || ctx.Err() != nil {
+		return false
+	}
+	for active := range manager.workers {
+		if active != id {
+			return false
+		}
+	}
+	if !manager.Installed(id) {
+		return false
+	}
+	_, err := manager.startWorker(ctx, id)
+	return err == nil
+}
+
 // The caller owns the manager gate for the worker's entire request/stream.
 func (manager *Manager) startWorker(ctx context.Context, id string) (*worker, error) {
 	started := time.Now()
@@ -96,7 +123,9 @@ func (manager *Manager) startWorker(ctx context.Context, id string) (*worker, er
 		return nil, err
 	}
 	args := []string{"--model", path, "--alias", id, "--host", socketPath, "--api-key-file", keyPath, "--parallel", "1", "--no-webui", "--no-warmup", "--ctx-size", "512", "--batch-size", "512", "--ubatch-size", "512", "--gpu-layers", "0"}
-	if m.Role == "embedding" {
+	if m.Role == "rerank" {
+		args = append(args, "--rerank", "--ctx-size", "4096", "--batch-size", "2048", "--ubatch-size", "2048")
+	} else if m.Role == "embedding" {
 		pooling := "cls"
 		if id == MultilingualEmbeddingID {
 			pooling = "last"

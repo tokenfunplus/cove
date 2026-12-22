@@ -379,13 +379,19 @@ func (store *BrowserApps) SetPixelModel(id, model string, approvalRevision uint6
 }
 func (store *BrowserApps) databaseLocked(id string) (*AppDatabase, error) {
 	row, ok := store.index.Instances[id]
-	if !ok {
+	if !ok || row.ID != id {
 		return nil, ErrBrowserAppMissing
 	}
 	if db := store.databases[id]; db != nil {
 		return db, nil
 	}
-	db, err := OpenAppDatabase(filepath.Join(store.root, "instances", id))
+	// Derive the directory from the installed copy's canonical UUID. The
+	// caller's lookup key never becomes part of a filesystem path.
+	instance, err := uuid.Parse(row.ID)
+	if err != nil || instance.String() != row.ID {
+		return nil, ErrBrowserAppMissing
+	}
+	db, err := OpenAppDatabase(filepath.Join(store.root, "instances", instance.String()))
 	if err != nil {
 		return nil, err
 	}
@@ -505,6 +511,7 @@ func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, gra
 		}
 		return old, err
 	}
+	db.discardUploads()
 	db.generation = row.Generation
 	if !preserveRecovery && old.PreviousBackup != "" {
 		_ = os.Remove(filepath.Join(db.directory, old.PreviousBackup))
@@ -572,6 +579,7 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string, expecte
 		return old, err
 	}
 
+	db.discardUploads()
 	db.generation = row.Generation
 	delete(store.ready, id)
 	_ = os.Remove(filepath.Join(db.directory, old.PreviousBackup))
@@ -707,7 +715,13 @@ func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, expecte
 		return old, err
 	}
 
+	db.discardUploads()
 	db.generation = row.Generation
 	delete(store.ready, id)
 	return cloneBrowserInstance(row), nil
+}
+
+// TransferIdentityPath keeps the host key outside any exportable App database.
+func (store *BrowserApps) TransferIdentityPath() string {
+	return filepath.Join(store.root, "transfer.seed")
 }

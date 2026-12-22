@@ -1,3 +1,5 @@
+import { request } from "@/api/client";
+import { readDraft } from "@/hooks/chat/use-composer-draft";
 import { FileInput } from "@/components/ui/file-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
@@ -13,6 +15,7 @@ import {
   addProjectSource,
   removeProjectSource,
   deleteProject,
+  getConfirmedProjectMembers,
   moveProjectConversation,
   projectKeys,
   getProject,
@@ -24,8 +27,10 @@ import {
   releaseWebSource,
   LocalServiceError,
 } from "@/api";
+import { removeHighlights } from "@/lib/chat/answer-highlights";
 import { conversationKeys, generationKeys, debateKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
@@ -38,6 +43,29 @@ const errorText = (error: unknown) =>
     : error instanceof Error
       ? error.message
       : "The project request failed.";
+function ProjectPrivacy({ id, busy }: { id: string; busy: boolean }) {
+  const path = "/api/privacy/projects/" + encodeURIComponent(id);
+  const policy = useQuery({ queryKey: ["project-privacy", id], queryFn: () => request<{ local: boolean }>(path) });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  async function update(local: boolean) {
+    if (!local && !window.confirm("Allow remote chat models for this project? You will be asked before sharing with a new destination.")) return;
+    setSaving(true);
+    setError(false);
+    try {
+      await request(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ local }) });
+      await policy.refetch();
+    } catch { setError(true); }
+    finally { setSaving(false); }
+  }
+  return <label className="inline-flex items-center gap-1">
+    <Checkbox checked={policy.data?.local ?? false} disabled={busy || saving || !policy.data}
+      onCheckedChange={checked => void update(checked === true)} />
+    Local chat only
+    {(error || policy.isError) && <span role="alert">Check project policy</span>}
+  </label>;
+}
+
 export function ProjectControls({
   workspace: w,
 }: {
@@ -59,7 +87,7 @@ export function ProjectControls({
     try {
       const preview = await previewContext({
         conversationId: id,
-        body: w.draft,
+        body: readDraft(w.draft),
         attachments: w.attachmentDraft.attachments.flatMap((a) =>
           a.input ? [a.input] : [],
         ),
@@ -99,6 +127,7 @@ export function ProjectControls({
             <FolderClosed size={14} aria-hidden="true" />
             {projectQuery.data?.name ?? "Project"}
           </Button>
+          <ProjectPrivacy key={active.project_id} id={active.project_id} busy={w.isSending} />
           <div className="ml-auto flex items-center gap-1">
             <Button
               variant="ghost"
@@ -654,6 +683,7 @@ export function ProjectRemovalDialog({
             : `Remove this project's instructions, background and fixed sources, and move ${value.conversation_count} conversations to Ungrouped? The conversations will be kept. Active work must be stopped first.`}
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
+          Project canvases, saved versions, project memories, skills and suggestion examples will also be deleted.{" "}
           {value.historical_copies} historical snapshots in conversations
           outside this project will remain, including their original source
           downloads.
@@ -686,13 +716,22 @@ export function ProjectRemovalDialog({
             disabled={busy || changed}
             onClick={() =>
               void run(async () => {
+                // A queued highlight save may not have a storage key yet.
+                const members = deleteConversations ? await getConfirmedProjectMembers(value) : [];
+                if (!members) {
+                  setChanged(true);
+                  setError("The project membership changed or the conversation list is incomplete. Refresh the details and confirm again.");
+                  return;
+                }
                 await beforeRemove(deleteConversations);
                 await deleteProject(
                   value.id,
                   value.revision,
                   deleteConversations,
                   value.membership_token,
+                  value.library_token,
                 );
+                if (members.length) await removeHighlights(members);
                 await removed(deleteConversations);
               })
             }
