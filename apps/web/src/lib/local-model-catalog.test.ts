@@ -11,6 +11,12 @@ test("the catalog covers each advertised task and reserves Cove installation for
   expect(filterLocalModels({query:"",purpose:"all",language:"all",maxWeightMB:localModelCatalogMaxWeightMB})).toHaveLength(localModelCatalog.length);
 });
 
+test("Cove Intent points to the reviewed model in the publisher's organization", () => {
+  const model = localModelCatalog.find(entry => entry.id === "cove-intent")!;
+  expect(model.modelUrl).toBe("https://huggingface.co/TokenFunPlus/cove-intent");
+  expect(model.filesUrl).toBe(`${model.modelUrl}/tree/${model.revision}`);
+});
+
 test("source entries expose bounded file selections, HTTPS provenance, and pinned revisions where supplied", () => {
   for (const model of localModelCatalog) {
     expect(model.files.length).toBeGreaterThan(0);
