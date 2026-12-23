@@ -49,7 +49,7 @@ export const answerToolsCopy = {
   dismiss: "Dismiss",
   wholeDraft: "Use whole draft",
   revisionRequest: "Revision request",
-  revisionPlaceholder: "Make this clearer and more concise…",
+  revisionPlaceholder: "How should I revise this?",
   rewriteSelection: "Rewrite selection",
   reviseDraft: "Revise draft",
   revisionNotice:

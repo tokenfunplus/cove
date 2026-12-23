@@ -2,6 +2,9 @@
 
 | File | Content and source |
 | --- | --- |
+| [`workspace-chat.png`](workspace-chat.png) | Unreleased source build, 2026-12-23, 1366 × 840. A scripted loopback Provider in a temporary browser profile returned a synthetic reading club invitation. |
+| [`workspace-workbench.png`](workspace-workbench.png) | The same fixture at 1366 × 840. Workbench shows the draft preview beside the source conversation. |
+| [`debate-workspace.png`](debate-workspace.png) | The same build at 1366 × 840. Two scripted model responses in a paused debate show the round, speaker roles, and live brief. |
 | [`local-studio-review.png`](local-studio-review.png) | Apple Silicon development build in a temporary Chrome profile. Local Studio requested table extraction from a synthetic image using SLANet Plus and PP-OCRv6 Small. |
 | [`budget-tour.gif`](budget-tour.gif) | Beta 26 interactive budget from the Cove Web preview recording, converted to a 960 px GIF at 9 fps. Scripted sample data. |
 | [`studio-blind-comparison.png`](studio-blind-comparison.png) | Local macOS preview, 2026-12-17, 1340 × 900. Two scripted replies to a weekend planning question in an isolated Chrome profile. |

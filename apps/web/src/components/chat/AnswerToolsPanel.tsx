@@ -3,7 +3,10 @@ import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import { answerProse } from "@/lib/chat/reasoning";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { X, Undo2, Redo2, Copy, Download, SquarePen, MessagesSquare, PanelsTopLeft } from "lucide-react";
+import {
+  ArrowUp, Copy, Download, MessagesSquare, NotebookPen,
+  Redo2, SquarePen, Undo2, WandSparkles, X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -25,6 +28,19 @@ import { copyText } from "@/lib/clipboard";
 import { workspaceStyles } from "@/styles/workspace";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
 
+const wordSegmenter = typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter(undefined, { granularity: "word" })
+  : undefined;
+
+function countWords(text: string) {
+  if (!wordSegmenter) return text.match(/\S+/g)?.length ?? 0;
+  let count = 0;
+  for (const word of wordSegmenter.segment(text)) {
+    if (word.isWordLike) count++;
+  }
+  return count;
+}
+
 export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
   const {
     open,
@@ -40,6 +56,9 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
   const [view, setView] = useState<"edit" | "split" | "preview" | "changes">("edit");
   useEffect(() => setView("edit"), [documentSource?.messageId]);
   const preview = useDeferredValue(history.content);
+  const words = useMemo(() => countWords(preview), [preview]);
+  const revisionAction = tools.revisionRange ? toolCopy.rewriteSelection : toolCopy.reviseDraft;
+  const switchLabel = tab === "ask" ? toolCopy.workbench : toolCopy.sideConversation;
   const editor = useRef<HTMLTextAreaElement>(null);
   const revisionReview = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -113,44 +132,123 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
   }
   return (
     <AnswerToolsContext.Provider value={undefined}>
-      <aside aria-label={toolCopy.title} aria-busy={busy} className={styles.panel}>
-        <header className={styles.header}>
-          <div className="flex items-center gap-2.5">
-            <PanelsTopLeft size={18} aria-hidden="true" className="text-primary" />
-            <h2 className={workspaceStyles.sectionTitle}>{toolCopy.title}</h2>
+      <aside aria-label={toolCopy.title} aria-busy={busy} className={styles.panel} data-tool={tab}>
+        {tab === "write" && documentSource && (
+          <div className={styles.draftBar}>
+            <div className={styles.modes}>
+              {[
+                ["edit", toolCopy.edit],
+                ["split", "Split"],
+                ["preview", toolCopy.preview],
+                ["changes", toolCopy.changes],
+              ].map(([value, label]) => (
+                <Button
+                  key={value}
+                  size="xs"
+                  variant="ghost"
+                  className={styles.mode}
+                  aria-pressed={view === value}
+                  onClick={() => {
+                    tools.dispatch({ type: "checkpoint" });
+                    setView(value as typeof view);
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <div className={styles.draftControls}>
+              <div className={styles.draftActions}>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={toolCopy.undo}
+                  title={toolCopy.undo}
+                  disabled={!history.past.length || busy}
+                  onClick={() => tools.dispatch({ type: "undo" })}
+                >
+                  <Undo2 />
+                </Button>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={toolCopy.redo}
+                  title={toolCopy.redo}
+                  disabled={!history.future.length || busy}
+                  onClick={() => tools.dispatch({ type: "redo" })}
+                >
+                  <Redo2 />
+                </Button>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  title={toolCopy.copy}
+                  onClick={() =>
+                    void copyText(history.content).then((ok) =>
+                      tools.setFeedback(
+                        ok ? toolCopy.copied : toolCopy.copyFailed,
+                      ),
+                    )
+                  }
+                >
+                  <Copy />
+                  <span className="sr-only">{toolCopy.copy}</span>
+                </Button>
+                <Button size="icon-xs" variant="ghost" title={toolCopy.download} onClick={downloadDraft}>
+                  <Download />
+                  <span className="sr-only">{toolCopy.download}</span>
+                </Button>
+              </div>
+              <CanvasActions key={documentSource.messageId} tools={tools} />
+            </div>
           </div>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={toolCopy.close}
-            onClick={() => setOpen(false)}
-          >
-            <X />
-          </Button>
-        </header>
-        <div
-          className={styles.tabs}
-          role="group"
-          aria-label={toolCopy.toolChoice}
-        >
-          {[
-            ["ask", toolCopy.sideConversation],
-            ["write", toolCopy.workbench],
-          ].map(([value, label]) => (
+        )}
+        <header className={styles.header}>
+          {tab === "write" ? (
+            <>
+              <h2 className={styles.draftLabel}>
+                <NotebookPen size={15} aria-hidden="true" />
+                {documentSource ? toolCopy.workingDraft : toolCopy.workbench}
+              </h2>
+              {documentSource?.canvas && (
+                <span className="text-xs text-muted-foreground">v{documentSource.canvas.revision}</span>
+              )}
+              {documentSource?.snapshot?.model_id && (
+                <span className="truncate text-xs text-muted-foreground" title={documentSource.snapshot.model_id}>
+                  from {documentSource.snapshot.model_id}
+                </span>
+              )}
+            </>
+          ) : (
+            <h2 className={`${workspaceStyles.sectionTitle} flex items-center gap-2`}>
+              <MessagesSquare size={18} aria-hidden="true" className="text-primary" />
+              {toolCopy.sideConversation}
+            </h2>
+          )}
+          <div className={styles.tabs} role="group" aria-label={toolCopy.toolChoice}>
             <Button
-              key={value}
-              aria-pressed={tab === value}
+              title={switchLabel}
               disabled={busy}
-              size="sm"
+              size="xs"
               variant="ghost"
-              className={`${workspaceStyles.segmentedTab} max-[370px]:text-xs`}
-              onClick={() => setTab(value as typeof tab)}
+              className={styles.tab}
+              onClick={() => setTab(tab === "ask" ? "write" : "ask")}
             >
-              {value === "ask" ? <MessagesSquare className="max-[370px]:hidden" /> : <SquarePen className="max-[370px]:hidden" />}
-              {label}
+              {tab === "ask" ? <SquarePen /> : <MessagesSquare />}
+              <span className="@max-[25rem]/tools:sr-only">{switchLabel}</span>
             </Button>
-          ))}
-        </div>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={toolCopy.close}
+              title={toolCopy.close}
+              className="size-7"
+              onClick={() => setOpen(false)}
+            >
+              <X />
+            </Button>
+          </div>
+        </header>
         {tools.feedback && (
           <div
             role="status"
@@ -240,119 +338,39 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
           </>
         ) : documentSource ? (
           <>
-            <div className="max-h-[32%] shrink-0 space-y-2 overflow-y-auto px-4 pt-3 pb-1">
-              <CanvasActions key={documentSource.messageId} tools={tools} />
-              <p className={styles.hint}>
-                {documentSource.snapshot?.model_id && (
-                  <>Draft from {documentSource.snapshot.model_id}. </>
-                )}
-                Edits stay separate from chat history and context.
-              </p>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className={styles.modes}>
-                  {[
-                    ["edit", toolCopy.edit],
-                    ["split", "Split"],
-                    ["preview", toolCopy.preview],
-                    ["changes", toolCopy.changes],
-                  ].map(([value, label]) => (
-                    <Button
-                      key={value}
-                      size="xs"
-                      variant="ghost"
-                      className={styles.mode}
-                      aria-pressed={view === value}
-                      onClick={() => {
-                        tools.dispatch({ type: "checkpoint" });
-                        setView(value as typeof view);
-                      }}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-                <div className={styles.draftActions}>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={toolCopy.undo}
-                    disabled={!history.past.length || busy}
-                    onClick={() => tools.dispatch({ type: "undo" })}
-                  >
-                    <Undo2 />
-                  </Button>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={toolCopy.redo}
-                    disabled={!history.future.length || busy}
-                    onClick={() => tools.dispatch({ type: "redo" })}
-                  >
-                    <Redo2 />
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    title={toolCopy.copy}
-                    onClick={() =>
-                      void copyText(history.content).then((ok) =>
-                        tools.setFeedback(
-                          ok ? toolCopy.copied : toolCopy.copyFailed,
-                        ),
-                      )
-                    }
-                  >
-                    <Copy />
-                    <span className={styles.actionText}>{toolCopy.copy}</span>
-                  </Button>
-                  <Button size="xs" variant="ghost" title={toolCopy.download} onClick={downloadDraft}>
-                    <Download />
-                    <span className={styles.actionText}>{toolCopy.download}</span>
-                  </Button>
-                </div>
-              </div>
-            </div>
-            <div className={`${styles.body} flex flex-col gap-4`}>
+            <div className={styles.draftBody}>
+              {documentSource.canvas && (
+                <h3 className={styles.draftTitle}>{documentSource.canvas.title}</h3>
+              )}
               {view === "edit" || view === "split" ? (
-                <>
-                  <label
-                    className={
-                      "flex flex-1 flex-col gap-2 text-[13px] font-medium " +
-                      (view === "split" ? "min-h-32" : "min-h-28")
+                <div className={view === "split" ? styles.draftSplit : "flex min-h-28 flex-1"}>
+                  <Textarea
+                    ref={editor}
+                    aria-label={toolCopy.workingDraft}
+                    className={styles.editor}
+                    value={history.content}
+                    maxLength={120000}
+                    disabled={busy}
+                    onChange={(event) =>
+                      tools.dispatch({
+                        type: "edit",
+                        content: event.target.value,
+                      })
                     }
-                  >
-                    {toolCopy.workingDraft}
-                    <Textarea
-                      ref={editor}
-                      aria-label={toolCopy.workingDraft}
-                      className={styles.editor}
-                      value={history.content}
-                      maxLength={120000}
-                      disabled={busy}
-                      onChange={(event) =>
-                        tools.dispatch({
-                          type: "edit",
-                          content: event.target.value,
-                        })
-                      }
-                      onBlur={() => tools.dispatch({ type: "checkpoint" })}
-                      onSelect={(event) => {
-                        const { selectionStart: start, selectionEnd: end } = event.currentTarget;
-                        tools.setRevisionRange(end > start ? { start, end } : undefined);
-                      }}
-                    />
-                  </label>
+                    onBlur={() => tools.dispatch({ type: "checkpoint" })}
+                    onSelect={(event) => {
+                      const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+                      tools.setRevisionRange(end > start ? { start, end } : undefined);
+                    }}
+                  />
                   {view === "split" && (
-                    <section
-                      className="min-h-32 flex-1 overflow-auto border-t pt-3"
-                      aria-label="Live preview"
-                    >
+                    <section className={styles.livePreview} aria-label="Live preview" data-draft-preview>
                       <CanvasPreview body={preview} />
                     </section>
                   )}
-                </>
+                </div>
               ) : view === "preview" ? (
-                <CanvasPreview body={history.content} />
+                <div data-draft-preview><CanvasPreview body={history.content} /></div>
               ) : (
                 <DraftDiff before={documentSource.body} after={history.content} />
               )}
@@ -458,6 +476,12 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
               )}
             </div>
             <div className={styles.footer}>
+              <div className="flex items-center justify-between gap-3 px-1 text-[11px] text-muted-foreground">
+                <span className="shrink-0 tabular-nums">{words} {words === 1 ? "word" : "words"}</span>
+                <span className="text-right" title="Edits stay separate from chat history and context.">
+                  {documentSource.conversationId ? "Original chat preserved" : "Edits stay separate from chat"}
+                </span>
+              </div>
               {history.content.length > 120000 && (
                 <p role="alert" className={styles.hint}>{toolCopy.draftTooLong}</p>
               )}
@@ -476,11 +500,13 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   </Button>
                 </div>
               )}
-              <label className="grid gap-2 text-[13px] font-medium">
-                {toolCopy.revisionRequest}
+              <div className={styles.revisionBox}>
+                <WandSparkles aria-hidden="true" size={16} className="mt-2 shrink-0 text-muted-foreground" />
                 <Textarea
                   aria-label={toolCopy.revisionRequest}
-                  className="min-h-14 rounded-xl bg-popover py-2 font-normal [@media(max-height:720px)]:h-12 [@media(max-height:720px)]:min-h-12"
+                  aria-describedby="revision-notice"
+                  rows={1}
+                  className={styles.revisionField}
                   value={tools.revisionInstruction}
                   onChange={(event) =>
                     tools.setRevisionInstruction(event.target.value)
@@ -488,10 +514,10 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   placeholder={toolCopy.revisionPlaceholder}
                   disabled={disabled}
                 />
-              </label>
-              <div className="flex items-center gap-2">
                 <Button
-                  size="sm"
+                  size="icon-sm"
+                  className="rounded-full"
+                  title={revisionAction}
                   disabled={
                     disabled ||
                     history.content.length > 120000 ||
@@ -501,9 +527,8 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   }
                   onClick={() => void tools.requestRevision()}
                 >
-                  {tools.revisionRange
-                    ? toolCopy.rewriteSelection
-                    : toolCopy.reviseDraft}
+                  <ArrowUp />
+                  <span className="sr-only">{revisionAction}</span>
                 </Button>
                 {busy && (
                   <Button
@@ -515,7 +540,10 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   </Button>
                 )}
               </div>
-              <p className={styles.hint}>
+              <p
+                id="revision-notice"
+                className={`${styles.hint} ${!tools.revisionInstruction && !busy ? "hidden group-focus-within/revision:block" : ""}`}
+              >
                 {toolCopy.revisionNotice}{" "}
                 {documentSource.conversationId
                   ? "The source chat’s current project context also applies."
@@ -524,9 +552,12 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
             </div>
           </>
         ) : (
-          <div className={styles.body}>
-            <CanvasActions tools={tools} />
-            <p className={styles.hint}>{toolCopy.emptyWorkbench}</p>
+          <div className={`${styles.body} flex`}>
+            <div className="m-auto flex max-w-xs flex-col items-center gap-3 text-center">
+              <h3 className={styles.draftTitle}>Open a draft</h3>
+              <p className="text-sm leading-relaxed text-muted-foreground">{toolCopy.emptyWorkbench}</p>
+              <CanvasActions tools={tools} />
+            </div>
           </div>
         )}
       </aside>

@@ -16,6 +16,7 @@ import { type ProviderProfile, type ThemePreference } from "@cove/api-contract";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import {
   BadgeCheck,
+  BookOpen,
   ChevronDown,
   Maximize,
   Minimize,
@@ -27,10 +28,11 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 export function WorkspaceHeader({
   actions,
+  views,
   modelPickerHost,
   hideModelControls,
   onOpenLocalModels,
-	debateMode = false,
+  debateMode = false,
   focusMode = false,
   onEnterFocus,
   onExitFocus,
@@ -60,9 +62,10 @@ export function WorkspaceHeader({
   disabled = false,
   copy = englishConversationCopy,
 }: {
-	debateMode?: boolean;
+  debateMode?: boolean;
   focusMode?: boolean;
   actions?: ReactNode;
+  views?: ReactNode;
   modelPickerHost?: HTMLDivElement | null;
   hideModelControls?: boolean;
   onOpenLocalModels?: () => void;
@@ -127,6 +130,7 @@ export function WorkspaceHeader({
         </Button>
       ) : null}
       <div className={focusMode ? workspaceStyles.focusIdentity : workspaceStyles.workspace_headerIdentity}>
+        {views && <BookOpen aria-hidden="true" className="size-4 shrink-0 stroke-[1.65] text-muted-foreground max-sm:hidden" />}
         {focusMode && <span className={workspaceStyles.focusBadge}>{copy.focusMode}</span>}
         <div className="sr-only" hidden={focusMode}>
           <span>{debateMode ? "Debate workspace" : copy.conversationSection}</span>
@@ -184,13 +188,13 @@ export function WorkspaceHeader({
             ref={enterFocusRef}
             type="button"
             variant="outline"
-            className={workspaceStyles.focusExit}
+            className={cn(workspaceStyles.focusExit, "max-sm:size-8 max-sm:px-0")}
             aria-label={copy.enterFocus}
             title={copy.enterFocus}
             onClick={onEnterFocus}
           >
             <Maximize aria-hidden="true" size={15} strokeWidth={1.8} />
-            {copy.focusMode}
+            <span className="max-sm:sr-only">{copy.focusMode}</span>
           </Button>
         )}
         {onToggleTheme && (
@@ -284,6 +288,7 @@ export function WorkspaceHeader({
             <span>{privacyTone === "empty" ? copy.localHistory : privacyLabel ?? copy.privacyStatus}</span>
           </Button>
         ) : null}
+        {views}
         {actions}
         {focusMode && onExitFocus && (
           <Button
