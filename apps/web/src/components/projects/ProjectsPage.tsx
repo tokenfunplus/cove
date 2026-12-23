@@ -18,6 +18,9 @@ import {
   StickyNote,
   FileText,
   FolderClosed,
+  MessageCircle,
+  PanelsTopLeft,
+  PanelLeft,
   MoreHorizontal,
   Plus,
   Pin,
@@ -32,6 +35,7 @@ import { ConversationActions } from "@/components/conversations/ConversationList
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WorkspaceToast } from "@/components/layout/WorkspaceToast";
+import { workspaceStyles } from "@/styles/workspace";
 import { primitivesStyles } from "@/styles/primitives";
 
 export function ProjectsPage({ workspace: w }: { workspace: ChatWorkspace }) {
@@ -43,17 +47,28 @@ export function ProjectsPage({ workspace: w }: { workspace: ChatWorkspace }) {
       {w.feedback && (
         <WorkspaceToast feedback={w.feedback} onDismiss={w.setFeedback} />
       )}
-      <div className="mx-auto w-full max-w-6xl px-5 py-6 sm:px-10 sm:py-10">
-        {w.narrowLayout && (
+      <div className="mx-auto w-full max-w-6xl px-5 py-4 sm:px-10 sm:py-6">
+        <div className="mb-6 -mx-3 flex flex-wrap items-center text-muted-foreground">
+          {w.narrowLayout && (
+            <Button variant="ghost" size="sm" onClick={() => w.setMobileSidebarOpen(true)}>
+              <PanelLeft aria-hidden="true" /> Menu
+            </Button>
+          )}
+          {w.projectPage?.projectId && (
+            <Button variant="ghost" size="sm" onClick={() => w.setProjectPage({})}>
+              <ArrowLeft aria-hidden="true" /> Projects
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
-            className="mb-4"
-            onClick={() => w.setMobileSidebarOpen(true)}
+            className={w.projectPage?.projectId || w.narrowLayout ? "ml-auto" : undefined}
+            onClick={() => w.setProjectPage(undefined)}
           >
-            Menu
+            {!w.projectPage?.projectId && <ArrowLeft aria-hidden="true" />}
+            Back to chat
           </Button>
-        )}
+        </div>
         {w.projectPage?.projectId ? (
           <ProjectHome
             key={w.projectPage.projectId}
@@ -83,43 +98,31 @@ function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
   );
   return (
     <>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="mb-8 -ml-3 gap-2 text-muted-foreground"
-        onClick={() => w.setProjectPage(undefined)}
-      >
-        <ArrowLeft size={15} aria-hidden="true" />
-        Back to chat
-      </Button>
-      <header className="flex flex-wrap items-start justify-between gap-5">
-        <div>
-          <h1 className="font-serif text-4xl tracking-tight sm:text-5xl">
-            Projects
-          </h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            A place for related chats, shared background and reference
-            materials.
-          </p>
+      <header>
+        <h1 className={workspaceStyles.pageTitle}>Projects</h1>
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+          A place for related chats, shared background and reference materials.
+        </p>
+      </header>
+      <div className="mb-5 mt-7 flex flex-wrap items-center justify-between gap-3">
+        <div className="relative max-w-sm flex-1">
+          <Search
+            size={16}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            aria-label="Search projects"
+            placeholder="Find a project"
+            className="h-10 min-w-36 rounded-xl bg-popover pl-10"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </div>
-        <Button className="gap-2" onClick={() => w.setProjectEditor(null)}>
+        <Button className="h-10 gap-2 rounded-xl" onClick={() => w.setProjectEditor(null)}>
           <Plus size={16} aria-hidden="true" />
           New project
         </Button>
-      </header>
-      <div className="relative my-8 max-w-sm">
-        <Search
-          size={16}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          aria-label="Search projects"
-          placeholder="Find a project"
-          className="pl-10"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
       </div>
       {projects.isPending ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -141,21 +144,21 @@ function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
           {visible.map((p) => (
             <div key={p.id} className="relative">
               <Button variant="plain" size="none"
-                className="group flex h-full min-h-40 w-full items-start gap-4 rounded-2xl border border-border/70 bg-card p-6 pr-16 text-left transition-colors hover:border-primary/30 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex h-full min-h-32 w-full items-start gap-3.5 rounded-2xl border border-border bg-muted/30 p-4 pr-12 text-left transition-colors hover:border-primary/30 hover:bg-accent/40 sm:p-5 sm:pr-14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => w.setProjectPage({ projectId: p.id })}
                 aria-label={`Open project ${p.name}`}
               >
-                <span className="rounded-xl bg-muted p-3 text-muted-foreground">
-                  <FolderClosed size={22} aria-hidden="true" />
+                <span className="rounded-xl border border-border/70 bg-popover p-2.5 text-primary shadow-xs">
+                  <FolderClosed className="size-5 stroke-[1.7]" aria-hidden="true" />
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-lg font-semibold">{p.name}</span>
+                <span className="flex min-w-0 flex-1 flex-col self-stretch">
+                  <span className="block break-words text-base font-semibold tracking-[-0.02em]">{p.name}</span>
                   {p.description && (
-                    <span className="mt-2 line-clamp-2 block text-sm leading-relaxed text-muted-foreground">
+                    <span className="mt-1 line-clamp-2 break-words text-[13px] leading-relaxed text-muted-foreground">
                       {p.description}
                     </span>
                   )}
-                  <span className="mt-4 block text-xs text-muted-foreground">
+                  <span className="mt-auto block pt-4 text-xs text-muted-foreground">
                     {p.conversation_count}{" "}
                     {p.conversation_count === 1 ? "chat" : "chats"} · Updated{" "}
                     {new Date(p.updated_at).toLocaleDateString(undefined, {
@@ -165,7 +168,7 @@ function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
                   </span>
                 </span>
               </Button>
-              <div className="absolute right-4 top-5">
+              <div className="absolute right-2 top-3 sm:right-3 sm:top-4">
                 <ProjectActions project={p} workspace={w} />
               </div>
             </div>
@@ -243,25 +246,6 @@ function ProjectHome({
   }
   return (
     <>
-      <div className="mb-8 flex items-center justify-between gap-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-3 gap-2 text-muted-foreground"
-          onClick={() => w.setProjectPage({})}
-        >
-          <ArrowLeft size={15} aria-hidden="true" />
-          Projects
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-muted-foreground"
-          onClick={() => w.setProjectPage(undefined)}
-        >
-          Back to chat
-        </Button>
-      </div>
       {project.isPending ? (
         <LoadingStatus>Loading project…</LoadingStatus>
       ) : !p ? (
@@ -273,9 +257,9 @@ function ProjectHome({
         </div>
       ) : (
         <>
-          <header className="mb-10 flex items-start justify-between gap-5">
+          <header className="mb-7 flex items-start justify-between gap-4 max-sm:flex-col">
             <div className="min-w-0">
-              <h1 className="break-words font-serif text-4xl tracking-tight sm:text-5xl">
+              <h1 className={workspaceStyles.pageTitle + " break-words"}>
                 {p.name}
               </h1>
               {p.description &&
@@ -301,17 +285,19 @@ function ProjectHome({
                   </DisclosureContent></Disclosure>
                 ))}
             </div>
-            {studio && (
-              <Button size="sm" variant="outline" onClick={() => studio.open("canvas")}>
-                Canvas
-              </Button>
-            )}
-            <ProjectActions project={p} workspace={w} />
+            <div className="flex shrink-0 items-center gap-1.5 sm:pt-1">
+              {studio && (
+                <Button size="sm" variant="outline" onClick={() => studio.open("canvas")}>
+                  <PanelsTopLeft aria-hidden="true" /> Canvas
+                </Button>
+              )}
+              <ProjectActions project={p} workspace={w} />
+            </div>
           </header>
-          <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_18rem]">
             <section className="min-w-0" aria-label="Project chats">
               <form
-                className="mb-10 rounded-2xl border border-border bg-muted/40 p-4 transition-colors focus-within:border-primary/40"
+                className="mb-8 overflow-hidden rounded-2xl border border-border-strong/70 bg-popover [box-shadow:var(--composer-shadow)] focus-within:border-primary/55 focus-within:ring-3 focus-within:ring-primary/7"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void w.handleCreateConversation(p.id, w.projectDrafts[p.id]);
@@ -320,7 +306,7 @@ function ProjectHome({
                 <Textarea
                   aria-label="New project chat draft"
                   placeholder={`New chat in ${p.name}`}
-                  className="min-h-24 w-full resize-none bg-transparent text-sm leading-relaxed outline-none placeholder:text-muted-foreground"
+                  className="min-h-24 resize-none rounded-none border-0 bg-transparent px-4 py-4 text-[15px] focus-visible:bg-transparent focus-visible:ring-0"
                   value={w.projectDrafts[p.id] ?? ""}
                   disabled={
                     w.isNavigating || w.isSending || w.connection !== "ready"
@@ -332,8 +318,8 @@ function ProjectHome({
                     }))
                   }
                 />
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-muted/40 px-4 py-2.5">
+                  <p className="min-w-32 flex-1 text-xs leading-relaxed text-muted-foreground">
                     Shared project context is included in new chats.
                   </p>
                   <Button
@@ -349,15 +335,13 @@ function ProjectHome({
                 </div>
               </form>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-sm font-medium text-muted-foreground">
-                  Recents
-                </h2>
+                <h2 className={workspaceStyles.sectionTitle}>Recents</h2>
                 <Input
                   aria-label="Search project chats"
                   placeholder="Search chats"
                   value={query}
                   maxLength={256}
-                  className="h-8 max-w-52 text-xs"
+                  className="h-8 min-w-28 max-w-52 flex-1 bg-popover text-xs"
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </div>
@@ -393,12 +377,14 @@ function ProjectHome({
                       >
                         <span className="min-w-0 flex-1">
                           <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                            {chat.pinned && (
+                            {chat.pinned ? (
                               <Pin
                                 size={13}
                                 className="shrink-0 text-muted-foreground"
                                 aria-label="Pinned conversation"
                               />
+                            ) : (
+                              <MessageCircle size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                             )}
                             <span className="truncate">{chat.title}</span>
                           </span>
@@ -425,6 +411,7 @@ function ProjectHome({
                         </time>
                       </Button>
                       <ConversationActions
+                        className="top-1/2 -translate-y-1/2"
                         conversation={chat}
                         disabled={w.isSending}
                         copy={w.copy}
@@ -450,7 +437,8 @@ function ProjectHome({
                 </div>
               )}
             </section>
-            <aside aria-label="Project background and materials">
+            <aside className="min-w-0 rounded-2xl border border-border bg-muted/35 p-4" aria-label="Project background and materials">
+              <h2 className={workspaceStyles.sectionTitle}>Shared context</h2>
               <div className="divide-y divide-border">
                 {[
                   {
@@ -472,7 +460,7 @@ function ProjectHome({
                   <div key={label}>
                     <Button
                       variant="ghost"
-                      className="h-auto min-h-16 w-full justify-start gap-3 rounded-none px-1 py-5 font-normal"
+                      className="h-auto min-h-12 w-full justify-start gap-2.5 px-1 py-3 text-[13px] font-medium"
                       aria-label={
                         label === "Instructions"
                           ? "Manage project context"
@@ -491,7 +479,7 @@ function ProjectHome({
                           ? ` · ${p.sources.length}`
                           : ""}
                       </span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-xs text-primary">
                         {filled ? "Edit" : "Add"}
                       </span>
                     </Button>
@@ -507,7 +495,7 @@ function ProjectHome({
                   ))}
                 </ul>
               )}
-              <p className="mt-6 px-1 text-xs leading-relaxed text-muted-foreground">
+              <p className="mt-3 border-t border-border px-1 pt-3 text-xs leading-relaxed text-muted-foreground">
                 Stored locally. Shared with selected models when you send a
                 message.
               </p>

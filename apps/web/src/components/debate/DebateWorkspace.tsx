@@ -24,6 +24,7 @@ import { VerificationDetailsButton } from "@/components/verification/Verificatio
 import { DebateRulesFields } from "@/components/debate/DebateSetupDialog";
 import { debateCopy as copy } from "@/messages/debate";
 import { englishConversationCopy } from "@/messages";
+import { workspaceStyles } from "@/styles/workspace";
 import { debateStyles as styles } from "@/styles/debate";
 import { cn } from "@/lib/utils";
 import { ModelBrandIcon } from "@/components/providers/ModelBrandIcon";
@@ -203,10 +204,10 @@ export function DebateWorkspace({
       {session.summary && <DebateSummaryCard summary={session.summary} onInspect={inspectTurn} />}
       <section className={styles.section}>
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">{copy.liveBrief}</h2>
+          <h2 className={workspaceStyles.sectionTitle}>{copy.liveBrief}</h2>
           <span className="text-xs text-muted-foreground">Not a verdict</span>
         </div>
-        <div className="grid grid-cols-3 gap-2 border-y border-border py-2">
+        <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-card py-3 text-center tabular-nums">
           <div>
             <strong className="block text-lg font-semibold">
               {session.round}
@@ -324,7 +325,7 @@ export function DebateWorkspace({
             <p className={styles.headerSummary}>
               <MessagesSquare aria-hidden="true" className="size-4 text-primary" />
               Continuous debate
-              <span className="font-normal text-muted-foreground">· {session.seats.length} perspectives</span>
+              <span className="text-xs font-normal tracking-normal text-muted-foreground">· {session.seats.length} perspectives</span>
             </p>
           )}
           <div className={focusMode ? styles.focusHeaderActions : "ml-auto flex max-w-full flex-wrap items-center justify-end gap-0.5"}>
@@ -385,7 +386,7 @@ export function DebateWorkspace({
       <div className={focusMode ? styles.focusControls : styles.controls}>
         <div className={focusMode ? styles.focusControlsContent : "flex flex-wrap items-center justify-between gap-x-2 gap-y-1"}>
         <div className={styles.focusStatus}>
-          <p className="text-xs font-medium text-primary" role="status">
+          <p className="rounded-md bg-accent px-2 py-1 text-xs font-medium text-primary" role="status">
             {session.status === "running"
               ? `Round ${session.round} · ${phase(session.round)}`
               : session.status === "pausing"
@@ -467,7 +468,7 @@ export function DebateWorkspace({
               readingAnchor.current = firstVisible ? { id: firstVisible.id, offset: firstVisible.getBoundingClientRect().top - top } : undefined;
             }}
           >
-            <div className={focusMode ? styles.focusReading : "space-y-3"}>
+            <div className={focusMode ? styles.focusReading : "mx-auto max-w-5xl space-y-1"}>
             {session.notice && (
               <p className={styles.sessionNotice}>{session.notice}</p>
             )}
@@ -595,7 +596,7 @@ export function DebateWorkspace({
               addIntervention();
             }}
           >
-            <div className={focusMode ? `${styles.focusHeading} space-y-2` : "space-y-2"}>
+            <div className={styles.composerContent}>
             {pending.length > 0 && (
               <div className={styles.pending}>
                 <p className="text-xs font-semibold text-primary">

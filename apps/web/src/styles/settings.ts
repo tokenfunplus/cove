@@ -31,7 +31,7 @@ export const settingsStyles = {
   `),
   settingsDialog_header: cn(String.raw`
     settings-dialog__header relative z-20 flex items-center gap-3 py-3.5 px-5 border-b border-border shrink-0
-    [&_h2]:text-[length:var(--panel-title)] max-md:gap-2 max-md:p-3
+    [&_h2]:text-lg [&_h2]:tracking-[-0.03em] max-md:gap-2 max-md:p-3
   `),
   settingsDialog_mark: cn(String.raw`
     settings-dialog__mark size-9 shrink-0 p-2 rounded-xl bg-accent text-primary max-sm:hidden
@@ -44,17 +44,18 @@ export const settingsStyles = {
   `),
   settingsDialog_navigation: cn(String.raw`
     settings-dialog__navigation flex min-h-0 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-sidebar p-3
-    [&_button]:h-auto [&_button]:shrink-0 [&_button]:justify-start [&_button]:gap-2.5 [&_button]:rounded-xl [&_button]:px-3 [&_button]:py-3
-    [&_button]:font-semibold [&_button]:text-[length:var(--label-size)] [&_button_svg]:text-muted-foreground
+    [&_button]:h-auto [&_button]:shrink-0 [&_button]:justify-start [&_button]:gap-3 [&_button]:rounded-xl [&_button]:px-3 [&_button]:py-2.5
+    [&_button]:font-semibold [&_button]:text-[length:var(--label-size)] [&_button_svg]:stroke-[1.75] [&_button_svg]:text-muted-foreground
     [&_button[aria-selected="true"]_svg]:text-primary
-    [&_button[aria-selected="true"]]:bg-accent [&_button[aria-selected="true"]]:text-primary
+    [&_button[aria-selected="true"]]:border-border [&_button[aria-selected="true"]]:bg-card
+    [&_button[aria-selected="true"]]:text-primary [&_button[aria-selected="true"]]:shadow-xs
     max-md:grid max-md:grid-cols-3 max-md:gap-0.5 max-md:border-r-0 max-md:border-b max-md:p-1.5
     max-md:[&_button]:justify-center max-md:[&_button]:gap-1 max-md:[&_button]:rounded-lg
     max-md:[&_button]:px-0 max-md:[&_button]:py-2.5 max-md:[&_button]:text-xs
     max-md:[&_button_svg]:size-3.5 max-[374px]:[&_button_svg]:hidden
   `),
   settingsDialog_sections: cn(String.raw`
-    settings-dialog__sections min-h-0 flex-1 overflow-y-auto overscroll-contain min-w-0 p-6 [&_>_.settings-dialog\_\_section]:hidden
+    settings-dialog__sections min-h-0 flex-1 overflow-y-auto overscroll-contain min-w-0 px-8 py-6 [&_h2]:tracking-[-0.032em] [&_>_.settings-dialog\_\_section]:hidden
     [&_[data-setting]:focus-visible]:outline-2 [&_[data-setting]:focus-visible]:outline-offset-2 [&_[data-setting]:focus-visible]:outline-ring
     [&[data-active-settings-section="general"]_>_[data-settings-section="general"]]:block
     [&[data-active-settings-section="provider"]_>_[data-settings-section="provider"]]:block
@@ -82,7 +83,7 @@ export const settingsStyles = {
     border-border py-[17px] px-0 [&:first-child]:pt-0 max-[767px]:grid-cols-1
   `),
   workspaceSettings_rowKey: cn(String.raw`
-    workspace-settings__row-key [&_span]:text-xs [&_span]:font-semibold [&_small]:hidden
+    workspace-settings__row-key [&_span]:text-[13px] [&_span]:font-semibold [&_small]:hidden
   `),
   workspaceSettings_rowDetail: cn(String.raw`
     workspace-settings__row-detail col-start-1 text-xs leading-relaxed text-muted-foreground
@@ -94,7 +95,7 @@ export const settingsStyles = {
   seg: cn(String.raw`
     seg flex max-w-full flex-wrap rounded-xl bg-muted p-1 [&_button]:bg-transparent
     [&_button]:border-0 [&_button]:rounded-lg [&_button]:text-xs [&_button]:h-8 [&_button]:gap-1.5
-    [&_button]:px-2.5 max-[375px]:[&_button]:px-1.5 [&_.is-on]:text-primary [&_.is-on]:bg-popover
+    [&_button]:px-3 max-[375px]:[&_button]:px-1.5 [&_.is-on]:text-primary [&_.is-on]:bg-popover
     [&_.is-on]:[box-shadow:0_2px_5px_color-mix(in_srgb,var(--foreground)_7%,transparent)]
   `),
   workspaceSettings_prompt: cn(String.raw`
@@ -124,13 +125,13 @@ export const settingsStyles = {
     prov overflow-hidden border border-border rounded-[calc(var(--radius)*1.375)] bg-popover
   `),
   prov_head: cn(String.raw`
-    prov__head flex items-center gap-2 flex-wrap p-[17px] bg-accent
+    prov__head flex flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-5 py-4
   `),
   prov_sq: cn(String.raw`
     prov__sq w-[9px] h-[9px] rounded-[calc(var(--radius)*0.1875)] bg-primary
   `),
   prov_name: cn(String.raw`
-    prov__name text-[13px] font-semibold
+    prov__name text-sm font-semibold tracking-tight
   `),
   prov_kind: cn(String.raw`
     prov__kind ml-auto text-[11px] text-primary

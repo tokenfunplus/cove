@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -13,7 +14,15 @@ permissions:
   contents: read
 
 jobs:
+  skip-request:
+    if: github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'skip-ci'
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/pr-ci-skip.yml
+
   test:
+    needs: skip-request
+    if: ${{ !cancelled() && (needs.skip-request.result != 'success' || needs.skip-request.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,6 +86,8 @@ jobs:
         run: pnpm run audit:dependencies
 
   package-macos:
+    needs: skip-request
+    if: ${{ !cancelled() && (needs.skip-request.result != 'success' || needs.skip-request.outputs.skip != 'true') }}
     runs-on: macos-15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer

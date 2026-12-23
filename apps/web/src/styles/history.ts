@@ -1,7 +1,7 @@
 export const historyStyles = {
-  toolbar: "history-toolbar mt-4 flex shrink-0 items-center justify-between gap-2 pl-2.5",
-  heading: "flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground",
-  count: "text-[11px] tabular-nums text-muted-foreground",
+  toolbar: "history-toolbar mt-3 flex shrink-0 items-center justify-between gap-2 border-t border-border pl-2.5 pt-3",
+  heading: "flex min-w-0 items-center gap-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase",
+  count: "rounded-md bg-foreground/5 px-1.5 text-[11px] font-medium tracking-normal tabular-nums text-muted-foreground",
   groupCount: "ml-auto text-[11px] tabular-nums group-data-[state=open]/disclosure-trigger:sr-only",
   trigger: "relative size-8 rounded-md p-0 text-muted-foreground hover:bg-foreground/5 data-[filter-active=true]:bg-accent data-[filter-active=true]:text-primary pointer-coarse:size-11",
   indicator: "absolute right-0 top-0 flex size-3.5 items-center justify-center rounded-full bg-primary text-[9px] font-semibold text-primary-foreground",

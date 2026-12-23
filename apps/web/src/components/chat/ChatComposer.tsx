@@ -138,10 +138,11 @@ export function ChatComposer({
   const [composing, setComposing] = useState(false);
   const [suggestionHost, setSuggestionHost] = useState<HTMLDivElement | null>(null);
   const dismissSuggestions = useRef<(() => void) | undefined | null>(null);
-  const belowComposer = !quickPanel && composerId === "generation-input" && !view.messages.length;
+  const mainComposer = !quickPanel && composerId === "generation-input";
+  const belowComposer = mainComposer && !view.messages.length;
   const shortViewport = useNarrowLayout("(max-height: 620px)");
   const focusTasks = useRef<(() => void) | null>(null);
-  const tasksInTools = compact && !quickPanel && composerId === "generation-input";
+  const tasksInTools = compact && mainComposer;
   const narrow = useNarrowLayout("(width < 490px)");
   const {
     appWorkspace, bindAppDraft, mention, mentionVisible, mentionKeyboard, setCaret,
@@ -521,6 +522,7 @@ export function ChatComposer({
           className={cn(
             chatStyles.generationComposer_bar,
             compact ? "mt-0 shrink-0 gap-1" : "@max-[422px]:flex-wrap @max-[422px]:gap-y-1",
+            !compact && mainComposer && chatStyles.composerToolbar,
           )}
         >
           <div className="flex min-w-0 items-center gap-0.5">
@@ -656,6 +658,7 @@ export function ChatComposer({
       }}
       className={cn(
         chatStyles.generationComposer,
+        mainComposer && view.messages.length > 0 && !compact && "[&_textarea]:min-h-9",
         compact && chatStyles.focusComposer,
         quickPanel && "[&_textarea]:max-h-[120px]",
       )}

@@ -8,8 +8,8 @@ export const chatStyles = {
     [&>button:first-child_svg:first-child]:text-primary [&>button:nth-child(2)_svg:first-child]:text-success
   `),
   followUp: cn(String.raw`
-    h-auto min-h-[34px] max-w-full gap-1.5 whitespace-normal rounded-full border-border bg-popover
-    px-3 py-1.5 text-[13px] font-[470] text-foreground/85 shadow-xs
+    h-auto min-h-[34px] max-w-full gap-1.5 whitespace-normal rounded-lg border-transparent bg-muted/65
+    px-3 py-1.5 text-[13px] font-[470] text-foreground/85
     hover:border-primary/25 hover:bg-accent hover:text-primary
     @max-[380px]/follow:px-2.5 @max-[380px]/follow:text-xs @max-[380px]/follow:[&_svg:last-child]:hidden
     pointer-coarse:min-h-11
@@ -92,6 +92,14 @@ export const chatStyles = {
   `),
   generationComposer_bar: cn(String.raw`
     generation-composer__bar mt-2 flex min-w-0 items-center justify-between gap-2 text-muted-foreground
+  `),
+  composerToolbar: cn(String.raw`
+    -mx-3.5 -mb-3 rounded-b-[inherit] border-t border-border/80 bg-muted/40 px-3 py-2.5
+    max-sm:-mx-2.5 max-sm:-mb-2.5 max-sm:px-2 max-sm:py-2
+    [&_.front-select\_\_input-shell]:border [&_.front-select\_\_input-shell]:border-border
+    [&_.front-select\_\_input-shell]:bg-popover
+    @max-[422px]:[&>div:has([data-model-picker])]:w-full @max-[422px]:[&_.model-selector]:flex-1
+    @max-[422px]:[&_.front-select]:flex-1
   `),
   generationComposer_contextNote: cn(String.raw`
     generation-composer__context-note text-muted-foreground text-[10px] tracking-[0.01em]

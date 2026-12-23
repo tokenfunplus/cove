@@ -3,7 +3,7 @@ import { useDraftText } from "@/hooks/chat/use-composer-draft";
 import { answerProse } from "@/lib/chat/reasoning";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { X, Undo2, Redo2, Copy, Download, SquarePen } from "lucide-react";
+import { X, Undo2, Redo2, Copy, Download, SquarePen, MessagesSquare, PanelsTopLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -22,6 +22,7 @@ import { inferenceModeForSnapshot } from "@/components/providers/model-selection
 import type { AnswerTools } from "@/hooks/chat/use-answer-tools";
 import { DraftDiff } from "../studio/DraftDiff";
 import { copyText } from "@/lib/clipboard";
+import { workspaceStyles } from "@/styles/workspace";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
 
 export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
@@ -114,9 +115,9 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
     <AnswerToolsContext.Provider value={undefined}>
       <aside aria-label={toolCopy.title} aria-busy={busy} className={styles.panel}>
         <header className={styles.header}>
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <SquarePen size={16} aria-hidden="true" />
-            {toolCopy.title}
+          <div className="flex items-center gap-2.5">
+            <PanelsTopLeft size={18} aria-hidden="true" className="text-primary" />
+            <h2 className={workspaceStyles.sectionTitle}>{toolCopy.title}</h2>
           </div>
           <Button
             size="icon-sm"
@@ -141,9 +142,11 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
               aria-pressed={tab === value}
               disabled={busy}
               size="sm"
-              variant={tab === value ? "secondary" : "ghost"}
+              variant="ghost"
+              className={`${workspaceStyles.segmentedTab} max-[370px]:text-xs`}
               onClick={() => setTab(value as typeof tab)}
             >
+              {value === "ask" ? <MessagesSquare className="max-[370px]:hidden" /> : <SquarePen className="max-[370px]:hidden" />}
               {label}
             </Button>
           ))}
@@ -237,7 +240,7 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
           </>
         ) : documentSource ? (
           <>
-            <div className="max-h-[32%] space-y-2 overflow-y-auto border-b border-border px-4 py-3">
+            <div className="max-h-[32%] shrink-0 space-y-2 overflow-y-auto px-4 pt-3 pb-1">
               <CanvasActions key={documentSource.messageId} tools={tools} />
               <p className={styles.hint}>
                 {documentSource.snapshot?.model_id && (
@@ -245,62 +248,68 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                 )}
                 Edits stay separate from chat history and context.
               </p>
-              <div className="flex flex-wrap items-center gap-1">
-                {[
-                  ["edit", toolCopy.edit],
-                  ["split", "Split"],
-                  ["preview", toolCopy.preview],
-                  ["changes", toolCopy.changes],
-                ].map(([value, label]) => (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className={styles.modes}>
+                  {[
+                    ["edit", toolCopy.edit],
+                    ["split", "Split"],
+                    ["preview", toolCopy.preview],
+                    ["changes", toolCopy.changes],
+                  ].map(([value, label]) => (
+                    <Button
+                      key={value}
+                      size="xs"
+                      variant="ghost"
+                      className={styles.mode}
+                      aria-pressed={view === value}
+                      onClick={() => {
+                        tools.dispatch({ type: "checkpoint" });
+                        setView(value as typeof view);
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+                <div className={styles.draftActions}>
                   <Button
-                    key={value}
-                    size="xs"
-                    variant={view === value ? "secondary" : "ghost"}
-                    aria-pressed={view === value}
-                    onClick={() => {
-                      tools.dispatch({ type: "checkpoint" });
-                      setView(value as typeof view);
-                    }}
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={toolCopy.undo}
+                    disabled={!history.past.length || busy}
+                    onClick={() => tools.dispatch({ type: "undo" })}
                   >
-                    {label}
+                    <Undo2 />
                   </Button>
-                ))}
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={toolCopy.undo}
-                  disabled={!history.past.length || busy}
-                  onClick={() => tools.dispatch({ type: "undo" })}
-                >
-                  <Undo2 />
-                </Button>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={toolCopy.redo}
-                  disabled={!history.future.length || busy}
-                  onClick={() => tools.dispatch({ type: "redo" })}
-                >
-                  <Redo2 />
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() =>
-                    void copyText(history.content).then((ok) =>
-                      tools.setFeedback(
-                        ok ? toolCopy.copied : toolCopy.copyFailed,
-                      ),
-                    )
-                  }
-                >
-                  <Copy />
-                  {toolCopy.copy}
-                </Button>
-                <Button size="xs" variant="ghost" onClick={downloadDraft}>
-                  <Download />
-                  {toolCopy.download}
-                </Button>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={toolCopy.redo}
+                    disabled={!history.future.length || busy}
+                    onClick={() => tools.dispatch({ type: "redo" })}
+                  >
+                    <Redo2 />
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    title={toolCopy.copy}
+                    onClick={() =>
+                      void copyText(history.content).then((ok) =>
+                        tools.setFeedback(
+                          ok ? toolCopy.copied : toolCopy.copyFailed,
+                        ),
+                      )
+                    }
+                  >
+                    <Copy />
+                    <span className={styles.actionText}>{toolCopy.copy}</span>
+                  </Button>
+                  <Button size="xs" variant="ghost" title={toolCopy.download} onClick={downloadDraft}>
+                    <Download />
+                    <span className={styles.actionText}>{toolCopy.download}</span>
+                  </Button>
+                </div>
               </div>
             </div>
             <div className={`${styles.body} flex flex-col gap-4`}>
@@ -308,8 +317,8 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                 <>
                   <label
                     className={
-                      "flex flex-1 flex-col gap-2 text-xs text-muted-foreground " +
-                      (view === "split" ? "min-h-32" : "min-h-64")
+                      "flex flex-1 flex-col gap-2 text-[13px] font-medium " +
+                      (view === "split" ? "min-h-32" : "min-h-28")
                     }
                   >
                     {toolCopy.workingDraft}
@@ -467,10 +476,11 @@ export function AnswerToolsPanel({ tools }: { tools: AnswerTools }) {
                   </Button>
                 </div>
               )}
-              <label className="block space-y-2 text-xs font-medium">
+              <label className="grid gap-2 text-[13px] font-medium">
                 {toolCopy.revisionRequest}
                 <Textarea
                   aria-label={toolCopy.revisionRequest}
+                  className="min-h-14 rounded-xl bg-popover py-2 font-normal [@media(max-height:720px)]:h-12 [@media(max-height:720px)]:min-h-12"
                   value={tools.revisionInstruction}
                   onChange={(event) =>
                     tools.setRevisionInstruction(event.target.value)

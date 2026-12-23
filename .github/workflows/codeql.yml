@@ -2,6 +2,7 @@ name: CodeQL
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
     branches: [main]
   push:
     branches: [main]
@@ -16,56 +17,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  analyze:
-    name: Analyze (${{ matrix.language }})
+  skip-request:
+    if: github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'skip-ci'
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/pr-ci-skip.yml
+
+  # A skipped matrix does not expand into the two check names required by main.
+  analyze-go:
+    name: Analyze (go)
+    needs: skip-request
+    if: ${{ !cancelled() && (needs.skip-request.result != 'success' || needs.skip-request.outputs.skip != 'true') }}
+    env:
+      LANGUAGE: go
+      BUILD_MODE: manual
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
+    permissions: &analysis-permissions
       contents: read
       actions: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - language: go
-            build-mode: manual
-          - language: javascript-typescript
-            build-mode: none
-    steps:
+    steps: &analysis-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: matrix.language == 'go'
+        if: env.LANGUAGE == 'go'
         with:
           version: 10.11.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.language == 'go'
+        if: env.LANGUAGE == 'go'
         with:
           node-version-file: .node-version
           cache: pnpm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: matrix.language == 'go'
+        if: env.LANGUAGE == 'go'
         with:
           go-version-file: services/local-service/go.mod
           cache-dependency-path: services/local-service/go.sum
       - name: Build embedded web assets
-        if: matrix.language == 'go'
+        if: env.LANGUAGE == 'go'
         run: |
           pnpm install --frozen-lockfile
           make build-web
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          languages: ${{ env.LANGUAGE }}
+          build-mode: ${{ env.BUILD_MODE }}
           queries: security-extended
       - name: Build Local Service for analysis
-        if: matrix.language == 'go'
+        if: env.LANGUAGE == 'go'
         working-directory: services/local-service
         run: ../../scripts/go build ./...
       - name: Analyze code
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          category: /language:${{ matrix.language }}
+          category: /language:${{ env.LANGUAGE }}
+
+  analyze-javascript-typescript:
+    name: Analyze (javascript-typescript)
+    needs: skip-request
+    if: ${{ !cancelled() && (needs.skip-request.result != 'success' || needs.skip-request.outputs.skip != 'true') }}
+    env:
+      LANGUAGE: javascript-typescript
+      BUILD_MODE: none
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: *analysis-permissions
+    steps: *analysis-steps

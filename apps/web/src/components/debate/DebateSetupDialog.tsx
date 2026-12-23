@@ -31,7 +31,8 @@ import {
 } from "@/components/ui/select";
 import { debateCopy as copy } from "@/messages/debate";
 import { debateStyles as styles } from "@/styles/debate";
-import { Plus, X } from "lucide-react";
+import { workspaceStyles } from "@/styles/workspace";
+import { MessagesSquare, Plus, X } from "lucide-react";
 
 export const defaultDebateRules: DebateRules = {
   version: 1,
@@ -261,7 +262,10 @@ export function DebateSetupDialog({
       <DialogContent className={styles.dialogContent}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <DialogTitle>{copy.setupTitle}</DialogTitle>
+            <div className="flex items-center gap-2.5">
+              <MessagesSquare className="size-5 text-primary" aria-hidden="true" />
+              <DialogTitle className={workspaceStyles.panelTitle}>{copy.setupTitle}</DialogTitle>
+            </div>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               {copy.setupDescription}
             </p>
@@ -301,6 +305,7 @@ export function DebateSetupDialog({
           <label className={styles.field}>
             {copy.topic}
             <Textarea
+              className="rounded-xl border-border-strong/70 bg-popover text-[15px] shadow-xs"
               value={topic}
               onChange={(event) => setTopic(event.target.value)}
               rows={2}
@@ -310,79 +315,81 @@ export function DebateSetupDialog({
             />
           </label>
           <fieldset className="space-y-3">
-            <legend className="mb-3 text-sm font-medium">
+            <legend className="mb-3 text-sm font-semibold">
               Model seats · Choose 2–4
             </legend>
-            {seats.map((seat, index) => (
-              <div className={styles.seat} key={index}>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Seat {index + 1}
-                  </span>
-                  {seats.length > 2 && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      aria-label={`Remove seat ${index + 1}`}
-                      onClick={() =>
-                        setSeats((current) =>
-                          current.filter((_, i) => i !== index),
-                        )
-                      }
-                    >
-                      Remove
-                    </Button>
-                  )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {seats.map((seat, index) => (
+                <div className={styles.seat} key={index}>
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-md bg-accent px-2 py-1 text-xs font-semibold text-primary">
+                      Seat {index + 1}
+                    </span>
+                    {seats.length > 2 && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`Remove seat ${index + 1}`}
+                        onClick={() =>
+                          setSeats((current) =>
+                            current.filter((_, i) => i !== index),
+                          )
+                        }
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                  <DebateSelect
+                    label={`Model for seat ${index + 1}`}
+                    value={JSON.stringify([seat.provider_id, seat.model_id])}
+                    options={options.map((option) => ({
+                      ...option,
+                      disabled: seats.some(
+                        (other, i) =>
+                          i !== index &&
+                          other.provider_id === option.provider_id &&
+                          other.model_id === option.model_id,
+                      ),
+                    }))}
+                    onChange={(value) => {
+                      const option = options.find(
+                        (option) => option.value === value,
+                      )!;
+                      setSeats((current) =>
+                        current.map((currentSeat, i) =>
+                          i === index
+                            ? {
+                                ...currentSeat,
+                                provider_id: option.provider_id,
+                                model_id: option.model_id,
+                              }
+                            : currentSeat,
+                        ),
+                      );
+                    }}
+                  />
+                  <DebateSelect
+                    label={`Role for seat ${index + 1}`}
+                    value={seat.role}
+                    options={copy.roles.map((role) => ({
+                      value: role,
+                      label: role,
+                    }))}
+                    onChange={(role) =>
+                      setSeats((current) =>
+                        current.map((currentSeat, i) =>
+                          i === index
+                            ? { ...currentSeat, role: role as DebateRole }
+                            : currentSeat,
+                        ),
+                      )
+                    }
+                  />
                 </div>
-                <DebateSelect
-                  label={`Model for seat ${index + 1}`}
-                  value={JSON.stringify([seat.provider_id, seat.model_id])}
-                  options={options.map((option) => ({
-                    ...option,
-                    disabled: seats.some(
-                      (other, i) =>
-                        i !== index &&
-                        other.provider_id === option.provider_id &&
-                        other.model_id === option.model_id,
-                    ),
-                  }))}
-                  onChange={(value) => {
-                    const option = options.find(
-                      (option) => option.value === value,
-                    )!;
-                    setSeats((current) =>
-                      current.map((currentSeat, i) =>
-                        i === index
-                          ? {
-                              ...currentSeat,
-                              provider_id: option.provider_id,
-                              model_id: option.model_id,
-                            }
-                          : currentSeat,
-                      ),
-                    );
-                  }}
-                />
-                <DebateSelect
-                  label={`Role for seat ${index + 1}`}
-                  value={seat.role}
-                  options={copy.roles.map((role) => ({
-                    value: role,
-                    label: role,
-                  }))}
-                  onChange={(role) =>
-                    setSeats((current) =>
-                      current.map((currentSeat, i) =>
-                        i === index
-                          ? { ...currentSeat, role: role as DebateRole }
-                          : currentSeat,
-                      ),
-                    )
-                  }
-                />
-              </div>
-            ))}
+              ))}
+            </div>
             {seats.length < 4 && options.length > seats.length && (
               <Button
                 type="button"
@@ -452,7 +459,7 @@ export function DebateSetupDialog({
               {create.error.message}
             </p>
           )}
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 border-t border-border pt-4">
             <Button
               type="button"
               variant="outline"
