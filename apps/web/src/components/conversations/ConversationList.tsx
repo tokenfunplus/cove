@@ -25,7 +25,7 @@ import {
   Search,
   Settings2,
   Shield,
-  SquarePen,
+  Plus,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -154,7 +154,6 @@ export function ConversationList({
     >
       <div className="conversation-list__header">
         <Button
-          variant="outline"
           aria-label={copy.newConversation}
           title={copy.newConversation}
           className={workspaceStyles.conversationList_new}
@@ -162,7 +161,7 @@ export function ConversationList({
           onClick={onCreate}
           type="button"
         >
-          <SquarePen aria-hidden="true" className="size-[17px] text-primary" strokeWidth={1.9} />
+          <Plus aria-hidden="true" className="size-[17px] rounded-full bg-primary-foreground p-0.5 text-primary" strokeWidth={2.5} />
           <span>{copy.newChat}</span>
         </Button>
       </div>

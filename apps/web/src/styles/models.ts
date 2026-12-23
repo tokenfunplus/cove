@@ -17,7 +17,7 @@ export const modelsStyles = {
   workspaceCompare: cn(String.raw`
     h-8 gap-1.5 rounded-lg border-transparent bg-transparent px-2.5 text-[13px] font-medium
     text-foreground/85 [&_strong]:hidden [&>svg:last-child]:hidden max-sm:w-8 max-sm:p-0
-    min-[640px]:[&>span]:inline
+    min-[640px]:[&>span]:inline sm:border-border sm:shadow-xs
   `),
   composerTargets: "max-w-full shrink gap-1.5 rounded-lg px-1.5 text-[13px] font-medium text-foreground",
   composerPicker: "model-selector__fields min-w-0 max-w-full",

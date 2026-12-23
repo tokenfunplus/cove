@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined, GitFork } from "lucide-react";
+import { ChartNoAxesCombined, GitFork, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bookmark, Folder, GalleryVerticalEnd, MessageCircle } from "lucide-react";
@@ -81,8 +81,10 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
         }
       }}
     >
-      <div className="flex gap-2">
+      <div className="relative flex gap-2">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          className="h-10 rounded-xl bg-popover pl-10 focus-visible:ring-2"
           autoFocus
           aria-label="Search Cove"
           placeholder="Find chats, projects or actions…"
@@ -100,7 +102,7 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
         </Button>
       </div>
       {!query && !saved && (
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 [&_button]:h-11 [&_button]:justify-start [&_button]:rounded-xl [&_button]:bg-muted/35 [&_button_svg]:text-primary">
           <Button variant="outline" size="sm" onClick={() => studio.open("branches")}>
             <GitFork /> Branches
           </Button>
@@ -147,7 +149,7 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
                 {p.name}
               </Button>
             ))}
-        <p className="mb-1 px-3 py-1 text-xs font-medium text-muted-foreground">
+        <p className="mb-1 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.065em] text-muted-foreground">
           {saved ? "Chats with highlights" : w.showingArchived ? "Archived chats" : "Recent chats"}{" "}
           · All projects
         </p>

@@ -1,6 +1,8 @@
 import { lazy, Suspense, type ContextType } from "react";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { useRef, useEffect, useMemo, useState, type ReactNode } from "react";
+import { workspaceStyles } from "@/styles/workspace";
+import { cn } from "@/lib/utils";
 import { GalleryVerticalEnd, X } from "lucide-react";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { useWorkspaceActive } from "@/lib/workspace-active";
@@ -126,7 +128,7 @@ export function Studio({
               className="fixed inset-0 z-50 flex items-center justify-center p-3"
             >
               <DialogOverlay />
-              <DialogContent className="flex max-h-[min(88dvh,720px)] min-h-[min(400px,80dvh)] [@media(max-height:540px)]:max-h-[96dvh] [@media(max-height:540px)]:gap-2 w-full max-w-[630px] flex-col gap-4 overflow-hidden rounded-3xl p-5 max-sm:p-3">
+              <DialogContent className="flex max-h-[min(88dvh,720px)] min-h-[min(400px,80dvh)] [@media(max-height:540px)]:max-h-[96dvh] [@media(max-height:540px)]:gap-2 w-full max-w-[680px] flex-col gap-4 overflow-hidden rounded-3xl p-5 max-sm:p-3">
                 {discard && (
                   <Dialog
                     open
@@ -160,7 +162,7 @@ export function Studio({
                 )}
                 <header className="flex items-center gap-2">
                   <GalleryVerticalEnd size={19} className="text-primary" />
-                  <DialogTitle className="text-base">Cove Studio</DialogTitle>
+                  <DialogTitle className={workspaceStyles.panelTitle}>Cove Studio</DialogTitle>
                   <Button
                     size="icon-sm"
                     variant="ghost"
@@ -175,12 +177,12 @@ export function Studio({
                 <div
                   role="group"
                   aria-label="Studio tools"
-                  className="grid grid-cols-5 gap-0.5 rounded-2xl bg-muted/70 p-1"
+                  className={cn(workspaceStyles.segmentedTabs, "grid grid-cols-5 max-sm:gap-0.5")}
                 >
                   {panes.map(([pane, title, Icon]) => (
                     <Button
-                      className="h-auto min-w-0 flex-col gap-1 rounded-xl px-0 py-2 text-xs max-sm:text-[11px] max-[360px]:text-[10px]"
-                      variant={panel.pane === pane ? "outline" : "ghost"}
+                      className={cn(workspaceStyles.segmentedTab, "h-auto px-0 py-2.5 max-sm:flex-col max-sm:gap-1 max-sm:text-[11px] max-[360px]:text-[10px]")}
+                      variant="ghost"
                       key={pane}
                       disabled={editor === "pending"}
                       aria-pressed={panel.pane === pane}
@@ -188,7 +190,7 @@ export function Studio({
                         if (panel.pane !== pane) open(pane);
                       }}
                     >
-                      <Icon className={panel.pane === pane ? "text-primary" : ""} />
+                      <Icon aria-hidden="true" />
                       {title}
                     </Button>
                   ))}

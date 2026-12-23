@@ -13,15 +13,15 @@
 | [`chat-visual-ideas.png`](chat-visual-ideas.png) | Local macOS preview, 2026-12-15, 1440 × 980. The `visual-replies` browser scenario uses a scripted loopback Provider and a temporary profile to show three reading club names. |
 | [`chat-agenda-dark.png`](chat-agenda-dark.png) | The same fixture in dark mode, 1440 × 980. The reader checked the first activity and extended the meeting to 90 minutes. |
 | [`chat-highlights-mobile.png`](chat-highlights-mobile.png) | The same fixture at 390 × 844. A saved quote appears in the highlights panel and in its original passage after reload. |
-| [`my-apps-library.png`](my-apps-library.png) | Unreleased source build, 2026-12-13, 1360 × 880. Grid view with eight synthetic packages and one pinned app. |
-| [`settings-general.png`](settings-general.png) | The same isolated Chrome fixture showing Settings search, workspace appearance and chat defaults. |
+| [`my-apps-library.png`](my-apps-library.png) | Unreleased source build, 2026-12-23, 1360 × 880. Grid view with eight synthetic packages and one pinned app. |
+| [`settings-general.png`](settings-general.png) | The same isolated Chrome fixture showing Settings search, illustrated skin previews and chat defaults. |
 | [`history-filters.png`](history-filters.png) | Unreleased source build, 2026-12-13, 1440 × 900. Type counts and activity filters in a temporary Chrome profile with synthetic history. |
 | [`history-browser.png`](history-browser.png) | The same fixture with Browser selected and a draft preserved in another conversation. |
 | [`chat-compare-replies.png`](chat-compare-replies.png) | Production browser fixture at `02f20a6`, 1440 × 900. Two simulated models reply side by side. Secondary actions appear under Compare replies. |
 | [`chat-compare-replies-mobile.png`](chat-compare-replies-mobile.png) | The same fixture at 390 × 844. A tab selects which reply to read and a separate action selects the next turn's context. |
-| [`settings-keyboard-focus.png`](settings-keyboard-focus.png) | Production browser fixture at `02f20a6`, 390 × 844. Dark mode shows keyboard focus on the General tab and the workspace skin controls. |
+| [`settings-keyboard-focus.png`](settings-keyboard-focus.png) | Unreleased source build, 2026-12-23, 390 × 844. The isolated browser fixture shows keyboard focus on the General tab and the skin previews in dark mode. |
 | [`chat-setup.png`](chat-setup.png) | Unreleased source build, 2026-12-13, 1240 × 780. The three setup choices in a source build without the bundled inference runtime. |
-| [`chat-starters.png`](chat-starters.png) | Unreleased source build, 2026-12-13, 1240 × 780. A new conversation with the combined model picker and three starter actions. |
+| [`chat-starters.png`](chat-starters.png) | Unreleased source build, 2026-12-23, 1366 × 840. A temporary browser profile with synthetic history shows the Continuum welcome screen, model picker and four starter actions. |
 | [`chat-comparison-context.png`](chat-comparison-context.png) | Unreleased source build, 2026-12-13, 1240 × 780. One reply is selected for context while both simulated models remain recipients. |
 | [`quick-panel-writing.png`](quick-panel-writing.png) | Unreleased source build, 2026-12-13, 510 × 300. The Quick Panel web surface with an editable Polish instruction and a synthetic draft. |
 | `trustedrouter-refresh.png` | Provider settings at `6bf2435` after an authenticated catalog refresh. The browser fixture supplied a synthetic saved profile and model catalog. |

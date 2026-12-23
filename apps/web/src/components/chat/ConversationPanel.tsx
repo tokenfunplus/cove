@@ -915,7 +915,7 @@ export function ConversationPanel({
               />
             ) : null}
             {welcome && showComposer && (
-              <div className="min-h-12 max-[555px]:min-h-24 max-[365px]:min-h-32 [@media(max-height:_620px)]:min-h-0">
+              <div className={welcomeStyles.suggestionSlot}>
                 {showStarters && (
                   <SuggestedPrompts
                     copy={copy}
