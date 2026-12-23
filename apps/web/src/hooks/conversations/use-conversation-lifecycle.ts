@@ -146,17 +146,21 @@ export function useConversationLifecycle({
     });
   }
 
-  async function handleConversationListMode(archived: boolean) {
+  async function guardNavigation(navigationAction: () => Promise<void>) {
     if (isNavigating) return;
-    if (archived === showingArchived) return;
     if (hasDraft() || activeGeneration) {
       setConfirmation({
         kind: "navigate",
         discardDraft: hasDraft(),
         stopGeneration: activeGeneration,
-        navigationAction: () => changeListMode(archived),
+        navigationAction,
       });
-    } else await withNavigationBusy(() => changeListMode(archived));
+    } else await withNavigationBusy(navigationAction);
+  }
+
+  async function handleConversationListMode(archived: boolean) {
+    if (archived === showingArchived) return;
+    await guardNavigation(() => changeListMode(archived));
   }
 
   async function handleUpdateConversation(
@@ -351,6 +355,7 @@ export function useConversationLifecycle({
   }
 
   return {
+    guardNavigation,
     handleCreateConversation,
     handleConversationListMode,
     handleUpdateConversation,

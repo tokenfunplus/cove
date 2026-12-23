@@ -35,6 +35,7 @@ export function useWorkspaceViews(workspace: ChatWorkspace, newDebate: () => voi
   const lastChat = useRef<string>(undefined);
   const [lastDebate, setLastDebate] = useState<string>();
   const [wideDebate, setWideDebate] = useState<string>();
+  const [workbenchTarget, setWorkbenchTarget] = useState<string>();
   const [showHistory, setShowHistory] = useState(false);
 
   // Only return to sessions visited in this window that are still in the current list.
@@ -59,6 +60,17 @@ export function useWorkspaceViews(workspace: ChatWorkspace, newDebate: () => voi
     tools.setOpen(write);
   });
 
+  // Selection completes before the destination chat's saved messages are available.
+  useLayoutEffect(() => {
+    if (!workbenchTarget) return;
+    if (workbenchTarget === selectedId) {
+      if (workspace.isNavigating || workspace.isLoadingConversation) return;
+      if (conversationView?.id === workbenchTarget && !inDebate) openChat(true);
+    }
+    setWorkbenchTarget(undefined);
+  }, [workbenchTarget, selectedId, workspace.isNavigating, workspace.isLoadingConversation,
+    conversationView?.id, inDebate, openChat]);
+
   function select(next: WorkspaceView) {
     if (next === "debate") {
       if (inDebate) return;
@@ -73,7 +85,10 @@ export function useWorkspaceViews(workspace: ChatWorkspace, newDebate: () => voi
     }
     const chat = conversations.find(item => item.id === lastChat.current && !item.debate_id)
       ?? conversations.find(item => !item.debate_id && !item.project_id);
-    if (chat) void workspace.handleSelectConversation(chat.id, undefined, open);
+    if (chat) void workspace.handleSelectConversation(chat.id, undefined, () => {
+      if (next === "workbench") setWorkbenchTarget(chat.id);
+      else openChat(false);
+    });
     else void workspace.handleCreateConversation(undefined, undefined, open);
   }
 

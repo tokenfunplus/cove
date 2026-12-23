@@ -635,6 +635,7 @@ function ChatWorkspacePage({
         <DebateSetupDialog
           open={debateSetupOpen}
           onClose={() => setDebateSetupOpen(false)}
+          guardNavigation={workspace.guardNavigation}
           profiles={providerProfiles}
           catalogs={catalogs}
           activeModelSet={activeModelSet}

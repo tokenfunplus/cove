@@ -645,10 +645,36 @@ test("Workbench asks for an explicit choice on a comparison", async () => {
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
-test("switching from Debate to Workbench waits for draft confirmation and returns to the visited debate", async () => {
+test("starting a new debate protects the prompt before creating a session and retains it on failure", async () => {
   configureWorkspace(2);
-  const conversation = fixture.conversation;
+  vi.mocked(debateApi.createDebate).mockRejectedValue(new Error("Could not start this session"));
+  const { user, composer } = await openWorkspace();
+  await user.type(composer, "Keep my unsent question");
+  await user.click(screen.getByRole("button", { name: "Debate" }));
+  const topic = await screen.findByLabelText<HTMLTextAreaElement>("The question");
+  await user.type(topic, "What should the team read?");
+  await user.click(screen.getByRole("button", { name: "Start debate" }));
+  expect(debateApi.createDebate).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole("button", { name: "Stay" }));
+  expect(topic.value).toBe("What should the team read?");
+  expect((composer as HTMLTextAreaElement).value).toBe("Keep my unsent question");
+  await user.click(screen.getByRole("button", { name: "Start debate" }));
+  await user.click(await screen.findByRole("button", { name: "Discard and continue" }));
+  await screen.findByText("Could not start this session");
+  expect(debateApi.createDebate).toHaveBeenCalledTimes(1);
+  await user.click(await screen.findByRole("button", { name: "Close debate setup" }));
+  expect((composer as HTMLTextAreaElement).value).toBe("Keep my unsent question");
+});
+
+test.each([false, true])("Debate to Workbench respects confirmation and the destination chat (saved reply: %s)", async (hasAnswer) => {
+  configureWorkspace(2);
+  const conversation = fixture.secondConversation;
   conversation.debate_id = conversation.id;
+  const destination = hasAnswer ? createWorkspaceFixture().completedView : fixture.conversation;
+  vi.mocked(transport.getConversations).mockResolvedValue([conversation, destination]);
+  vi.mocked(transport.getConversation).mockImplementation(async id =>
+    id === conversation.id ? conversation : destination,
+  );
   vi.mocked(debateApi.getDebate).mockResolvedValue({
     session: {
       id: conversation.id, client_request_id: "debate-request", topic: "An open question",
@@ -670,7 +696,12 @@ test("switching from Debate to Workbench waits for draft confirmation and return
   expect(views.getByRole("button", { name: "Debate", pressed: true })).toBeTruthy();
   await user.click(views.getByRole("button", { name: "Workbench" }));
   await user.click(await screen.findByRole("button", { name: "Discard and continue" }));
-  await screen.findByRole("heading", { name: "Open a draft" });
+  if (hasAnswer) {
+    const draft = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Working draft" });
+    expect(draft.value).toBe("Answer from model-one");
+  } else {
+    await screen.findByRole("heading", { name: "Open a draft" });
+  }
   await user.click(views.getByRole("button", { name: "Debate" }));
   await screen.findByRole("textbox", { name: "Your intervention" });
   expect(views.getByRole("button", { name: "Debate", pressed: true })).toBeTruthy();
