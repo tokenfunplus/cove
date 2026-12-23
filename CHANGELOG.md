@@ -2,17 +2,32 @@
 
 ## Unreleased
 
-## 0.1.0-beta.29 - 2026-12-20
-
 ### Before upgrading
 
-- [Back up all data directories](docs/releases/0.1.0-beta.29.md#before-upgrading) before first launch. Schema 38 requires a restored backup to return to Beta 27.
+- [Back up all data directories](docs/releases/0.1.0-beta.29.md#before-upgrading) before first launch. Schema 38 requires a restored backup to return to Beta 28 or earlier.
 
 ### Added
 
 - Install Cove Intent from **Settings → General** to see optional draft suggestions for tools, skills, installed Mini Apps and saved memories.
 - Review local tasks, save reusable skills, search related chats and prepare fields for compatible Mini Apps in Chat and Quick Panel.
 - Manage shared memories in Studio or Tasks. Clearing chat history also removes chat-only memories and local suggestion examples.
+
+## 0.1.0-beta.28 - 2026-12-21
+
+### Before upgrading
+
+- Beta 28 keeps Beta 27's database format (schema 37). If upgrading from Beta 26 or earlier, [back up each data directory](docs/releases/0.1.0-beta.28.md#before-upgrading) before first launch.
+
+### Added
+
+- Run ten optional local tools for documents, photos, audio and passage ranking. Preview a PDF page before processing and pass reviewed results between compatible tools.
+- Review one photo or a three-photo burst on a paired phone. Preview camera adjustments on Mac and phone. Apps receive the full, unfiltered photos.
+- Store JPEG and PNG photos separately for each installed Mini App and approve exports by file. Export photos before deleting a copy. Mini App database backups exclude photos.
+- Use SDK 1.23 and the Local Studio example to request local tools with separate approval to run and share each result.
+
+### Fixed
+
+- Prevent overlapping phone prompts and recheck the active pairing before confirmation. Distinguish an interrupted system share from cancellation.
 
 ## 0.1.0-beta.27 - 2026-12-20
 

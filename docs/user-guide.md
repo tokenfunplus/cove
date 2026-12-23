@@ -4,11 +4,11 @@ For continuous multi-model discussions, see [Debate mode](debate.md).
 
 Cove is a local-first AI chat application for Apple Silicon Macs running macOS 13 or later. Its menu-bar Launcher starts a Local Service and opens the Chat Surface in your browser or the Quick Panel. The interface is English. Messages, titles, and prompts support Unicode content.
 
-See the [Beta 29 release notes](releases/0.1.0-beta.29.md) for what changed in this version.
+For the published Beta 28, use the [versioned user guide](https://github.com/tokenfunplus/cove/blob/v0.1.0-beta.28/docs/user-guide.md). This guide covers the [Beta 29 preview](releases/0.1.0-beta.29.md).
 
 ## Install and upgrade
 
-**Back up every data directory before opening Beta 29.** The upgrade from Beta 27 moves the database from schema 37 to 38 for shared memories and local tasks. Beta 27 and earlier cannot open the upgraded database.
+**Back up every data directory before opening Beta 29.** The upgrade from Beta 27 or 28 moves the database from schema 37 to 38 for shared memories and local tasks. Beta 28 and earlier cannot open the upgraded database.
 
 1. Quit Cove. Quitting the Mac app leaves separately started services running. Run `make stop-local` in **every checkout** where you used `make start-local`. Each checkout stops only its own service. Stop any manually launched services too.
 2. Confirm in Activity Monitor that all relevant `cove-local-service` processes have exited before copying or restoring data. If a stop fails, wait for exit and retry before proceeding.
@@ -16,7 +16,7 @@ See the [Beta 29 release notes](releases/0.1.0-beta.29.md) for what changed in t
 
 To return to an older release, repeat steps 1 and 2. Move each upgraded folder aside to preserve newer conversations and settings. Restore the matching pre-upgrade backup to each original path before starting the older version.
 
-Download the Beta 29 disk image from [Cove releases](https://github.com/tokenfunplus/cove/releases), open the DMG, and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
+For a published build, download the disk image from [Cove releases](https://github.com/tokenfunplus/cove/releases), open the DMG and drag Cove to Applications. A checksum file accompanies the download. Check the release page for Apple signing and notarization status.
 
 Existing Cove history and settings remain in the local data directory. Provider Keys remain in macOS Keychain. Under Check for Updates, Check Stable Releases follows the stable channel; Check Beta Releases explicitly checks for newer betas, release candidates, or final versions. Builds before beta.4 can download beta updates from GitHub Releases.
 
@@ -96,7 +96,7 @@ Select **Use this image** to return the PNG. **Cancel** discards the request.
 
 Choose **Pair a Phone…** on the Mac. Select **Standard** to pair through the Cove website or **Local HTTPS** to pair offline using the certificate shown on your Mac. Choose **Show QR Code**, scan with your phone camera and compare the six digits. Choose a local chat model, check individual Mini Apps or use **Allow All** for every listed copy. Each selected copy starts with read access to its own records and photos. To let the phone make changes, enable **Add photos and edit records** for that copy. Enable **Delete records** separately if needed. Review the permissions before choosing **Allow Once**. Both modes need direct Wi-Fi connectivity. See [phone setup and certificate instructions](phone-access.md).
 
-In a matching development build, check **Phone camera** for a compatible Mini App to [review and share a photo](phone-access.md#photos-audio-and-shortcut-transfers) on your phone. Saving it on your Mac requires **Add photos and edit records**.
+Check **Phone camera** for a compatible Mini App to [review and share one photo or a burst of three](phone-access.md#photos-audio-and-shortcut-transfers) on your phone. Saving photos on your Mac requires **Add photos and edit records**. Export photos before deleting an installed copy. Mini App database backups exclude the photo files.
 
 ## Use the Quick Panel
 
