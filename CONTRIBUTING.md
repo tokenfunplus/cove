@@ -17,7 +17,13 @@ Search existing [issues](https://github.com/tokenfunplus/cove/issues) and discus
 
 Keep credentials and personal conversations out of examples and screenshots. Integration tests should use temporary data directories and mock providers rather than paid external services.
 
-Changes to `main` go through a pull request with passing portable tests, macOS packaging, and Go/JavaScript CodeQL checks. Keep the branch up to date and resolve review threads before merging. Force pushes and branch deletion on `main` are blocked. Independent approval is optional while the project has one human maintainer. Sourcery reviews new non-draft pull requests automatically; request a review of an existing pull request with `@sourcery-ai review`. Treat its comments as suggestions to validate, and retain human judgement for merging.
+Changes to `main` go through a pull request. Portable tests, macOS packaging and Go and JavaScript/TypeScript CodeQL checks run by default. Keep the branch up to date, obtain the required approval and resolve review threads before merging. Force pushes and branch deletion on `main` are blocked. Sourcery reviews new non-draft pull requests automatically. Request a review of an existing pull request with `@sourcery-ai review`. Treat its comments as suggestions to validate, and retain human judgement for merging.
+
+### Skip checks for one PR revision
+
+After reviewing the current diff, a repository maintainer or admin can add the `skip-ci` label to the open PR. Wait for the new CI and CodeQL runs to report the four required jobs as **Skipped**. The label does not merge the PR or waive review requirements.
+
+Remove the label to run all checks. New commits, reopening the PR or changing another label also run the checks, even if `skip-ci` remains visible. To request a fresh skip, remove and reapply the label. Avoid `[skip ci]` in commit messages because GitHub can leave required checks pending. See [the skip policy](docs/adr/0114-authorize-ci-skips-per-pr-revision.md).
 
 ## Design expectations
 

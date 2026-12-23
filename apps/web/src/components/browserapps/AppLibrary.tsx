@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronDown, Clock3, Folder, FolderOpen, LayoutGrid, Library, List, Pencil, Pin, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { appListKey, visualStorage } from "@/api/visual-storage";
+import { workspaceStyles } from "@/styles/workspace";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -173,7 +174,7 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
       {!installed.length ? (
         <>
           <section className="browser-apps-library-header">
-            <h1>My apps</h1>
+            <h1 className={workspaceStyles.pageTitle}>My apps</h1>
             <p>Open an app on its own or use it alongside Chat.</p>
             <div className="browser-library-links">
               <Button asChild size="sm" variant="secondary">
@@ -194,7 +195,7 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
         <section aria-label="Installed apps" className="browser-library">
           <div className="browser-library-banner">
             <div>
-              <h1>My apps</h1>
+              <h1 className={workspaceStyles.pageTitle}>My apps</h1>
               <p>{installed.length} installed on this Mac</p>
             </div>
             <div className="browser-library-search">
@@ -244,13 +245,13 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
                 <RefreshCw aria-hidden="true" /><span className="max-sm:sr-only">Updates</span>{count > 0 && <span className="text-primary">{count}</span>}
                 {updates.isError && <span className="text-destructive" aria-label="Check failed">!</span>}
               </Button>
-              <div role="group" aria-label="App layout" className="flex rounded-lg border border-border bg-card p-0.5">
+              <div role="group" aria-label="App layout" className="flex gap-0.5 rounded-xl bg-muted p-1">
                 {(["grid", "list"] as const).map(mode => {
                   const Icon = mode === "grid" ? LayoutGrid : List;
                   const label = mode === "grid" ? "Grid view" : "List view";
                   return <Button key={mode} variant="ghost" size="icon-sm" title={label} aria-label={label}
                     aria-pressed={mode === display} onClick={() => save({ display: mode })}
-                    className="size-8 rounded-md aria-pressed:bg-accent aria-pressed:text-primary"><Icon /></Button>;
+                    className="size-8 rounded-lg aria-pressed:border-border/70 aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-xs"><Icon /></Button>;
                 })}
               </div>
             </div>

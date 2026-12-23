@@ -69,7 +69,7 @@ export function WorkspaceSidebar({ workspace }: Props) {
       <ConversationList
         paging={workspace.sidebarPaging}
         navigation={
-          <>
+          <nav aria-label="Workspace" className={workspaceStyles.workspaceNavigation}>
             <Button
               variant="ghost"
               type="button"
@@ -117,7 +117,7 @@ export function WorkspaceSidebar({ workspace }: Props) {
                 <span>Mini Apps</span>
               </TextLink>
             </Button>
-          </>
+          </nav>
         }
         themeToggle={
           !narrowLayout && !sidebarCollapsed && !focusMode && (

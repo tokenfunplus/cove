@@ -30,17 +30,29 @@ import night from "@/assets/lighthouse-night.webp";
 import { type ApplicationCopy } from "@/messages";
 
 export function ConversationWelcome({ copy }: { copy: ApplicationCopy }) {
-  const skin = useSkin();
   return (
     <div className={welcomeStyles.conversationWelcome}>
-      {skin === "grove" ? (
-        <div className="mx-auto size-14" aria-hidden="true">
-          <CoveMark />
+      <WelcomeHeading title={copy.welcomeTitle} />
+    </div>
+  );
+}
+
+export function WelcomeHeading({ title }: { title: string }) {
+  const skin = useSkin();
+  return (
+    <div className="@container/welcome">
+      <div className={welcomeStyles.heading}>
+        <div aria-hidden="true" className={welcomeStyles.artwork}>
+          {skin === "grove" ? (
+            <div className="mx-auto size-14">
+              <CoveMark />
+            </div>
+          ) : (
+            <SkinIllustration skin={skin} />
+          )}
         </div>
-      ) : (
-        <SkinIllustration skin={skin} />
-      )}
-      <h2 className={welcomeStyles.conversationWelcome_title}>{copy.welcomeTitle}</h2>
+        <h2 className={welcomeStyles.conversationWelcome_title}>{title}</h2>
+      </div>
     </div>
   );
 }
