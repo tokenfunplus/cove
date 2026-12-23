@@ -1,12 +1,14 @@
 # Continuous Debate mode
 
-Choose **New debate** in the workspace toolbar. Enter a topic, choose two to four distinct model targets from configured Providers, assign a role to each seat, and define the ground rules. Models may share one Provider, including NearAI. Model identity and analytical role are independent settings. NearAI uses the same browser encryption and verification transport as ordinary Chat.
+Choose **Debate** in the workspace header. If this opens an existing session, choose **New debate** to start another one. Enter a topic, choose two to four distinct model targets from configured Providers, assign a role to each seat, and define the ground rules. Models may share one Provider, including NearAI. Model identity and analytical role are independent settings. NearAI uses the same browser encryption and verification transport as ordinary Chat.
 
 **Start debate** opens a locally saved conversation. Models give independent opening answers, then take rotating turns to challenge claims, inspect evidence, and explore new angles. There is no round limit or automatic stop when models agree. Service-driven calls continue while the Local Service runs, including when the browser is closed. For debates with NearAI seats, keep the debate open for encryption and verification. Calls use your configured Provider Keys and Provider allowance.
 
 ## Workspace
 
-The topic appears once in the workspace header, including after its Conversation History entry is renamed. A compact toolbar groups **Export**, **Rules**, and **New debate**, with the current round, completed-turn count, and run controls directly below. **New debate** is also available as an icon in Focus mode. The live brief keeps participants and short attributed excerpts alongside the transcript. Expand the NearAI connection notice for its browser-lifecycle details; failed turns and verification results remain visible.
+The header keeps the original topic even if you rename the conversation in History. Each round has a heading, and each participant keeps the same color as the speaking order changes. The toolbar groups **Export**, **Rules**, and **New debate**, with the current round and run controls below. **New debate** is also available as an icon in Focus mode.
+
+The live brief shows participants, progress, and attributed excerpts alongside the transcript. On narrow screens, choose **Live brief** to open it. Expand the NearAI connection notice for its browser-lifecycle details. Failed turns and verification results remain visible.
 
 ![Compact Debate workspace with synthetic Provider responses](images/debate-workspace.png)
 

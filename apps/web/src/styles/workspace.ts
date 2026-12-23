@@ -22,10 +22,28 @@ export const workspaceStyles = {
   panelTitle: "text-xl font-semibold leading-tight tracking-[-0.032em]",
   segmentedTabs: "flex items-stretch gap-1 rounded-xl bg-muted p-1",
   segmentedTab: "min-w-0 flex-1 justify-center gap-2 rounded-lg border border-transparent text-[13px] font-medium text-muted-foreground hover:bg-card/60 hover:text-foreground aria-pressed:border-border/70 aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-xs",
+  viewSwitcher: cn(String.raw`
+    mx-1 flex shrink-0 items-stretch gap-0.5 rounded-xl border border-border bg-sidebar p-[3px]
+    max-md:mx-0 max-md:w-full
+  `),
+  viewButton: cn(String.raw`
+    h-7 gap-1.5 rounded-lg border border-transparent px-2.5 text-xs font-medium text-muted-foreground
+    hover:bg-card/70 aria-pressed:border-border aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-sm
+    [&_svg]:size-[15px] [&_svg]:stroke-[1.75] max-md:h-8 max-md:flex-1 max-sm:px-1 max-[400px]:[&_svg]:hidden
+    pointer-coarse:min-h-9
+  `),
+  mobileViews: "shrink-0 border-b border-border bg-card px-3 pb-2.5 pt-1.5",
+  sourceChat: cn(String.raw`
+    bg-sidebar [&_.message-list]:px-6 [&_.message-list]:pt-2 [&_.message\_\_bubble]:bg-accent
+    [&_.message\_\_markdown]:text-sm [&_.message\_\_bubble]:text-[13px]
+    [&_[data-letter-art]]:hidden
+  `),
+  sourceToolbar: "flex shrink-0 items-center justify-between gap-2 px-6 pt-4 pb-2 text-muted-foreground",
+  sourceLabel: "flex items-center gap-2 text-[10px] font-semibold tracking-[0.12em] uppercase",
   focusSurface: "surface h-[100dvh] bg-background",
   focusWorkspace: "workspace h-full w-full overflow-hidden bg-card",
   focusBody: "workspace__body grid h-full grid-cols-1",
-  focusHeader: "workspace__header relative flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-2 max-[500px]:px-3",
+  focusHeader: "workspace__header relative flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-1.5 max-[500px]:px-3",
   focusIdentity: "workspace__header-identity flex min-w-0 flex-1 items-center gap-2.5",
   focusBadge: "shrink-0 rounded-md bg-accent px-2 py-1 text-[10px] font-semibold text-primary",
   focusTitle: "masthead__title min-w-0 truncate text-xs font-medium max-[375px]:hidden",
@@ -34,11 +52,9 @@ export const workspaceStyles = {
   focusEnter: "workspace__focus-enter size-8 rounded-lg p-0 text-muted-foreground",
   focusExit: "workspace__focus-exit h-8 gap-1.5 rounded-lg px-2.5 text-xs shadow-none",
   workspace_privacyStatus: cn(String.raw`
-    workspace__privacy-status h-8 gap-1.5 rounded-lg px-2 text-xs font-medium
-    min-[1100px]:data-[privacy-tone=empty]:bg-muted/70
+    workspace__privacy-status size-8 rounded-lg p-0 [&>span]:sr-only
     data-[privacy-tone=confidential]:bg-accent data-[privacy-tone=confidential]:text-primary
     data-[privacy-tone=gateway]:bg-accent data-[privacy-tone=gateway]:text-primary
-    max-[1100px]:size-8 max-[1100px]:p-0 max-[1100px]:[&>span]:hidden
   `),
   mobileSidebarDialog_panel: cn(
     String.raw`mobile-sidebar-dialog__panel fixed inset-y-2.5 left-2.5 w-[min(300px,calc(100vw-35px))] rounded-[calc(var(--radius)*1.625)] border border-border shadow-popover animate-[cove-sidebar_260ms_var(--ease-out)_both]`,
@@ -57,7 +73,7 @@ export const workspaceStyles = {
     workspace__body h-full grid grid-cols-[var(--panel-width,254px)_minmax(0,_1fr)]
     [transition:grid-template-columns_260ms_var(--ease-out)]
     [&.workspace\_\_body--sidebar-collapsed]:grid-cols-[70px_minmax(0,_1fr)]
-    max-[1100px]:grid-cols-[230px_minmax(0,_1fr)]
+    max-[1100px]:grid-cols-[212px_minmax(0,_1fr)]
     max-[1100px]:[&.workspace\_\_body--sidebar-collapsed]:grid-cols-[70px_minmax(0,_1fr)]
     max-[980px]:grid-cols-1 max-[980px]:[&.workspace\_\_body--sidebar-collapsed]:grid-cols-1
   `),
@@ -125,7 +141,7 @@ export const workspaceStyles = {
   conversationList_group: "conversation-list__group mb-3",
   conversationList_sectionLabel: cn(String.raw`
     conversation-list__section-label relative mb-0.5 min-h-7 cursor-pointer gap-1.5 rounded-md px-2.5
-    text-xs font-medium text-muted-foreground hover:bg-foreground/5 hover:text-foreground pointer-coarse:min-h-10
+    text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground hover:bg-foreground/5 hover:text-foreground pointer-coarse:min-h-10
   `),
   conversationRow: "conversation-row group/history-row relative",
   workspaceNavigation: "workspace-navigation mt-3 grid shrink-0 auto-cols-fr grid-flow-col gap-1",
@@ -168,7 +184,7 @@ export const workspaceStyles = {
     masthead__title truncate text-base font-[560] tracking-[-0.025em] [font-family:var(--heading-font,inherit)]
     max-[1100px]:text-[15px] max-sm:text-sm
   `),
-  workspace_headerIdentity: "workspace__header-identity min-w-0 flex-1 pr-2",
+  workspace_headerIdentity: "workspace__header-identity flex min-w-0 flex-1 items-center gap-2 pr-2",
   workspace_headerModel: cn(String.raw`
     workspace__header-model min-w-0 shrink-0
     max-sm:has-[.model-selector\_\_fields]:order-last max-sm:has-[.model-selector\_\_fields]:basis-full

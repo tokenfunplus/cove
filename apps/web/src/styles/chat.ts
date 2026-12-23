@@ -37,12 +37,12 @@ export const chatStyles = {
     [&_.model-answer-card\_\_header]:z-10 [&_.model-answer-card\_\_header]:bg-popover
   `),
   focusComposer: cn(String.raw`
-    max-w-[1200px] [padding:6px_16px_10px]
+    max-w-[1200px] [padding:3px_16px_6px]
     [&_textarea]:min-h-8 [&_textarea]:max-h-[min(144px,20dvh)]
     [&_textarea]:w-0 [&_textarea]:flex-1 [&_textarea]:py-1 [&_textarea]:leading-6
     max-[767px]:[padding:6px_12px_max(8px,env(safe-area-inset-bottom))]
   `),
-  focusComposerBox: "flex flex-wrap items-end gap-2 rounded-xl p-2 max-sm:gap-1 max-sm:px-1.5 max-sm:[&_textarea]:px-0.5",
+  focusComposerBox: "flex flex-wrap items-end gap-2 rounded-xl px-2 py-1.5 max-sm:gap-1 max-sm:px-1.5 max-sm:[&_textarea]:px-0.5",
   focusNoteBand: "max-w-[1200px] px-4 py-1 max-[767px]:px-3",
   focusNoteInner: "gap-2 py-0",
   focusNoteText: "text-[11px] leading-4",
@@ -93,13 +93,23 @@ export const chatStyles = {
   generationComposer_bar: cn(String.raw`
     generation-composer__bar mt-2 flex min-w-0 items-center justify-between gap-2 text-muted-foreground
   `),
+  composerBox: cn(String.raw`
+    rounded-[clamp(14px,calc(var(--radius)*1.75),20px)] border-border-strong/60 px-3 pt-3.5 pb-2.5
+    focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-primary/5
+    max-sm:px-2 max-sm:pt-3 max-sm:pb-2
+  `),
   composerToolbar: cn(String.raw`
-    -mx-3.5 -mb-3 rounded-b-[inherit] border-t border-border/80 bg-muted/40 px-3 py-2.5
-    max-sm:-mx-2.5 max-sm:-mb-2.5 max-sm:px-2 max-sm:py-2
-    [&_.front-select\_\_input-shell]:border [&_.front-select\_\_input-shell]:border-border
-    [&_.front-select\_\_input-shell]:bg-popover
-    @max-[422px]:[&>div:has([data-model-picker])]:w-full @max-[422px]:[&_.model-selector]:flex-1
-    @max-[422px]:[&_.front-select]:flex-1
+    mt-1.5 flex-wrap @max-[440px]:gap-1
+    [&>div:has([data-model-picker])]:ml-auto [&>div:has([data-model-picker])]:flex-[1_1_212px]
+    @min-[440px]:[&>div:has([data-model-picker])]:max-w-[290px]
+    [&_.model-selector]:flex-1 [&_.front-select]:flex-1
+    @max-[440px]:[&_.front-select\_\_selected-value]:text-xs
+  `),
+  composerActions: cn(String.raw`
+    shrink-0 @max-[440px]:gap-0 @max-[440px]:[&>button]:size-7.5
+  `),
+  composerDelivery: cn(String.raw`
+    justify-center gap-x-1.5 [&>label]:ml-1 @max-[370px]/delivery:gap-x-0.5
   `),
   generationComposer_contextNote: cn(String.raw`
     generation-composer__context-note text-muted-foreground text-[10px] tracking-[0.01em]

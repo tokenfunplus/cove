@@ -1,5 +1,5 @@
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useDebate } from "@/api/hooks/useDebates";
 import { getDebateExport, getDebateTurn } from "@/api/debates";
 import type { DebateControls, DebateRules, DebateTurn } from "@cove/api-contract";
@@ -25,15 +25,18 @@ import { DebateRulesFields } from "@/components/debate/DebateSetupDialog";
 import { debateCopy as copy } from "@/messages/debate";
 import { englishConversationCopy } from "@/messages";
 import { workspaceStyles } from "@/styles/workspace";
-import { debateStyles as styles } from "@/styles/debate";
+import { debateSeats, debateStyles as styles } from "@/styles/debate";
 import { cn } from "@/lib/utils";
 import { ModelBrandIcon } from "@/components/providers/ModelBrandIcon";
 import {
   ArrowUp,
+  BookOpen,
   Download,
   MessagesSquare,
+  NotebookText,
   Pause,
   Play,
+  Reply,
   Settings2,
   Square,
   StepForward,
@@ -203,58 +206,7 @@ export function DebateWorkspace({
     <>
       {session.summary && <DebateSummaryCard summary={session.summary} onInspect={inspectTurn} />}
       <section className={styles.section}>
-        <div className="flex items-center justify-between">
-          <h2 className={workspaceStyles.sectionTitle}>{copy.liveBrief}</h2>
-          <span className="text-xs text-muted-foreground">Not a verdict</span>
-        </div>
-        <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-card py-3 text-center tabular-nums">
-          <div>
-            <strong className="block text-lg font-semibold">
-              {session.round}
-            </strong>
-            <span className={styles.hint}>Round</span>
-          </div>
-          <div>
-            <strong className="block text-lg font-semibold">
-              {session.total_turns}
-            </strong>
-            <span className={styles.hint}>Completed</span>
-          </div>
-          <div>
-            <strong className="block text-lg font-semibold">
-              {session.seats.length}
-            </strong>
-            <span className={styles.hint}>Models</span>
-          </div>
-        </div>
-        <p className={styles.hint}>{copy.checkpoints}</p>
-      </section>
-      <section className={styles.section}>
-        <h3 className="text-sm font-semibold">At the table</h3>
-        {session.seats.map((seat, index) => (
-          <div
-            className="flex items-center gap-2"
-            key={`${seat.provider_id}:${seat.model_id}`}
-          >
-            <ModelBrandIcon modelId={seat.model_id} className="size-5" />
-            <div className="min-w-0">
-              <strong className="block truncate text-xs font-medium" title={seat.model_id}>
-                {seat.model_id}
-              </strong>
-              <span className={styles.hint}>
-                {seat.role}
-                {view.turns.some(
-                  (turn) => turn.state === "streaming" && turn.seat === index,
-                )
-                  ? " · Speaking"
-                  : ""}
-              </span>
-            </div>
-          </div>
-        ))}
-      </section>
-      <section className={styles.section}>
-        <h3 className="text-sm font-semibold">
+        <h3 className={styles.briefLabel}>
           {session.checkpoint
             ? `Checkpoint · Round ${session.checkpoint.round}`
             : "Latest positions"}
@@ -295,6 +247,54 @@ export function DebateWorkspace({
           </Button>
         ))}
       </section>
+      <section className={styles.section}>
+        <h3 className={styles.briefLabel}>At the table</h3>
+        {session.seats.map((seat, index) => (
+          <div
+            className="flex items-center gap-2"
+            key={`${seat.provider_id}:${seat.model_id}`}
+          >
+            <ModelBrandIcon modelId={seat.model_id} className="size-5" />
+            <div className="min-w-0">
+              <strong className="block truncate text-[13px] font-medium" title={seat.model_id}>
+                {seat.model_id}
+              </strong>
+              <span className={cn(styles.role, debateSeats[index]?.role, "mt-1")}>
+                {seat.role}
+                {view.turns.some(
+                  (turn) => turn.state === "streaming" && turn.seat === index,
+                )
+                  ? " · Speaking"
+                  : ""}
+              </span>
+            </div>
+          </div>
+        ))}
+      </section>
+      <section className={styles.section}>
+        <h3 className={styles.briefLabel}>Session progress</h3>
+        <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-card py-3 text-center tabular-nums">
+          <div>
+            <strong className="block text-lg font-semibold">
+              {session.round}
+            </strong>
+            <span className={styles.hint}>Round</span>
+          </div>
+          <div>
+            <strong className="block text-lg font-semibold">
+              {session.total_turns}
+            </strong>
+            <span className={styles.hint}>Completed</span>
+          </div>
+          <div>
+            <strong className="block text-lg font-semibold">
+              {session.seats.length}
+            </strong>
+            <span className={styles.hint}>Models</span>
+          </div>
+        </div>
+        <p className={styles.hint}>Not a verdict. {copy.checkpoints}</p>
+      </section>
       <section
         className={`${styles.section} rounded-lg border border-border bg-accent/25 p-3`}
       >
@@ -318,139 +318,144 @@ export function DebateWorkspace({
   );
   return (
     <section className={focusMode ? styles.focusShell : styles.shell} aria-label={copy.title} data-focus-mode={focusMode ? "true" : undefined}>
-      <header className={focusMode ? styles.focusHeader : styles.header}>
-        <div className={focusMode ? styles.focusHeaderContent : styles.headerContent}>
-        <div className="contents">
-          {!focusMode && (
-            <p className={styles.headerSummary}>
-              <MessagesSquare aria-hidden="true" className="size-4 text-primary" />
-              Continuous debate
-              <span className="text-xs font-normal tracking-normal text-muted-foreground">· {session.seats.length} perspectives</span>
-            </p>
-          )}
-          <div className={focusMode ? styles.focusHeaderActions : "ml-auto flex max-w-full flex-wrap items-center justify-end gap-0.5"}>
-            <Button
-              size="sm"
-              variant="ghost"
-              className={focusMode ? undefined : "min-[1100px]:hidden"}
-              onClick={() => setBriefOpen(true)}
-            >
-              Live brief
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={exporting}
-              onClick={() => void exportTranscript()}
-            >
-              <Download aria-hidden="true" />
-              {exporting ? "Exporting…" : "Export"}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setEditedRules(session.pending_rules ?? session.rules);
-                setRulesOpen(true);
-              }}
-            >
-              <Settings2 aria-hidden="true" />
-              Rules
-            </Button>
-              <Button size="sm" variant="ghost" className={focusMode ? "size-8 p-0" : "max-sm:size-8 max-sm:px-0"} title="New debate" disabled={newDebateDisabled || busy} onClick={onNewDebate}>
-                <MessagesSquare aria-hidden="true" />
-                <span className={focusMode ? "sr-only" : "max-sm:sr-only"}>New debate</span>
-              </Button>
-          </div>
-        </div>
-        <h1 className="sr-only">{session.topic}</h1>
-        {focusMode && (
-          <div className={styles.focusParticipants} role="list" aria-label="Debate participants">
-            {session.seats.map((seat, index) => {
-              const active = (debate.liveData?.turns ?? view.turns).some(turn => turn.seat === index && turn.state === "streaming") && session.status !== "stopped" && session.status !== "paused";
-              return (
-                <div key={`${seat.provider_id}:${seat.model_id}`} role="listitem" className={cn(styles.focusParticipant, active && styles.focusParticipantActive)} data-active-speaker={active ? "true" : undefined}>
-                  <ModelBrandIcon modelId={seat.model_id} className="size-4" />
-                  <span className="min-w-0 truncate font-medium" title={seat.model_id}>{seat.model_id.split("/").at(-1)}</span>
-                  <span className="text-muted-foreground" aria-hidden="true">·</span>
-                  <span className="max-w-24 truncate text-[11px] text-muted-foreground" title={seat.role}>{seat.role}</span>
-                  <span className={cn("size-1.5 shrink-0 rounded-full", active ? "bg-primary" : "bg-border")} aria-hidden="true" />
-                  <span className="sr-only">{active ? "Speaking" : session.status === "paused" || session.status === "stopped" ? "Inactive" : "Listening"}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        </div>
-      </header>
-      <div className={focusMode ? styles.focusControls : styles.controls}>
-        <div className={focusMode ? styles.focusControlsContent : "flex flex-wrap items-center justify-between gap-x-2 gap-y-1"}>
-        <div className={styles.focusStatus}>
-          <p className="rounded-md bg-accent px-2 py-1 text-xs font-medium text-primary" role="status">
-            {session.status === "running"
-              ? `Round ${session.round} · ${phase(session.round)}`
-              : session.status === "pausing"
-                ? "Finishing active work…"
-                : session.status === "paused"
-                  ? `Paused · Round ${session.round}`
-                  : "Debate stopped"}
-          </p>
-          <p className="text-[11px] text-muted-foreground max-sm:sr-only">
-            {session.total_turns} turns · <span>Rules v{session.rules.version}{session.pending_rules ? ` · v${session.pending_rules.version} queued` : ""}</span>
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <DebateSpeechControl view={debate.liveData ?? view} stopping={debate.control.isPending && debate.control.variables === "stop"} />
-          {session.status === "paused" && (
-            <Button
-              size="xs"
-              variant="ghost"
-              className="max-sm:size-6 max-sm:p-0"
-              disabled={busy}
-              onClick={() => debate.control.mutate("step")}
-              title="Run one turn; the independent opening runs as a group"
-            >
-              <StepForward aria-hidden="true" />
-              <span className="max-sm:sr-only">Step</span>
-            </Button>
-          )}
-          {session.status !== "stopped" && (
-            <>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={busy || session.status === "pausing"}
-                onClick={() =>
-                  debate.control.mutate(
-                    session.status === "paused" ? "resume" : "pause",
-                  )
-                }
-              >
-                {session.status === "paused" ? (
-                  <Play aria-hidden="true" />
-                ) : (
-                  <Pause aria-hidden="true" />
-                )}
-                {session.status === "paused" ? "Resume" : "Pause"}
-              </Button>
-              <Button
-                size="xs"
-                variant="ghost"
-                className="text-destructive"
-                disabled={busy}
-                onClick={() => debate.control.mutate("stop")}
-              >
-                <Square aria-hidden="true" />
-                Stop
-              </Button>
-            </>
-          )}
-        </div>
-        </div>
-      </div>
-      <DebateUsageStrip usage={(debate.liveData ?? view).usage} onEdit={openControls} focusMode={focusMode} />
       <div className={focusMode ? styles.focusGrid : styles.grid}>
         <div className={cn(styles.conversation, focusMode && "flex-1")}>
+          <header className={focusMode ? styles.focusHeader : styles.header}>
+            <div className={focusMode ? styles.focusHeaderContent : styles.headerContent}>
+              {!focusMode && (
+                <p className={styles.headerSummary}>
+                  Continuous debate
+                  <span className="sr-only"> · {session.seats.length} perspectives</span>
+                </p>
+              )}
+              <div className={focusMode ? styles.focusHeaderActions : styles.headerActions}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  title={copy.liveBrief}
+                  className={focusMode ? "px-2" : "px-2 @max-[360px]:size-8 @max-[360px]:p-0 @min-[768px]/debate:hidden"}
+                  onClick={() => setBriefOpen(true)}
+                >
+                  <BookOpen aria-hidden="true" />
+                  <span className={focusMode ? undefined : "@max-[360px]:sr-only"}>{copy.liveBrief}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title={exporting ? "Exporting…" : "Export"}
+                  className={styles.headerAction}
+                  disabled={exporting}
+                  onClick={() => void exportTranscript()}
+                >
+                  <Download aria-hidden="true" />
+                  <span className="@max-[490px]:sr-only">{exporting ? "Exporting…" : "Export"}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title="Rules"
+                  className={styles.headerAction}
+                  onClick={() => {
+                    setEditedRules(session.pending_rules ?? session.rules);
+                    setRulesOpen(true);
+                  }}
+                >
+                  <Settings2 aria-hidden="true" />
+                  <span className="@max-[490px]:sr-only">Rules</span>
+                </Button>
+                <Button size="sm" variant="ghost" className={focusMode ? "size-8 p-0" : styles.headerAction} title="New debate" disabled={newDebateDisabled || busy} onClick={onNewDebate}>
+                  <MessagesSquare aria-hidden="true" />
+                  <span className={focusMode ? "sr-only" : "@max-[490px]:sr-only"}>New debate</span>
+                </Button>
+              </div>
+              {focusMode && (
+                <div className={styles.focusParticipants} role="list" aria-label="Debate participants">
+                  {session.seats.map((seat, index) => {
+                    const active = (debate.liveData?.turns ?? view.turns).some(turn => turn.seat === index && turn.state === "streaming") && session.status !== "stopped" && session.status !== "paused";
+                    return (
+                      <div key={`${seat.provider_id}:${seat.model_id}`} role="listitem" className={cn(styles.focusParticipant, active && styles.focusParticipantActive)} data-active-speaker={active ? "true" : undefined}>
+                        <ModelBrandIcon modelId={seat.model_id} className="size-4" />
+                        <span className="min-w-0 truncate font-medium" title={seat.model_id}>{seat.model_id.split("/").at(-1)}</span>
+                        <span className="text-muted-foreground" aria-hidden="true">·</span>
+                        <span className="max-w-24 truncate text-[11px] text-muted-foreground" title={seat.role}>{seat.role}</span>
+                        <span className={cn("size-1.5 shrink-0 rounded-full", active ? "bg-primary" : "bg-border")} aria-hidden="true" />
+                        <span className="sr-only">{active ? "Speaking" : session.status === "paused" || session.status === "stopped" ? "Inactive" : "Listening"}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </header>
+          <div className={focusMode ? styles.focusControls : styles.controls}>
+            <div className={styles.controlsContent}>
+              <div className={styles.status}>
+                <p className="rounded-md bg-accent px-2 py-1 text-xs font-medium text-primary @max-[360px]:px-1.5 @max-[360px]:text-[11px]" role="status">
+                  {session.status === "running"
+                    ? `Round ${session.round} · ${phase(session.round)}`
+                    : session.status === "pausing"
+                      ? "Finishing active work…"
+                      : session.status === "paused"
+                        ? `Paused · Round ${session.round}`
+                        : "Debate stopped"}
+                </p>
+                <p className="text-[11px] text-muted-foreground max-sm:sr-only">
+                  {session.total_turns} turns · <span>Rules v{session.rules.version}{session.pending_rules ? ` · v${session.pending_rules.version} queued` : ""}</span>
+                </p>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-1 @max-[360px]:gap-x-0 [&_button]:font-medium">
+                <DebateSpeechControl view={debate.liveData ?? view} stopping={debate.control.isPending && debate.control.variables === "stop"} />
+                {session.status === "paused" && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    className="h-7 max-sm:size-7 max-sm:p-0"
+                    disabled={busy}
+                    onClick={() => debate.control.mutate("step")}
+                    title="Run one turn; the independent opening runs as a group"
+                  >
+                    <StepForward aria-hidden="true" />
+                    <span className="max-sm:sr-only">Step</span>
+                  </Button>
+                )}
+                {session.status !== "stopped" && (
+                  <>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      className="@max-[360px]:px-1"
+                      disabled={busy || session.status === "pausing"}
+                      onClick={() =>
+                        debate.control.mutate(
+                          session.status === "paused" ? "resume" : "pause",
+                        )
+                      }
+                    >
+                      {session.status === "paused" ? (
+                        <Play aria-hidden="true" />
+                      ) : (
+                        <Pause aria-hidden="true" />
+                      )}
+                      {session.status === "paused" ? "Resume" : "Pause"}
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      className="text-destructive @max-[360px]:px-1"
+                      disabled={busy}
+                      onClick={() => debate.control.mutate("stop")}
+                    >
+                      <Square aria-hidden="true" />
+                      Stop
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className={focusMode ? "sr-only" : "shrink-0 px-4 pb-4 sm:px-8 sm:pb-5"}>
+            <h1 className={styles.topic} title={session.topic}>{session.topic}</h1>
+          </div>
           <div
             ref={transcript}
             className={focusMode ? styles.focusTranscript : styles.transcript}
@@ -468,7 +473,7 @@ export function DebateWorkspace({
               readingAnchor.current = firstVisible ? { id: firstVisible.id, offset: firstVisible.getBoundingClientRect().top - top } : undefined;
             }}
           >
-            <div className={focusMode ? styles.focusReading : "mx-auto max-w-5xl space-y-1"}>
+            <div className={styles.reading}>
             {session.notice && (
               <p className={styles.sessionNotice}>{session.notice}</p>
             )}
@@ -518,77 +523,86 @@ export function DebateWorkspace({
                 topic and rules independently.
               </div>
             )}
-            {view.turns.map((turn) => (
-              <article
-                className={focusMode ? cn(styles.focusTurn, turn.state === "streaming" && styles.focusTurnActive) : styles.turn}
-                id={`debate-turn-${turn.id}`}
-                key={turn.id}
-              >
-                <div className={styles.turnHeading}>
-                  <span className={styles.avatar}><ModelBrandIcon modelId={turn.snapshot.model_id} /></span>
-                  <div className="min-w-0 flex-1">
-                    <strong className="break-all font-semibold">
-                      {turn.kind === "summary" ? `Stage summary · ${turn.snapshot.model_id}` : turn.snapshot.model_id}
-                    </strong>
-                    <p className="text-xs text-muted-foreground">
-                      {turn.kind === "summary" ? "Summary model" : turn.role} · {turn.snapshot.provider_name}
-                    </p>
+            {view.turns.map((turn, index) => (
+              <Fragment key={turn.id}>
+                {view.turns[index - 1]?.round !== turn.round && (
+                  <h2 className={styles.round}>
+                    <span className="text-[10px] font-semibold tracking-[0.14em] text-primary uppercase">Round {turn.round}</span>{" "}
+                    <span className="text-[11px]">{phase(turn.round)}</span>
+                  </h2>
+                )}
+                <article
+                  className={focusMode
+                    ? cn(styles.focusTurn, turn.state === "streaming" && styles.focusTurnActive)
+                    : cn(styles.turn, turn.kind === "summary" ? "border-l-primary/50" : debateSeats[turn.seat]?.line)}
+                  id={`debate-turn-${turn.id}`}
+                >
+                  <div className={styles.turnHeading}>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <ModelBrandIcon modelId={turn.snapshot.model_id} className="size-5" />
+                      <strong className="min-w-0 font-semibold [overflow-wrap:anywhere]">
+                        {turn.kind === "summary" ? `Stage summary · ${turn.snapshot.model_id}` : turn.snapshot.model_id}
+                      </strong>
+                    </div>
+                    <span className={cn(styles.role, turn.kind === "summary" ? "bg-accent text-primary" : debateSeats[turn.seat]?.role)}>
+                      {turn.kind === "summary" ? "Summary model" : turn.role}
+                    </span>
                   </div>
-                  <span className="text-xs text-muted-foreground">
-                    Turn {turn.sequence} · Round {turn.round} · v
-                    {turn.rule_version}
-                  </span>
-                </div>
-                <div className={focusMode ? styles.focusBody : styles.body}>
-                  {turn.summary ? <DebateSummaryCard summary={turn.summary} onInspect={inspectTurn} /> : turn.kind === "summary" && turn.state === "streaming" ? <p className="text-sm text-muted-foreground">Preparing a stage summary with source citations…</p> : turn.kind === "summary" && turn.state === "failed" ? <p className="text-sm text-muted-foreground">{turn.error_message}</p> : turn.body ? (
-                    <MarkdownMessage content={turn.body} />
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      {turn.state === "streaming"
-                        ? "Preparing a perspective…"
-                        : turn.error_message}
-                    </p>
+                  <div className={focusMode ? styles.focusBody : styles.body}>
+                    {turn.summary ? <DebateSummaryCard summary={turn.summary} onInspect={inspectTurn} /> : turn.kind === "summary" && turn.state === "streaming" ? <p className="text-sm text-muted-foreground">Preparing a stage summary with source citations…</p> : turn.kind === "summary" && turn.state === "failed" ? <p className="text-sm text-muted-foreground">{turn.error_message}</p> : turn.body ? (
+                      <MarkdownMessage content={turn.body} />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        {turn.state === "streaming"
+                          ? "Preparing a perspective…"
+                          : turn.error_message}
+                      </p>
+                    )}
+                  </div>
+                  {turn.state === "streaming" && (
+                    <p className="mt-2 text-xs text-primary">{turn.phase === "verifying_environment" ? "Verifying NearAI environment…" : turn.phase === "verifying_response" ? "Verifying response…" : "Speaking…"}</p>
                   )}
-                </div>
-                {turn.state === "streaming" && (
-                  <p className="mt-2 text-xs text-primary">{turn.phase === "verifying_environment" ? "Verifying NearAI environment…" : turn.phase === "verifying_response" ? "Verifying response…" : "Speaking…"}</p>
-                )}
-                {turn.reasoning && (
-                  <Disclosure className="mt-3 text-sm">
-                    <DisclosureTrigger className="cursor-pointer text-muted-foreground">
-                      Provider reasoning
-                    </DisclosureTrigger><DisclosureContent>
-                    <MarkdownMessage content={turn.reasoning} />
-                  </DisclosureContent></Disclosure>
-                )}
-                <div className={styles.footer}>
-                  <span>{turn.state}</span>
-                  {turn.verification && (
-                    <span>{turn.verification.status === "verified_model" ? "Model and response verified" : turn.verification.status === "verified_gateway" ? "Gateway and response verified" : "Verification incomplete"}</span>
+                  {turn.reasoning && (
+                    <Disclosure className="mt-3 text-sm">
+                      <DisclosureTrigger className="cursor-pointer text-muted-foreground">
+                        Provider reasoning
+                      </DisclosureTrigger><DisclosureContent>
+                      <MarkdownMessage content={turn.reasoning} />
+                    </DisclosureContent></Disclosure>
                   )}
-                  {turn.state === "completed" && turn.kind !== "summary" && (
+                  <div className={styles.footer}>
+                    {turn.state === "completed" && turn.kind !== "summary" && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={debate.intervention.isPending}
+                        onClick={() => challenge(turn)}
+                      >
+                        <Reply aria-hidden="true" className="size-3.5" />
+                        Challenge
+                      </Button>
+                    )}
                     <Button
                       size="xs"
                       variant="ghost"
-                      disabled={debate.intervention.isPending}
-                      onClick={() => challenge(turn)}
+                      onClick={() => inspectTurn(turn.id)}
                     >
-                      Challenge
+                      Details
                     </Button>
-                  )}
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => inspectTurn(turn.id)}
-                  >
-                    Details
-                  </Button>
-                </div>
-              </article>
+                    <span className="ml-auto min-w-0 pl-1.5 [overflow-wrap:anywhere]">
+                      {turn.snapshot.provider_name} · Turn {turn.sequence} · v{turn.rule_version} · {turn.state}
+                    </span>
+                    {turn.verification && (
+                      <span className="pl-1.5">{turn.verification.status === "verified_model" ? "Model and response verified" : turn.verification.status === "verified_gateway" ? "Gateway and response verified" : "Verification incomplete"}</span>
+                    )}
+                  </div>
+                </article>
+              </Fragment>
             ))}
             <div ref={end} />
             </div>
           </div>
+          <DebateUsageStrip usage={(debate.liveData ?? view).usage} onEdit={openControls} focusMode={focusMode} />
           <form
             className={focusMode ? styles.focusComposer : styles.composer}
             onSubmit={(event) => {
@@ -612,6 +626,7 @@ export function DebateWorkspace({
               </div>
             )}
             <div className={styles.inputRow}>
+            <MessagesSquare aria-hidden="true" className="pointer-events-none absolute bottom-[18px] left-3.5 size-4 text-muted-foreground" />
             <label className="sr-only" htmlFor="debate-intervention">
               Your intervention
             </label>
@@ -668,6 +683,10 @@ export function DebateWorkspace({
           </form>
         </div>
         <aside className={focusMode ? "hidden" : styles.inspector} hidden={focusMode} aria-label={copy.liveBrief}>
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className={workspaceStyles.sectionTitle}>{copy.liveBrief}</h2>
+            <NotebookText className="size-4" aria-hidden="true" />
+          </div>
           {brief}
         </aside>
       </div>

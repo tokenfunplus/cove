@@ -36,6 +36,14 @@ If the connection is saved but the model selection fails, choose **Retry model s
 
 After setup, type in the empty chat or choose **Summarize a document**, **Polish my writing**, or **Compare answers**. The document shortcut opens the file picker even in Focus mode. On narrow screens, open **Tools** for **Read webpage** and **Review context**. The three-dot menu in the header contains **New debate** and **Answer tools**. In Focus, **Tools** also contains **Attach files**. Review the draft before you send it. Suggestions disappear when you start typing or add an attachment.
 
+## Switch workspace views
+
+Choose **Chat**, **Workbench**, or **Debate** at the top of the workspace. On narrow screens the buttons sit below the conversation title. Exit Focus mode to see them again.
+
+![Chat with the three workspace views above a sample reading club invitation](images/workspace-chat.png)
+
+**Chat** returns to the conversation. **Workbench** reopens your working draft. **Debate** returns to the last debate you visited in this window if it is still in the conversation list. Otherwise it opens [debate setup](debate.md).
+
 ## Use a Mini App
 
 Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. Optional permissions start off. Enable only what this copy needs. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
@@ -398,7 +406,11 @@ The side question uses your active models, System Prompt, and generation setting
 
 ### Edit an answer in the workbench
 
-Click **Edit in workbench** below a saved answer. Edit the copy directly, switch between **Edit**, **Preview**, and **Changes**, undo/redo, copy it, or download Markdown. The original answer, Provider context, and verification evidence remain unchanged.
+Click **Edit in workbench** below a saved answer. If you have no working draft, choosing **Workbench** from Chat can also open the latest completed single-model text reply. For a comparison, choose **Edit in workbench** on the answer you want.
+
+Switch between **Edit**, **Split**, **Preview**, and **Changes**. You can undo or redo edits, copy the draft, or download Markdown. The original answer, Provider context, and verification evidence remain unchanged.
+
+![Workbench with the source conversation beside the draft preview](images/workspace-workbench.png)
 
 Enter a **Revision request** to ask your active models to revise the draft. Select text in the editor to rewrite only that passage, or choose **Use whole draft**. The current draft and editing request are sent using your existing Provider transport. Review the proposed changes and click **Apply revision** to accept a model's result. A proposal cannot replace newer local edits made after its request.
 

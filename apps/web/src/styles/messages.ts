@@ -5,6 +5,7 @@ export const messagesStyles = {
   mathInline: "[overflow-wrap:normal] [&_.katex]:text-[1.1em] [&_.katex-html]:whitespace-normal",
   mathDisplay: "max-w-full min-w-0 overflow-x-auto overflow-y-hidden py-2 [overflow-wrap:normal] focus-visible:outline-ring [&_.katex-display]:m-0 [&_.katex-display]:w-max [&_.katex-display]:min-w-full [&_.katex]:text-[1.1em] [&[data-math-source]]:whitespace-pre-wrap [&[data-math-source]]:break-words",
   assistantContent: "space-y-3",
+  letterArt: "pointer-events-none float-right mb-2 ml-4 w-[42%] select-none @max-[320px]/reply:ml-2 @max-[320px]/reply:w-[33%] [mask-image:linear-gradient(to_right,transparent,black_13%,black_87%,transparent)]",
   reasoning: "group/reasoning overflow-hidden rounded-xl border border-border bg-muted/30",
   reasoningSummary: "flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-ring ",
   reasoningChevron: "shrink-0 transition-transform group-data-[state=open]/reasoning:rotate-90 motion-reduce:transition-none",
@@ -30,7 +31,8 @@ export const messagesStyles = {
   `),
   message: cn(String.raw`
     message w-full max-w-(--chat-width) mx-auto mt-0 mb-8 min-w-0 [&.message--user]:flex
-    [&.message--user]:items-end [&.message--user]:flex-col [&.message--user]:gap-2 [&.message--user]:mb-4
+    [&.message--user]:items-end [&.message--user]:flex-col [&.message--user]:gap-2 [&.message--user]:mb-1
+    [&.message--assistant]:@container/reply
   `),
   message_role: cn(String.raw`
     message__role message__role--assistant byline @container/byline flex flex-wrap items-center
@@ -76,6 +78,11 @@ export const messagesStyles = {
     [&_:is(h1,h2,h3)]:leading-[1.35] [&_:is(h1,h2,h3)]:tracking-[-0.03em]
     [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:text-pretty
     [&_h1]:text-[1.42em] [&_h2]:text-[1.24em] [&_h3]:text-[1.1em]
+    [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:[font-family:var(--chat-title-font,var(--welcome-font,var(--heading-font,inherit)))]
+    [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:[font-weight:var(--welcome-weight,550)]
+    [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:text-[clamp(25px,5cqw,36px)]
+    [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:leading-[1.14]
+    [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:tracking-[-0.04em]
     [&_ul]:pl-5 [&_ol]:pl-6 [&_ul]:list-disc [&_ol]:list-decimal [&_li]:pl-1
     [&_li_+_li]:mt-1.5 [&_li::marker]:text-[color:var(--chat-accent)] [&_ol_li::marker]:font-semibold
     [&_:not(pre)_>_code]:bg-muted [&_:not(pre)_>_code]:rounded-md [&_:not(pre)_>_code]:py-0.5

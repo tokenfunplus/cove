@@ -153,6 +153,7 @@ export function DebateSetupDialog({
   profiles,
   catalogs,
   activeModelSet,
+  guardNavigation = (start) => void start(),
   onStarted,
   onOpenSettings,
 }: {
@@ -161,6 +162,7 @@ export function DebateSetupDialog({
   profiles: ProviderProfile[];
   catalogs: ModelCatalogs;
   activeModelSet: ActiveModelSet;
+  guardNavigation?: (start: () => Promise<void>) => void;
   onStarted: (id: string) => void;
   onOpenSettings: () => void;
 }) {
@@ -285,21 +287,19 @@ export function DebateSetupDialog({
           onSubmit={(event) => {
             event.preventDefault();
             if (!canStart || create.isPending) return;
-            create.mutate(
-              {
+            // Starting a session can schedule inference. Confirm navigation before sending it.
+            guardNavigation(async () => {
+              const result = await create.mutateAsync({
                 client_request_id: requestId.current,
                 topic: topic.trim(),
                 seats,
                 rules,
                 controls,
-              },
-              {
-                onSuccess: (result) => {
-                  onStarted(result.id);
-                  onClose();
-                },
-              },
-            );
+              }).catch(() => undefined);
+              if (!result) return; // The form displays the mutation error and keeps the setup draft.
+              onStarted(result.id);
+              onClose();
+            });
           }}
         >
           <label className={styles.field}>

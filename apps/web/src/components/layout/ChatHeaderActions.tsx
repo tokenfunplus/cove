@@ -6,21 +6,23 @@ import { answerToolsCopy } from "@/messages/answer-tools";
 import { workspaceStyles } from "@/styles/workspace";
 
 export function ChatHeaderActions({
-  disableDebate, newDebate, toolsOpen, toolsBusy, toggleTools,
+  disableDebate, newDebate, toolsOpen, toolsBusy, toggleTools, showNewDebate,
 }: {
   disableDebate: boolean;
   newDebate: () => void;
   toolsOpen: boolean;
   toolsBusy: boolean;
   toggleTools: () => void;
+  showNewDebate: boolean;
 }) {
   const narrow = useNarrowLayout("(width < 900px)");
   const working = toolsBusy && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />;
   const actions = [
-    { label: "New debate", icon: MessagesSquare, onClick: newDebate, disabled: disableDebate },
+    { label: "New debate", icon: MessagesSquare, onClick: newDebate, disabled: disableDebate, hidden: !narrow && !showNewDebate },
     { label: answerToolsCopy.title, icon: PanelRightOpen, onClick: toggleTools, expanded: toolsOpen },
   ];
-  const buttons = actions.map(({ label, icon: Icon, onClick, disabled, expanded }) => {
+  const buttons = actions.map(({ label, icon: Icon, onClick, disabled, expanded, hidden }) => {
+    if (hidden) return null;
     const button = (
       <Button
         key={label}

@@ -606,6 +606,111 @@ test("an unchanged search refreshes when a streamed answer is saved", async () =
   expect(transport.createGenerationBatch).toHaveBeenCalledTimes(1);
 });
 
+test("workspace views preserve both the prompt and the edited answer without submitting either", async () => {
+  fixture.completedBatch.interactive = true;
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  const { composer, user } = await openWorkspace();
+  const views = within(await screen.findByRole("group", { name: "Workspace view" }));
+  await user.type(composer, "Unsent follow-up");
+  await user.click(views.getByRole("button", { name: "Workbench" }));
+  const draft = await screen.findByRole("textbox", { name: "Working draft" });
+  expect((draft as HTMLTextAreaElement).value).toBe("Answer from model-one");
+  fireEvent.change(draft, { target: { value: "Unpublished edits" } });
+  expect(views.getByRole("button", { name: "Workbench", pressed: true })).toBeTruthy();
+  expect(document.getElementById("conversation-sidebar")?.hidden).toBe(true);
+  await user.click(views.getByRole("button", { name: "Chat" }));
+  expect(document.getElementById("conversation-sidebar")?.hidden).toBe(false);
+  expect(screen.getByRole("textbox", { name: "Send message" })).toBe(composer);
+  expect((composer as HTMLTextAreaElement).value).toBe("Unsent follow-up");
+  await user.click(views.getByRole("button", { name: "Workbench" }));
+  expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Working draft" })).value).toBe("Unpublished edits");
+  await user.click(screen.getByRole("button", { name: "Back to chat" }));
+  expect(views.getByRole("button", { name: "Chat", pressed: true })).toBeTruthy();
+  await user.click(views.getByRole("button", { name: "Debate" }));
+  await user.click(await screen.findByRole("button", { name: "Close debate setup" }));
+  expect((composer as HTMLTextAreaElement).value).toBe("Unsent follow-up");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+  expect(debateApi.createDebate).not.toHaveBeenCalled();
+});
+
+test("Workbench asks for an explicit choice on a comparison", async () => {
+  configureWorkspace(2);
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  const { user } = await openWorkspace();
+  const views = within(await screen.findByRole("group", { name: "Workspace view" }));
+  await user.click(views.getByRole("button", { name: "Workbench" }));
+  await screen.findByRole("heading", { name: "Open a draft" });
+  expect(screen.queryByRole("textbox", { name: "Working draft" })).toBeNull();
+  expect(transport.selectGenerationAnswer).not.toHaveBeenCalled();
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
+test("starting a new debate protects the prompt before creating a session and retains it on failure", async () => {
+  configureWorkspace(2);
+  vi.mocked(debateApi.createDebate).mockRejectedValue(new Error("Could not start this session"));
+  const { user, composer } = await openWorkspace();
+  await user.type(composer, "Keep my unsent question");
+  await user.click(screen.getByRole("button", { name: "Debate" }));
+  const topic = await screen.findByLabelText<HTMLTextAreaElement>("The question");
+  await user.type(topic, "What should the team read?");
+  await user.click(screen.getByRole("button", { name: "Start debate" }));
+  expect(debateApi.createDebate).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole("button", { name: "Stay" }));
+  expect(topic.value).toBe("What should the team read?");
+  expect((composer as HTMLTextAreaElement).value).toBe("Keep my unsent question");
+  await user.click(screen.getByRole("button", { name: "Start debate" }));
+  await user.click(await screen.findByRole("button", { name: "Discard and continue" }));
+  await screen.findByText("Could not start this session");
+  expect(debateApi.createDebate).toHaveBeenCalledTimes(1);
+  await user.click(await screen.findByRole("button", { name: "Close debate setup" }));
+  expect((composer as HTMLTextAreaElement).value).toBe("Keep my unsent question");
+});
+
+test.each([false, true])("Debate to Workbench respects confirmation and the destination chat (saved reply: %s)", async (hasAnswer) => {
+  configureWorkspace(2);
+  const conversation = fixture.secondConversation;
+  conversation.debate_id = conversation.id;
+  const destination = hasAnswer ? createWorkspaceFixture().completedView : fixture.conversation;
+  vi.mocked(transport.getConversations).mockResolvedValue([conversation, destination]);
+  vi.mocked(transport.getConversation).mockImplementation(async id =>
+    id === conversation.id ? conversation : destination,
+  );
+  vi.mocked(debateApi.getDebate).mockResolvedValue({
+    session: {
+      id: conversation.id, client_request_id: "debate-request", topic: "An open question",
+      seats: fixture.settings.active_model_set.map((seat, index) => ({ ...seat, role: index ? "Challenger" : "Advocate" })),
+      rules: defaultDebateRules, status: "paused", round: 1, position: 0, opening_done: [true, true],
+      total_turns: 2, created_at: conversation.created_at, updated_at: conversation.updated_at,
+    },
+    turns: [], interventions: [], has_more: false,
+  });
+  vi.mocked(debateApi.watchDebate).mockResolvedValue(undefined);
+  render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+  const user = userEvent.setup();
+  const input = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Your intervention" });
+  const views = within(screen.getByRole("group", { name: "Workspace view" }));
+  await user.type(input, "Consider another case");
+  await user.click(views.getByRole("button", { name: "Workbench" }));
+  await user.click(await screen.findByRole("button", { name: "Stay" }));
+  expect(input.value).toBe("Consider another case");
+  expect(views.getByRole("button", { name: "Debate", pressed: true })).toBeTruthy();
+  await user.click(views.getByRole("button", { name: "Workbench" }));
+  await user.click(await screen.findByRole("button", { name: "Discard and continue" }));
+  if (hasAnswer) {
+    const draft = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Working draft" });
+    expect(draft.value).toBe("Answer from model-one");
+  } else {
+    await screen.findByRole("heading", { name: "Open a draft" });
+  }
+  await user.click(views.getByRole("button", { name: "Debate" }));
+  await screen.findByRole("textbox", { name: "Your intervention" });
+  expect(views.getByRole("button", { name: "Debate", pressed: true })).toBeTruthy();
+  expect(debateApi.createDebate).not.toHaveBeenCalled();
+  expect(debateApi.controlDebate).not.toHaveBeenCalled();
+  expect(transport.createConversation).not.toHaveBeenCalled();
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
 test("Debate Focus preserves a browser turn and intervention draft while restoring navigation and dialog focus", async () => {
   configureWorkspace(2);
   fixture.conversation.debate_id = fixture.conversation.id;

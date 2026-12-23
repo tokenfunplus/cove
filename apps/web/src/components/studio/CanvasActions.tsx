@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, FolderOpen, Save } from "lucide-react";
+import { Bookmark, Check, FolderOpen } from "lucide-react";
 import { libraryKey, saveItem } from "@/api/chat-library";
 import { projectKeys } from "@/api/projects";
 import { Input } from "@/components/ui/input";
@@ -74,21 +74,22 @@ function CanvasControls({
     setNaming(true);
   }
   return (
-    <div className="space-y-2">
+    <>
       <div className="flex flex-wrap items-center gap-1">
-        <Button size="xs" variant="ghost" onClick={open}>
+        <Button
+          size={doc ? "icon-sm" : "sm"}
+          variant={doc ? "ghost" : "outline"}
+          className="text-muted-foreground"
+          title="Canvas"
+          onClick={open}
+        >
           <FolderOpen />
-          Canvas
+          <span className={doc ? "sr-only" : undefined}>Canvas</span>
         </Button>
-        {saved && (
-          <span className="max-w-40 truncate text-xs font-medium" title={saved.title}>
-            {saved.title} · v{saved.revision}
-          </span>
-        )}
         {doc && (
           <Button
-            size="xs"
-            className="ml-auto"
+            size="sm"
+            className="h-8 rounded-lg px-2.5 text-xs"
             disabled={
               naming || tools.busy || save.isPending || !changed || !tools.history.content.trim()
             }
@@ -101,7 +102,7 @@ function CanvasControls({
               </>
             ) : (
               <>
-                <Save />
+                <Bookmark />
                 {saved ? "Save version" : "Save canvas"}
               </>
             )}
@@ -109,7 +110,8 @@ function CanvasControls({
         )}
         {saved && (
           <Button
-            size="xs"
+            size="sm"
+            className="h-8 rounded-lg px-2 text-xs"
             variant="outline"
             disabled={naming || save.isPending}
             onClick={startNaming}
@@ -120,7 +122,7 @@ function CanvasControls({
       </div>
       {naming && (
         <form
-          className="flex flex-wrap items-center gap-2"
+          className="flex w-full flex-wrap items-center gap-2 py-1"
           onSubmit={(e) => {
             e.preventDefault();
             saveNow(true);
@@ -160,10 +162,10 @@ function CanvasControls({
         </form>
       )}
       {save.error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="w-full text-xs text-destructive">
           {save.error.message}
         </p>
       )}
-    </div>
+    </>
   );
 }
