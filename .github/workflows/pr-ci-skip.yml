@@ -1,0 +1,54 @@
+name: Check PR skip request
+
+on:
+  workflow_call:
+    outputs:
+      skip:
+        description: Whether a maintainer requested a skip for this revision
+        value: ${{ jobs.authorize.outputs.skip }}
+
+# Read the current PR and repository role without checking out any PR code.
+permissions:
+  pull-requests: read
+
+jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.verify.outputs.skip }}
+    steps:
+      - id: verify
+        name: Verify the label actor and current PR revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # A rerun must not replay a previous authorization.
+          if [[ "$GITHUB_EVENT_NAME" != pull_request || "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            exit 0
+          fi
+          if ! jq -e '.action == "labeled" and .label.name == "skip-ci" and .sender.type == "User"' "$GITHUB_EVENT_PATH" >/dev/null; then
+            exit 0
+          fi
+          actor=$(jq -r '.sender.login' "$GITHUB_EVENT_PATH")
+          if [[ "$actor" != "$GITHUB_ACTOR" ]]; then
+            exit 0
+          fi
+          if ! role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$actor/permission" --jq .role_name); then
+            echo "::warning::Could not verify the label actor. Running all checks."
+            exit 0
+          fi
+          if [[ "$role" != admin && "$role" != maintain ]]; then
+            echo "Only admins and maintainers can skip PR checks. Running all checks."
+            exit 0
+          fi
+          number=$(jq -r '.pull_request.number' "$GITHUB_EVENT_PATH")
+          head=$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
+          if ! gh api "repos/$GITHUB_REPOSITORY/pulls/$number" |
+            jq -e --arg head "$head" '.state == "open" and .head.sha == $head and any(.labels[]; .name == "skip-ci")' >/dev/null; then
+            echo "Could not confirm the label on the current revision. Running all checks."
+            exit 0
+          fi
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          echo "@$actor requested a CI skip for PR #$number at $head." >> "$GITHUB_STEP_SUMMARY"
