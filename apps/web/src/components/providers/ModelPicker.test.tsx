@@ -56,6 +56,27 @@ test("favorite buttons stay outside the listbox and never change the destination
   expect(choose).not.toHaveBeenCalled();
 });
 
+test("removing the focused favorite keeps Escape available without selecting a model", async () => {
+  const user = userEvent.setup();
+  const { profile, models } = createWorkspaceFixture(2);
+  const change = vi.fn();
+  render(<ModelPicker ariaLabel="Model" label="Model" providerId={profile.id}
+    models={models} copy={copy} value={profile.model_id} onValueChange={change} />);
+  const combo = screen.getByRole("combobox");
+  await user.click(combo);
+  await user.click(screen.getByRole("button", { name: "Favorite model-two" }));
+  await user.click(screen.getByRole("button", { name: "Favorites" }));
+  const star = screen.getByRole("button", { name: "Favorite model-two" });
+  star.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.activeElement).toBe(combo);
+  expect(change).not.toHaveBeenCalled();
+});
+
 test("panel keyboard dismissal returns to the form without reopening or committing a result", async () => {
   const user = userEvent.setup();
   const { profile, models } = createWorkspaceFixture(2);

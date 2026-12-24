@@ -21,13 +21,15 @@ export function shuffleReplies<T>(input: T[], key: string, salt: number) {
 }
 
 const prefix = "cove.arena.vote.";
+// Only the voting window knows the exact attempt. Storage keeps the model label alone.
+type PickedModel = { name: string; generationId?: string };
 function votes() {
-  const result = new Map<string, string>();
+  const result = new Map<string, PickedModel>();
   try {
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(prefix)) continue;
       const value = localStorage.getItem(key);
-      if (value) result.set(key.slice(prefix.length), value);
+      if (value) result.set(key.slice(prefix.length), { name: value });
     }
   } catch {
     /* Voting can still work in memory. */
@@ -42,17 +44,26 @@ export function useArenaState() {
   const [salt] = useState(() => crypto.getRandomValues(new Uint32Array(1))[0]);
   useEffect(() => {
     function sync(e: StorageEvent) {
-      if (!e.key || e.key.startsWith(prefix)) setChoices(votes());
+      if (!e.key) return setChoices(votes());
+      if (!e.key.startsWith(prefix)) return;
+      const request = e.key.slice(prefix.length);
+      setChoices(previous => {
+        const next = new Map(previous);
+        if (e.newValue) next.set(request, { name: e.newValue });
+        else next.delete(request);
+        return next;
+      });
     }
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
-  function reveal(key: string, winner?: string) {
+  function reveal(key: string, picked?: Reply) {
     setRevealed((prev) => new Set(prev).add(key));
-    if (!winner) return;
-    setChoices((prev) => new Map(prev).set(key, winner));
+    if (!picked) return;
+    const name = arenaName(picked);
+    setChoices((prev) => new Map(prev).set(key, { name, generationId: picked.generationId }));
     try {
-      localStorage.setItem(prefix + key, winner);
+      localStorage.setItem(prefix + key, name);
     } catch {
       limited(true);
     }

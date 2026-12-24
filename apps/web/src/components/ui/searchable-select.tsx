@@ -68,6 +68,7 @@ export type FrontSelectProps = {
   panelClassName?: string;
   optionClassName?: string;
   notice?: ReactNode;
+  panelSearchRef?: ComponentProps<typeof Input>["ref"];
   panel?: (controls: {
     search: ReactNode;
     count: number;
@@ -161,6 +162,7 @@ export function SearchableSelect({
   optionClassName = "",
   notice,
   panel,
+  panelSearchRef,
 }: FrontSelectProps) {
   const [query, setQuery] = useState("");
   const generatedId = useId();
@@ -183,6 +185,7 @@ export function SearchableSelect({
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input
+          ref={panelSearchRef}
           role="searchbox"
           className="h-9 rounded-xl bg-popover pl-9 text-xs"
           placeholder={searchPlaceholder}

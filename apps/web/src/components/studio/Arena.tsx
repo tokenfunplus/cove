@@ -19,7 +19,7 @@ export { useArenaState, ArenaContext, BlindToggle, shuffleReplies } from "./Aren
 export function Ranking() {
   const arena = useContext(ArenaContext)!;
   const counts = new Map<string, number>();
-  for (const name of arena.choices.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const { name } of arena.choices.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
   const rows = [...counts].sort((a, b) => b[1] - a[1]);
   const [confirm, setConfirm] = useState(false);
   return (
@@ -178,7 +178,7 @@ export function BlindReplies({
                     variant="outline"
                     className="w-full rounded-lg text-xs text-primary hover:text-primary pointer-coarse:min-h-11"
                     onClick={() => {
-                      arena.reveal(round, arenaName(reply));
+                      arena.reveal(round, reply);
                       onPick?.(reply.position);
                     }}
                   >

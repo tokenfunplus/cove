@@ -246,8 +246,9 @@ function ComparisonGrid({
   const blind = !!round && !!arena?.hidden(round);
   const order = arena?.revealed.has(requestId) ? shuffleReplies(replies, requestId, arena.salt) : undefined;
   const winner = arena?.choices.get(requestId);
-  const picks = winner ? replies.filter(reply => arenaName(reply) === winner) : [];
-  const personalPick = picks.length === 1 ? picks[0] : undefined;
+  const personalPick = winner?.generationId
+    ? replies.find(reply => reply.generationId === winner.generationId && arenaName(reply) === winner.name)
+    : undefined;
   const arenaLetter = (reply: Reply) => order && String.fromCharCode(65 + order.indexOf(reply));
 
   return (
@@ -416,8 +417,8 @@ function ComparisonGrid({
         })}
       </div>
       </>}
-      {winner && picks.length !== 1 && (
-        <p className="mt-2 break-all text-xs font-medium text-primary">Your pick · {winner}</p>
+      {winner && !personalPick && (
+        <p className="mt-2 break-all text-xs font-medium text-primary">Picked model · {winner.name}</p>
       )}
       {terminal && <ArenaActions replies={replies} blind={blind} />}
       <MiniAppSourceLinks userBody={appSourcePrompt} />

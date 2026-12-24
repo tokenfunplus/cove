@@ -27,7 +27,7 @@ const FrontSelect = lazyPanel(
 
 type Props = Omit<
   ComponentProps<typeof SearchableSelect>,
-  "options" | "searchable" | "notice" | "panel"
+  "options" | "searchable" | "notice" | "panel" | "panelSearchRef"
 > & {
   compact?: boolean;
   onCompare?: () => void;
@@ -61,6 +61,7 @@ export function ModelPicker({
   const { preferences, toggleFavorite, remember } = useModelPreferences();
   const [filter, setFilter] = useState(defaultCatalogFilter);
   const filtersButton = useRef<HTMLButtonElement>(null);
+  const panelSearch = useRef<HTMLInputElement>(null);
   const selected = { providerId, modelId: props.value };
   const favorite = preferences.favorites.some((item) =>
     sameModel(item, selected),
@@ -146,6 +147,7 @@ export function ModelPicker({
           else onValueChange(item.id);
         }}
         panelClassName={modelsStyles.modelCatalogPanel}
+        panelSearchRef={panelSearch}
         optionClassName={modelsStyles.catalogOption}
         panel={({ search, count, close }) => ({
           header: (
@@ -220,7 +222,13 @@ export function ModelPicker({
                 aria-pressed={favorite}
                 aria-label={"Favorite " + id + (source.name ? " on " + source.name : "")}
                 title={favorite ? "Remove from favorites" : "Add to favorites"}
-                onClick={() => toggleFavorite(target)}
+                onClick={event => {
+                  // Removing this row must not leave keyboard focus on the document body.
+                  if (filter.view === "favorites" && favorite && event.currentTarget.matches(":focus")) {
+                    panelSearch.current?.focus();
+                  }
+                  toggleFavorite(target);
+                }}
                 className="text-muted-foreground hover:text-primary"
               >
                 <Star aria-hidden="true" className={cn("size-4", favorite && "fill-current text-peach-foreground")} />

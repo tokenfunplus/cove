@@ -334,7 +334,9 @@ one or choose **Reveal models**. You can stop a single reply while the
 others finish. Voting needs two complete answers. A reply with a failed
 verification cannot receive a vote. Model destinations remain visible and a
 reply can identify its author. Picks count toward your personal ranking in
-this browser. Choose **Use for next turn** or skip the turn separately.
+this browser. **Your pick** marks the exact reply in the window where you
+voted. After a retry or reload, **Picked model** identifies the model that
+received your vote. Choose **Use for next turn** or skip the turn separately.
 
 ![Anonymous invitations with separate controls to vote and reveal the models](images/studio-blind-comparison.png)
 
