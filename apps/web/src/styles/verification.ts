@@ -67,7 +67,7 @@ export const verificationStyles = {
     verification-dialog__empty my-4 mx-0 text-xs text-muted-foreground leading-[1.8]
   `),
   verificationDialog_evidenceList: cn(String.raw`
-    verification-dialog__evidence-list grid gap-2.5
+    verification-dialog__evidence-list grid grid-cols-1 gap-2.5
   `),
   verificationDialog_evidenceCard: cn(String.raw`
     verification-dialog__evidence-card border border-border rounded-[calc(var(--radius)*1.0625)]

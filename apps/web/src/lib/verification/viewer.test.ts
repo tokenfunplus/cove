@@ -22,6 +22,8 @@ const evidence: VerificationEvidence = {
   raw: {
     secret: "never-share",
     intel_quote: "raw-quote",
+    dstack_attestation: "raw-dstack-report",
+    snp_launch_measurement: "local-snp-measurement",
     prompt: "private-prompt",
   },
   gateway: {
@@ -53,6 +55,8 @@ test("projects compatible model and gateway reports without raw or private data"
     "private-deployment",
     "never-share",
     "raw-quote",
+    "raw-dstack-report",
+    "local-snp-measurement",
     "private-prompt",
   ])
     expect(json).not.toContain(value);

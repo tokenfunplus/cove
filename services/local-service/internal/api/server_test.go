@@ -110,10 +110,13 @@ func TestNearAIModelMetadataPreservesEncodedModelIDsAndRequiresABrowserSession(t
 }
 
 func TestNearAIProxyAPIForwardsAnEncryptedCompletionOnlyWithBrowserSessionCSRF(t *testing.T) {
+	const payload = `{"model":"private-model","stream":true,"encrypted_request":"ciphertext"}`
 	forwarded := 0
 	proxy := provider.NewNearAIProxy(apiNearAIResolver{}, &http.Client{Transport: apiRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 		forwarded++
-		if request.Method != http.MethodPost || request.Header.Get("X-Encryption-Version") != "2" {
+		body, err := io.ReadAll(request.Body)
+		if err != nil || string(body) != payload || request.Method != http.MethodPost ||
+			request.Header.Get("X-Encryption-Version") != "4" || request.Header.Get("X-Signing-Algo") != "ed25519" {
 			return nil, errors.New("unexpected secure proxy request")
 		}
 		return &http.Response{
@@ -125,27 +128,24 @@ func TestNearAIProxyAPIForwardsAnEncryptedCompletionOnlyWithBrowserSessionCSRF(t
 	server := NewServer(Config{LaunchToken: "launch-token", NearAIProxy: proxy})
 	token, csrf := launchBrowserSession(t, server)
 
-	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47123/api/nearai/nearai/v1/chat/completions", strings.NewReader(`{"messages":[{"content":"ciphertext"}]}`))
-	request.Host = "127.0.0.1:47123"
-	request.Header.Set("Origin", "http://127.0.0.1:47123")
-	request.Header.Set("X-Cove-CSRF-Token", csrf)
-	request.Header.Set("X-Encryption-Version", "2")
-	request.Header.Set("X-Cove-Session-Token", token)
+	completionRequest := func(proof string) *http.Request {
+		request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47123/api/nearai/nearai/v1/chat/completions", strings.NewReader(payload))
+		request.Header.Set("Origin", "http://127.0.0.1:47123")
+		request.Header.Set("X-Cove-CSRF-Token", proof)
+		request.Header.Set("X-Encryption-Version", "4")
+		request.Header.Set("X-Signing-Algo", "ed25519")
+		request.Header.Set("X-Cove-Session-Token", token)
+		return request
+	}
 	response := httptest.NewRecorder()
-	server.Handler().ServeHTTP(response, request)
+	server.Handler().ServeHTTP(response, completionRequest(csrf))
 	if response.Code != http.StatusOK || forwarded != 1 {
 		t.Fatal("authorized browser completion did not reach the NearAI proxy")
 	}
 
 	for _, proof := range []string{"", "wrong-csrf-token"} {
-		blocked := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47123/api/nearai/nearai/v1/chat/completions", strings.NewReader(`{"messages":[{"content":"ciphertext"}]}`))
-		blocked.Host = "127.0.0.1:47123"
-		blocked.Header.Set("Origin", "http://127.0.0.1:47123")
-		blocked.Header.Set("X-Cove-CSRF-Token", proof)
-		blocked.Header.Set("X-Encryption-Version", "2")
-		blocked.Header.Set("X-Cove-Session-Token", token)
 		blockedResponse := httptest.NewRecorder()
-		server.Handler().ServeHTTP(blockedResponse, blocked)
+		server.Handler().ServeHTTP(blockedResponse, completionRequest(proof))
 		if blockedResponse.Code != http.StatusForbidden {
 			t.Fatal("Local Service accepted a completion without its Browser Session CSRF proof")
 		}
@@ -822,9 +822,14 @@ func TestAuthorizedBrowserLoadsEmbeddedReactShell(t *testing.T) {
 	if policy := response.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "default-src 'self'") {
 		t.Fatalf("shell CSP = %q, want self-only default source", policy)
 	}
-	for _, verifier := range []string{"https://pccs.phala.network", "https://nras.attestation.nvidia.com", "frame-src https://cloud-stg.near.ai;", "frame-ancestors 'none'"} {
-		if !strings.Contains(response.Header().Get("Content-Security-Policy"), verifier) {
-			t.Fatalf("shell CSP does not allow SDK evidence verifier %q", verifier)
+	for _, directive := range []string{
+		"connect-src 'self' https://pccs.phala.network https://kdsintf.amd.com https://nras.attestation.nvidia.com;",
+		"script-src 'self' 'wasm-unsafe-eval';",
+		"frame-src https://cloud-stg.near.ai;",
+		"frame-ancestors 'none'",
+	} {
+		if !strings.Contains(response.Header().Get("Content-Security-Policy"), directive) {
+			t.Fatalf("shell CSP is missing %q", directive)
 		}
 	}
 }

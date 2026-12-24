@@ -40,6 +40,26 @@ test("verification dialog follows the unified model and gateway verification des
   expect(markup).not.toContain("Intel TDX Explorer");
 });
 
+test("verification dialog shows a saved AMD SEV-SNP measurement without claiming Intel TDX", () => {
+  const markup = renderToStaticMarkup(
+    <VerificationDialogContent
+      kind="model"
+      evidence={{
+        kind: "model",
+        raw: {
+          dstack_attestation: "model-report",
+          snp_launch_measurement: "snp-measurement",
+        },
+      }}
+    />,
+  );
+
+  expect(markup).toContain('data-verification-card="snp"');
+  expect(markup).toContain("AMD SEV-SNP Attestation");
+  expect(markup).toContain("<dt>Launch measurement</dt><dd>snp-measurement</dd>");
+  expect(markup).not.toContain("Intel TDX");
+});
+
 test("verification dialog keeps the Gateway tab available when history only has model evidence", () => {
   const markup = renderToStaticMarkup(
     <VerificationDialogContent

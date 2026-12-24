@@ -13,11 +13,10 @@ import {
   verifyGatewayAttestation,
   verifyGatewayResponse,
   verifyModelAttestation,
-  type GatewayAttestation,
-  type ModelAttestation,
   type SigningAlgo,
   type VerifiedCompletionResult,
   type VerifiedGatewayAttestation,
+  type VerifiedModelAttestation,
 } from "@nearai/inference-sdk";
 
 const maxCompletionBytes = 4 * 1024 * 1024;
@@ -477,7 +476,7 @@ async function verifyEnvironmentWithBrowserSdk(
   });
   if (mode !== "private_tee") {
     return {
-      gateway: evidenceFor("gateway", verifiedGateway, gateway.attestation),
+      gateway: evidenceFor("gateway", verifiedGateway),
     };
   }
   const models = await client.fetchModelAttestations({
@@ -503,10 +502,9 @@ async function verifyEnvironmentWithBrowserSdk(
   );
   if (!verifiedModel)
     throw new Error("no E2EE-capable model attestation was returned");
-  const rawModel = models.attestations[verifiedModels.indexOf(verifiedModel)];
   return {
-    model: evidenceFor("model", verifiedModel, rawModel),
-    gateway: evidenceFor("gateway", verifiedGateway, gateway.attestation),
+    model: evidenceFor("model", verifiedModel),
+    gateway: evidenceFor("gateway", verifiedGateway),
   };
 }
 
@@ -699,11 +697,7 @@ export class BrowserGatewayResponseClient implements SecureInferenceSdkClient {
       clientBinding: fetchedGateway.clientBinding,
       verifiers: { tdxQuote: verifyTdxQuote },
     });
-    this.gatewayEvidence = evidenceFor(
-      "gateway",
-      this.gateway,
-      fetchedGateway.attestation,
-    );
+    this.gatewayEvidence = evidenceFor("gateway", this.gateway);
     const payload: Record<string, unknown> = {
       model: this.input.model,
       input: responseInputFor(this.input.messages),
@@ -998,6 +992,7 @@ function receiptFor(
   const evidence = receipt.attestation;
   const evidenceKind =
     receipt.signatureKind === "provider_tee" ? "model" : "gateway";
+  const selectedEvidence = evidenceFor(evidenceKind, evidence);
   const environmentEvidence = environment?.[evidenceKind];
   return {
     completionId: receipt.id,
@@ -1007,32 +1002,10 @@ function receiptFor(
     signedMessage: receipt.signature.signedText,
     signature: receipt.signature.signature,
     evidence: {
-      kind: evidenceKind,
-      signerAddress: evidence.signer.signingAddress,
-      signingAlgorithm: evidence.signer.signingAlgo,
-      tcbStatus: evidence.tcbStatus,
-      advisoryIds: [...evidence.advisoryIds],
-      ...(receipt.signatureKind === "provider_tee"
-        ? {
-            gpuEvidence:
-              "gpuEvidence" in evidence ? evidence.gpuEvidence : undefined,
-          }
-        : {
-            tlsBinding:
-              "tlsBinding" in evidence ? evidence.tlsBinding.kind : undefined,
-          }),
-      deployment: {
-        appCompose: evidence.deployment.appCompose,
-        ...(evidence.deployment.runtimeMeasurements.osImageHash
-          ? { osImageHash: evidence.deployment.runtimeMeasurements.osImageHash }
-          : {}),
-        ...(evidence.deployment.runtimeMeasurements.composeHash
-          ? { composeHash: evidence.deployment.runtimeMeasurements.composeHash }
-          : {}),
-      },
+      ...selectedEvidence,
       raw: {
         ...rawEvidenceFor(evidence),
-        ...rawEvidenceForRaw(evidence.report),
+        ...selectedEvidence.raw,
         ...(environmentEvidence?.raw ?? {}),
         ...(environment
           ? {
@@ -1050,18 +1023,7 @@ function receiptFor(
 
 function evidenceFor(
   kind: "model" | "gateway",
-  verified: {
-    signer: { signingAddress: string; signingAlgo: SigningAlgo };
-    tcbStatus: string;
-    advisoryIds: readonly string[];
-    deployment: {
-      appCompose: string;
-      runtimeMeasurements: { osImageHash?: string; composeHash?: string };
-    };
-    gpuEvidence?: "not_provided" | "verified";
-    tlsBinding?: { kind: "none" | "attested" };
-  },
-  raw: ModelAttestation | GatewayAttestation,
+  verified: VerifiedModelAttestation | VerifiedGatewayAttestation,
 ): SecureInferenceEvidence {
   return {
     kind,
@@ -1069,8 +1031,8 @@ function evidenceFor(
     signingAlgorithm: verified.signer.signingAlgo,
     tcbStatus: verified.tcbStatus,
     advisoryIds: [...verified.advisoryIds],
-    ...(verified.gpuEvidence ? { gpuEvidence: verified.gpuEvidence } : {}),
-    ...(verified.tlsBinding ? { tlsBinding: verified.tlsBinding.kind } : {}),
+    ...("gpuEvidence" in verified ? { gpuEvidence: verified.gpuEvidence } : {}),
+    ...("tlsBinding" in verified ? { tlsBinding: verified.tlsBinding.kind } : {}),
     deployment: {
       appCompose: verified.deployment.appCompose,
       ...(verified.deployment.runtimeMeasurements.osImageHash
@@ -1080,17 +1042,23 @@ function evidenceFor(
         ? { composeHash: verified.deployment.runtimeMeasurements.composeHash }
         : {}),
     },
-    raw: rawEvidenceForRaw(raw),
+    raw: rawReportFor(verified),
   };
 }
 
-function rawEvidenceForRaw(
-  raw: ModelAttestation | GatewayAttestation,
+function rawReportFor(
+  verified: VerifiedModelAttestation | VerifiedGatewayAttestation,
 ): Record<string, unknown> {
+  const raw = verified.report;
+  const { snpLaunchMeasurement } = verified.deployment.runtimeMeasurements;
   return {
     nonce: raw.nonce,
     signer: raw.signer,
-    intel_quote: raw.intelQuote,
+    ...(raw.intelQuote ? { intel_quote: raw.intelQuote } : {}),
+    ...("dstackAttestation" in raw && raw.dstackAttestation
+      ? { dstack_attestation: raw.dstackAttestation }
+      : {}),
+    ...(snpLaunchMeasurement ? { snp_launch_measurement: snpLaunchMeasurement } : {}),
     event_log: raw.eventLog,
     app_compose: raw.appCompose,
     ...(raw.reportedQuoteData

@@ -14,7 +14,7 @@ import {
   type SecureInferenceVerificationEvent,
 } from "@/lib/inference/secure-inference";
 import type { ProviderProfile } from "@cove/api-contract";
-import { InferenceClient } from "@nearai/inference-sdk";
+import { InferenceClient, type VerifiedModelAttestation } from "@nearai/inference-sdk";
 import { afterEach, expect, test, vi } from "vitest";
 
 const privateModel: ProviderProfile = {
@@ -385,11 +385,14 @@ test("Secure Inference Transport fails before a Completion when environment setu
   ]);
 });
 
-test("SDK Gateway and model evidence fixture failures never dispatch a Completion", async () => {
-  for (const failure of [
-    "gateway_nonce_mismatch",
-    "model_policy_rejected",
-  ] as const) {
+test.each([
+  "gateway_nonce_mismatch",
+  "model_policy_rejected",
+  "completion_rejected",
+] as const)(
+  "SDK only sends an E2EE v4 completion after verification (%s)",
+  async (failure) => {
+    const completions: Request[] = [];
     const quoteFixtures = new Map<
       string,
       Awaited<ReturnType<typeof verifiedQuoteFixture>>
@@ -403,6 +406,13 @@ test("SDK Gateway and model evidence fixture failures never dispatch a Completio
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
         const url = new URL(request.url);
+        if (url.pathname === "/api/nearai/nearai/v1/chat/completions") {
+          completions.push(request);
+          return Response.json(
+            { error: { message: "Fixture rejection" } },
+            { status: 400 },
+          );
+        }
         requests.push({
           method: request.method,
           path: url.pathname,
@@ -454,6 +464,7 @@ test("SDK Gateway and model evidence fixture failures never dispatch a Completio
     const client = new InferenceClient({
       baseUrl: "http://127.0.0.1/api/nearai/nearai/v1/",
       headers: { "X-Cove-CSRF-Token": "fixture-csrf" },
+      e2ee: true,
       signingAlgo: "ed25519",
       gatewayVerification: {
         verifiers: { tdxQuote: (quote) => quoteFixtures.get(quote)! },
@@ -478,8 +489,19 @@ test("SDK Gateway and model evidence fixture failures never dispatch a Completio
       }),
     ).rejects.toBeDefined();
 
-    // The OpenAI wrapper may retry a rejected SDK fetch. Every observed
-    // request must nevertheless stay in the evidence route, never Completion.
+    expect(completions).toHaveLength(failure === "completion_rejected" ? 1 : 0);
+    if (failure === "completion_rejected") {
+      const [request] = completions;
+      expect(request.method).toBe("POST");
+      expect(request.headers.get("X-Encryption-Version")).toBe("4");
+      expect(request.headers.get("X-Signing-Algo")).toBe("ed25519");
+      expect(request.headers.get("X-Cove-CSRF-Token")).toBe("fixture-csrf");
+      expect(await request.json()).toEqual({
+        model: "private-model",
+        stream: true,
+        encrypted_request: expect.any(String),
+      });
+    }
     expect(requests.length).toBeGreaterThan(0);
     expect(
       requests.every(
@@ -490,12 +512,33 @@ test("SDK Gateway and model evidence fixture failures never dispatch a Completio
       ),
     ).toBe(true);
     expect(requests.some((request) => request.model === "private-model")).toBe(
-      failure === "model_policy_rejected",
+      failure !== "gateway_nonce_mismatch",
     );
-  }
-});
+  },
+);
 
-test("one browser SDK Generation starts exactly one Gateway and model attestation round", async () => {
+test.each(["Intel TDX", "AMD SEV-SNP"])("browser SDK retains %s evidence from one attestation round", async (hardware) => {
+  const snp = hardware === "AMD SEV-SNP";
+  const signer = { signingAddress: "model-signer", signingAlgo: "ed25519" } as const;
+  const attestation: VerifiedModelAttestation = {
+    report: {
+      nonce: "aa".repeat(32),
+      signer,
+      intelQuote: snp ? "" : "fixture-quote",
+      dstackAttestation: snp ? "fixture-dstack" : undefined,
+      eventLog: [],
+      appCompose: fixtureAppCompose,
+    },
+    signer,
+    tcbStatus: "UpToDate",
+    advisoryIds: [],
+    gpuEvidence: "verified",
+    deploymentProvenance: "not_checked",
+    deployment: {
+      appCompose: fixtureAppCompose,
+      runtimeMeasurements: snp ? { snpLaunchMeasurement: "fixture-measurement" } : {},
+    },
+  };
   const clearResponseCache = vi.fn();
   const attestationRequests: string[] = [];
   const recordAttestationRound = () => {
@@ -528,7 +571,7 @@ test("one browser SDK Generation starts exactly one Gateway and model attestatio
             },
           },
         },
-        async verifyResponse() {
+        async verifyResponse(): ReturnType<InferenceClient["verifyResponse"]> {
           return {
             id: "completion-single-round",
             completionId: "completion-single-round",
@@ -537,38 +580,11 @@ test("one browser SDK Generation starts exactly one Gateway and model attestatio
               kind: "provider_tee",
               signature: "proof",
               signedText: "request-and-response-bytes",
-              signer: {
-                signingAddress: "model-signer",
-                signingAlgo: "ed25519",
-              },
+              signer,
             },
-            attestation: {
-              report: {
-                nonce: "aa".repeat(32),
-                signer: {
-                  signingAddress: "model-signer",
-                  signingAlgo: "ed25519",
-                },
-                intelQuote: "fixture-quote",
-                eventLog: [],
-                appCompose: fixtureAppCompose,
-              },
-              signer: {
-                signingAddress: "model-signer",
-                signingAlgo: "ed25519",
-              },
-              tcbStatus: "UpToDate",
-              advisoryIds: [],
-              gpuEvidence: "verified",
-              signingPublicKey: new Uint8Array(32),
-              deployment: {
-                appCompose: fixtureAppCompose,
-                runtimeMeasurements: {},
-              },
-            },
-          } as unknown as Awaited<
-            ReturnType<InferenceClient["verifyResponse"]>
-          >;
+            attestation,
+            attestations: [attestation],
+          };
         },
       } as unknown as InferenceClient,
     },
@@ -579,7 +595,16 @@ test("one browser SDK Generation starts exactly one Gateway and model attestatio
   expect(sdkChunks.map(chunk => chunk.delta).join("")).toBe("verified");
   expect(sdkChunks[0]?.reasoningDelta).toBe("Private thought.");
   const receipt = await client.verifyResponse("completion-single-round");
-  expect(receipt.evidence?.raw.intel_quote).toBe("fixture-quote");
+  if (snp) {
+    expect(receipt.evidence?.raw).toMatchObject({
+      dstack_attestation: "fixture-dstack",
+      snp_launch_measurement: "fixture-measurement",
+    });
+    expect(receipt.evidence?.raw).not.toHaveProperty("intel_quote");
+  } else {
+    expect(receipt.evidence?.raw.intel_quote).toBe("fixture-quote");
+    expect(receipt.evidence?.raw).not.toHaveProperty("snp_launch_measurement");
+  }
   expect(clearResponseCache).toHaveBeenCalledOnce();
 
   expect(attestationRequests).toEqual([

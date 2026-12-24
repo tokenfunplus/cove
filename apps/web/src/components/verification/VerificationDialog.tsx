@@ -5,6 +5,7 @@ import { verificationStyles } from "@/styles/verification";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { copyVerificationValue } from "@/lib/inference/verification-record";
+import { snpLaunchMeasurement } from "@/lib/verification/privacy-status";
 import { englishConversationCopy, type ApplicationCopy } from "@/messages";
 import {
   type GenerationVerification,
@@ -201,6 +202,7 @@ export function VerificationDialogContent({
   hasGatewayEvidence?: boolean;
 }) {
   const model = kind === "model";
+  const snpMeasurement = model ? snpLaunchMeasurement(evidence) : undefined;
   const relatedModel = evidence?.model ?? (model ? evidence : undefined);
   const relatedGateway = evidence?.gateway ?? (!model ? evidence : undefined);
   const rawValue = (value: unknown) => JSON.stringify(value ?? {}, null, 2);
@@ -319,11 +321,11 @@ export function VerificationDialogContent({
           ) : null}
           <Disclosure
             className={verificationStyles.verificationDialog_evidenceCard}
-            data-verification-card="tdx"
+            data-verification-card={snpMeasurement ? "snp" : "tdx"}
           >
             <DisclosureTrigger>
-              <span>{copy.tdxAttestation}</span>
-              <strong>intel.</strong>
+              <span>{snpMeasurement ? copy.snpAttestation : copy.tdxAttestation}</span>
+              <strong>{snpMeasurement ? "AMD" : "intel."}</strong>
             </DisclosureTrigger><DisclosureContent>
             <p>{copy.verificationVerified}</p>
             <dl className={verificationStyles.verificationDialog_facts}>
@@ -339,6 +341,12 @@ export function VerificationDialogContent({
                 <dt>{copy.tcbStatus}</dt>
                 <dd>{evidence.tcb_status ?? "—"}</dd>
               </div>
+              {snpMeasurement && (
+                <div>
+                  <dt>{copy.snpLaunchMeasurement}</dt>
+                  <dd>{snpMeasurement}</dd>
+                </div>
+              )}
               <div>
                 <dt>{copy.advisories}</dt>
                 <dd>{evidence.advisory_ids?.join(", ") || "—"}</dd>
@@ -353,7 +361,7 @@ export function VerificationDialogContent({
               </p>
             ) : null}
             <div className={verificationStyles.verificationDialog_quoteLabel}>
-              <span>{copy.quote}</span>
+              <span>{snpMeasurement ? copy.attestationEvidence : copy.quote}</span>
               <Button
                 variant="outline"
                 type="button"

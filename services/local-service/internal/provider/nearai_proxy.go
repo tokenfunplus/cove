@@ -73,7 +73,7 @@ func (proxy *NearAIProxy) Forward(writer http.ResponseWriter, request *http.Requ
 	}
 	upstream.ContentLength = request.ContentLength
 	copyNearAIProxyRequestHeaders(upstream.Header, request.Header)
-	// SDK 0.2.1 verifies public Gateway evidence before authenticated model
+	// The SDK verifies public Gateway evidence before authenticated model
 	// metadata or inference. Keep the initial Gateway report free of secrets.
 	if upstreamPath != "/v1/attestation/report" || request.URL.Query().Get("model") != "" {
 		upstream.Header.Set("Authorization", "Bearer "+secret.Value)

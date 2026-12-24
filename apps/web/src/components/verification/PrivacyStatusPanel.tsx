@@ -197,6 +197,13 @@ export function PrivacyStatusPanel({
                   <b>{copy.intelEvidence}</b>
                   <code>{summary.intel.count}</code>
                 </div>
+                {summary.amd.available && (
+                  <div className={verificationStyles.drow}>
+                    <BadgeCheck aria-hidden="true" size={13} strokeWidth={2} />
+                    <b>{copy.amdEvidence}</b>
+                    <code>{summary.amd.count}</code>
+                  </div>
+                )}
               </div>
               <div className={verificationStyles.dsec}>
                 <h3 className={verificationStyles.dsec_title}>
