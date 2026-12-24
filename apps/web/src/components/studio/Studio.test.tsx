@@ -25,7 +25,8 @@ import { ContinueCard } from "./ContinueCard";
 import { harborLight } from "../chat/SkinIllustration";
 import { conversationTimeline } from "@/lib/chat/timeline";
 import { readPosition, savePosition, removeReadingData } from "@/lib/chat/reading";
-import type { Reply } from "../chat/ModelComparison";
+import { ModelComparisonResultGrid, useComparisonTabs, type Reply } from "../chat/ModelComparison";
+import { englishConversationCopy } from "@/messages";
 
 setupControlTests();
 afterEach(() => {
@@ -73,6 +74,52 @@ test("blind replies stay shuffled across streaming and saving, with a separate l
   await user.click(screen.getByText("Reset picks"));
   await user.click(screen.getByText("Confirm reset"));
   expect(localStorage.getItem("cove.arena.vote.batch")).toBeNull();
+});
+
+test("delayed storage notifications preserve the current Arena vote and its exact reply badge", async () => {
+  const { completedBatch, completedView } = createWorkspaceFixture(2);
+  const key = "cove.arena.vote." + completedBatch.client_request_id;
+  const notify = (key: string | null, newValue: string | null) =>
+    fireEvent(window, new StorageEvent("storage", { key, newValue }));
+  function Fixture() {
+    const arena = useArenaState();
+    const tabs = useComparisonTabs(completedView.id);
+    return (
+      <ArenaContext.Provider value={arena}>
+        <ModelComparisonResultGrid tabs={tabs} batch={completedBatch}
+          messages={completedView.messages} copy={englishConversationCopy} />
+      </ArenaContext.Provider>
+    );
+  }
+  render(<Fixture />);
+  fireEvent.click(screen.getByRole("button", { name: "Arena" }));
+  const pick = await screen.findByRole("button", { name: "Pick Answer A" });
+  const target = pick.closest("article")!.dataset.generationTarget;
+  localStorage.setItem(key, "Other window");
+  fireEvent.click(pick);
+  notify(key, "Other window");
+  expect(screen.getByText("Your pick").closest("article")!.dataset.generationTarget).toBe(target);
+  notify(key, null);
+  expect(screen.getByText("Your pick")).toBeTruthy();
+  notify(null, null);
+  expect(screen.getByText("Your pick").closest("article")!.dataset.generationTarget).toBe(target);
+
+  localStorage.setItem(key, "Other window");
+  vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => { throw new Error("Unavailable"); });
+  notify(key, "Other window");
+  expect(screen.getByText("Your pick")).toBeTruthy();
+  notify(key, "Other window");
+  expect(screen.queryByText("Your pick")).toBeNull();
+  expect(screen.getByText("Picked model · Other window")).toBeTruthy();
+  localStorage.removeItem(key);
+  notify(key, null);
+  expect(screen.queryByText("Picked model · Other window")).toBeNull();
+  localStorage.setItem(key, "New vote");
+  notify(key, "New vote");
+  expect(screen.getByText("Picked model · New vote")).toBeTruthy();
+  localStorage.clear();
+  notify(null, null);
+  expect(screen.queryByText("Picked model · New vote")).toBeNull();
 });
 
 test("blind comparisons allow individual cancellation and do not count failed verification", async () => {

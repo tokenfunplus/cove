@@ -1,8 +1,12 @@
 import { LoadingStatus } from "@/components/ui/loading-status";
 import { useStudio } from "../studio/StudioContext";
 import { Textarea } from "@/components/ui/textarea";
-import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
-import { useEffect, useState } from "react";
+import {
+  Disclosure,
+  DisclosureTrigger,
+  DisclosureContent,
+} from "@/components/ui/disclosure";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import type {
@@ -14,10 +18,16 @@ import {
   ArrowLeft,
   Archive,
   ArrowRight,
+  ArrowUpRight,
   BookOpen,
+  ChevronRight,
+  CircleCheck,
   StickyNote,
+  Files,
   FileText,
   FolderClosed,
+  Globe,
+  Layers,
   MessageCircle,
   PanelsTopLeft,
   PanelLeft,
@@ -34,53 +44,104 @@ import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { ConversationActions } from "@/components/conversations/ConversationList";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CoastalIllustration } from "@/components/layout/CoastalIllustration";
 import { WorkspaceToast } from "@/components/layout/WorkspaceToast";
+import { cn } from "@/lib/utils";
+import { projectStyles as styles } from "@/styles/projects";
 import { workspaceStyles } from "@/styles/workspace";
 import { primitivesStyles } from "@/styles/primitives";
 
 export function ProjectsPage({ workspace: w }: { workspace: ChatWorkspace }) {
   return (
     <section
-      className="min-h-0 flex-1 overflow-y-auto"
+      className="flex min-h-0 flex-1 flex-col"
       aria-label="Project workspace"
     >
-      {w.feedback && (
-        <WorkspaceToast feedback={w.feedback} onDismiss={w.setFeedback} />
+      {w.projectPage?.projectId ? (
+        <ProjectHome
+          key={w.projectPage.projectId}
+          id={w.projectPage.projectId}
+          workspace={w}
+        />
+      ) : (
+        <ProjectDirectory workspace={w} />
       )}
-      <div className="mx-auto w-full max-w-6xl px-5 py-4 sm:px-10 sm:py-6">
-        <div className="mb-6 -mx-3 flex flex-wrap items-center text-muted-foreground">
-          {w.narrowLayout && (
-            <Button variant="ghost" size="sm" onClick={() => w.setMobileSidebarOpen(true)}>
-              <PanelLeft aria-hidden="true" /> Menu
-            </Button>
-          )}
-          {w.projectPage?.projectId && (
-            <Button variant="ghost" size="sm" onClick={() => w.setProjectPage({})}>
-              <ArrowLeft aria-hidden="true" /> Projects
-            </Button>
-          )}
+    </section>
+  );
+}
+
+function ProjectFrame({
+  workspace: w,
+  project,
+  children,
+}: {
+  workspace: ChatWorkspace;
+  project?: Project;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <div className={styles.toolbar}>
+        {w.narrowLayout && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Menu"
+            onClick={() => w.setMobileSidebarOpen(true)}
+          >
+            <PanelLeft aria-hidden="true" />
+          </Button>
+        )}
+        {w.projectPage?.projectId ? (
           <Button
             variant="ghost"
             size="sm"
-            className={w.projectPage?.projectId || w.narrowLayout ? "ml-auto" : undefined}
-            onClick={() => w.setProjectPage(undefined)}
+            className="text-muted-foreground"
+            onClick={() => w.setProjectPage({})}
           >
-            {!w.projectPage?.projectId && <ArrowLeft aria-hidden="true" />}
-            Back to chat
+            <ArrowLeft aria-hidden="true" /> Projects
           </Button>
-        </div>
-        {w.projectPage?.projectId ? (
-          <ProjectHome
-            key={w.projectPage.projectId}
-            id={w.projectPage.projectId}
-            workspace={w}
-          />
         ) : (
-          <ProjectDirectory workspace={w} />
+          <span className="flex items-center gap-2 text-muted-foreground">
+            <FolderClosed className="size-4" aria-hidden="true" /> Projects
+          </span>
         )}
+        {project && (
+          <>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden" aria-hidden="true" />
+            <span className="truncate max-sm:hidden" aria-current="page">{project.name}</span>
+          </>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto"
+          onClick={() => w.setProjectPage(undefined)}
+        >
+          <MessageCircle className="max-[400px]:hidden" aria-hidden="true" /> Back to chat
+        </Button>
+        {project && <ProjectActions project={project} workspace={w} />}
       </div>
-    </section>
+      {w.feedback && (
+        <div className="mt-3 flex justify-end px-3 [&>div]:static">
+          <WorkspaceToast feedback={w.feedback} onDismiss={w.setFeedback} />
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={styles.body}>{children}</div>
+      </div>
+    </>
   );
+}
+
+function projectBadge(project: Project) {
+  if (project.sources.some((source) => source.snapshot.web))
+    return { Icon: Globe, tone: "bg-success/10 text-success" };
+  if (project.sources.length)
+    return { Icon: Files, tone: "bg-peach text-peach-foreground" };
+  if (project.background)
+    return { Icon: BookOpen, tone: "bg-rose text-rose-foreground" };
+  return { Icon: FolderClosed, tone: "bg-accent text-primary" };
 }
 
 function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
@@ -97,15 +158,16 @@ function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
       .includes(search.trim().toLocaleLowerCase()),
   );
   return (
-    <>
-      <header>
-        <h1 className={workspaceStyles.pageTitle}>Projects</h1>
-        <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+    <ProjectFrame workspace={w}>
+      <header className={styles.banner}>
+        <CoastalIllustration className={styles.art} />
+        <h1 className={styles.title}>Projects</h1>
+        <p className="text-[13px] leading-relaxed text-muted-foreground min-[400px]:max-w-[64%] sm:max-w-[54%]">
           A place for related chats, shared background and reference materials.
         </p>
       </header>
-      <div className="mb-5 mt-7 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative max-w-sm flex-1">
+      <div className="mb-5 flex items-center gap-2 sm:gap-3">
+        <div className="relative min-w-0 flex-1">
           <Search
             size={16}
             className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
@@ -114,12 +176,15 @@ function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
           <Input
             aria-label="Search projects"
             placeholder="Find a project"
-            className="h-10 min-w-36 rounded-xl bg-popover pl-10"
+            className="h-10 border-border bg-popover pl-9 text-[13px] pointer-coarse:h-11 pointer-coarse:text-base"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <Button className="h-10 gap-2 rounded-xl" onClick={() => w.setProjectEditor(null)}>
+        <Button
+          className="h-10 gap-2 text-[13px] max-sm:px-2.5 pointer-coarse:h-11"
+          onClick={() => w.setProjectEditor(null)}
+        >
           <Plus size={16} aria-hidden="true" />
           New project
         </Button>
@@ -140,25 +205,30 @@ function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
           </Button>
         </div>
       ) : visible.length ? (
-        <div className="grid gap-4 md:grid-cols-2" aria-label="Your projects">
-          {visible.map((p) => (
-            <div key={p.id} className="relative">
-              <Button variant="plain" size="none"
-                className="group flex h-full min-h-32 w-full items-start gap-3.5 rounded-2xl border border-border bg-muted/30 p-4 pr-12 text-left transition-colors hover:border-primary/30 hover:bg-accent/40 sm:p-5 sm:pr-14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => w.setProjectPage({ projectId: p.id })}
-                aria-label={`Open project ${p.name}`}
-              >
-                <span className="rounded-xl border border-border/70 bg-popover p-2.5 text-primary shadow-xs">
-                  <FolderClosed className="size-5 stroke-[1.7]" aria-hidden="true" />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col self-stretch">
-                  <span className="block break-words text-base font-semibold tracking-[-0.02em]">{p.name}</span>
+        <div className="grid gap-3.5 sm:grid-cols-2" aria-label="Your projects">
+          {visible.map((p) => {
+            const { Icon, tone } = projectBadge(p);
+            return (
+              <div key={p.id} className="relative">
+                <Button
+                  variant="plain"
+                  size="none"
+                  className={styles.projectCard}
+                  onClick={() => w.setProjectPage({ projectId: p.id })}
+                  aria-label={`Open project ${p.name}`}
+                >
+                  <span className={cn("grid size-9 place-items-center rounded-lg", tone)}>
+                    <Icon className="size-[18px] stroke-[1.7]" aria-hidden="true" />
+                  </span>
+                  <span className="text-[15px] font-semibold tracking-[-0.02em] wrap-anywhere">
+                    {p.name}
+                  </span>
                   {p.description && (
-                    <span className="mt-1 line-clamp-2 break-words text-[13px] leading-relaxed text-muted-foreground">
+                    <span className="line-clamp-2 text-[13px] leading-relaxed wrap-anywhere text-muted-foreground">
                       {p.description}
                     </span>
                   )}
-                  <span className="mt-auto block pt-4 text-xs text-muted-foreground">
+                  <span className="mt-auto text-xs text-muted-foreground">
                     {p.conversation_count}{" "}
                     {p.conversation_count === 1 ? "chat" : "chats"} · Updated{" "}
                     {new Date(p.updated_at).toLocaleDateString(undefined, {
@@ -166,13 +236,13 @@ function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
                       day: "numeric",
                     })}
                   </span>
-                </span>
-              </Button>
-              <div className="absolute right-2 top-3 sm:right-3 sm:top-4">
-                <ProjectActions project={p} workspace={w} />
+                </Button>
+                <div className="absolute right-2 top-3 sm:right-3 sm:top-4">
+                  <ProjectActions project={p} workspace={w} />
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div className="rounded-2xl border border-dashed border-border py-16 text-center">
@@ -191,7 +261,38 @@ function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
           </p>
         </div>
       )}
-    </>
+    </ProjectFrame>
+  );
+}
+
+function ProjectBanner({ project }: { project: Project }) {
+  const { Icon } = projectBadge(project);
+  const { name, description } = project;
+  return (
+    <header className={styles.banner}>
+      <CoastalIllustration className={styles.art} />
+      <div className="w-full space-y-2 min-[400px]:max-w-[64%] sm:max-w-[54%]">
+        <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.075em] text-muted-foreground uppercase">
+          <Icon className="size-3.5" aria-hidden="true" /> Project
+        </p>
+        <h1 className={styles.title}>{name}</h1>
+        {description &&
+          (description.length <= 180 && description.split("\n").length <= 3 ? (
+            <p className={styles.description}>{description}</p>
+          ) : (
+            <Disclosure className="group text-[13px]">
+              <DisclosureTrigger showChevron={false} className="block">
+                <span className={cn(styles.description, "line-clamp-3 group-data-[state=open]:hidden")}>
+                  {description}
+                </span>
+                <span className="mt-1 inline-block text-primary group-data-[state=open]:hidden">Show more</span>
+                <span className="hidden text-primary group-data-[state=open]:inline">Show less</span>
+              </DisclosureTrigger>
+              <DisclosureContent className={styles.description}>{description}</DisclosureContent>
+            </Disclosure>
+          ))}
+      </div>
+    </header>
   );
 }
 
@@ -202,7 +303,6 @@ function ProjectHome({
   id: string;
   workspace: ChatWorkspace;
 }) {
-  const studio = useStudio();
   const project = useQuery({
     queryKey: [...projectKeys, id],
     queryFn: () => getProject(id),
@@ -245,7 +345,7 @@ function ProjectHome({
     void w.handleSelectConversation(chatId, messageId);
   }
   return (
-    <>
+    <ProjectFrame workspace={w} project={p}>
       {project.isPending ? (
         <LoadingStatus>Loading project…</LoadingStatus>
       ) : !p ? (
@@ -257,47 +357,11 @@ function ProjectHome({
         </div>
       ) : (
         <>
-          <header className="mb-7 flex items-start justify-between gap-4 max-sm:flex-col">
-            <div className="min-w-0">
-              <h1 className={workspaceStyles.pageTitle + " break-words"}>
-                {p.name}
-              </h1>
-              {p.description &&
-                (p.description.length <= 180 &&
-                p.description.split("\n").length <= 3 ? (
-                  <p className="mt-4 max-w-2xl whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
-                    {p.description}
-                  </p>
-                ) : (
-                  <Disclosure className="group mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-                    <DisclosureTrigger showChevron={false} className="block cursor-pointer text-left">
-                      <span className="line-clamp-3 whitespace-pre-wrap group-data-[state=open]:hidden">
-                        {p.description}
-                      </span>
-                      <span className="mt-2 inline-block text-foreground group-data-[state=open]:hidden">
-                        Show more
-                      </span>
-                      <span className="hidden text-foreground group-data-[state=open]:inline">
-                        Show less
-                      </span>
-                    </DisclosureTrigger><DisclosureContent>
-                    <p className="mt-2 whitespace-pre-wrap">{p.description}</p>
-                  </DisclosureContent></Disclosure>
-                ))}
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5 sm:pt-1">
-              {studio && (
-                <Button size="sm" variant="outline" onClick={() => studio.open("canvas")}>
-                  <PanelsTopLeft aria-hidden="true" /> Canvas
-                </Button>
-              )}
-              <ProjectActions project={p} workspace={w} />
-            </div>
-          </header>
-          <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <ProjectBanner project={p} />
+          <div className={styles.columns}>
             <section className="min-w-0" aria-label="Project chats">
               <form
-                className="mb-8 overflow-hidden rounded-2xl border border-border-strong/70 bg-popover [box-shadow:var(--composer-shadow)] focus-within:border-primary/55 focus-within:ring-3 focus-within:ring-primary/7"
+                className={styles.composer}
                 onSubmit={(event) => {
                   event.preventDefault();
                   void w.handleCreateConversation(p.id, w.projectDrafts[p.id]);
@@ -306,7 +370,8 @@ function ProjectHome({
                 <Textarea
                   aria-label="New project chat draft"
                   placeholder={`New chat in ${p.name}`}
-                  className="min-h-24 resize-none rounded-none border-0 bg-transparent px-4 py-4 text-[15px] focus-visible:bg-transparent focus-visible:ring-0"
+                  rows={3}
+                  className="min-h-[72px] resize-none rounded-none border-0 bg-transparent p-0 text-sm focus-visible:bg-transparent focus-visible:ring-0 pointer-coarse:text-base"
                   value={w.projectDrafts[p.id] ?? ""}
                   disabled={
                     w.isNavigating || w.isSending || w.connection !== "ready"
@@ -318,13 +383,15 @@ function ProjectHome({
                     }))
                   }
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-muted/40 px-4 py-2.5">
-                  <p className="min-w-32 flex-1 text-xs leading-relaxed text-muted-foreground">
-                    Shared project context is included in new chats.
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Layers className="size-3.5" aria-hidden="true" />
+                    Project context<span className="sr-only"> is included in new chats.</span>
                   </p>
                   <Button
                     type="submit"
                     size="sm"
+                    className="pointer-coarse:h-11"
                     aria-label="New chat in project"
                     disabled={
                       w.isSending || w.isNavigating || w.connection !== "ready"
@@ -334,16 +401,23 @@ function ProjectHome({
                   </Button>
                 </div>
               </form>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <h2 className={workspaceStyles.sectionTitle}>Recents</h2>
-                <Input
-                  aria-label="Search project chats"
-                  placeholder="Search chats"
-                  value={query}
-                  maxLength={256}
-                  className="h-8 min-w-28 max-w-52 flex-1 bg-popover text-xs"
-                  onChange={(event) => setQuery(event.target.value)}
-                />
+              <div className="mb-1 flex items-center justify-between gap-3">
+                <h2 className={cn(workspaceStyles.sectionTitle, "shrink-0")}>Recent chats</h2>
+                <div className={cn("relative max-w-52 focus-within:flex-1", query && "flex-1")}>
+                  <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground pointer-coarse:left-3.5" aria-hidden="true" />
+                  <Input
+                    aria-label="Search project chats"
+                    title="Search project chats"
+                    placeholder="Search chats"
+                    value={query}
+                    maxLength={256}
+                    className={cn(
+                      "h-8 border-border bg-popover pl-8 text-[13px] pointer-coarse:h-11 pointer-coarse:pl-10 pointer-coarse:text-base",
+                      !query && "not-focus:w-8 not-focus:cursor-pointer not-focus:px-0 not-focus:placeholder:text-transparent pointer-coarse:not-focus:w-11",
+                    )}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </div>
               </div>
               {loading ? (
                 <p role="status" className="py-6 text-sm text-muted-foreground">
@@ -365,8 +439,10 @@ function ProjectHome({
                 <div className="divide-y divide-border">
                   {chats.map((chat) => (
                     <div key={chat.id} className="relative">
-                      <Button variant="plain" size="none"
-                        className="flex w-full items-center gap-4 py-5 pl-1 pr-12 text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      <Button
+                        variant="plain"
+                        size="none"
+                        className={styles.chatRow}
                         onClick={() => openChat(
                           chat.id,
                           "excerpt" in chat
@@ -380,7 +456,7 @@ function ProjectHome({
                             {chat.pinned ? (
                               <Pin
                                 size={13}
-                                className="shrink-0 text-muted-foreground"
+                                className="shrink-0 text-primary"
                                 aria-label="Pinned conversation"
                               />
                             ) : (
@@ -389,7 +465,7 @@ function ProjectHome({
                             <span className="truncate">{chat.title}</span>
                           </span>
                           {"excerpt" in chat && (
-                            <span className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                            <span className="mt-1 line-clamp-2 text-xs wrap-anywhere text-muted-foreground">
                               {String(chat.excerpt)}
                             </span>
                           )}
@@ -437,73 +513,103 @@ function ProjectHome({
                 </div>
               )}
             </section>
-            <aside className="min-w-0 rounded-2xl border border-border bg-muted/35 p-4" aria-label="Project background and materials">
-              <h2 className={workspaceStyles.sectionTitle}>Shared context</h2>
-              <div className="divide-y divide-border">
-                {[
-                  {
-                    label: "Instructions",
-                    icon: StickyNote,
-                    filled: !!p.instructions,
-                  },
-                  {
-                    label: "Background",
-                    icon: BookOpen,
-                    filled: !!p.background,
-                  },
-                  {
-                    label: "Files and webpages",
-                    icon: FileText,
-                    filled: p.sources.length > 0,
-                  },
-                ].map(({ label, icon: Icon, filled }) => (
-                  <div key={label}>
-                    <Button
-                      variant="ghost"
-                      className="h-auto min-h-12 w-full justify-start gap-2.5 px-1 py-3 text-[13px] font-medium"
-                      aria-label={
-                        label === "Instructions"
-                          ? "Manage project context"
-                          : `Manage project ${label.toLowerCase()}`
-                      }
-                      onClick={() => w.setProjectEditor(p)}
-                    >
-                      <Icon
-                        size={18}
-                        className="text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span className="flex-1 text-left">
-                        {label}
-                        {label === "Files and webpages" && p.sources.length > 0
-                          ? ` · ${p.sources.length}`
-                          : ""}
-                      </span>
-                      <span className="text-xs text-primary">
-                        {filled ? "Edit" : "Add"}
-                      </span>
-                    </Button>
-                  </div>
-                ))}
-              </div>
-              {p.sources.length > 0 && (
-                <ul className="mt-2 space-y-2 pl-1 text-xs text-muted-foreground">
-                  {p.sources.map((source) => (
-                    <li key={source.id} className="break-words">
-                      {source.snapshot.name}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p className="mt-3 border-t border-border px-1 pt-3 text-xs leading-relaxed text-muted-foreground">
-                Stored locally. Shared with selected models when you send a
-                message.
-              </p>
-            </aside>
+            <SharedContext project={p} onEdit={() => w.setProjectEditor(p)} />
           </div>
         </>
       )}
-    </>
+    </ProjectFrame>
+  );
+}
+
+function SharedContext({
+  project,
+  onEdit,
+}: {
+  project: Project;
+  onEdit: () => void;
+}) {
+  const studio = useStudio();
+  const { instructions, background, sources } = project;
+  return (
+    <aside className="min-w-0 space-y-3" aria-label="Project background and materials">
+      <div className="rounded-xl border border-border bg-sidebar p-4">
+        <h2 className={cn(workspaceStyles.sectionTitle, "mb-2")}>Shared context</h2>
+        <div className="-mx-1 divide-y divide-border">
+          {[
+            { label: "Instructions", action: "Manage project context", Icon: StickyNote, value: instructions },
+            { label: "Background", action: "Manage project background", Icon: BookOpen, value: background },
+          ].map(({ label, action, Icon, value }) => (
+            <div key={label}>
+              <Button
+                variant="ghost"
+                className={styles.contextRow}
+                aria-label={action}
+                aria-description={value ? `${label} added` : `Add ${label.toLowerCase()}`}
+                onClick={onEdit}
+              >
+                <Icon className="text-muted-foreground" aria-hidden="true" />
+                <span className="flex-1 text-left">{label}</span>
+                {value ? (
+                  <CircleCheck className="text-success" aria-hidden="true" />
+                ) : (
+                  <span className="text-xs text-primary">Add</span>
+                )}
+                <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              </Button>
+            </div>
+          ))}
+          <div>
+            <Button
+              variant="ghost"
+              className={styles.contextRow}
+              aria-label="Manage project files and webpages"
+              aria-description={`${sources.length} ${sources.length === 1 ? "source" : "sources"}`}
+              onClick={onEdit}
+            >
+              <Files className="text-muted-foreground" aria-hidden="true" />
+              <span className="flex-1 text-left">Files and webpages</span>
+              <span className={sources.length ? "text-muted-foreground" : "text-xs text-primary"}>
+                {sources.length || "Add"}
+              </span>
+              <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            </Button>
+            {sources.length > 0 && (
+              <ul className="space-y-2 px-1 text-xs text-muted-foreground">
+                {sources.map(({ id, snapshot, usage }) => {
+                  const Icon = snapshot.web ? Globe : FileText;
+                  return (
+                    <li key={id} className="flex items-start gap-2">
+                      <Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="wrap-anywhere">
+                        {snapshot.name}
+                        {usage === "search" && (
+                          <span className="block text-primary">Search when needed</span>
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+        <p className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+          Stored on this Mac. Shared with selected models when you send a message.
+          {sources.some((source) => source.usage === "search") &&
+            " Search results are shared only when you select them."}
+        </p>
+      </div>
+      {studio && (
+        <Button
+          variant="outline"
+          className="h-11 w-full gap-2 text-[13px]"
+          onClick={() => studio.open("canvas")}
+        >
+          <PanelsTopLeft className="text-muted-foreground" aria-hidden="true" /> Canvas
+          <ArrowUpRight className="ml-auto text-muted-foreground" aria-hidden="true" />
+        </Button>
+      )}
+    </aside>
   );
 }
 

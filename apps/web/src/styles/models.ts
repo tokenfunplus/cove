@@ -3,13 +3,18 @@ import { cn } from "@/lib/utils";
 // Tailwind recipes for models presentation. Semantic colors come from theme/tokens.css.
 export const modelsStyles = {
   modelCatalogPanel:
-    "w-[min(520px,calc(100vw_-_28px))] [--anchor-max-height:min(520px,65dvh)] max-h-[min(520px,65dvh)]",
+    "w-[min(470px,calc(100vw_-_28px))] [--anchor-max-height:min(520px,65dvh)] max-h-[min(520px,65dvh)] rounded-2xl px-2 py-0 [@media(min-height:700px)]:scroll-pt-36 [@media(min-height:810px)]:scroll-pb-14",
+  catalogHeader: "top-0 z-10 grid gap-2 border-b border-border/70 bg-popover px-1 pt-3 pb-2 [@media(min-height:700px)]:sticky",
+  catalogFooter: "bottom-0 z-10 flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 border-t border-border bg-popover px-1 py-2 text-[10px] leading-relaxed text-muted-foreground [@media(min-height:810px)]:sticky",
+  catalogViews: "flex w-fit items-center gap-0.5 rounded-xl border border-border/70 bg-muted/60 p-0.5",
+  catalogView: "h-7 rounded-[9px] px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-popover aria-pressed:text-primary aria-pressed:shadow-sm max-[420px]:px-1.5 max-[420px]:text-[11px]",
+  catalogOption: "gap-1.5 rounded-xl px-2.5 py-2",
   modelCatalogRow:
-    "model-catalog-row flex min-w-0 flex-1 items-start gap-3 py-1 text-left",
-  modelCatalogContent: "grid min-w-0 flex-1 gap-1",
+    "model-catalog-row flex min-w-0 flex-1 items-start gap-2.5 text-left",
+  modelCatalogContent: "grid min-w-0 flex-1 gap-0.5",
   modelCatalogHeading:
     "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [&_strong]:break-words [&_strong]:text-[13px] [&_strong]:font-semibold",
-  modelCatalogId: "break-all text-[11px] leading-relaxed text-muted-foreground",
+  modelCatalogId: "break-words text-[11px] leading-relaxed text-muted-foreground",
   modelCatalogStats:
     "flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] leading-relaxed text-muted-foreground",
   modelCatalogCapabilities:

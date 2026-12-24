@@ -1,5 +1,5 @@
-import { Check, CircleAlert, CircleStop, LoaderCircle } from "lucide-react";
-import { ArenaContext } from "../studio/ArenaState";
+import { Check, CircleAlert, CircleStop, CornerDownRight, LoaderCircle, Trophy } from "lucide-react";
+import { ArenaContext, arenaName, shuffleReplies } from "../studio/ArenaState";
 import { lazyPanel as deferArena } from "@/components/ui/lazy-panel";
 import { useContext, useId, useState, type ComponentProps } from "react";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
@@ -238,6 +238,18 @@ function ComparisonGrid({
     card.verification?.status === "verified_model" ||
     card.verification?.status === "verified_gateway",
   ).length;
+  // Never conceal a resolved turn or reassign a letter from another window's vote.
+  const round = arena && requestId && replies.length > 1 &&
+    !batch?.context_frozen && !batch?.selected_generation_id && !batch?.context_skipped &&
+    !arena.revealed.has(requestId) && !arena.choices.has(requestId)
+    ? requestId : undefined;
+  const blind = !!round && !!arena?.hidden(round);
+  const order = arena?.revealed.has(requestId) ? shuffleReplies(replies, requestId, arena.salt) : undefined;
+  const winner = arena?.choices.get(requestId);
+  const personalPick = winner?.generationId
+    ? replies.find(reply => reply.generationId === winner.generationId && arenaName(reply) === winner.name)
+    : undefined;
+  const arenaLetter = (reply: Reply) => order && String.fromCharCode(65 + order.indexOf(reply));
 
   return (
     <section
@@ -246,12 +258,21 @@ function ComparisonGrid({
       data-generation-batch={batch?.id}
       data-app-selection-source={batch?.conversation_id}
     >
-      {arena?.hidden(requestId) && !!requestId && replies.length > 1 &&
-        !batch?.context_frozen && !batch?.selected_generation_id && !batch?.context_skipped ? (
+      <ComparisonSummary
+        targetCount={replies.length}
+        completed={batch?.state === "completed" && replies.every(({ card }) => card.phase === "completed")}
+        verifiedCount={verifiedCount}
+        skipped={Boolean(batch?.context_skipped)}
+        blind={blind}
+        round={round}
+        copy={copy}
+      />
+      {blind ? (
         <BlindReplies
           replies={replies}
           round={requestId}
           terminal={terminal}
+          onPick={(position) => tabs.show(requestId, position)}
           stop={batch && onCancelTarget ? (id) => onCancelTarget(batch.id, id) : undefined}
         />
       ) : <>
@@ -262,7 +283,9 @@ function ComparisonGrid({
           value={String(active.position)}
           onValueChange={(position) => tabs.show(requestId, Number(position))}
         >
-          {replies.map(({ key, position, providerId, card }) => {
+          {replies.map((reply) => {
+            const { key, position, providerId, card } = reply;
+            const letter = arenaLetter(reply);
             const { modelId, selected, phase } = card;
             const duplicate = replies.some(
               (reply) => reply.position !== position && reply.card.modelId === modelId,
@@ -272,6 +295,8 @@ function ComparisonGrid({
             const verificationFailed = card.verification?.status === "failed";
             const status = [
               phase.replaceAll("_", " "),
+              letter && "Answer " + letter,
+              reply === personalPick && "Your pick",
               verificationFailed && "verification failed",
               selected && copy.selectedAnswer,
             ].filter(Boolean).join(", ");
@@ -286,13 +311,18 @@ function ComparisonGrid({
               >
                 <ModelBrandIcon modelId={modelId} className={styles.switcherIcon} />
                 <span className="min-w-0">
-                  <span className="line-clamp-2 [overflow-wrap:anywhere]">{modelId}</span>
+                  <span className="line-clamp-2 [overflow-wrap:anywhere]">
+                    {letter && <strong>{letter} · </strong>}{modelId}
+                  </span>
                   {duplicate && providerName && (
                     <span className="block truncate text-[11px] text-muted-foreground">
                       {providerName}
                     </span>
                   )}
                 </span>
+                {reply === personalPick && (
+                  <Trophy className="size-3.5 shrink-0 text-peach-foreground" aria-hidden="true" />
+                )}
                 {selected && (
                   <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                 )}
@@ -353,7 +383,8 @@ function ComparisonGrid({
                   }}
                   type="button"
                 >
-                  {selected && <Check className="size-3.5" aria-hidden="true" />}
+                  {selected ? <Check className="size-3.5" aria-hidden="true" /> :
+                    <CornerDownRight className="size-3.5" aria-hidden="true" />}
                   {selected ? copy.selectedAnswer : copy.useForNextTurn}
                 </Button>
               ) : null}
@@ -371,6 +402,8 @@ function ComparisonGrid({
                 {...card}
                 copy={copy}
                 actions={actions}
+                arenaLetter={arenaLetter(reply)}
+                personalPick={reply === personalPick}
                 showSelectionBadge={!canSelect}
                 onVerifyAgain={onVerifyAgain
                   ? (kind) => onVerifyAgain(targetId, kind)
@@ -383,15 +416,12 @@ function ComparisonGrid({
           );
         })}
       </div>
-      {terminal && <ArenaActions replies={replies} round={requestId} />}
       </>}
+      {winner && !personalPick && (
+        <p className="mt-2 break-all text-xs font-medium text-primary">Picked model · {winner.name}</p>
+      )}
+      {terminal && <ArenaActions replies={replies} blind={blind} />}
       <MiniAppSourceLinks userBody={appSourcePrompt} />
-      <ComparisonSummary
-        targetCount={replies.length}
-        verifiedCount={verifiedCount}
-        skipped={Boolean(batch?.context_skipped)}
-        copy={copy}
-      />
     </section>
   );
 }
