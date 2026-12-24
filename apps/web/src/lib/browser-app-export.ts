@@ -41,17 +41,62 @@ function validVideo(bytes: Uint8Array, type: string) {
   if (type === "video/mp4") {
     const size = view.getUint32(0);
     const brand = String.fromCharCode(...bytes.subarray(8, 12));
-    return size >= 16 && size % 4 === 0 && size <= bytes.length - 8 &&
-      view.getUint32(4) === 0x66747970 && /^(isom|iso[2-9]|mp4[12]|avc1|M4V |dash)$/.test(brand);
+    if (size < 16 || size % 4 || size > bytes.length - 8 || view.getUint32(4) !== 0x66747970 ||
+        !/^(isom|iso[2-9]|mp4[12]|avc1|M4V |dash)$/.test(brand)) return false;
+    // Walk top-level boxes only. Recorders can place moov before or after mdat.
+    let movie = false, media = false;
+    for (let pos = size; pos < bytes.length;) {
+      const remaining = bytes.length - pos;
+      if (remaining < 8) return false;
+      const box = view.getUint32(pos + 4);
+      let length = view.getUint32(pos) || remaining, header = 8;
+      if (length === 1) {
+        // Extended box sizes must fit within the export limit.
+        if (remaining < 16 || view.getUint32(pos + 8)) return false;
+        length = view.getUint32(pos + 12);
+        header = 16;
+      }
+      if (length < header || length > remaining) return false;
+      if (box === 0x6d6f6f76 && length > header) movie = true;
+      if (box === 0x6d646174 && length > header) media = true;
+      pos += length;
+    }
+    return movie && media;
   }
-  // WebM declares its document type in the length-prefixed EBML header.
-  if (view.getUint32(0) !== 0x1a45dfa3 || !bytes[4]) return false;
-  const width = Math.clz32(bytes[4]) - 23;
-  let size = bytes[4] & (255 >> width);
-  for (let i = 1; i < width; i++) size = size * 256 + bytes[4 + i];
-  const end = 4 + width + size;
-  return size <= 512 && end <= bytes.length - 5 && view.getUint32(end) === 0x18538067 &&
-    String.fromCharCode(...bytes.subarray(4 + width, end)).includes("\x42\x82\x84webm");
+  if (view.getUint32(0) !== 0x1a45dfa3) return false;
+  // EBML IDs keep their width marker. Sizes drop it and can use a wider encoding.
+  let pos = 4;
+  function readVint(limit: number, id = false) {
+    if (pos >= limit || !bytes[pos]) return -1;
+    const width = Math.clz32(bytes[pos]) - 23;
+    if ((id && width > 4) || pos + width > limit) return -1;
+    const mask = 255 >> width;
+    let value = bytes[pos++] & (id ? 255 : mask);
+    let unknown = !id && value === mask;
+    for (let i = 1; i < width; i++) {
+      unknown = unknown && bytes[pos] === 255;
+      value = value * 256 + bytes[pos++];
+    }
+    return unknown ? Infinity : value;
+  }
+  const size = readVint(bytes.length);
+  const end = pos + size;
+  if (size < 0 || size > 512 || end > bytes.length - 5) return false;
+  let webm = false;
+  while (pos < end) {
+    const id = readVint(end, true);
+    const length = readVint(end);
+    if (id < 0 || length < 0 || length > end - pos) return false;
+    if (id === 0x4282) {
+      if (webm || length !== 4 || view.getUint32(pos) !== 0x7765626d) return false;
+      webm = true;
+    }
+    pos += length;
+  }
+  if (!webm || view.getUint32(pos) !== 0x18538067) return false;
+  pos += 4;
+  const segment = readVint(bytes.length);
+  return pos < bytes.length && segment > 0 && (segment === Infinity || segment <= bytes.length - pos);
 }
 
 // The host downloads these bytes only after review. Never navigate to an
@@ -71,8 +116,12 @@ export function parseMediaExport(name: unknown, dataUrl: unknown): ReviewedExpor
   if (typeof dataUrl !== "string" || !dataUrl.startsWith(prefix) ||
       dataUrl.length - prefix.length > Math.ceil(limit/3)*4)
     throw new Error("Use a matching media format within the export size limit.");
+  const body = dataUrl.slice(prefix.length);
+  // Match the phone's padded, whitespace-free base64 for new video exports.
+  if (type.startsWith("video/") && (body.length % 4 || /[^a-zA-Z0-9+/=]/.test(body)))
+    throw new Error("Invalid media encoding.");
   let binary;
-  try {binary = atob(dataUrl.slice(prefix.length));}
+  try {binary = atob(body);}
   catch {throw new Error("Invalid media encoding.");}
   if (!binary || binary.length > limit) throw new Error("Invalid media size.");
   const bytes = new Uint8Array(binary.length);

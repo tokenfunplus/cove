@@ -163,10 +163,23 @@ test("desktop and phone review matching MP4 and WebM containers only as single f
   const phone = vm.runInNewContext((await asset("tasks.js")) + "\n" +
     (await asset("apps.js")).replace("return {open,close,receive,", "return {exportFile,open,close,receive,") +
     "\nphoneApps.exportFile", {File, TextEncoder, TextDecoder, atob});
-  const mp4 = "000000186674797069736f6d0000020069736f6d6d703431000000086d6f6f76";
-  const webm = "1a45dfa39f4286810142f7810142f2810442f381084282847765626d428781044285810218538067ff";
+  const ftyp = "000000186674797069736f6d0000020069736f6d6d703431";
+  const moov = "000000106d6f6f76000000086d766864";
+  const mp4 = ftyp + moov + "000000096d64617401";
+  const segment = "18538067ff1f43b6758100";
+  const webm = "1a45dfa39f4286810142f7810142f2810442f381084282847765626d4287810442858102" + segment;
   const url = (format, hex) => "data:video/"+format+";base64,"+Buffer.from(hex,"hex").toString("base64");
-  for (const [format, hex] of [["mp4",mp4],["webm",webm]]) {
+  for (const [format, hex] of [
+    ["mp4",mp4], ["mp4",ftyp + "000000016d646174000000000000001101" + moov],
+    ["mp4",ftyp + moov + "000000006d64617401"],
+    ...["iso2","iso3","iso4","iso5","iso6","iso7","iso8","iso9","mp41","mp42","avc1","M4V ","dash"]
+      .map(brand => ["mp4",mp4.replace("69736f6d",Buffer.from(brand).toString("hex"))]),
+    ["webm",webm],
+    ["webm",webm.replace("a39f","a3a0").replace("428284","42824004")],
+    ["webm","1a45dfa38dec804282847765626d42868101" + segment],
+    // A wider size field is legal for both the header and DocType.
+    ["webm","1a45dfa34008428240047765626d" + segment.replace("67ff","6786")],
+  ]) {
     const name = "Tour." + format.toUpperCase(), dataUrl = url(format, hex);
     for (const file of [parseMediaExport(name, dataUrl).file, phone({name, dataUrl})]) {
       assert.equal(file.type, "video/"+format);
@@ -176,10 +189,24 @@ test("desktop and phone review matching MP4 and WebM containers only as single f
   for (const [name, dataUrl] of [
     ["../tour.mp4",url("mp4",mp4)], ["tour.webm.html",url("webm",webm)],
     ["tour.webm",url("mp4",mp4)], ["tour.webm",url("webm",mp4)], ["tour.mp4",url("mp4",webm)],
+    ["tour.mp4",url("mp4",mp4).replace(/=+$/, "")],
+    ["tour.mp4",url("mp4",mp4).replace(",", ",    ")],
+    ["tour.mp4",url("mp4",mp4).replace(";base64", ";codecs=avc1;base64")],
     ["tour.mp4",url("mp4",mp4.replace("69736f6d","68656963"))],
     ["tour.mp4",url("mp4",mp4.replace("00000018","ffffffff"))],
+    ["tour.mp4",url("mp4",ftyp + moov)],
+    ["tour.mp4",url("mp4",mp4.slice(0,-2))],
+    ["tour.mp4",url("mp4",ftyp + "000000016d646174")],
+    ["tour.mp4",url("mp4",ftyp + "0000000766726565" + moov)],
+    ["tour.mp4",url("mp4",mp4.replace("6d6f6f76","66726565"))],
     ["tour.webm",url("webm",webm.replace("7765626d","00000000"))],
-    ["tour.webm",url("webm",webm.slice(0,-10))],
+    ["tour.webm",url("webm",webm.slice(0,-12))],
+    ["tour.webm",url("webm",webm.replace("67ff","6700"))],
+    ["tour.webm",url("webm",webm.replace("67ff","6787"))],
+    // A DocType-shaped payload inside a Void element is not a declaration.
+    ["tour.webm",url("webm","1a45dfa389ec874282847765626d" + segment)],
+    ["tour.webm",url("webm","1a45dfa38e4282847765626d4282847765626d" + segment)],
+    ["tour.webm",url("webm","1a45dfa3894282847765626decff" + segment)],
     ["tour.webm",url("webm",webm.replace("a39f","a300"))],
   ]) {
     assert.throws(() => parseMediaExport(name, dataUrl));

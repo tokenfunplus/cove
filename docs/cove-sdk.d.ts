@@ -167,7 +167,8 @@ interface CoveSDK {
     get(options: {id: string}): Promise<{dataUrl: string} | null>;
     /** Mac only. Delete after removing the final reference to this deduplicated photo. */
     remove(options: {id: string}): Promise<{removed: boolean}>;
-    /** Reviewed download via files.save. One JPEG, PNG, PDF, MP4 or WebM up to 32 MiB, or a ZIP of up to 36 photos and 96 MiB. */
+    /** Reviewed download via files.save. One JPEG, PNG, PDF, MP4 or WebM up to 32 MiB, or a ZIP of up to 36 photos and 96 MiB.
+     * Video export requires Mac or Local HTTPS pairing. Standard pairing does not yet support video. */
     export(options: {name: string; dataUrl: string} | {name: string; files: {name: string; dataUrl: string}[]}): Promise<{downloaded: boolean}>;
   };
   files: {
