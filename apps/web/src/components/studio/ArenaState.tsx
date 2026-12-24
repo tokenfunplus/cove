@@ -23,34 +23,39 @@ export function shuffleReplies<T>(input: T[], key: string, salt: number) {
 const prefix = "cove.arena.vote.";
 // Only the voting window knows the exact attempt. Storage keeps the model label alone.
 type PickedModel = { name: string; generationId?: string };
-function votes() {
+function votes(changedKey?: string | null) {
   const result = new Map<string, PickedModel>();
   try {
-    for (const key of Object.keys(localStorage)) {
+    for (const key of changedKey ? [changedKey] : Object.keys(localStorage)) {
       if (!key.startsWith(prefix)) continue;
       const value = localStorage.getItem(key);
       if (value) result.set(key.slice(prefix.length), { name: value });
     }
+    return result;
   } catch {
-    /* Voting can still work in memory. */
+    // A failed read must not erase in-memory votes.
+    return undefined;
   }
-  return result;
 }
 export function useArenaState() {
   const [blind, setBlind] = useState(false);
   const [revealed, setRevealed] = useState(new Set<string>());
-  const [choices, setChoices] = useState(votes);
+  const [choices, setChoices] = useState(() => votes() ?? new Map<string, PickedModel>());
   const [sessionOnly, limited] = useState(false);
   const [salt] = useState(() => crypto.getRandomValues(new Uint32Array(1))[0]);
   useEffect(() => {
-    function sync(e: StorageEvent) {
-      if (!e.key) return setChoices(votes());
-      if (!e.key.startsWith(prefix)) return;
-      const request = e.key.slice(prefix.length);
+    function sync({ key }: StorageEvent) {
+      if (key !== null && !key.startsWith(prefix)) return;
+      // Another window's notification can arrive after a newer vote in this window.
+      const stored = votes(key);
+      if (!stored) return;
       setChoices(previous => {
-        const next = new Map(previous);
-        if (e.newValue) next.set(request, { name: e.newValue });
-        else next.delete(request);
+        const next = new Map(key === null ? undefined : previous);
+        if (key !== null) next.delete(key.slice(prefix.length));
+        for (const [request, vote] of stored) {
+          const local = previous.get(request);
+          next.set(request, local?.name === vote.name ? local : vote);
+        }
         return next;
       });
     }
