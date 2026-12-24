@@ -1,0 +1,11 @@
+{
+  "format": "cove.host-sdk/1",
+  "source": "tokenfunplus/cove-sdk",
+  "name": "@tokenfunplus/cove-sdk",
+  "version": "0.1.0",
+  "sdkVersion": "1.23.0",
+  "sha256": {
+    "cove-sdk.js": "9da9ffe28df0805a04cde25aa038e43372a3114b03a8e276e29ef2d8e95e05a2",
+    "cove-sdk.d.ts": "56d0004025bdfcbcf75e628ec42b9c5defb1d9e036c3f7dc5180b3a409b5e992"
+  }
+}

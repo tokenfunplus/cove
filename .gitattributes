@@ -1,1 +1,4 @@
 *.pdf binary
+cove-sdk.lock.json text eol=lf
+docs/cove-sdk.d.ts text eol=lf linguist-generated
+services/local-service/internal/appruntime/assets/cove-sdk.js text eol=lf linguist-generated

@@ -145,6 +145,10 @@ export async function runBrowserAppsAcceptance({
       (signal) => app(expression, signal),
       "App startup or state timed out",
     );
+  if (process.env.COVE_BROWSER_SCENARIO === "sdk-brief") {
+    const { runBrief } = await import("./sdk-brief.mjs");
+    return runBrief({ api, origin, headers, loadPage, click, until, app, waitApp, snapshot, requests });
+  }
   const first = await install("1.0.0");
   await loadPage("Page.navigate", { url: origin + "/apps" });
   const librarySearch = 'input[type="search"][aria-label="Find an installed app"]';

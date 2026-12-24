@@ -5,6 +5,11 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
+For TypeScript bindings, a standalone mock and a working example, see the
+[JavaScript SDK quick start](https://github.com/tokenfunplus/cove-sdk/tree/main/js).
+Keep loading the host script before your bundle and check each feature after
+`cove.ready`. Installing the bindings does not change which APIs Cove provides.
+
 Cove 0.1.0-beta.28 ships SDK 1.23. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
 with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
