@@ -48,6 +48,7 @@ test("privacy status requires persisted provider TEE evidence for confidentialit
   expect(summary.privateModelCount).toBe(1);
   expect(summary.nvidia.count).toBe(1);
   expect(summary.intel.count).toBe(1);
+  expect(summary.amd.available).toBe(false);
   expect(summary.verifiedAssistantMessageCount).toBe(1);
   expect(summary.verifiedMessages[0]).toMatchObject({
     body: "Private answer",
@@ -65,6 +66,38 @@ test("privacy status requires persisted provider TEE evidence for confidentialit
       [],
     ).status,
   ).toBe("partial");
+});
+
+test("privacy status distinguishes verified AMD and Intel dstack reports", () => {
+  const summaryFor = (raw: Record<string, string>) => {
+    const batch = privacyBatch(
+      {},
+      {
+        verification: {
+          status: "verified_model",
+          signature_kind: "provider_tee",
+          evidence: { kind: "model", raw },
+        },
+      },
+    );
+    return privacyStatusFromConversation(undefined, batch, []);
+  };
+  expect(
+    summaryFor({
+      dstack_attestation: "snp-report",
+      snp_launch_measurement: "snp-measurement",
+      reported_quote_data: "report-data",
+    }),
+  ).toMatchObject({
+    amd: { count: 1, available: true },
+    intel: { count: 0, available: false },
+  });
+  expect(
+    summaryFor({ dstack_attestation: "tdx-report", intel_quote: "" }),
+  ).toMatchObject({
+    amd: { count: 0, available: false },
+    intel: { count: 1, available: true },
+  });
 });
 
 test("Gateway-only, unsupported, and mixed targets never claim confidential chat", () => {

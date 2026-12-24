@@ -32,8 +32,8 @@ importers:
         specifier: ^2.2.10
         version: 2.2.10(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@nearai/inference-sdk':
-        specifier: 0.2.1
-        version: 0.2.1(typescript@5.9.3)(undici@8.14.1)(ws@8.23.0)
+        specifier: 0.5.0
+        version: 0.5.0(typescript@5.9.3)(undici@8.14.1)(ws@8.23.0)
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.2.18)(react@19.2.8)
@@ -122,8 +122,8 @@ packages:
   '@adraffy/ens-normalize@1.11.1':
     resolution: {integrity: sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ==}
 
-  '@anthropic-ai/sdk@1.3.0':
-    resolution: {integrity: sha512-k7z9BlLLPxfZH+ov7dS6EnaN/wiZeV8YNT1LZfrpAHIy7oY7pHr4UzirF9f2OlHtFEnRBOX+AZQ91Y5fK+TPTw==}
+  '@anthropic-ai/sdk@1.19.0':
+    resolution: {integrity: sha512-k+5pHVjumxh3IXSOjs9CK50q5S2CESgFyKkB+XtHegXMtdjh8Z3CsgYjZ3kOz6U93e5albZyRk4e7pgUqtoibw==}
     hasBin: true
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
@@ -407,16 +407,17 @@ packages:
   '@fontsource-variable/geist@5.2.9':
     resolution: {integrity: sha512-TP+QSBG3wxKGPE33CbMy/L0Nu3qvJ6Fy81Yc4LnQ95xH+i+cfEp8fyU8/kfV14YwszxIFPhnoMTbjL71waVpyQ==}
 
-  '@freedomofpress/crypto-browser@0.1.8':
-    resolution: {integrity: sha512-jvD36HxllT2UCPYzcs4R2UxA8r6dI+4Y62Gm+eVAnC4S3yCrzy2E0Ag1O48FhmMmVo3ZjwchcU8vAJzUSKHzEQ==}
-    peerDependencies:
-      '@noble/curves': ^1.6.0
+  '@freedomofpress/crypto-browser@0.3.0':
+    resolution: {integrity: sha512-Mkx0syUO1mBZE8Xrq35NpGgjrUooKWJ98Lq3b1V6Km8GE61DEgBc6H8ffzxji6SwSav0hYbQALK8+brXFBjYwQ==}
+    engines: {node: '>=20.19'}
 
-  '@freedomofpress/sigstore-browser@0.1.15':
-    resolution: {integrity: sha512-INccYE/yJyOc7SUYrQXP69y82w/2u51ZcG3x0RlfjD9qyEl8lUGBmWYAg0WPtv7r4NHf9lSxeDWOZ+Ibo0WaeQ==}
+  '@freedomofpress/sigstore-browser@0.3.1':
+    resolution: {integrity: sha512-ziCCsB3f8B+s2+thRfeVdnntb7LV+Kel9oti+4SJxAPJ0dwkOUUf75ILl089Gby+T3hR4qTrnS10mlIn9H4E6A==}
+    engines: {node: '>=22'}
 
-  '@freedomofpress/tuf-browser@0.1.11':
-    resolution: {integrity: sha512-d76ohB/AS5+zI+lnbiFMX/BIK3nT18hZ8q3Na6X4vyYaSYjXkeknzhAnbx1da+8ObWLwsaZLue46haEch28qtQ==}
+  '@freedomofpress/tuf-browser@0.3.0':
+    resolution: {integrity: sha512-t4Ck3sOkFLfnqqxO2BNmsOcMkMqjaYDilcn0mPJvPQY/NSRe9YV3UcUHGfP6kuRVlXHIJkUTa43A0kwduCGd2Q==}
+    engines: {node: '>=20.19'}
 
   '@headlessui/react@2.2.10':
     resolution: {integrity: sha512-5pVLNK9wlpxTUTy9GpgbX/SdcRh+HBnPktjM2wbiLTH4p+2EPHBO1aoSryUCuKUIItdDWO9ITlhUL8UnUN/oIA==}
@@ -456,8 +457,8 @@ packages:
     cpu: [x64]
     os: [linux]
 
-  '@nearai/inference-sdk@0.2.1':
-    resolution: {integrity: sha512-RQPbJjW9n6tk3rqYmbdR59XJYNVs9y8LmR23tP+n7NyQMkuyRYmS1miHoxdX1oREN1FzPOtQfMF0TTroIaFf6A==}
+  '@nearai/inference-sdk@0.5.0':
+    resolution: {integrity: sha512-WaE+iz+UGYDs2ypmZpjg0b5lPCORwlHaESgbl0MRUn+vIRwruTTlPpFHgd+8bIr5JvqfyRH8/P0S3wzxiyqH5w==}
     engines: {node: '>=24.22.1'}
 
   '@noble/ciphers@1.3.0':
@@ -475,8 +476,8 @@ packages:
     resolution: {integrity: sha512-MVC8EAQp7MvEcm30KWENFjgR+Mkmf+D189XJTkFIlwohU5hcBbn1ZkKq7KVTi2Hme3PMGF390DaL52beVrIihQ==}
     engines: {node: '>= 16'}
 
-  '@noble/hashes@1.8.0':
-    resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
+  '@noble/hashes@1.8.2':
+    resolution: {integrity: sha512-VikVyIydzTgljeRv24Tm3dC6OlUzV9maz6WNtXgNsXXqSWsLggZ5SiVRjnIOuPIscCxpV/8PszvRW2mpsVgKBA==}
     engines: {node: ^14.21.3 || >=16}
 
   '@noble/hashes@2.4.0':
@@ -498,9 +499,9 @@ packages:
   '@peculiar/utils@2.0.3':
     resolution: {integrity: sha512-+oL3HPFRIZ1St2K50lWCXiioIgSoxzz7R1J3uF6neO2yl1sgmpgY6XXJH4BdpoDkMWznQTeYF6oWNDZLCdQ4eQ==}
 
-  '@phala/dcap-qvl@0.7.0':
-    resolution: {integrity: sha512-b69KL2nrxGEBB1HhVCtl+vUbjMVEqKxuGzXAOuDrVZM7pi6+PeFfDmiIqqN3pnQkgcvkzZ1IKWOnFrbrXQCK+A==}
-    engines: {node: '>=14.0.0'}
+  '@phala/dcap-qvl@0.7.5':
+    resolution: {integrity: sha512-abf25ETJbRajH1CUuOwdHIuSR/VzeI60nNG6ay32BZA8zhOtCrGfgS1gUIqpLAu2Y0wFEJoS1o5BSZY3XJiBWA==}
+    engines: {node: '>=18.17.0'}
     hasBin: true
 
   '@radix-ui/number@1.1.2':
@@ -1526,6 +1527,10 @@ packages:
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
 
+  '@typesafe-ai/sdk@0.7.0':
+    resolution: {integrity: sha512-Yg3OZArCQMJx98ut8QVkhx3rFo9ON7pz8Hjzv8c3FGz69Sk8jYftLOlz+Wf6kq6jol/1m08aBnjRAzJr2x3GoQ==}
+    engines: {node: '>=22'}
+
   '@vitejs/plugin-react@5.2.0':
     resolution: {integrity: sha512-YmKkfhOAi3wsB1PhJq5Scj3GXMn3WvtQ/JC0xoopuHoXSdmtdStOpFrYaT1kie2YgFBcIe64ROzMYRjCrYOdYw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -1593,8 +1598,8 @@ packages:
   bcp-47@3.0.1:
     resolution: {integrity: sha512-yQfnwU37ZGoP8z+g4rKCp9JtsrFWlWxI3xJXo/M47HX5YBibBzFjlYUUho7gtaOdZ+mtEqEpbJbw68nI6WoKqA==}
 
-  bhttp-ts@0.6.1:
-    resolution: {integrity: sha512-8WQNLhUbA9ywMNn/fOPRv+o3kxU+BZHKA1MNGYkm9/MWYQfbCMfS/pjosF3G5T1BcVnwUHhyZdZCYVein7in1A==}
+  bhttp-ts@0.7.2:
+    resolution: {integrity: sha512-ROMq5vFAOtR50L7NsqqrwEeHhgEENzMCIYGdAWAAzm2V50QYRG3AoqqMlNPnRGbmAQQqceK8SdnYsgnaNRn1hQ==}
 
   bn.js@4.12.5:
     resolution: {integrity: sha512-3aRg6/JxfffFD+OlOjOFR3Vo79l39ooBTFucxx+MT3dhCtzn3EmiUPQo+6/OZuI2jbXi3YKgmiTFBgChQMwIRQ==}
@@ -1750,8 +1755,8 @@ packages:
   hmac-drbg@1.0.1:
     resolution: {integrity: sha512-Tti3gMqLdZfhOQY1Mzf/AanLiqh1WTiJgEj26ZuYQ9fbkLomzGchCws4FyrSd4VkpBfiNhaE1On+lOz894jvXg==}
 
-  hpke@1.1.7:
-    resolution: {integrity: sha512-wQGOBpFBFlP2h7euuLuey8yJGUtJ+c8D/ohPxtTQqpICItFtHDpbXk2B29xfUpIFPn0miS9TJVObFGAeEZzDJA==}
+  hpke@1.1.10:
+    resolution: {integrity: sha512-7jncBw+ZrgPtUt9CTe70sghBMggZQ1EwcIY32pwBuvRG7FMmBwmFzRUEfDEAOHnCVMafLKnW0D383USoTo5ukA==}
 
   html-encoding-sniffer@7.0.0:
     resolution: {integrity: sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==}
@@ -1779,8 +1784,8 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
-  jose@6.2.13:
-    resolution: {integrity: sha512-7TIg10ZE1x82YediN+lcrPNvGMKge9yFHQD+Qho/b8y2adfugU3AsvvHfxV0fzyFllT6l9xCjf4RWY9g/Z9PJQ==}
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
@@ -1987,15 +1992,6 @@ packages:
     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
     hasBin: true
 
-  node-fetch@2.7.0:
-    resolution: {integrity: sha512-c4FRfUm/dbcWZ7U+1Wq0AwCyFL+3nt2bEw05wfxSz+DWpWsitgmSgYmy2dQdWyKC1694ELPqMs/YzUSNozLt8A==}
-    engines: {node: 4.x || >=6.0.0}
-    peerDependencies:
-      encoding: ^0.1.0
-    peerDependenciesMeta:
-      encoding:
-        optional: true
-
   node-releases@2.0.55:
     resolution: {integrity: sha512-mIrE/Cw9y+9Au6dS5vDKDhQza9YvG6w+ZrS6X+ZzA7yFW/soAeaups4Qzn1bL6g5FVy8WtP79+0j82oPIbqRjQ==}
     engines: {node: '>=18'}
@@ -2004,18 +2000,19 @@ packages:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
     engines: {node: '>=12.20.0'}
 
-  ohttp-ts@0.6.1:
-    resolution: {integrity: sha512-amrwcueJWKMWV2nHLLZM3S4Z88z2pB0RzEqoml0XoI5arFGNHtoxMRDLsrpNbym4xIA06jE5qJMFmLsxIoambA==}
+  ohttp-ts@0.7.3:
+    resolution: {integrity: sha512-JAvtcoEU+B8saq4yvhzx9ejjW2Nnj7PxF1BrZa4x4PbaMr8+wnY3NAvMqkPxqVF2Q9LQxyM+BLhaAjibFB+vuw==}
     peerDependencies:
       hpke: ^1
 
-  openai@7.39.0:
-    resolution: {integrity: sha512-iEA9ndbrj32vhYZwJg2v9BQVuztGUOb2SBQU16ZcWNkQHWEBjtarxjqR9c6d5PbWMG0Eyfhk66OZ0iJ8XpFjyw==}
+  openai@7.72.0:
+    resolution: {integrity: sha512-/izgOUJSZyWCQSiQ5rQRVDC2MUUm7cb7+nONaInzetMQ6/XObIXceVcbNUNFqsdCY4rMYqfkpffrfgo8sZv1jg==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
       '@smithy/hash-node': '>=4.3.0 <5'
       '@smithy/signature-v4': '>=5.4.0 <6'
+      google-auth-library: '>=9.15.1 <12'
       undici: '>=5 <9'
       ws: 8.23.0
       zod: ^3.25 || ^4.0
@@ -2025,6 +2022,8 @@ packages:
       '@smithy/hash-node':
         optional: true
       '@smithy/signature-v4':
+        optional: true
+      google-auth-library:
         optional: true
       undici:
         optional: true
@@ -2065,8 +2064,8 @@ packages:
     resolution: {integrity: sha512-BbubeCEyTuQjVMakvJQ/Sxbc93F2pwmbsxONT/ZRrwU7Ua38d8unYTwXpTVLAKJ4BDuH9IGztCjQcd/N/39Dvg==}
     engines: {node: '>=16.0.0'}
 
-  quicvarint@0.2.1:
-    resolution: {integrity: sha512-h45spZya+YkPl9qyrMnV4hjd3HvrlUTqxBwqdWN/Nr+MwXjb91B7tHHd1lFy/upSm4KiApLRSc6HnsmZNjdR+w==}
+  quicvarint@0.2.2:
+    resolution: {integrity: sha512-hOWtlMbvB4rgnboUw7H5RU9V18xq8YcB0d77LL+HRTAqvnkx6AbAS9gZ8QHMUbmGD2kEeqTMbShVjW13GuTYkg==}
 
   radix-ui@1.6.2:
     resolution: {integrity: sha512-OwYUjzMwiInCUxgAWpPsavXC3Kh4iyi/49uU1/qZTG3RQDlvegyk1GOMiGvSkjua1RDb3JD3fo3eroL9FV4GQw==}
@@ -2203,9 +2202,6 @@ packages:
     resolution: {integrity: sha512-rc1lW5ADTz0l5vDXcz/9SU9ud2n5c3eNyDHOaQjf1Qxiu6F4s/DcyCDRsRQ1E2jrgxrS9ig3WhK50nZtuoQ0Dw==}
     engines: {node: '>=16'}
 
-  tr46@0.0.3:
-    resolution: {integrity: sha512-N3WMsuqV66lT30CrXNbEjx4GEwlow3v6rr4mCcv6prnfwhS01rkgyFdjPNBYd9br7LpXV1+Emh01fHnq2Gdgrw==}
-
   tr46@7.0.0:
     resolution: {integrity: sha512-BcDSDW+SIGWVOns1Zm6Yg91q9AEj7eaID0QDY9oIqJD1A8dscNwMcl9Sms2DeuWCNov1X0/oXanHGYQBSLwZsg==}
     engines: {node: ^22.14.0 || >=24.0.0}
@@ -2271,8 +2267,8 @@ packages:
     peerDependencies:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
-  valibot@1.5.0:
-    resolution: {integrity: sha512-nil6AkP2TChWL43Z5uJ6GTxX01CUA+g8LWUM+N/rB9NBbkUMaUsi9PUNzlUPgoKASgmx9f7eGOYpJ04/fSa6FQ==}
+  valibot@1.6.0:
+    resolution: {integrity: sha512-r8Cpu38zehdfONp8KbtWDDAFR3S3sklmSm0hAn61yC5WUKJvMr4LTds+c3kQqkjw4bKliHlo29doqZk0mbiTXQ==}
     peerDependencies:
       typescript: '>=5'
     peerDependenciesMeta:
@@ -2364,9 +2360,6 @@ packages:
     resolution: {integrity: sha512-4Nsy8K5Tr6SPDH9jhKJOHf7ChDrc1zufZTVSF7x72hwuEXBqxqk9G6cK+K2NRUtB3iELRJqjXb4JPDMBjMTl2Q==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  webidl-conversions@3.0.1:
-    resolution: {integrity: sha512-2JAn3z8AR6rjK8Sm8orRC0h/bcl/DqL7tRPdGZ4I1CjdF+EaMLmYxBHyXuKL849eucPFhvBoxMsflfOb8kxaeQ==}
-
   webidl-conversions@8.0.1:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
     engines: {node: '>=20'}
@@ -2378,9 +2371,6 @@ packages:
   whatwg-url@17.3.2:
     resolution: {integrity: sha512-geKklwTwLAni5atRuPoIyfEM4UnKir8/tK6UuloFwdtsZzf/7AHzqlKg0CAuY+ofhevq26WEub66RWVn9TTAAg==}
     engines: {node: ^22.14.0 || >=24.0.0}
-
-  whatwg-url@5.0.0:
-    resolution: {integrity: sha512-saE57nupxk6v3HY35+jzBwYa0rKSy0XR8JSxZPwgLr7ys0IBzhGviA1/TUGJLmSVqs8pb9AnvICXEuOHLprYTw==}
 
   why-is-node-running@3.2.1:
     resolution: {integrity: sha512-Tb2FUhB4vUsGQlfSquQLYkApkuPAFQXGFzxWKHHumVz2dK+X1RUm/HnID4+TfIGYJ1kTcwOaCk/buYCEJr6YjQ==}
@@ -2418,7 +2408,7 @@ snapshots:
 
   '@adraffy/ens-normalize@1.11.1': {}
 
-  '@anthropic-ai/sdk@1.3.0':
+  '@anthropic-ai/sdk@1.19.0':
     dependencies:
       '@opentelemetry/api': 1.10.0
       json-schema-to-ts: 3.1.1
@@ -2647,21 +2637,18 @@ snapshots:
 
   '@fontsource-variable/geist@5.2.9': {}
 
-  '@freedomofpress/crypto-browser@0.1.8(@noble/curves@2.4.0)':
+  '@freedomofpress/crypto-browser@0.3.0':
     dependencies:
       '@noble/curves': 2.4.0
 
-  '@freedomofpress/sigstore-browser@0.1.15':
+  '@freedomofpress/sigstore-browser@0.3.1':
     dependencies:
-      '@freedomofpress/crypto-browser': 0.1.8(@noble/curves@2.4.0)
-      '@freedomofpress/tuf-browser': 0.1.11(@noble/curves@2.4.0)
-      '@noble/curves': 2.4.0
+      '@freedomofpress/crypto-browser': 0.3.0
+      '@freedomofpress/tuf-browser': 0.3.0
 
-  '@freedomofpress/tuf-browser@0.1.11(@noble/curves@2.4.0)':
+  '@freedomofpress/tuf-browser@0.3.0':
     dependencies:
-      '@freedomofpress/crypto-browser': 0.1.8(@noble/curves@2.4.0)
-    transitivePeerDependencies:
-      - '@noble/curves'
+      '@freedomofpress/crypto-browser': 0.3.0
 
   '@headlessui/react@2.2.10(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
@@ -2707,29 +2694,30 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@nearai/inference-sdk@0.2.1(typescript@5.9.3)(undici@8.14.1)(ws@8.23.0)':
+  '@nearai/inference-sdk@0.5.0(typescript@5.9.3)(undici@8.14.1)(ws@8.23.0)':
     dependencies:
-      '@anthropic-ai/sdk': 1.3.0
-      '@freedomofpress/sigstore-browser': 0.1.15
+      '@anthropic-ai/sdk': 1.19.0
+      '@freedomofpress/sigstore-browser': 0.3.1
       '@noble/ciphers': 1.3.0
-      '@noble/hashes': 1.8.0
-      '@phala/dcap-qvl': 0.7.0
+      '@noble/hashes': 1.8.2
+      '@phala/dcap-qvl': 0.7.5
+      '@typesafe-ai/sdk': 0.7.0
       buffer: 6.0.3
       ed2curve: 0.3.0
       ethers: 6.17.0
-      hpke: 1.1.7
-      jose: 6.2.13
-      ohttp-ts: 0.6.1(hpke@1.1.7)
-      openai: 7.39.0(undici@8.14.1)(ws@8.23.0)
+      hpke: 1.1.10
+      jose: 6.3.1
+      ohttp-ts: 0.7.3(hpke@1.1.10)
+      openai: 7.72.0(undici@8.14.1)(ws@8.23.0)
       tweetnacl: 1.0.3
-      valibot: 1.5.0(typescript@5.9.3)
+      valibot: 1.6.0(typescript@5.9.3)
       yaml: 2.9.1
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
       - '@smithy/hash-node'
       - '@smithy/signature-v4'
       - bufferutil
-      - encoding
+      - google-auth-library
       - typescript
       - undici
       - utf-8-validate
@@ -2748,7 +2736,7 @@ snapshots:
 
   '@noble/hashes@1.3.2': {}
 
-  '@noble/hashes@1.8.0': {}
+  '@noble/hashes@1.8.2': {}
 
   '@noble/hashes@2.4.0': {}
 
@@ -2771,7 +2759,7 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@phala/dcap-qvl@0.7.0':
+  '@phala/dcap-qvl@0.7.5':
     dependencies:
       '@peculiar/asn1-schema': 2.9.4
       '@peculiar/asn1-x509': 2.9.4
@@ -2780,9 +2768,6 @@ snapshots:
       buffer: 6.0.3
       elliptic: 6.6.1
       hash.js: 1.1.7
-      node-fetch: 2.7.0
-    transitivePeerDependencies:
-      - encoding
 
   '@radix-ui/number@1.1.2': {}
 
@@ -3798,6 +3783,8 @@ snapshots:
 
   '@types/unist@3.0.3': {}
 
+  '@typesafe-ai/sdk@0.7.0': {}
+
   '@vitejs/plugin-react@5.2.0(vite@7.3.8(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))':
     dependencies:
       '@babel/core': 7.29.7
@@ -3864,9 +3851,9 @@ snapshots:
       is-alphanumerical: 2.0.1
       is-decimal: 2.0.1
 
-  bhttp-ts@0.6.1:
+  bhttp-ts@0.7.2:
     dependencies:
-      quicvarint: 0.2.1
+      quicvarint: 0.2.2
 
   bn.js@4.12.5: {}
 
@@ -4035,7 +4022,7 @@ snapshots:
       minimalistic-assert: 1.0.1
       minimalistic-crypto-utils: 1.0.1
 
-  hpke@1.1.7: {}
+  hpke@1.1.10: {}
 
   html-encoding-sniffer@7.0.0(@noble/hashes@2.4.0):
     dependencies:
@@ -4060,7 +4047,7 @@ snapshots:
 
   jiti@2.7.0: {}
 
-  jose@6.2.13: {}
+  jose@6.3.1: {}
 
   js-tokens@4.0.0: {}
 
@@ -4334,21 +4321,17 @@ snapshots:
 
   nanoid@3.3.18: {}
 
-  node-fetch@2.7.0:
-    dependencies:
-      whatwg-url: 5.0.0
-
   node-releases@2.0.55: {}
 
   obug@3.0.0: {}
 
-  ohttp-ts@0.6.1(hpke@1.1.7):
+  ohttp-ts@0.7.3(hpke@1.1.10):
     dependencies:
-      bhttp-ts: 0.6.1
-      hpke: 1.1.7
-      quicvarint: 0.2.1
+      bhttp-ts: 0.7.2
+      hpke: 1.1.10
+      quicvarint: 0.2.2
 
-  openai@7.39.0(undici@8.14.1)(ws@8.23.0):
+  openai@7.72.0(undici@8.14.1)(ws@8.23.0):
     optionalDependencies:
       undici: 8.14.1
       ws: 8.23.0
@@ -4385,7 +4368,7 @@ snapshots:
 
   pvutils@1.2.0: {}
 
-  quicvarint@0.2.1: {}
+  quicvarint@0.2.2: {}
 
   radix-ui@1.6.2(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
     dependencies:
@@ -4590,8 +4573,6 @@ snapshots:
     dependencies:
       tldts: 7.6.9
 
-  tr46@0.0.3: {}
-
   tr46@7.0.0:
     dependencies:
       punycode: 2.3.1
@@ -4641,7 +4622,7 @@ snapshots:
     dependencies:
       react: 19.2.8
 
-  valibot@1.5.0(typescript@5.9.3):
+  valibot@1.6.0(typescript@5.9.3):
     optionalDependencies:
       typescript: 5.9.3
 
@@ -4685,8 +4666,6 @@ snapshots:
     dependencies:
       xml-name-validator: 5.0.0
 
-  webidl-conversions@3.0.1: {}
-
   webidl-conversions@8.0.1: {}
 
   whatwg-mimetype@5.0.0: {}
@@ -4698,11 +4677,6 @@ snapshots:
       webidl-conversions: 8.0.1
     transitivePeerDependencies:
       - '@noble/hashes'
-
-  whatwg-url@5.0.0:
-    dependencies:
-      tr46: 0.0.3
-      webidl-conversions: 3.0.1
 
   why-is-node-running@3.2.1: {}
 

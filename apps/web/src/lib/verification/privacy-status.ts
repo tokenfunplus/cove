@@ -5,6 +5,7 @@ import {
   type GenerationBatch,
   type GenerationVerification,
   type ProviderProfile,
+  type VerificationEvidence,
 } from "@cove/api-contract";
 
 type PrivacyStatus =
@@ -24,6 +25,7 @@ export type PrivacyStatusSummary = {
   privateModelCount: number;
   nvidia: { count: number; available: boolean };
   intel: { count: number; available: boolean };
+  amd: { count: number; available: boolean };
   verifiedAssistantMessageCount: number;
   verifiedMessages: PrivacyVerifiedMessage[];
 };
@@ -42,11 +44,20 @@ function privacyEvidenceForModel(
     : verification.evidence.model;
 }
 
-function privacyIntelEvidencePresent(
-  evidence: NonNullable<GenerationVerification["evidence"]> | undefined,
-): boolean {
-  if (!evidence) return false;
+export function snpLaunchMeasurement(evidence?: VerificationEvidence) {
+  if (evidence?.kind !== "model") return undefined;
+  const value = evidence.raw?.snp_launch_measurement;
+  return typeof value === "string" ? value.trim() : undefined;
+}
+
+function privacyIntelEvidencePresent(evidence: VerificationEvidence): boolean {
   const raw = evidence.raw ?? {};
+  // Verified dstack reports without an SNP measurement use Intel TDX.
+  if (
+    typeof raw.dstack_attestation === "string" &&
+    raw.dstack_attestation.trim()
+  )
+    return true;
   return Object.entries(raw).some(
     ([key, value]) =>
       /intel[_-]?quote|quote/i.test(key) &&
@@ -97,6 +108,7 @@ export function privacyStatusFromConversation(
       privateModelCount: 0,
       nvidia: { count: 0, available: false },
       intel: { count: 0, available: false },
+      amd: { count: 0, available: false },
       verifiedAssistantMessageCount: 0,
       verifiedMessages: [],
     };
@@ -106,6 +118,7 @@ export function privacyStatusFromConversation(
   let verifiedTargetCount = 0;
   let nvidiaCount = 0;
   let intelCount = 0;
+  let amdCount = 0;
   const verifiedMessages: PrivacyVerifiedMessage[] = [];
   const verifiedMessageIDs = new Set<string>();
   for (const { target, message } of targets) {
@@ -124,9 +137,11 @@ export function privacyStatusFromConversation(
       );
     if (verified) verifiedTargetCount += 1;
     const modelEvidence = privacyEvidenceForModel(verification);
-    if (verified && modelEvidence?.gpu_evidence === "verified")
-      nvidiaCount += 1;
-    if (verified && privacyIntelEvidencePresent(modelEvidence)) intelCount += 1;
+    if (verified && modelEvidence) {
+      if (modelEvidence.gpu_evidence === "verified") nvidiaCount += 1;
+      if (snpLaunchMeasurement(modelEvidence)) amdCount += 1;
+      else if (privacyIntelEvidencePresent(modelEvidence)) intelCount += 1;
+    }
     const messageID = target.generation.assistant_message_id;
     if (
       verified &&
@@ -175,6 +190,7 @@ export function privacyStatusFromConversation(
     privateModelCount: privateModels.size,
     nvidia: { count: nvidiaCount, available: nvidiaCount > 0 },
     intel: { count: intelCount, available: intelCount > 0 },
+    amd: { count: amdCount, available: amdCount > 0 },
     verifiedAssistantMessageCount: verifiedMessages.length,
     verifiedMessages,
   };

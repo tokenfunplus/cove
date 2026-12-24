@@ -265,6 +265,8 @@ const messages = {
   attestationEvidence: "Attestation evidence",
   gpuAttestation: "NVIDIA GPU Attestation",
   tdxAttestation: "Intel TDX Attestation",
+  snpAttestation: "AMD SEV-SNP Attestation",
+  snpLaunchMeasurement: "Launch measurement",
   tlsPeerBinding: "TLS peer binding",
   tlsPeerBindingUnavailable:
     "Browser mode cannot inspect or bind the remote TLS peer.",
@@ -297,6 +299,7 @@ const messages = {
   privateModels: "Private models",
   nvidiaEvidence: "NVIDIA evidence",
   intelEvidence: "Intel TDX evidence",
+  amdEvidence: "AMD SEV-SNP evidence",
   verificationEvidenceTitle: "Message evidence",
   verifiedAssistantMessages: "Verified assistant messages",
   noVerifiedMessages: "No verified assistant messages yet.",
