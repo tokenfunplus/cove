@@ -731,7 +731,18 @@ To export from an installed copy, declare and grant `files.save`. Check
 `cove.supports("media.export")` and request export from a user action.
 The trusted page asks the user before downloading or sharing. Supply a
 plain filename with a matching extension and base64 data URL. A single
-JPEG, PNG or PDF can be up to 32 MiB. A ZIP can contain 1 to 36 named
+JPEG, PNG, PDF, MP4 or WebM can be up to 32 MiB. For a rendered video,
+use `video/mp4` or `video/webm` without codec parameters and standard
+padded base64. Export a complete file after rendering finishes. The host
+checks the container structure without decoding the video or testing playback.
+MP4 needs a supported file type, movie metadata and media data. WebM needs a
+WebM document type and a nonempty segment. Video export is available on
+Mac and on the bundled phone page for **Local HTTPS** pairing. **Standard**
+pairing uses a hosted page that does not yet support video export, even if
+`media.export` is available. Offer still frames as a fallback on that page
+and older hosts.
+Video export does not grant camera access or add videos to the photo library.
+A ZIP can contain 1 to 36 named
 JPEG or PNG photos up to 32 MiB each and 96 MiB total. Each name must
 be unique and at most 180 UTF-8 bytes. The SDK creates the archive.
 

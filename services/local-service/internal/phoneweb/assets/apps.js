@@ -361,14 +361,80 @@ const phoneApps = (() => {
     } catch { return false; }
   }
 
+  // Match the desktop's container checks. Never decode App video in the host.
+  function validVideo(bytes, type) {
+    if (bytes.length < 20) return false;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (type === "video/mp4") {
+      const size = view.getUint32(0);
+      const brand = String.fromCharCode(...bytes.subarray(8, 12));
+      if (size < 16 || size % 4 || size > bytes.length - 8 || view.getUint32(4) !== 0x66747970 ||
+          !/^(isom|iso[2-9]|mp4[12]|avc1|M4V |dash)$/.test(brand)) return false;
+      // Walk top-level boxes only. Recorders can place moov before or after mdat.
+      let movie = false, media = false;
+      for (let pos = size; pos < bytes.length;) {
+        const remaining = bytes.length - pos;
+        if (remaining < 8) return false;
+        const box = view.getUint32(pos + 4);
+        let length = view.getUint32(pos) || remaining, header = 8;
+        if (length === 1) {
+          // Extended box sizes must fit within the export limit.
+          if (remaining < 16 || view.getUint32(pos + 8)) return false;
+          length = view.getUint32(pos + 12);
+          header = 16;
+        }
+        if (length < header || length > remaining) return false;
+        if (box === 0x6d6f6f76 && length > header) movie = true;
+        if (box === 0x6d646174 && length > header) media = true;
+        pos += length;
+      }
+      return movie && media;
+    }
+    if (view.getUint32(0) !== 0x1a45dfa3) return false;
+    // EBML IDs keep their width marker. Sizes drop it and can use a wider encoding.
+    let pos = 4;
+    function readVint(limit, id = false) {
+      if (pos >= limit || !bytes[pos]) return -1;
+      const width = Math.clz32(bytes[pos]) - 23;
+      if ((id && width > 4) || pos + width > limit) return -1;
+      const mask = 255 >> width;
+      let value = bytes[pos++] & (id ? 255 : mask);
+      let unknown = !id && value === mask;
+      for (let i = 1; i < width; i++) {
+        unknown = unknown && bytes[pos] === 255;
+        value = value * 256 + bytes[pos++];
+      }
+      return unknown ? Infinity : value;
+    }
+    const size = readVint(bytes.length);
+    const end = pos + size;
+    if (size < 0 || size > 512 || end > bytes.length - 5) return false;
+    let webm = false;
+    while (pos < end) {
+      const id = readVint(end, true);
+      const length = readVint(end);
+      if (id < 0 || length < 0 || length > end - pos) return false;
+      if (id === 0x4282) {
+        if (webm || length !== 4 || view.getUint32(pos) !== 0x7765626d) return false;
+        webm = true;
+      }
+      pos += length;
+    }
+    if (!webm || view.getUint32(pos) !== 0x18538067) return false;
+    pos += 4;
+    const segment = readVint(bytes.length);
+    return pos < bytes.length && segment > 0 && (segment === Infinity || segment <= bytes.length - pos);
+  }
+
   function exportFile(params) {
     const {name,dataUrl} = params ?? {};
     if (typeof name !== "string" || typeof dataUrl !== "string" || name !== name.trim() ||
-        !name || name.normalize("NFKC").startsWith(".") || new TextEncoder().encode(name).length > 180 ||
+        !name || /^[. ]/.test(name.normalize("NFKC")) || new TextEncoder().encode(name).length > 180 ||
         /[\\/\u0000-\u001f\u007f:\u202a-\u202e\u2066-\u2069]/.test(name.normalize("NFKC"))) return;
     const format = {
       jpg:["image/jpeg","/9j/"], jpeg:["image/jpeg","/9j/"], png:["image/png","iVBORw0KGgo"],
       pdf:["application/pdf","JVBERi0"], zip:["application/zip","UEsDB"],
+      mp4:["video/mp4",""], webm:["video/webm",""],
     }[name.slice(name.lastIndexOf(".")+1).toLowerCase()];
     if (!name.includes(".") || !Array.isArray(format)) return;
     const [type,magic] = format;
@@ -379,6 +445,7 @@ const phoneApps = (() => {
     if (body.length % 4 || /[^a-zA-Z0-9+/=]/.test(body)) return;
     const bytes = phoneBytes(body);
     if (bytes.byteLength < 8 || bytes.byteLength > limit || (type === "application/zip" && !validArchive(bytes))) return;
+    if (type.startsWith("video/") && !validVideo(bytes, type)) return;
     return new File([bytes],name,{type});
   }
   function exportDialog(view,{id,documentId,params}) {
@@ -392,7 +459,7 @@ const phoneApps = (() => {
     view.pressed = undefined;
     let file;
     try { file = exportFile(params); } catch { /* Invalid encoding. */ }
-    if (!file) return respond(null,"Choose a supported image, PDF or ZIP file.");
+    if (!file) return respond(null,"Choose a supported image, PDF, ZIP, MP4 or WebM file.");
     const session = new AbortController(), {signal} = session;
     const node = name => document.getElementById("export"+name);
     let sharing = false;
