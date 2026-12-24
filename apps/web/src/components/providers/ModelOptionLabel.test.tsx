@@ -72,6 +72,25 @@ test("selected labels stay compact while name, publisher, and capabilities remai
   expect(modelSearchText(metadata.id, metadata)).toContain("Image input");
 });
 
+test("unified catalog rows show a provider and compact input details with readable exact values", () => {
+  const row = renderToStaticMarkup(
+    <ModelOptionLabel
+      modelId={metadata.id}
+      providerName="Demo connection"
+      metadata={metadata}
+      copy={copy}
+      showPrivacyMode
+    />,
+  );
+  expect(row).toContain("Demo connection");
+  expect(row).toContain('title="1,048,576 context"');
+  expect(row).toContain(">1M</span>");
+  expect(row).toContain("Text input, Image input");
+  expect(row).toContain("65,536 max output");
+  expect(row).toContain("Tools");
+  expect(row).toContain("Incognito");
+});
+
 test("model brands follow model identity across gateways and unknown brands use a local fallback", () => {
   for (const [id, brand] of [
     ["deepseek/deepseek-fixture", "deepseek"],

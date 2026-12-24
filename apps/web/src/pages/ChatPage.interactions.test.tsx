@@ -7,6 +7,7 @@ import * as conversationApi from "@/api/conversations";
 import * as localApi from "@/api/local-models";
 import * as searchApi from "@/api/web-search";
 import * as projectApi from "@/api/projects";
+import * as libraryApi from "@/api/chat-library";
 import * as debateApi from "@/api/debates";
 import { runDebateBrowserTurn } from "@/lib/inference/debate-browser-turn";
 import { defaultDebateRules } from "@/components/debate/DebateSetupDialog";
@@ -804,6 +805,28 @@ test("Escape closes a Focus context dialog before exiting Focus", async () => {
   expect(screen.getByRole("main").getAttribute("data-focus-mode")).toBe("true");
   await user.keyboard("{Escape}");
   expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(false);
+});
+
+test("switching Studio tools protects memory edits and leaves the chat draft intact", async () => {
+  vi.spyOn(projectApi, "getProjects").mockResolvedValue([]);
+  vi.spyOn(libraryApi, "getLibrary").mockResolvedValue([]);
+  const { composer, user } = await openWorkspace();
+  await user.type(composer, "Keep this draft");
+  await user.click(screen.getByRole("button", { name: "Cove Studio" }));
+  const tools = within(await screen.findByRole("navigation", { name: "Studio tools" }));
+  await user.click(tools.getByRole("button", { name: "Memory" }));
+  await user.click(await screen.findByRole("button", { name: "New memory" }));
+  const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Memory text" });
+  await user.type(body, "Use short paragraphs");
+  await user.click(tools.getByRole("button", { name: "Canvas" }));
+  await user.click(await screen.findByRole("button", { name: "Keep editing" }));
+  expect(body.value).toBe("Use short paragraphs");
+  await user.click(tools.getByRole("button", { name: "Canvas" }));
+  await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+  await screen.findByRole("button", { name: "New canvas" });
+  await user.click(screen.getByRole("button", { name: "Close Studio" }));
+  expect((composer as HTMLTextAreaElement).value).toBe("Keep this draft");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
 test("global search preserves Focus and returns to the conversation on Escape", async () => {

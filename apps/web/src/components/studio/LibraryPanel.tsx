@@ -11,7 +11,10 @@ import {
 import { FrontSelect } from "@/components/ui/front-select";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { FilePlus2, History, NotebookPen, Pause, Play, Plus, Trash2 } from "lucide-react";
+import {
+  BookOpen, Check, Feather, FilePenLine, FilePlus2, FolderClosed, History,
+  Pause, Pencil, Play, Plus, Search, Trash2, UserRound,
+} from "lucide-react";
 import {
   getLibrary,
   deleteItem,
@@ -23,6 +26,8 @@ import { getProjects, projectKeys } from "@/api/projects";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import type { LibraryItem } from "@cove/api-contract";
 import { useActiveChat, useStudio } from "./StudioContext";
 import { CanvasPreview } from "./CanvasPreview";
@@ -181,12 +186,7 @@ export function LibraryPanel({
       <VersionList item={versions} openCanvas={openCanvas} back={() => showVersions(undefined)} />
     );
   return (
-    <div className="space-y-4 overflow-y-auto">
-      <p className={hint}>
-        {memory
-          ? "Save preferences on this Mac. Choose Add to draft to include the visible text in a message. Sent copies remain in chat history."
-          : "Save independent drafts on this Mac. Open a version to review it before editing. The last 12 saves are kept."}
-      </p>
+    <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1 pb-1 -mx-1">
       {project && <LibraryLocation project={project} />}
       {memory && !appendDraft && (
         <p className={hint}>Open an editable chat to add a memory to its draft.</p>
@@ -278,15 +278,21 @@ export function LibraryPanel({
         </form>
       ) : (
         <>
-          <div className="flex items-center gap-2">
-            <Input
-              value={filter}
-              placeholder={memory ? "Find a memory…" : "Find a canvas…"}
-              aria-label="Filter library"
-              onChange={(e) => search(e.target.value)}
-            />
+          <div className="flex items-center gap-2.5 pb-1 pt-1">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                className="h-9 bg-popover pl-9 text-[13px] max-sm:h-10"
+                value={filter}
+                placeholder={memory ? "Find a memory…" : "Find a canvas…"}
+                aria-label="Filter library"
+                onChange={(e) => search(e.target.value)}
+              />
+            </div>
             {memory ? (
               <Button
+                size="sm"
+                className="h-9 max-sm:h-10 max-sm:px-2"
                 disabled={busy}
                 onClick={() => startEditing({ ...blankMemory, project_id: project })}
               >
@@ -294,7 +300,7 @@ export function LibraryPanel({
                 New memory
               </Button>
             ) : (
-              <Button disabled={!openCanvas || busy} onClick={() => openCanvas?.("")}>
+              <Button size="sm" className="h-9 max-sm:h-10 max-sm:px-2" disabled={!openCanvas || busy} onClick={() => openCanvas?.("")}>
                 <FilePlus2 />
                 New canvas
               </Button>
@@ -329,29 +335,39 @@ export function LibraryPanel({
             </div>
           ) : null}
           {items.map((item) => (
-            <section key={item.id} className="space-y-2 rounded-2xl border bg-background/50 p-3">
-              <div className="flex items-center gap-2">
-                <NotebookPen size={15} className="shrink-0 text-primary" />
-                <strong className="min-w-0 flex-1 break-words text-sm">{item.title}</strong>
-                <span className={hint}>
+            <section key={item.id} className="grid grid-cols-1 gap-x-3 gap-y-1 rounded-[14px] border border-border bg-card px-3 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:px-4 sm:pt-3.5">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "row-span-3 hidden size-9 place-items-center rounded-xl sm:grid [&>svg]:size-[18px] [&>svg]:stroke-[1.7]",
+                  item.paused ? "bg-muted text-muted-foreground" : item.project_id
+                    ? "bg-success/10 text-success" : "bg-accent text-primary",
+                )}
+              >
+                {!memory ? <FilePenLine /> : item.project_id ? <BookOpen /> : <Feather />}
+              </span>
+              <div className="flex flex-wrap items-start gap-2">
+                <h4 className="min-w-20 flex-1 text-sm font-semibold tracking-tight [overflow-wrap:anywhere]">{item.title}</h4>
+                <span className="flex items-center gap-1 rounded-md bg-muted/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  {item.project_id ? <FolderClosed className="size-3" /> : <UserRound className="size-3" />}
                   {item.project_id ? "Project" : "Personal"}
                   {item.paused ? " · Paused" : ""}
                 </span>
               </div>
               {memory ? (
-                <>
-                  <p className="whitespace-pre-wrap break-words text-sm">{item.body}</p>
+                <div className="min-w-0 space-y-1">
+                  <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{item.body}</p>
                   <MemorySource origin={sources.get(item.id)} close={close} />
                   {Date.now() - item.updated_at > 180 * 86400000 && (
                     <p className={hint}>Over six months old · Review before use</p>
                   )}
-                </>
+                </div>
               ) : (
                 <p className={hint}>
                   Version {item.revision} · {new Date(item.updated_at).toLocaleString()}
                 </p>
               )}
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="-mx-1.5 flex flex-wrap items-center gap-0.5 text-muted-foreground [&_button]:max-sm:min-h-9">
                 {confirm?.id === item.id && confirm.revision === item.revision ? (
                   <>
                     <span className={hint}>
@@ -376,45 +392,44 @@ export function LibraryPanel({
                       <>
                         <Button
                           size="sm"
-                          variant="secondary"
+                          className="mr-auto px-1.5 text-xs text-primary hover:bg-accent hover:text-primary"
+                          variant="ghost"
                           disabled={
                             !appendDraft || item.paused || busy || list.isFetching || inserted(item)
                           }
                           onClick={() => void insert(item)}
                         >
+                          {inserted(item) ? <Check /> : <Plus />}
                           {inserted(item) ? "In draft" : "Add to draft"}
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={() => startEditing(item)}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={() => change.mutate({ item: { ...item, paused: !item.paused } })}
-                        >
-                          {item.paused ? (
-                            <>
-                              <Play />
-                              Resume
-                            </>
-                          ) : (
-                            <>
-                              <Pause />
-                              Pause
-                            </>
-                          )}
-                        </Button>
+                        <Tooltip content="Edit memory">
+                          <Button
+                            size="icon-sm"
+                            aria-label="Edit"
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() => startEditing(item)}
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                        </Tooltip>
+                        <Tooltip content={item.paused ? "Resume memory" : "Pause memory"}>
+                          <Button
+                            size={item.paused ? "sm" : "icon-sm"}
+                            variant="ghost"
+                            aria-label={item.paused ? "Resume" : "Pause"}
+                            disabled={busy}
+                            onClick={() => change.mutate({ item: { ...item, paused: !item.paused } })}
+                          >
+                            {item.paused ? <><Play />Resume</> : <Pause className="size-3.5" />}
+                          </Button>
+                        </Tooltip>
                       </>
                     ) : (
                       <Button
                         size="sm"
-                        variant="secondary"
+                        variant="ghost"
+                        className="mr-auto px-1.5 text-xs text-primary hover:bg-accent"
                         disabled={busy}
                         onClick={() => showVersions(item)}
                       >
@@ -423,14 +438,14 @@ export function LibraryPanel({
                       </Button>
                     )}
                     <Button
-                      className="ml-auto"
+                      className="hover:bg-destructive/10 hover:text-destructive"
                       size="icon-sm"
                       variant="ghost"
                       aria-label={"Delete " + item.title}
                       disabled={busy}
                       onClick={() => remove({ id: item.id, revision: item.revision })}
                     >
-                      <Trash2 />
+                      <Trash2 className="size-3.5" />
                     </Button>
                   </>
                 )}
@@ -439,6 +454,11 @@ export function LibraryPanel({
           ))}
         </>
       )}
+      <p className={hint}>
+        {memory
+          ? "Saved on this Mac. Adding a memory copies its text into your draft. Sent copies remain in chat history."
+          : "Canvases are saved independently on this Mac. Open a version to review it before editing."}
+      </p>
     </div>
   );
 }

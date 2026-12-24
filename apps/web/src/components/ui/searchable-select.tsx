@@ -10,7 +10,7 @@ import {
   ComboboxOptions,
 } from "@headlessui/react";
 import { Check, ChevronDown, Search } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 export type FrontSelectOption = {
   value: string;
@@ -21,6 +21,8 @@ export type FrontSelectOption = {
   displayLabel?: string;
   keywords?: string | readonly string[];
   disabled?: boolean;
+  action?: ReactNode;
+  groupIcon?: ReactNode;
 };
 
 function optionSearchText(option: FrontSelectOption): string {
@@ -66,7 +68,81 @@ export type FrontSelectProps = {
   panelClassName?: string;
   optionClassName?: string;
   notice?: ReactNode;
+  panel?: (controls: {
+    search: ReactNode;
+    count: number;
+    close: () => void;
+  }) => { header: ReactNode; footer?: ReactNode };
 };
+
+// Headless UI owns focus and positioning on the whole popup. Keep buttons
+// outside the listbox and point the combobox at just its selectable options.
+function ActionPanel({ role: _role, "aria-labelledby": _label, ...props }: ComponentProps<"div">) {
+  return <div {...props} />;
+}
+
+function ActionInput(props: ComponentProps<typeof Input>) {
+  const id = props["aria-controls"];
+  return (
+    <Input
+      {...props}
+      aria-controls={id && id + "-list"}
+      onClick={(event) => {
+        props.onClick?.(event);
+        // After selection the input retains focus, so another click won't trigger immediate opening.
+        if (!event.defaultPrevented && event.currentTarget.getAttribute("aria-expanded") === "false") {
+          sendComboboxKey(event.currentTarget, "ArrowDown");
+        }
+      }}
+    />
+  );
+}
+
+function sendComboboxKey(input: HTMLInputElement, key: string) {
+  input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+}
+
+function ActionToggle(props: ComponentProps<typeof Button>) {
+  const id = props["aria-controls"];
+  return <Button {...props} aria-controls={id && id + "-list"} />;
+}
+
+function SelectRows({
+  listId,
+  searchPlaceholder,
+  options,
+  children,
+}: {
+  listId?: string;
+  searchPlaceholder: string;
+  options: FrontSelectOption[];
+  children: ReactNode;
+}) {
+  if (!listId) return children;
+  // Subgrid keeps each action aligned to its option even when the model
+  // details wrap. Actions stay siblings of the listbox for assistive tech.
+  return (
+    <div
+      className="grid grid-cols-[minmax(0,1fr)_auto]"
+      style={{ gridTemplateRows: "repeat(" + Math.max(options.length, 1) + ", auto)" }}
+    >
+      <div role="listbox" id={listId} aria-label={searchPlaceholder} className="row-span-full grid grid-rows-subgrid">
+        {children}
+      </div>
+      {options.map((option, index) => (
+        <div
+          key={option.value}
+          className={cn(
+            "col-start-2 flex items-center",
+            option.group && options[index - 1]?.group !== option.group && "pt-7",
+          )}
+        >
+          {option.action}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function SearchableSelect({
   id,
@@ -84,20 +160,75 @@ export function SearchableSelect({
   panelClassName = "",
   optionClassName = "",
   notice,
+  panel,
 }: FrontSelectProps) {
   const [query, setQuery] = useState("");
   const generatedId = useId();
   const triggerId = id ?? generatedId;
+  const input = useRef<HTMLInputElement>(null);
+  const container = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const panelId = generatedId + "-popup";
   const filteredOptions = filterFrontSelectOptions(options, query);
+  function close() {
+    // Moving focus outside the popup dismisses without selecting an option.
+    input.current?.focus({ preventScroll: true });
+    container.current?.focus({ preventScroll: true });
+  }
+  const controls = panel?.({
+    close,
+    count: filteredOptions.length,
+    search: (
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input
+          role="searchbox"
+          className="h-9 rounded-xl bg-popover pl-9 text-xs"
+          placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
+          aria-controls={panelId + "-list"}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onMouseDown={event => event.stopPropagation()}
+          onChange={event => {
+            setQuery(event.target.value);
+            if (input.current) input.current.value = event.target.value;
+          }}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || !input.current) return;
+            if (["Enter", "ArrowDown", "ArrowUp", "PageDown", "PageUp"].includes(event.key)) {
+              // Delegate navigation to the existing combobox so there is only
+              // one active option and one path for committing a selection.
+              event.preventDefault();
+              event.stopPropagation();
+              input.current.focus({ preventScroll: true });
+              sendComboboxKey(input.current, event.key);
+            }
+          }}
+        />
+      </div>
+    ),
+  });
   return (
     <Combobox
       value={value}
-      onChange={(nextValue) => nextValue !== null && onValueChange(nextValue)}
+      onChange={(nextValue) => {
+        if (nextValue === null) return;
+        // Restore focus while the panel is open. Refocusing after it unmounts
+        // would trigger immediate opening again when the search field had focus.
+        if (panel && popup.current?.contains(document.activeElement)) {
+          input.current?.focus({ preventScroll: true });
+        }
+        onValueChange(nextValue);
+      }}
       disabled={disabled}
       onClose={() => setQuery("")}
       immediate
     >
       <div
+        ref={container}
+        tabIndex={panel ? -1 : undefined}
         className={cn(
           primitivesStyles.frontSelect,
           "front-select--searchable",
@@ -125,7 +256,15 @@ export function SearchableSelect({
             strokeWidth={1.8}
           />
           <ComboboxInput
-            as={Input}
+            as={panel ? ActionInput : Input}
+            ref={input}
+            aria-keyshortcuts={panel ? "F6" : undefined}
+            onKeyDown={(event) => {
+              if (panel && event.key === "F6" && popup.current) {
+                event.preventDefault();
+                popup.current.querySelector("input")?.focus();
+              }
+            }}
             id={triggerId}
             aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)}
             aria-describedby={describedBy}
@@ -153,7 +292,7 @@ export function SearchableSelect({
             }
           />
           <ComboboxButton
-            as={Button}
+            as={panel ? ActionToggle : Button}
             variant="ghost"
             aria-label={searchPlaceholder}
             className={primitivesStyles.frontSelect_toggle}
@@ -162,6 +301,17 @@ export function SearchableSelect({
           </ComboboxButton>
         </div>
         <ComboboxOptions
+          as={panel ? ActionPanel : "div"}
+          ref={popup}
+          id={panel ? panelId : undefined}
+          onKeyDown={(event) => {
+            if (panel && (event.key === "Escape" || event.key === "F6")) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (event.key === "Escape") close();
+              else input.current?.focus({ preventScroll: true });
+            }
+          }}
           anchor="bottom start"
           portal
           className={cn(
@@ -169,60 +319,69 @@ export function SearchableSelect({
             `front-select__options front-select__options--searchable ${panelClassName}`,
           )}
         >
-          <div
-            className={primitivesStyles.frontSelect_optionsHeading}
-            aria-hidden="true"
-          >
-            <span>{searchPlaceholder}</span>
-            <span className="tabular-nums">{filteredOptions.length}</span>
-          </div>
+          {controls ? controls.header : (
+            <div className={primitivesStyles.frontSelect_optionsHeading} aria-hidden="true">
+              <span>{searchPlaceholder}</span>
+              <span className="tabular-nums">{filteredOptions.length}</span>
+            </div>
+          )}
           {notice ? (
             <p className="px-3 pb-2 text-[10px] leading-relaxed text-muted-foreground">
               {notice}
             </p>
           ) : null}
-          {filteredOptions.length > 0 ? (
-            filteredOptions.map((option, index) => (
-              <div key={option.value} role="presentation">
-                {option.group &&
-                  filteredOptions[index - 1]?.group !== option.group && (
-                    <p
-                      className="px-3 pt-2 pb-1 text-[10px] font-semibold text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      {option.group}
-                    </p>
-                  )}
-                <ComboboxOption
-                  className={cn(
-                    primitivesStyles.frontSelect_option,
-                    `front-select__option ${optionClassName}`,
-                  )}
-                  key={option.value}
-                  value={option.value}
-                  disabled={option.disabled}
-                >
-                  {({ selected }) => (
-                    <>
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                        {option.label}
-                      </span>
-                      <Check
+          <SelectRows
+            listId={panel ? panelId + "-list" : undefined}
+            searchPlaceholder={searchPlaceholder}
+            options={filteredOptions}
+          >
+            {filteredOptions.length > 0 ? (
+              filteredOptions.map((option, index) => (
+                <div key={option.value} role="presentation">
+                  {option.group &&
+                    filteredOptions[index - 1]?.group !== option.group && (
+                      <p
+                        className={panel
+                          ? "flex h-7 items-center gap-1.5 px-3 text-[10px] font-semibold tracking-wide text-muted-foreground"
+                          : "px-3 pt-2 pb-1 text-[10px] font-semibold text-muted-foreground"}
                         aria-hidden="true"
-                        size={14}
-                        className={cn(
-                          "shrink-0 text-primary",
-                          !selected && "invisible",
-                        )}
-                      />
-                    </>
-                  )}
-                </ComboboxOption>
-              </div>
-            ))
-          ) : (
-            <p className={primitivesStyles.frontSelect_empty}>{emptyText}</p>
-          )}
+                      >
+                        {option.groupIcon}
+                        {option.group}
+                      </p>
+                    )}
+                  <ComboboxOption
+                    className={cn(
+                      primitivesStyles.frontSelect_option,
+                      `front-select__option ${optionClassName}`,
+                    )}
+                    key={option.value}
+                    value={option.value}
+                    disabled={option.disabled}
+                  >
+                    {({ selected }) => (
+                      <>
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                          {option.label}
+                        </span>
+                        <Check
+                          aria-hidden="true"
+                          size={14}
+                          className={cn(
+                            "shrink-0 text-primary",
+                            !selected && "invisible",
+                          )}
+                        />
+                      </>
+                    )}
+                  </ComboboxOption>
+                </div>
+              ))
+            ) : (
+              <p className={primitivesStyles.frontSelect_empty}>{emptyText}</p>
+            )}
+          </SelectRows>
+          {controls?.footer}
         </ComboboxOptions>
       </div>
     </Combobox>

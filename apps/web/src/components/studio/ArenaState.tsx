@@ -1,6 +1,24 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { useState, useContext, createContext, useEffect, useCallback } from "react";
 import { Shuffle } from "lucide-react";
+import type { Reply } from "../chat/ModelComparison";
+
+export function arenaName(reply: Reply) {
+  return reply.card.modelId + " · " + (reply.card.providerName || reply.providerId);
+}
+
+// The same permutation assigns letters while streaming and after revealing the models.
+export function shuffleReplies<T>(input: T[], key: string, salt: number) {
+  const output = [...input];
+  let seed = salt;
+  for (let i = 0; i < key.length; i++) seed = Math.imul(seed ^ key.charCodeAt(i), 16777619);
+  for (let i = output.length - 1; i > 0; i--) {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    const j = Math.floor((seed / 4294967296) * (i + 1));
+    [output[i], output[j]] = [output[j], output[i]];
+  }
+  return output;
+}
 
 const prefix = "cove.arena.vote.";
 function votes() {
@@ -63,11 +81,14 @@ export function useArenaState() {
   };
 }
 export const ArenaContext = createContext<ReturnType<typeof useArenaState> | undefined>(undefined);
-export function BlindToggle() {
+export function BlindToggle({ compact = false }: { compact?: boolean }) {
   const arena = useContext(ArenaContext);
   return arena ? (
-    <label className="mb-3 flex cursor-pointer items-center gap-2 rounded-xl bg-muted/60 px-3 py-2 text-sm">
-      <Shuffle size={15} className="text-primary" />
+    <label
+      data-compact={compact}
+      className="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-[13px] font-medium transition-colors data-[compact=false]:mb-3 has-[[aria-checked=true]]:border-primary/25 has-[[aria-checked=true]]:bg-accent pointer-coarse:min-h-11"
+    >
+      <Shuffle size={15} className="shrink-0 text-primary" aria-hidden="true" />
       Blind comparison
       <Checkbox
         className="ml-auto"

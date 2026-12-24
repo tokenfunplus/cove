@@ -1,9 +1,6 @@
-import { lazy, Suspense, type ContextType } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ContextType, type ReactNode } from "react";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
-import { useRef, useEffect, useMemo, useState, type ReactNode } from "react";
-import { workspaceStyles } from "@/styles/workspace";
-import { cn } from "@/lib/utils";
-import { GalleryVerticalEnd, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { Button } from "@/components/ui/button";
@@ -13,8 +10,7 @@ import { ActiveChat, StudioContext, type StudioOptions, type StudioPane } from "
 import { useArenaState, ArenaContext } from "./ArenaState";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import type { EditorState, OpenCanvas } from "./LibraryPanel";
-
-import { panes } from "./studio-panes";
+import { StudioHeading, StudioNavigation } from "./StudioNavigation";
 
 const LibraryPanel = lazyPanel(
   "library",
@@ -125,10 +121,10 @@ export function Studio({
             <Dialog
               open
               onClose={close}
-              className="fixed inset-0 z-50 flex items-center justify-center p-3"
+              className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4"
             >
               <DialogOverlay />
-              <DialogContent className="flex max-h-[min(88dvh,720px)] min-h-[min(400px,80dvh)] [@media(max-height:540px)]:max-h-[96dvh] [@media(max-height:540px)]:gap-2 w-full max-w-[680px] flex-col gap-4 overflow-hidden rounded-3xl p-5 max-sm:p-3">
+              <DialogContent className="flex h-[min(90dvh,740px)] w-full max-w-[840px] flex-col overflow-hidden rounded-[20px] sm:h-[min(90dvh,620px)] sm:flex-row">
                 {discard && (
                   <Dialog
                     open
@@ -160,70 +156,49 @@ export function Studio({
                     </DialogContent>
                   </Dialog>
                 )}
-                <header className="flex items-center gap-2">
-                  <GalleryVerticalEnd size={19} className="text-primary" />
-                  <DialogTitle className={workspaceStyles.panelTitle}>Cove Studio</DialogTitle>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className="ml-auto"
-                    disabled={editor === "pending"}
-                    aria-label="Close Studio"
-                    onClick={close}
-                  >
-                    <X />
-                  </Button>
-                </header>
-                <div
-                  role="group"
-                  aria-label="Studio tools"
-                  className={cn(workspaceStyles.segmentedTabs, "grid grid-cols-5 max-sm:gap-0.5")}
+                <StudioNavigation current={panel.pane} disabled={editor === "pending"} onSelect={open} />
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="absolute top-2.5 right-2 z-10 text-muted-foreground sm:right-3"
+                  disabled={editor === "pending"}
+                  aria-label="Close Studio"
+                  onClick={close}
                 >
-                  {panes.map(([pane, title, Icon]) => (
-                    <Button
-                      className={cn(workspaceStyles.segmentedTab, "h-auto px-0 py-2.5 max-sm:flex-col max-sm:gap-1 max-sm:text-[11px] max-[360px]:text-[10px]")}
-                      variant="ghost"
-                      key={pane}
-                      disabled={editor === "pending"}
-                      aria-pressed={panel.pane === pane}
-                      onClick={() => {
-                        if (panel.pane !== pane) open(pane);
-                      }}
-                    >
-                      <Icon aria-hidden="true" />
-                      {title}
-                    </Button>
-                  ))}
+                  <X />
+                </Button>
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 px-3.5 py-4 sm:p-5 md:px-7 md:pb-6 [@media(max-height:540px)]:sm:pr-12">
+                  <StudioHeading current={panel.pane} />
+                  <Suspense fallback={<p role="status">Opening tool…</p>}>
+                    {panel.pane === "search" ? (
+                      <QuickSearch w={w} close={close} />
+                    ) : panel.pane === "insights" ? (
+                      <Insights />
+                    ) : panel.pane === "branches" ? (
+                      <Branches close={close} key={w.conversationView?.id} />
+                    ) : panel.pane === "arena" ? (
+                      <Ranking />
+                    ) : panel.pane === "temporary" ? (
+                      <TemporaryChat
+                        discover={() => {
+                          close();
+                          w.setSettingsEntry("local-models");
+                        }}
+                      />
+                    ) : (
+                      <LibraryPanel
+                        kind={panel.pane}
+                        key={JSON.stringify([panel.pane, project, w.conversationView?.id])}
+                        onEditorChange={setEditor}
+                        onDeleted={tools.detachCanvas}
+                        selection={panel.selection}
+                        origin={panel.origin}
+                        openCanvas={openCanvas}
+                        close={close}
+                      />
+                    )}
+                  </Suspense>
                 </div>
-                <Suspense fallback={<p role="status">Opening tool…</p>}>
-                  {panel.pane === "search" ? (
-                    <QuickSearch w={w} close={close} />
-                  ) : panel.pane === "insights" ? (
-                    <Insights />
-                  ) : panel.pane === "branches" ? (
-                    <Branches close={close} key={w.conversationView?.id} />
-                  ) : panel.pane === "arena" ? (
-                    <Ranking />
-                  ) : panel.pane === "temporary" ? (
-                    <TemporaryChat
-                      discover={() => {
-                        close();
-                        w.setSettingsEntry("local-models");
-                      }}
-                    />
-                  ) : (
-                    <LibraryPanel
-                      kind={panel.pane}
-                      key={JSON.stringify([panel.pane, project, w.conversationView?.id])}
-                      onEditorChange={setEditor}
-                      onDeleted={tools.detachCanvas}
-                      selection={panel.selection}
-                      origin={panel.origin}
-                      openCanvas={openCanvas}
-                      close={close}
-                    />
-                  )}
-                </Suspense>
               </DialogContent>
             </Dialog>
           )}

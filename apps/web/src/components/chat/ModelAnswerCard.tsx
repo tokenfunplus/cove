@@ -6,7 +6,7 @@ import { MessageMeta } from "./MessageMeta";
 import type { GenerationMetrics as Metrics } from "@cove/api-contract";
 import { comparisonStyles } from "@/styles/comparison";
 import { messagesStyles } from "@/styles/messages";
-import { Check } from "lucide-react";
+import { Check, Trophy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { generationFailureMessage } from "@/components/chat/generation-status";
 import { AssistantMessage } from "@/components/chat/AssistantMessage";
@@ -49,6 +49,8 @@ export function ModelAnswerCard({
   errorCode,
   createdAt,
   actions,
+  arenaLetter,
+  personalPick,
   selected = false,
   showSelectionBadge = true,
   copy,
@@ -72,6 +74,8 @@ export function ModelAnswerCard({
   errorCode?: string;
   createdAt?: string;
   actions?: ReactNode;
+  arenaLetter?: string;
+  personalPick?: boolean;
   selected?: boolean;
   showSelectionBadge?: boolean;
   copy: ApplicationCopy;
@@ -125,6 +129,16 @@ export function ModelAnswerCard({
           copy={copy}
           onVerifyAgain={onVerifyAgain}
         />
+        {(arenaLetter || personalPick) && (
+          <div className="ml-1.5 mt-1 flex flex-wrap items-center gap-2 text-xs font-medium">
+            {arenaLetter && <span className="text-muted-foreground">Answer {arenaLetter}</span>}
+            {personalPick && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-peach px-2 py-1 text-peach-foreground">
+                <Trophy className="size-3.5" aria-hidden="true" /> Your pick
+              </span>
+            )}
+          </div>
+        )}
         {selected && showSelectionBadge && (
           <span className={comparisonStyles.modelAnswerCard_selected}>
             <Check aria-hidden="true" className="size-3.5" />

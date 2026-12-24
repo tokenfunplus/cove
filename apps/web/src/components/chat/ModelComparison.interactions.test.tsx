@@ -264,6 +264,44 @@ test("blind comparisons withhold model identities and shortcuts until revealed",
   expect(select).not.toHaveBeenCalled();
 });
 
+test("Arena reveals the voted card while a different answer can be chosen for context", async () => {
+  const user = userEvent.setup();
+  const { completedBatch, completedView } = createWorkspaceFixture(2);
+  const select = vi.fn();
+  const open = vi.fn();
+  function Fixture() {
+    const arena = useArenaState();
+    const tabs = useComparisonTabs(completedView.id);
+    return (
+      <ArenaContext.Provider value={arena}>
+        <StudioContext.Provider value={{ project: "", open }}>
+          <ModelComparisonResultGrid tabs={tabs} batch={completedBatch} onSelectAnswer={select}
+            messages={completedView.messages} copy={englishConversationCopy} />
+        </StudioContext.Provider>
+      </ArenaContext.Provider>
+    );
+  }
+  render(<Fixture />);
+  await user.click(screen.getByRole("button", { name: "Personal picks" }));
+  expect(open).toHaveBeenCalledWith("arena");
+  await user.click(screen.getByRole("button", { name: "Arena", pressed: false }));
+  const anonymous = await screen.findByRole("article", { name: "Answer B" });
+  expect(screen.queryByRole("button", { name: "Use for next turn" })).toBeNull();
+  expect(screen.queryByRole("radiogroup", { name: "View a reply" })).toBeNull();
+  const votedTarget = anonymous.getAttribute("data-generation-target");
+  await user.click(within(anonymous).getByRole("button", { name: "Pick Answer B" }));
+  expect(select).not.toHaveBeenCalled();
+  const voted = screen.getByText("Your pick").closest("article")!;
+  expect(voted.getAttribute("data-generation-target")).toBe(votedTarget);
+  expect(within(voted).getByText("Answer B")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Arena" })).toBeNull();
+  const other = completedBatch.targets.find(target => target.id !== votedTarget)!;
+  const otherCard = screen.getByText("Answer A").closest("article")!;
+  await user.click(within(otherCard).getByRole("button", { name: "Use for next turn" }));
+  expect(select).toHaveBeenCalledExactlyOnceWith(completedBatch.id, other.generation.id);
+  localStorage.removeItem("cove.arena.vote." + completedBatch.client_request_id);
+});
+
 test("a comparison keeps its unsaved passages mounted until they reach the canvas", async () => {
   const user = userEvent.setup();
   const { completedBatch, completedView } = createWorkspaceFixture(2);
@@ -293,6 +331,10 @@ test("a comparison keeps its unsaved passages mounted until they reach the canva
   expect(retain).not.toHaveBeenCalled();
   await user.click(screen.getByRole("checkbox", { name: /Answer from model-two/ }));
   expect(retain).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Arena" }));
+  expect(screen.queryByRole("button", { name: "Add to canvas" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Compare" }));
+  expect(screen.getByRole("checkbox", { name: /Answer from model-two/, checked: true })).toBeTruthy();
   expect(release).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Add to canvas" }));
   expect(append).toHaveBeenCalledWith(expect.anything(), "Answer from model-two");

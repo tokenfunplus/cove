@@ -3,16 +3,18 @@ import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useState, useContext } from "react";
-import { Eye, Shuffle, Square, Trophy } from "lucide-react";
+import { Shuffle, Square, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ModelBrandIcon, modelBrand } from "@/components/providers/ModelBrandIcon";
+import { comparisonStyles as styles } from "@/styles/comparison";
 import { MarkdownMessage } from "../chat/MarkdownMessage";
 import { AnswerToolsContext } from "../chat/AnswerActions";
 import { splitReasoning } from "@/lib/chat/reasoning";
 import { useStudio } from "./StudioContext";
 import type { Reply } from "../chat/ModelComparison";
 
-import { ArenaContext, BlindToggle } from "./ArenaState";
-export { useArenaState, ArenaContext, BlindToggle } from "./ArenaState";
+import { ArenaContext, arenaName, BlindToggle, shuffleReplies } from "./ArenaState";
+export { useArenaState, ArenaContext, BlindToggle, shuffleReplies } from "./ArenaState";
 
 export function Ranking() {
   const arena = useContext(ArenaContext)!;
@@ -21,34 +23,45 @@ export function Ranking() {
   const rows = [...counts].sort((a, b) => b[1] - a[1]);
   const [confirm, setConfirm] = useState(false);
   return (
-    <div className="space-y-4 overflow-auto text-sm">
-      <BlindToggle />
-      <p className="leading-relaxed text-muted-foreground">
-        Select two or more models in Compare. Read shuffled replies as A, B and more until you vote
-        or reveal. Delivery details remain visible. Voting leaves the next turn unchanged.
-      </p>
-      <h3 className="flex items-center gap-2 font-semibold">
-        <Trophy size={16} className="text-primary" />
-        Personal picks
-      </h3>
+    <div className="min-h-0 space-y-4 overflow-auto p-0.5 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
+          <Trophy size={16} className="text-primary" aria-hidden="true" />
+          Personal picks
+        </h3>
+        <BlindToggle compact />
+      </div>
       {!rows.length && (
-        <p className="text-muted-foreground">Your first blind pick will appear here.</p>
+        <p className="rounded-xl border border-dashed px-4 py-8 text-center text-muted-foreground">
+          Your first blind pick will appear here.
+        </p>
       )}
-      {rows.map(([name, count]) => (
-        <div key={name}>
-          <div className="mb-2 flex justify-between gap-3">
-            <span className="break-all">{name}</span>
-            <strong>{count}</strong>
+      {rows.map(([name, count]) => {
+        const modelId = name.split(" · ", 1)[0];
+        return (
+          <div key={name} className="space-y-2">
+            <div className="flex items-center gap-2">
+              <ModelBrandIcon modelId={modelId} className="size-5" />
+              <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{name}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {count} {count === 1 ? "pick" : "picks"}
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+              <div
+                className="h-full rounded-full bg-primary data-[brand=anthropic]:bg-orange-500 data-[brand=google]:bg-blue-500 data-[brand=openai]:bg-teal-500"
+                data-brand={modelBrand(modelId)}
+                style={{ width: (100 * count) / rows[0][1] + "%" }}
+              />
+            </div>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary"
-              style={{ width: (100 * count) / rows[0][1] + "%" }}
-            />
-          </div>
-        </div>
-      ))}
-      <p className="text-xs text-muted-foreground">
+        );
+      })}
+      <p className="border-t pt-4 text-[13px] leading-relaxed text-muted-foreground">
+        Select two or more models in Compare. Blind comparison shuffles their replies until you
+        vote or reveal. Delivery details stay visible. Voting leaves the next turn unchanged.
+      </p>
+      <p className="text-xs leading-relaxed text-muted-foreground">
         {arena.sessionOnly
           ? "Storage unavailable. Changes may last only in this window."
           : "Picks are stored in this browser separately from history. No response text is saved."}
@@ -66,21 +79,6 @@ export function Ranking() {
       )}
     </div>
   );
-}
-function name(reply: Reply) {
-  return reply.card.modelId + " · " + (reply.card.providerName || reply.providerId);
-}
-// A per-window seed keeps labels stable across the live to saved handoff.
-export function shuffleReplies<T>(input: T[], key: string, salt: number) {
-  const output = [...input];
-  let seed = salt;
-  for (let i = 0; i < key.length; i++) seed = Math.imul(seed ^ key.charCodeAt(i), 16777619);
-  for (let i = output.length - 1; i > 0; i--) {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-    const j = Math.floor((seed / 4294967296) * (i + 1));
-    [output[i], output[j]] = [output[j], output[i]];
-  }
-  return output;
 }
 function eligible(reply: Reply) {
   const { phase, answer, verification } = reply.card;
@@ -115,17 +113,7 @@ export function BlindReplies({
   const canVote = terminal && ordered.filter(eligible).length > 1;
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-1 text-sm font-medium">
-        <span className="flex items-center gap-2">
-          <Shuffle size={16} className="text-primary" />
-          Blind comparison
-        </span>
-        <Button size="xs" variant="ghost" onClick={() => arena.reveal(round)}>
-          <Eye />
-          Reveal models
-        </Button>
-      </div>
-      <div className="model-comparison-grid__cards grid gap-3 @min-[620px]/comparison:grid-cols-2">
+      <div className={styles.modelComparisonGrid_cards}>
         {ordered.map((reply, index) => {
           const { card, cancelId } = reply;
           const complete = eligible(reply);
@@ -136,16 +124,20 @@ export function BlindReplies({
             );
           const text = splitReasoning(card.body, !complete).answer;
           const failed = card.verification?.status === "failed";
-          const label = "Answer " + String.fromCharCode(index + 65);
+          const letter = String.fromCharCode(index + 65);
+          const label = "Answer " + letter;
           return (
             <article
               key={reply.key}
-              className="flex min-w-0 flex-col gap-3 rounded-2xl border bg-popover p-4 shadow-xs"
+              className={styles.replySurface}
               aria-label={label}
               data-generation-target={card.targetId}
             >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-primary">{label}</h3>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2.5 text-sm font-semibold">
+                  <span className={styles.answerLetter} aria-hidden="true">{letter}</span>
+                  {label}
+                </h3>
                 {active && stop && cancelId && (
                   <Button
                     size="xs"
@@ -157,44 +149,48 @@ export function BlindReplies({
                   </Button>
                 )}
               </div>
-              {complete ? (
-                <MarkdownMessage content={text} />
-              ) : (
-                <>
-                  {card.phase === "streaming" && !failed && <BlindText card={card} />}
-                  <p
-                    role="status"
-                    className={
-                      failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"
-                    }
-                  >
-                    {failed
-                      ? "Verification failed"
-                      : terminal && card.phase === "completed"
-                        ? "No eligible reply"
-                        : card.phase.replaceAll("_", " ")}
-                    {terminal ? " · Reveal for details" : "…"}
-                  </p>
-                </>
-              )}
+              <div className={styles.modelAnswerCard_body}>
+                {complete ? (
+                  <MarkdownMessage content={text} />
+                ) : (
+                  <>
+                    {card.phase === "streaming" && !failed && <BlindText card={card} />}
+                    <p
+                      role="status"
+                      className={failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
+                    >
+                      {failed
+                        ? "Verification failed"
+                        : terminal && card.phase === "completed"
+                          ? "No eligible reply"
+                          : card.phase.replaceAll("_", " ")}
+                      {terminal ? " · Reveal for details" : "…"}
+                    </p>
+                  </>
+                )}
+              </div>
               {canVote && complete && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-auto"
-                  onClick={() => arena.reveal(round, name(reply))}
-                >
-                  Pick {label}
-                </Button>
+                <div className={styles.modelAnswerCard_actions}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full rounded-lg text-xs text-primary hover:text-primary pointer-coarse:min-h-11"
+                    onClick={() => arena.reveal(round, arenaName(reply))}
+                  >
+                    <Trophy aria-hidden="true" />
+                    Pick {label}
+                  </Button>
+                </div>
               )}
             </article>
           );
         })}
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
+      <p className="mt-3 flex items-center gap-2 text-xs leading-relaxed text-muted-foreground">
+        <Shuffle className="size-3.5 shrink-0" aria-hidden="true" />
         {terminal && !canVote
           ? "Voting requires two complete replies. Reveal models to review the results."
-          : "Vote to reveal. Choose your next context separately."}
+          : "Voting reveals the models. Choose a reply for your next turn separately."}
       </p>
     </>
   );
@@ -228,7 +224,7 @@ export function comparisonPassages(text: string) {
   return passages;
 }
 
-export function ArenaActions({ replies, round }: { replies: Reply[]; round: string }) {
+export function ArenaActions({ replies, blind }: { replies: Reply[]; blind: boolean }) {
   const studio = useStudio();
   const tools = useContext(AnswerToolsContext);
   const arena = useContext(ArenaContext);
@@ -236,20 +232,20 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
   const [attribute, setAttribute] = useState(false);
   const [parts, pick] = useState(new Set<string>());
   useRetainedTurn(parts.size > 0);
-  if (!studio || !tools?.append || !arena) return null;
+  // Preserve unsaved passage choices across a change of view, without exposing them in Arena.
+  if (blind || !studio || !tools?.append || !arena) return null;
   const saved = replies.flatMap((reply) =>
     reply.card.answer && eligible(reply)
       ? [
           {
             source: reply.card.answer,
-            name: name(reply),
+            name: arenaName(reply),
             text: splitReasoning(reply.card.answer.body).answer,
           },
         ]
       : [],
   );
   if (saved.length < 2) return null;
-  const winner = arena.choices.get(round);
   const fragments =
     mode === "combine"
       ? saved.flatMap(({ text, name, source }) =>
@@ -264,17 +260,6 @@ export function ArenaActions({ replies, round }: { replies: Reply[]; round: stri
     .join("\n\n");
   return (
     <div className="mt-2 space-y-2">
-      {arena.revealed.has(round) && (
-        <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-          {shuffleReplies(replies, round, arena.salt).map((r, i) => (
-            <span key={r.key} className="max-w-full break-all rounded-lg bg-muted px-2 py-1.5">
-              <b className="mr-1 text-primary">{String.fromCharCode(65 + i)}</b>
-              {name(r)}
-            </span>
-          ))}
-        </div>
-      )}
-      {winner && <p className="break-all text-xs font-medium text-primary">Your pick · {winner}</p>}
       <Disclosure>
         <DisclosureTrigger className="w-fit min-h-8 px-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
           Compare replies

@@ -87,8 +87,12 @@ export function NextContext({
             <span className="line-clamp-2 [overflow-wrap:anywhere]" title={nextName}>
               {copy.contextIncluded} <strong>{nextName}</strong>.
             </span>
-          ) : !available ? copy.contextUnavailable
-            : focusMode ? copy.focusContextChoice : copy.contextDispositionNote}
+          ) : !available ? copy.contextUnavailable : focusMode ? copy.focusContextChoice : (
+            <span title={copy.contextDispositionNote}>
+              {copy.nextTurn} · <strong>{copy.contextNotChosen}</strong>
+              <span className="sr-only">. {copy.contextDispositionNote}</span>
+            </span>
+          )}
         </div>
         {target && (
           <span className={styles.viewing} title={currentName}>

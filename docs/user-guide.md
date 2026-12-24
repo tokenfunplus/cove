@@ -213,11 +213,18 @@ Changing use clears that material's vector index and pending retrieval selection
 
 ### Open Studio
 
-Choose **Studio** in the sidebar or press **Command-K**. Search across projects
-and chats in the current active or archived view. Use **Saved** to restrict
+Choose **Studio** in the sidebar or press **Command-K**. Studio opens to
+**Search**. Choose a tool on the left, or use the menu beside **Cove Studio**
+in a narrow window. **Library** groups Canvas and Memory. **Explore** groups
+Arena, Branches and Insights. **Temporary** opens a private local chat.
+
+Search across projects and chats in the current active or archived view.
+Use **Saved** to restrict
 results to chats with highlights in this browser. Search also finds actions
 such as **New chat** and **Focus mode**. Arrow keys move between results.
 Escape returns to the current view.
+
+![Studio with grouped tools and three saved memories](images/studio-library.png)
 
 ### Review and steer a conversation
 
@@ -302,6 +309,8 @@ Choose a model beside Send, or open **Compare** in the header to select up to fo
 
 When answers are too narrow to fit side by side, use the model names above them to switch between replies. Reading a reply leaves the selection unchanged. Choose **Use for next turn** to include it.
 
+![Side-by-side answers with independent controls for the next turn](images/chat-compare-replies.png)
+
 After a comparison, the note above the composer identifies the reply included in context. The line below the input shows who receives your next message. Selecting a reply leaves those recipients unchanged. While Cove saves the choice or a skip, you can keep editing your next message. **Skip this turn** omits the question and its replies from subsequent context while keeping them in history.
 
 If Cove cannot confirm the saved choice, choose **Refresh context**. Your draft stays editable and sending resumes once Cove can show the current selection. If a model becomes unavailable, **Choose model** targets the first unavailable model. To replace a different one, open **Compare** and select its replacement directly.
@@ -314,15 +323,19 @@ Model selectors include locally bundled brand icons, model names and identifiers
 
 ### Try Arena
 
-Turn on **Blind comparison** in Compare or **Studio → Arena**. Choose at
-least two models. Anonymous answers appear in shuffled order until you pick
+Turn on **Blind comparison** in Compare or **Studio → Arena** and choose at
+least two models. You can also switch between **Compare** and **Arena** above
+an open comparison. This changes the viewing mode for the window.
+**Personal picks** opens your ranking in Studio.
+
+Anonymous answers appear in shuffled order until you pick
 one or choose **Reveal models**. You can stop a single reply while the
 others finish. Voting needs two complete answers. A reply with a failed
 verification cannot receive a vote. Model destinations remain visible and a
 reply can identify its author. Picks count toward your personal ranking in
 this browser. Choose **Use for next turn** or skip the turn separately.
 
-![Anonymous weekend plans with separate controls to vote and reveal the models](images/studio-blind-comparison.png)
+![Anonymous invitations with separate controls to vote and reveal the models](images/studio-blind-comparison.png)
 
 After revealing replies, **Best of both** lets you add paragraphs from
 multiple answers to the open canvas. **Differences** hides identical
@@ -390,7 +403,11 @@ Prefer `\(...\)` when dollar signs are ambiguous with currency. Common notation 
 
 ### Faster model selection and reading
 
-Use the star beside the single-model picker to favorite the current model. Favorites and recently selected models appear first. The filter button narrows the catalog by capability, minimum context, and maximum input/output USD price per million tokens. Missing Provider details do not pass the corresponding filter. The filter menus use the workspace theme. Escape closes an open option list before closing the filter panel. Clear filters to return to the full list. In Model comparison, name and save a combination to restore its entire model set with one click. Favorites, recent selections, and named combinations stay in this browser profile; storage restrictions can limit them to the current session.
+Open the model picker to search or switch between **All models**, **Favorites** and **Recent**. Use the star on a row to change a favorite without switching models. The star beside the picker applies to the current model. In a single-model chat, **Compare models** opens the comparison setup.
+
+![Model picker showing search, a favorite and the current model](images/model-picker.png)
+
+The filter button narrows the catalog by capability, minimum context, and maximum input/output USD price per million tokens. Missing Provider details do not pass the corresponding filter. Escape closes an open option list before closing the filter panel. Clear filters to return to the full list. In Model comparison, name and save a combination to restore its entire model set with one click. Favorites, recent selections, and named combinations stay in this browser profile. Storage restrictions can limit them to the current session.
 
 Assistant headers show model identity and a short verification status. Click the model and Provider name to open **Response details** for performance, Provider/Privacy information, and full verification reports. Narrow screens also show the timestamp there. Verification problems remain visible before opening it.
 
@@ -591,7 +608,9 @@ The sidebar History and conversation search show ungrouped chats. Open Projects 
 
 Use the project card or project home’s **⋯** menu to edit, dissolve, or delete a project. **Dissolve project** keeps its conversations and moves them to Ungrouped; **Delete project** permanently removes its current conversations after confirmation. Historical snapshots in surviving conversations remain available.
 
-The project home has a draft entry above its recent chats and compact controls for instructions, background, and files or webpages. **Start chat** carries the typed question into a new project chat; review model choices and use Send there. Project-home drafts stay in this window when you browse between projects.
+Use **Search projects** to find a project. On its home page, **Recent chats** includes a search field for that project's chats. **Shared context** groups instructions, background, files and webpages. Choose **Canvas** to open the project's saved drafts.
+
+Type a question above **Recent chats** and choose **Start chat** to carry the draft into a new project chat. Review model choices and use Send there. Project-home drafts stay in this window when you browse between projects.
 
 ![Project home with a pinned conversation](images/projects-home.png)
 

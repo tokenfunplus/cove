@@ -17,6 +17,8 @@ import * as api from "@/api/projects";
 import * as transport from "@/api";
 import { conversationKeys } from "@/api/queryKeys";
 import { LocalServiceError } from "@/api";
+import { StudioContext } from "@/components/studio/StudioContext";
+import { ProjectsPage } from "./ProjectsPage";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import type { Project } from "@cove/api-contract";
 vi.mock("@/api/projects", async (original) => ({
@@ -224,6 +226,51 @@ const savedProject: Project = {
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
+
+test("project home distinguishes search-only materials and keeps Canvas separate from starting a chat", async () => {
+  const project: Project = {
+    ...savedProject,
+    instructions: "Summarize each section",
+    sources: [{
+      id: "source",
+      blob_hash: "hash",
+      usage: "search",
+      snapshot: {
+        id: "hash", name: "Notes.txt", media_type: "text/plain", size: 5,
+        characters: 5, extraction_version: "text-v1", sections: [{ id: "L1", text: "Notes" }],
+      },
+    }],
+  };
+  vi.mocked(api.getProject).mockResolvedValue(project);
+  vi.spyOn(transport, "getConversations").mockResolvedValue([]);
+  const open = vi.fn();
+  const setProjectEditor = vi.fn();
+  const handleCreateConversation = vi.fn();
+  const workspace = {
+    projectPage: { projectId: project.id },
+    projectDrafts: { [project.id]: "Read the notes" },
+    connection: "ready",
+    setProjectEditor,
+    handleCreateConversation,
+  } as unknown as ChatWorkspace;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <StudioContext.Provider value={{ project: project.id, open }}>
+        <ProjectsPage workspace={workspace} />
+      </StudioContext.Provider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  const source = await screen.findByRole("listitem");
+  expect(source.textContent).toContain("Notes.txt");
+  expect(source.textContent).toContain("Search when needed");
+  await user.click(screen.getByRole("button", { name: "Manage project files and webpages" }));
+  expect(setProjectEditor).toHaveBeenCalledWith(project);
+  await user.click(screen.getByRole("button", { name: "Canvas" }));
+  expect(open).toHaveBeenCalledWith("canvas");
+  expect(handleCreateConversation).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("Read the notes")).toBeTruthy();
+});
 
 function renderProjectDialogs(initial: Project | null) {
   const handleOpenProject = vi.fn();

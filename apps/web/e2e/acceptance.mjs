@@ -2420,7 +2420,8 @@ try {
   await until(`document.querySelector('[role="dialog"]')?.textContent.includes('Revision notes')`);
   await clickText("Open & versions", studioDialog);
   await until(`document.querySelector('[role="dialog"]')?.textContent.includes('Keep this paragraph.')`);
-  await clickText("Memory", studioDialog);
+  await click('button[aria-label="Studio tools"]');
+  await chooseOption("Memory");
   await clickText("New memory", studioDialog);
   await fill('input[aria-label="Memory name"]', "Style");
   await fill('textarea[aria-label="Memory text"]', "Keep paragraphs short.");
@@ -2429,7 +2430,7 @@ try {
   await clickText("Keep editing", studioDialog);
   await until(`document.querySelectorAll('[role="dialog"]').length === 1`);
   await clickText("Save memory", studioDialog);
-  await until(`document.querySelector('[role="dialog"]')?.textContent.includes('Add to draft')`);
+  await until(`[...document.querySelectorAll('[role="dialog"] button')].some(b => b.textContent.trim() === 'Add to draft' && !b.disabled)`);
   const [memory] = await api("/api/chat-library?kind=memory");
   assert.equal(memory.body, "Keep paragraphs short.");
   await api("/api/chat-library", "POST", { ...memory, paused: true });
@@ -2445,7 +2446,7 @@ try {
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await click('[role="combobox"][aria-label="Model"]');
   await until(`!!document.querySelector('[role="option"] .model-catalog-row')`);
-  await fill('[role="combobox"][aria-label="Model"]', "DeepSeek Fixture");
+  await fill('.front-select__options [role="searchbox"]', "DeepSeek Fixture");
   await until(`document.querySelector('[role="option"]').textContent.includes('1,048,576 context')`);
   assert(await evaluate(`document.querySelector('[role="option"]').textContent.includes('In $0.3 / Out $1.2 per 1M tokens')`));
   assert(await evaluate(`document.querySelector('img[src="/assets/model-icons/deepseek-color.svg"]').complete && document.querySelector('img[src="/assets/model-icons/deepseek-color.svg"]').naturalWidth > 0`));
@@ -2463,6 +2464,8 @@ try {
   await snapshot("model-catalog-390");
   await click('[role="option"]');
   await until(`!document.querySelector('[role="listbox"]')`);
+  await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
+  assert(await evaluate(`!document.querySelector('.front-select__options')`), "Model selection reopened the picker");
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await click('button[aria-label="New conversation"]');
   await fill('#generation-input', "Reasoning fixture");

@@ -203,6 +203,7 @@ export function ModelSelectorView({
       />}
       <ModelPicker
         key={selectedTargetIndex}
+        onCompare={() => comparisonButton.current?.click()}
         compact={workspace && Boolean(unified)}
         ariaLabel={copy.model}
         label={unified ? "Model & provider" : copy.model}
