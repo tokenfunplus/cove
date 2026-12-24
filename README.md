@@ -52,7 +52,11 @@ See the [user guide](docs/user-guide.md) for file chat, Focus mode, and timeline
 
 ### Run from source
 
-Source builds also upgrade existing databases to schema 38. [Back up every data directory](docs/releases/0.1.0-beta.29.md#before-upgrading) before upgrading. For an isolated test, run `make stop-local` in this checkout and confirm the service has stopped. Then set `COVE_DATA_DIR` to a fresh directory before running `make start-local`. A running service keeps using its original directory.
+Source builds also upgrade existing databases to schema 38. [Back up every data directory](docs/releases/0.1.0-beta.29.md#before-upgrading) before upgrading.
+
+For an isolated test, run `make stop-local` in this checkout and confirm the service has stopped. A running service keeps its original directory and credential settings. Set `COVE_DATA_DIR` to a fresh directory before running `make start-local`.
+
+Changing the data directory still leaves macOS Keychain shared with your regular installation. If the test uses credentials, also set `COVE_INSECURE_FILE_SECRET_STORE=1` for that invocation of `make start-local`. Use only disposable keys. The [test store](docs/configuration.md) saves them in plaintext in the test directory. Run `make stop-local` when finished.
 
 The development build offers [three first-chat options](docs/user-guide.md#start-your-first-chat). Offline inference requires the bundled runtime.
 
