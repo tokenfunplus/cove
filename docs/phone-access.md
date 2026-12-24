@@ -30,7 +30,7 @@ For Tide, enable both permissions, tap **Enable voice**, then **Start**. Text ge
 
 ### Photos, audio and Shortcut transfers
 
-With Beta 28 and a compatible phone page, **Phone camera** lets an installed Mini App ask for a photo or a set of three. It works without a model.
+With Beta 28 or later and a compatible phone page, **Phone camera** lets an installed Mini App ask for a photo or a set of three. It works without a model.
 
 1. On your Mac, grant camera access to the installed copy in its Mini App settings. Start a fresh pairing, select the copy and check **Phone camera**. **Allow All** leaves this off. Enable **Add photos and edit records** separately if you want the App to save photos on the Mac.
 2. Tap the App's photo control on your phone. Check the App name in the review. Choose **Open camera** and allow camera access if prompted. For a single photo, you can also use **Choose photo**.
@@ -38,6 +38,8 @@ With Beta 28 and a compatible phone page, **Phone camera** lets an installed Min
 4. Check the unfiltered photos. Tap each thumbnail to see it larger. **Retake** starts over and **Cancel** discards the set. **Share photo** or **Share all 3** gives the JPEGs and any preview settings to the named App. It can then use them under its other permissions, including saving them when editing is allowed.
 
 To save a print on your phone, use a compatible App's export control. Check the filename and App in Cove, then choose **Download** or **Share** where available. This requires file saving permission in the installed copy's settings. Once the system share sheet opens, closing Cove's review cannot cancel that transfer. If the review times out or the connection drops, check the destination before retrying.
+
+Beta 29 also supports a single MP4 or WebM export up to 32 MiB on Mac and on phones paired through **Local HTTPS**. **Standard** pairing does not yet support video export.
 
 [See the phone review screen with a sample image](images/paired-phone-photo-review.png).
 
