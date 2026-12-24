@@ -134,7 +134,8 @@ func (manager *Manager) startWorker(ctx context.Context, id string) (*worker, er
 		args = append(args, "--embeddings", "--pooling", pooling)
 	} else {
 		args = append(args, "--ctx-size", "4096", "--gpu-layers", "99", "--jinja", "--no-context-shift")
-		if id == Qwen3AbliteratedID {
+		switch id {
+		case Qwen3AbliteratedID, Qwen35TwoBID, Qwen35FourBID, SmolLM3ID:
 			args = append(args, "--chat-template-kwargs", `{"enable_thinking":false}`)
 		}
 	}

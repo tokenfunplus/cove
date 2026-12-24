@@ -55,26 +55,40 @@ func TestInstalledChatModelsHaveIndependentCatalogEntries(t *testing.T) {
 	if len(manager.Metadata()) != 2 {
 		t.Fatal("installing a second chat model replaced the first")
 	}
-	for _, id := range []string{Qwen15BID, QwenCoder15BID, Gemma3ID} {
+	additional := []string{
+		Qwen15BID, QwenCoder15BID, Gemma3ID, Qwen35TwoBID, LFM2ID, Ministral3ID,
+		Qwen35FourBID, Gemma3FourBID, Phi4MiniID, SmolLM3ID,
+	}
+	for _, id := range additional {
 		install(id)
 	}
 	metadata := manager.Metadata()
-	if len(metadata) != 5 {
-		t.Fatal("the catalog did not retain all five installed chat targets")
+	if len(metadata) != len(additional)+2 {
+		t.Fatal("the catalog did not retain all installed chat targets")
+	}
+	owners := map[string]string{
+		Gemma3ID: "Google", Gemma3FourBID: "Google", Qwen35TwoBID: "Qwen", Qwen35FourBID: "Qwen",
+		LFM2ID: "Liquid AI", Ministral3ID: "Mistral AI", Phi4MiniID: "Microsoft", SmolLM3ID: "Hugging Face",
 	}
 	for _, model := range metadata {
-		if model.ID == Gemma3ID && (model.Owner != "Google" || model.Description == "") {
-			t.Fatal("Gemma lost its publisher or text-only description")
+		if owner, ok := owners[model.ID]; ok {
+			if model.Owner != owner || model.Description == "" || len(model.Capabilities) != 1 || model.Capabilities[0] != "text_input" {
+				t.Fatalf("%s lost its publisher or text-only metadata", model.ID)
+			}
+			delete(owners, model.ID)
 		}
+	}
+	if len(owners) != 0 {
+		t.Fatalf("missing chat targets: %v", owners)
 	}
 	if err := manager.Remove(ctx, Qwen3AbliteratedID); err != nil {
 		t.Fatal(err)
 	}
 	metadata = manager.Metadata()
-	if !manager.Profile().Configured || len(metadata) != 4 || metadata[0].ID != ChatID {
+	if !manager.Profile().Configured || len(metadata) != len(additional)+1 || metadata[0].ID != ChatID {
 		t.Fatal("removing Qwen3 disabled the other installed chat model")
 	}
-	for _, id := range []string{ChatID, Qwen15BID, QwenCoder15BID, Gemma3ID} {
+	for _, id := range append(additional, ChatID) {
 		if err := manager.Remove(ctx, id); err != nil {
 			t.Fatal(err)
 		}
@@ -85,8 +99,10 @@ func TestInstalledChatModelsHaveIndependentCatalogEntries(t *testing.T) {
 }
 
 func TestCancelBeforeResponseHeadersStopsLocalWorker(t *testing.T) {
-	for _, id := range []string{ChatID, Qwen3AbliteratedID, Qwen15BID, QwenCoder15BID, Gemma3ID} {
-		t.Run(id, func(t *testing.T) { testCancelBeforeResponseHeaders(t, id) })
+	for _, model := range Registry {
+		if model.Role == "chat" && model.Projector == nil {
+			t.Run(model.ID, func(t *testing.T) { testCancelBeforeResponseHeaders(t, model.ID) })
+		}
 	}
 }
 
