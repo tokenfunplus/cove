@@ -3,13 +3,18 @@ import { HardDrive } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
 import { DialogTitle } from "@/components/ui/dialog";
-import { FrontSelect } from "@/components/ui/front-select";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { CoastalIllustration } from "@/components/layout/CoastalIllustration";
 import { workspaceStyles } from "@/styles/workspace";
 import { cn } from "@/lib/utils";
 import type { StudioPane } from "./StudioContext";
 import { paneDescriptions, panes } from "./studio-panes";
 
+// Keep the select and its dependencies out of the initial conversation bundle.
+const FrontSelect = lazyPanel(
+  "Studio tools",
+  async () => (await import("@/components/ui/front-select")).FrontSelect,
+);
 const options = panes.map(([value, label]) => ({ value, label }));
 
 export function StudioNavigation({
