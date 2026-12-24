@@ -361,14 +361,35 @@ const phoneApps = (() => {
     } catch { return false; }
   }
 
+  // Match the desktop's container checks. Never decode App video in the host.
+  function validVideo(bytes, type) {
+    if (bytes.length < 20) return false;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (type === "video/mp4") {
+      const size = view.getUint32(0);
+      const brand = String.fromCharCode(...bytes.subarray(8, 12));
+      return size >= 16 && size % 4 === 0 && size <= bytes.length - 8 &&
+        view.getUint32(4) === 0x66747970 && /^(isom|iso[2-9]|mp4[12]|avc1|M4V |dash)$/.test(brand);
+    }
+    // WebM declares its document type in the length-prefixed EBML header.
+    if (view.getUint32(0) !== 0x1a45dfa3 || !bytes[4]) return false;
+    const width = Math.clz32(bytes[4]) - 23;
+    let size = bytes[4] & (255 >> width);
+    for (let i = 1; i < width; i++) size = size * 256 + bytes[4 + i];
+    const end = 4 + width + size;
+    return size <= 512 && end <= bytes.length - 5 && view.getUint32(end) === 0x18538067 &&
+      String.fromCharCode(...bytes.subarray(4 + width, end)).includes("\x42\x82\x84webm");
+  }
+
   function exportFile(params) {
     const {name,dataUrl} = params ?? {};
     if (typeof name !== "string" || typeof dataUrl !== "string" || name !== name.trim() ||
-        !name || name.normalize("NFKC").startsWith(".") || new TextEncoder().encode(name).length > 180 ||
+        !name || /^[. ]/.test(name.normalize("NFKC")) || new TextEncoder().encode(name).length > 180 ||
         /[\\/\u0000-\u001f\u007f:\u202a-\u202e\u2066-\u2069]/.test(name.normalize("NFKC"))) return;
     const format = {
       jpg:["image/jpeg","/9j/"], jpeg:["image/jpeg","/9j/"], png:["image/png","iVBORw0KGgo"],
       pdf:["application/pdf","JVBERi0"], zip:["application/zip","UEsDB"],
+      mp4:["video/mp4",""], webm:["video/webm",""],
     }[name.slice(name.lastIndexOf(".")+1).toLowerCase()];
     if (!name.includes(".") || !Array.isArray(format)) return;
     const [type,magic] = format;
@@ -379,6 +400,7 @@ const phoneApps = (() => {
     if (body.length % 4 || /[^a-zA-Z0-9+/=]/.test(body)) return;
     const bytes = phoneBytes(body);
     if (bytes.byteLength < 8 || bytes.byteLength > limit || (type === "application/zip" && !validArchive(bytes))) return;
+    if (type.startsWith("video/") && !validVideo(bytes, type)) return;
     return new File([bytes],name,{type});
   }
   function exportDialog(view,{id,documentId,params}) {
@@ -392,7 +414,7 @@ const phoneApps = (() => {
     view.pressed = undefined;
     let file;
     try { file = exportFile(params); } catch { /* Invalid encoding. */ }
-    if (!file) return respond(null,"Choose a supported image, PDF or ZIP file.");
+    if (!file) return respond(null,"Choose a supported image, PDF, ZIP, MP4 or WebM file.");
     const session = new AbortController(), {signal} = session;
     const node = name => document.getElementById("export"+name);
     let sharing = false;

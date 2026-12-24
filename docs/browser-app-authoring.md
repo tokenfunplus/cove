@@ -731,7 +731,12 @@ To export from an installed copy, declare and grant `files.save`. Check
 `cove.supports("media.export")` and request export from a user action.
 The trusted page asks the user before downloading or sharing. Supply a
 plain filename with a matching extension and base64 data URL. A single
-JPEG, PNG or PDF can be up to 32 MiB. A ZIP can contain 1 to 36 named
+JPEG, PNG, PDF, MP4 or WebM can be up to 32 MiB. For a rendered video,
+use `video/mp4` or `video/webm` without codec parameters. Let the user
+request export once rendering finishes. Earlier hosts may reject video
+even when they support `media.export`. Offer still frames as a fallback.
+Video export does not grant camera access or add videos to the photo library.
+A ZIP can contain 1 to 36 named
 JPEG or PNG photos up to 32 MiB each and 96 MiB total. Each name must
 be unique and at most 180 UTF-8 bytes. The SDK creates the archive.
 

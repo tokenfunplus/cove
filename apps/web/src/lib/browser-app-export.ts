@@ -34,16 +34,37 @@ function validArchive(bytes: Uint8Array) {
 
 export type ReviewedExport = {method: "media.export"; name: string; file: Blob};
 
+// Match the paired phone's container checks. Never decode App video in the host.
+function validVideo(bytes: Uint8Array, type: string) {
+  if (bytes.length < 20) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (type === "video/mp4") {
+    const size = view.getUint32(0);
+    const brand = String.fromCharCode(...bytes.subarray(8, 12));
+    return size >= 16 && size % 4 === 0 && size <= bytes.length - 8 &&
+      view.getUint32(4) === 0x66747970 && /^(isom|iso[2-9]|mp4[12]|avc1|M4V |dash)$/.test(brand);
+  }
+  // WebM declares its document type in the length-prefixed EBML header.
+  if (view.getUint32(0) !== 0x1a45dfa3 || !bytes[4]) return false;
+  const width = Math.clz32(bytes[4]) - 23;
+  let size = bytes[4] & (255 >> width);
+  for (let i = 1; i < width; i++) size = size * 256 + bytes[4 + i];
+  const end = 4 + width + size;
+  return size <= 512 && end <= bytes.length - 5 && view.getUint32(end) === 0x18538067 &&
+    String.fromCharCode(...bytes.subarray(4 + width, end)).includes("\x42\x82\x84webm");
+}
+
 // The host downloads these bytes only after review. Never navigate to an
 // App-supplied URL or render an untrusted PDF/archive in the parent page.
 export function parseMediaExport(name: unknown, dataUrl: unknown): ReviewedExport {
   const normalized = typeof name === "string" && name.normalize("NFKC").toLowerCase();
   if (typeof name !== "string" || !normalized || new TextEncoder().encode(name).length > 180 ||
       /^[. ]|[\\/:\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(normalized) ||
-      !/\.(png|jpe?g|zip|pdf)$/.test(normalized) || !/\.(png|jpe?g|zip|pdf)$/i.test(name))
-    throw new Error("Choose a plain JPEG, PNG, ZIP or PDF filename.");
+      !/\.(png|jpe?g|zip|pdf|mp4|webm)$/.test(normalized) || !/\.(png|jpe?g|zip|pdf|mp4|webm)$/i.test(name))
+    throw new Error("Choose a plain JPEG, PNG, ZIP, PDF, MP4 or WebM filename.");
   const archive = normalized.endsWith(".zip");
   const type = archive ? "application/zip" : normalized.endsWith(".pdf") ? "application/pdf" :
+    normalized.endsWith(".mp4") ? "video/mp4" : normalized.endsWith(".webm") ? "video/webm" :
     normalized.endsWith(".png") ? "image/png" : "image/jpeg";
   const limit = archive ? 96 * 1048576 + 20480 : 32 * 1048576;
   const prefix = "data:" + type + ";base64,";
@@ -57,6 +78,7 @@ export function parseMediaExport(name: unknown, dataUrl: unknown): ReviewedExpor
   const bytes = new Uint8Array(binary.length);
   for (let i=0;i<bytes.length;i++) bytes[i] = binary.charCodeAt(i);
   const valid = archive ? validArchive(bytes) :
+    type.startsWith("video/") ? validVideo(bytes, type) :
     type === "application/pdf" ? binary.startsWith("%PDF-") :
     type === "image/png" ? binary.startsWith("\x89PNG\r\n\x1a\n") : binary.startsWith("\xff\xd8\xff");
   if (!valid) throw new Error("This file does not match the selected media format.");

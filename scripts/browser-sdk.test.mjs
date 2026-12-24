@@ -157,6 +157,47 @@ test("SDK albums export only flat, matching photo entries under review", async (
   assert.equal((await promise).downloaded,true);
 });
 
+test("desktop and phone review matching MP4 and WebM containers only as single files", async () => {
+  const asset = file => readFile(new URL("../services/local-service/internal/phoneweb/assets/"+file,import.meta.url),"utf8");
+  // Expose the private parser in this isolated fixture only.
+  const phone = vm.runInNewContext((await asset("tasks.js")) + "\n" +
+    (await asset("apps.js")).replace("return {open,close,receive,", "return {exportFile,open,close,receive,") +
+    "\nphoneApps.exportFile", {File, TextEncoder, TextDecoder, atob});
+  const mp4 = "000000186674797069736f6d0000020069736f6d6d703431000000086d6f6f76";
+  const webm = "1a45dfa39f4286810142f7810142f2810442f381084282847765626d428781044285810218538067ff";
+  const url = (format, hex) => "data:video/"+format+";base64,"+Buffer.from(hex,"hex").toString("base64");
+  for (const [format, hex] of [["mp4",mp4],["webm",webm]]) {
+    const name = "Tour." + format.toUpperCase(), dataUrl = url(format, hex);
+    for (const file of [parseMediaExport(name, dataUrl).file, phone({name, dataUrl})]) {
+      assert.equal(file.type, "video/"+format);
+      assert.equal(Buffer.from(await file.arrayBuffer()).toString("hex"), hex);
+    }
+  }
+  for (const [name, dataUrl] of [
+    ["../tour.mp4",url("mp4",mp4)], ["tour.webm.html",url("webm",webm)],
+    ["tour.webm",url("mp4",mp4)], ["tour.webm",url("webm",mp4)], ["tour.mp4",url("mp4",webm)],
+    ["tour.mp4",url("mp4",mp4.replace("69736f6d","68656963"))],
+    ["tour.mp4",url("mp4",mp4.replace("00000018","ffffffff"))],
+    ["tour.webm",url("webm",webm.replace("7765626d","00000000"))],
+    ["tour.webm",url("webm",webm.slice(0,-10))],
+    ["tour.webm",url("webm",webm.replace("a39f","a300"))],
+  ]) {
+    assert.throws(() => parseMediaExport(name, dataUrl));
+    assert.equal(phone({name, dataUrl}), undefined);
+  }
+  const f = await fixture();
+  await f.emit({type:"host-context",value:{methods:["media.export","media.put"]}});
+  const clip = {name:"tour.webm",dataUrl:url("webm",webm)};
+  await assert.rejects(f.cove.media.export({name:"tour.zip",files:[clip]}));
+  await assert.rejects(f.cove.media.put(clip));
+  const result = f.cove.media.export(clip);
+  const req = f.sent.at(-1);
+  assert.equal(req.method,"media.export");
+  assert.equal(req.params.dataUrl,clip.dataUrl);
+  await f.emit({type:"response",id:req.id,value:{downloaded:false}});
+  assert.equal((await result).downloaded,false);
+});
+
 test("SDK cancels pending host tools on pagehide and reannounces the document after cache restoration", async () => {
  const f = await fixture();
  const documentId = f.sent[0].documentId;
