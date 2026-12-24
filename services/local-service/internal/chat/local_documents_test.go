@@ -152,7 +152,11 @@ func (localFixtureEngine) Embed(_ context.Context, texts []string) ([][]float32,
 }
 
 func TestLocalModelRemovalSharesGenerationAdmission(t *testing.T) {
-	for _, id := range []string{localmodels.ChatID, localmodels.Qwen3AbliteratedID, localmodels.Qwen15BID, localmodels.QwenCoder15BID, localmodels.Gemma3ID} {
+	for _, model := range localmodels.Registry {
+		if model.Role != "chat" {
+			continue
+		}
+		id := model.ID
 		t.Run(id, func(t *testing.T) { testLocalModelRemovalAdmission(t, id) })
 	}
 }

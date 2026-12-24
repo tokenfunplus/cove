@@ -1666,6 +1666,13 @@ test.each(["Installed", "Discover"].flatMap(view => [
   [view, "qwen25-1-5b-chat", "Qwen2.5 1.5B Instruct"],
   [view, "qwen25-coder-1-5b-chat", "Qwen2.5 Coder 1.5B Instruct"],
   [view, "gemma3-1b-chat", "Gemma 3 1B IT"],
+  [view, "qwen35-2b-chat", "Qwen3.5 2B"],
+  [view, "lfm2-2-6b-chat", "LFM2 2.6B"],
+  [view, "ministral3-3b-chat", "Ministral 3 3B Instruct"],
+  [view, "qwen35-4b-chat", "Qwen3.5 4B"],
+  [view, "gemma3-4b-chat", "Gemma 3 4B IT"],
+  [view, "phi4-mini-chat", "Phi-4 Mini Instruct"],
+  [view, "smollm3-3b-chat", "SmolLM3 3B"],
   [view, "smolvlm2-500m", "SmolVLM2 500M"],
   [view, "internvl3-1b", "InternVL3 1B"],
 ]))("%s selects %s and preserves the draft", async (view, modelId, name) => {

@@ -1,6 +1,8 @@
 # Local inference and retrieval acceptance
 
-On this Mac installs BGE Small Chinese v1.5 Q8_0 for local document search, plus five offline text-only chat models: Qwen2.5 0.5B Instruct Q4_K_M, Qwen3 0.6B Abliterated Q5_K_M, Qwen2.5 1.5B Instruct Q4_K_M, Qwen2.5 Coder 1.5B Instruct Q4_K_M, and text-only Gemma 3 1B IT Q4_K_M. Model downloads use pinned Hugging Face revisions and SHA-256 verification. The registry is in `services/local-service/internal/localmodels/models.go`; runtime archive integrity is pinned in `scripts/prepare-inference-runtime.mjs`. See [ADR-0048](adr/0048-add-managed-local-inference-and-document-retrieval.md), [ADR-0054](adr/0054-add-qwen3-abliterated-local-chat.md), and [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md) for lifecycle, storage, and compatibility decisions.
+On this Mac offers BGE Small Chinese v1.5 Q8_0 for local document search and twelve offline text-only chat models. The [model catalog](local-model-catalog.md) lists their downloads, sources and licenses.
+
+Model downloads use pinned Hugging Face revisions and SHA-256 verification. The registry is in `services/local-service/internal/localmodels/models.go`; runtime archive integrity is pinned in `scripts/prepare-inference-runtime.mjs`. See [ADR-0048](adr/0048-add-managed-local-inference-and-document-retrieval.md), [ADR-0054](adr/0054-add-qwen3-abliterated-local-chat.md), and [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md) for lifecycle, storage, and compatibility decisions.
 
 The optional native inference runtime requires an Apple Silicon Mac running macOS 13.3 or later. `make build-service` prepares the runtime before building the service. `COVE_INFERENCE_RUNTIME` can select a developer-built helper; it is a process configuration value, never a browser setting.
 
@@ -82,7 +84,7 @@ scripts/go -C services/local-service test ./internal/retrieval -run TestRealLoca
 scripts/go -C services/local-service test ./internal/localmodels -run TestRealOfflineChatAcceptance -v -count=1
 ```
 
-To exercise another model with the same offline-chat gate, set `COVE_TEST_CHAT_MODEL` to `qwen3-abliterated-chat`, `qwen25-1-5b-chat`, `qwen25-coder-1-5b-chat`, or `gemma3-1b-chat` for the second test command. The default remains Qwen2.5 0.5B. Each selected model is downloaded only when its verified weights are absent from the temporary data directory.
+To exercise another model with the same offline-chat gate, set `COVE_TEST_CHAT_MODEL` to `qwen3-abliterated-chat`, `qwen25-1-5b-chat`, `qwen25-coder-1-5b-chat`, `gemma3-1b-chat`, `qwen35-2b-chat`, `lfm2-2-6b-chat`, `ministral3-3b-chat`, `qwen35-4b-chat`, `gemma3-4b-chat`, `phi4-mini-chat`, or `smollm3-3b-chat` for the second test command. The default remains Qwen2.5 0.5B. Each selected model is downloaded only when its verified weights are absent from the temporary data directory.
 
 The fixtures and assertions live in the corresponding `acceptance_test.go` files and `internal/retrieval/testdata/chinese-retrieval.json`. Keep this data directory separate from everyday Cove data. No Provider credentials are needed for these tests.
 
@@ -105,6 +107,29 @@ On 2026-11-26, the three Q4_K_M artifacts in [ADR 0069](adr/0069-add-qwen15b-and
 | Gemma 3 1B IT | 3/3 | 30 | 1,107 ms | 7 ms | 996,786,176 bytes |
 
 Each gate also completed a Chat-owned local-only Generation and verified the saved answer's selected artifact revision and hash. The files were staged before the gate, so its install call reused verified weights; the reported timings exclude downloads. These are limited synthetic extraction, rewrite, and explanation cases on one Apple Silicon development Mac, not representative Chinese, coding, or speed benchmarks. The different load times may include first-use runtime and operating-system cache effects. Model selection, file-size filtering, and unsent-draft preservation are additionally covered by workspace interaction tests.
+
+### Text models around 2 GB
+
+On 2026-12-24, the native offline-chat gate ran on an Apple Silicon Mac with llama.cpp b12606, verified weights staged in a temporary data directory and external HTTP proxies set to an unreachable address. Each model streamed an answer, stopped on request and saved a local-only Chat answer with the selected revision and digest.
+
+| Model | Chinese smoke cases | Streamed text deltas | First text including load | Stop | Peak process resident memory |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3.5 2B Q8_0 | 3/3 | 33 | 1,462 ms | 19 ms | 2,480,013,312 bytes |
+| LFM2 2.6B Q6_K | 3/3 | 31 | 1,494 ms | 13 ms | 2,308,734,976 bytes |
+| Ministral 3 3B Instruct Q4_K_M | 3/3 | 65 | 1,521 ms | 21 ms | 2,756,902,912 bytes |
+
+These measurements cover one run per model and exclude downloads. The synthetic cases check extraction, rewriting and a brief explanation. Hardware and file caching affect the timings. The separate LFM2.5 2.6B Q5_K_M candidate returned no visible text twice on the reminder rewrite with the 256-token test budget, so the catalog uses LFM2 2.6B.
+
+On the same date, four more text models passed the gate twice each on an M4 Pro with 24 GB of unified memory. The runs used the same llama.cpp build and proxy settings, with one SHA-256-verified model at a time in a temporary data directory. The first run for each model gave the following measurements, excluding downloads.
+
+| Model | Chinese smoke cases | Streamed text deltas | First text including load | Stop | Peak process resident memory |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3.5 4B Q3_K_M | 3/3 | 32 | 1,674 ms | 26 ms | 3,245,178,880 bytes |
+| Gemma 3 4B IT Q3_K_M | 3/3 | 27 | 2,179 ms | 27 ms | 2,535,096,320 bytes |
+| Phi-4 Mini Instruct Q3_K_M | 3/3 | 21 | 1,403 ms | 28 ms | 2,828,926,976 bytes |
+| SmolLM3 3B Q4_K_M | 3/3 | 42 | 1,802 ms | 24 ms | 2,373,959,680 bytes |
+
+The Chinese checks cover basic responses and can miss factual errors. For example, Phi-4 Mini implied that backups prevent drive failure. In separate one-off prompts, all four followed a room change across turns. Only Qwen3.5 returned the requested JSON without Markdown fences. All four missed the total for three $18 items with 15% off and $6 shipping when asked for a one-line answer. With a larger response budget and a request for intermediate amounts and a check, all four reached $51.90. Gemma corrected an earlier mistake in the same answer. These examples are too few to estimate accuracy.
 
 ## Pixel sprite acceptance
 

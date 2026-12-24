@@ -24,6 +24,13 @@ const Qwen3AbliteratedID = "qwen3-abliterated-chat"
 const Qwen15BID = "qwen25-1-5b-chat"
 const QwenCoder15BID = "qwen25-coder-1-5b-chat"
 const Gemma3ID = "gemma3-1b-chat"
+const Qwen35TwoBID = "qwen35-2b-chat"
+const LFM2ID = "lfm2-2-6b-chat"
+const Ministral3ID = "ministral3-3b-chat"
+const Qwen35FourBID = "qwen35-4b-chat"
+const Gemma3FourBID = "gemma3-4b-chat"
+const Phi4MiniID = "phi4-mini-chat"
+const SmolLM3ID = "smollm3-3b-chat"
 const RuntimeVersion = "b12606"
 
 type Model struct {
@@ -50,6 +57,13 @@ var Registry = append([]Model{
 	{ID: Qwen15BID, Name: "Qwen2.5 1.5B Instruct", Role: "chat", Revision: "91cad51170dc346986eccefdc2dd33a9da36ead9", SHA256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", Bytes: 1117320736, Filename: "qwen2.5-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf"},
 	{ID: QwenCoder15BID, Name: "Qwen2.5 Coder 1.5B Instruct", Role: "chat", Revision: "f86cb2c1fa58255f8052cc32aeede1b7482d4361", SHA256: "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046", Bytes: 1117320768, Filename: "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", URL: "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c1fa58255f8052cc32aeede1b7482d4361/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"},
 	{ID: Gemma3ID, Name: "Gemma 3 1B IT", Role: "chat", Revision: "116f76234503685a98f572982177b11d44ec8ff1", SHA256: "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d", Bytes: 806058496, Filename: "google_gemma-3-1b-it-Q4_K_M.gguf", URL: "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/116f76234503685a98f572982177b11d44ec8ff1/google_gemma-3-1b-it-Q4_K_M.gguf"},
+	{ID: Qwen35TwoBID, Name: "Qwen3.5 2B", Role: "chat", Revision: "f6d5376be1edb4d416d56da11e5397a961aca8ae", SHA256: "1b04acba824817554f4ce23639bc8495ff70453b8fcb047900c731521021f2c1", Bytes: 2012012800, Filename: "Qwen3.5-2B-Q8_0.gguf", URL: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q8_0.gguf"},
+	{ID: LFM2ID, Name: "LFM2 2.6B", Role: "chat", Revision: "a759abdc5955d4ca97763e5cb7ff3940589ba898", SHA256: "9de6f14a0dc6be851d0a1ca60acc76fc98ae59ba92921c6da90dea95159a8f85", Bytes: 2110828768, Filename: "LFM2-2.6B-Q6_K.gguf", URL: "https://huggingface.co/LiquidAI/LFM2-2.6B-GGUF/resolve/a759abdc5955d4ca97763e5cb7ff3940589ba898/LFM2-2.6B-Q6_K.gguf"},
+	{ID: Ministral3ID, Name: "Ministral 3 3B Instruct", Role: "chat", Revision: "7564922f37fa5bbb62b87f09a55c12f1f91d7a6a", SHA256: "fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4", Bytes: 2146497824, Filename: "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf", URL: "https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/7564922f37fa5bbb62b87f09a55c12f1f91d7a6a/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"},
+	{ID: Qwen35FourBID, Name: "Qwen3.5 4B", Role: "chat", Revision: "e87f176479d0855a907a41277aca2f8ee7a09523", SHA256: "d6981ab4d77ba712b48ef69d69042d75b5e39b9dce5fb5a5b054fd08e06afb95", Bytes: 2293388448, Filename: "Qwen3.5-4B-Q3_K_M.gguf", URL: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q3_K_M.gguf"},
+	{ID: Gemma3FourBID, Name: "Gemma 3 4B IT", Role: "chat", Revision: "5a3566e716d80f709ed7b79817eaf7733d2a1fce", SHA256: "cd0dc2ce517f0c2764a7a7d1274c935335fa56092bb62b39e06546fb599c382d", Bytes: 2098459776, Filename: "gemma-3-4b-it-Q3_K_M.gguf", URL: "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/5a3566e716d80f709ed7b79817eaf7733d2a1fce/gemma-3-4b-it-Q3_K_M.gguf"},
+	{ID: Phi4MiniID, Name: "Phi-4 Mini Instruct", Role: "chat", Revision: "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80", SHA256: "8eb40b196ca664365bb0012eac556e9700345fcf68b41cfc35e8bf4a47687653", Bytes: 2117532640, Filename: "Phi-4-mini-instruct-Q3_K_M.gguf", URL: "https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/78eb92a46fc37e6b524df991ed9aca9bc6aa7b80/Phi-4-mini-instruct-Q3_K_M.gguf"},
+	{ID: SmolLM3ID, Name: "SmolLM3 3B", Role: "chat", Revision: "a7bc17204c8a326d6bd6e466e076959eddae2025", SHA256: "4de907d2d388a5508fb7cb443a06effe14cce3518b0a78d3bdd9e74d9edce989", Bytes: 1915306528, Filename: "SmolLM3-3B-Q4_K_M.gguf", URL: "https://huggingface.co/unsloth/SmolLM3-3B-GGUF/resolve/a7bc17204c8a326d6bd6e466e076959eddae2025/SmolLM3-3B-Q4_K_M.gguf"},
 	smolVLM, internVL, sdTurbo, dreamShaper, miniPixel, ubaNova, pixel32, pixelPartyXL, whisperSmall, whisperTiny, whisperBase, whisperMedium, senseVoice, paddleOCR, biRefNet,
 }, toolModels...)
 

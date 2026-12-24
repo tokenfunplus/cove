@@ -8,6 +8,7 @@
 
 ### Added
 
+- Choose from seven new offline text models in **On this Mac → Discover**. Qwen3.5 2B and 4B, LFM2 2.6B, Ministral 3 3B Instruct, Gemma 3 4B IT, Phi-4 Mini Instruct and SmolLM3 3B each download about 2 GB.
 - Install Cove Intent from **Settings → General** to see optional draft suggestions for tools, skills, installed Mini Apps and saved memories.
 - Review local tasks, save reusable skills, search related chats and prepare fields for compatible Mini Apps in Chat and Quick Panel.
 - Manage shared memories in Studio or Tasks. Clearing chat history also removes chat-only memories and local suggestion examples.
