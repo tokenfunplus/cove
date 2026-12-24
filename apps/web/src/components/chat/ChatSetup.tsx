@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Cloud, Laptop, Server } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CoveMark } from "@/components/ui/CoveMark";
+import { WelcomeHeading } from "./ConversationWelcome";
 import type { ModelCatalogState } from "@/components/providers/model-selection";
 import {
   providerPresets,
@@ -48,16 +48,11 @@ export function ChatSetup({
   const route = localOnly ? "mac" : path;
   return (
     <div
-      className="mx-auto w-full max-w-2xl px-4 py-5 sm:py-8"
+      className="m-auto w-full max-w-[780px] shrink-0 px-4 py-5 sm:px-[25px] sm:py-8"
       data-workspace-empty="true"
     >
-      <div className="mb-4 size-10">
-        <CoveMark />
-      </div>
-      <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-        Choose where to run your first chat
-      </h2>
-      <p className="mt-2 text-sm text-muted-foreground">
+      <WelcomeHeading title="Choose where to run your first chat" />
+      <p className="mt-4 text-sm text-muted-foreground">
         Cove saves history on this Mac. Your model receives the question and
         relevant context.
       </p>

@@ -1,7 +1,6 @@
-import { lazy, Suspense, type ContextType } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ContextType, type ReactNode } from "react";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
-import { useRef, useEffect, useMemo, useState, type ReactNode } from "react";
-import { GalleryVerticalEnd, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { Button } from "@/components/ui/button";
@@ -11,8 +10,7 @@ import { ActiveChat, StudioContext, type StudioOptions, type StudioPane } from "
 import { useArenaState, ArenaContext } from "./ArenaState";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import type { EditorState, OpenCanvas } from "./LibraryPanel";
-
-import { panes } from "./studio-panes";
+import { StudioHeading, StudioNavigation } from "./StudioNavigation";
 
 const LibraryPanel = lazyPanel(
   "library",
@@ -50,6 +48,8 @@ export function Studio({
   const project = panel?.pane === "canvas" ? (panel.canvasProject ?? activeProject) : activeProject;
   const [editor, setEditor] = useState<EditorState>();
   const [discard, setDiscard] = useState<{ next: typeof panel }>();
+  const dialog = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   function navigate(next?: typeof panel) {
     if (editor === "pending") return;
     if (editor === "dirty") setDiscard({ next });
@@ -101,16 +101,23 @@ export function Studio({
         e.altKey ||
         e.shiftKey ||
         (!e.metaKey && !e.ctrlKey) ||
-        e.key.toLowerCase() !== "k" ||
-        document.querySelector('[role="dialog"],[aria-modal="true"]')
+        e.key.toLowerCase() !== "k"
+      )
+        return;
+      // Other dialogs own their shortcuts. Leaving Temporary would erase its transcript.
+      if (discard || panel?.pane === "temporary") return;
+      if (
+        document.querySelector('[role="dialog"],[aria-modal="true"]') &&
+        (!(e.target instanceof Node) || !dialog.current?.contains(e.target))
       )
         return;
       e.preventDefault();
-      setPanel({ pane: "search" });
+      if (searchInput.current) searchInput.current.focus();
+      else openEvent("search");
     }
     window.addEventListener("keydown", shortcut, true);
     return () => window.removeEventListener("keydown", shortcut, true);
-  }, [active]);
+  }, [active, discard, openEvent, panel?.pane]);
   useEffect(() => {
     if (w.isClearingChatData) close();
   }, [w.isClearingChatData]);
@@ -123,10 +130,13 @@ export function Studio({
             <Dialog
               open
               onClose={close}
-              className="fixed inset-0 z-50 flex items-center justify-center p-3"
+              className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4"
             >
               <DialogOverlay />
-              <DialogContent className="flex max-h-[min(88dvh,720px)] min-h-[min(400px,80dvh)] [@media(max-height:540px)]:max-h-[96dvh] [@media(max-height:540px)]:gap-2 w-full max-w-[630px] flex-col gap-4 overflow-hidden rounded-3xl p-5 max-sm:p-3">
+              <DialogContent
+                ref={dialog}
+                className="flex h-[min(90dvh,740px)] w-full max-w-[840px] flex-col overflow-hidden rounded-[20px] sm:h-[min(90dvh,620px)] sm:flex-row"
+              >
                 {discard && (
                   <Dialog
                     open
@@ -158,70 +168,49 @@ export function Studio({
                     </DialogContent>
                   </Dialog>
                 )}
-                <header className="flex items-center gap-2">
-                  <GalleryVerticalEnd size={19} className="text-primary" />
-                  <DialogTitle className="text-base">Cove Studio</DialogTitle>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className="ml-auto"
-                    disabled={editor === "pending"}
-                    aria-label="Close Studio"
-                    onClick={close}
-                  >
-                    <X />
-                  </Button>
-                </header>
-                <div
-                  role="group"
-                  aria-label="Studio tools"
-                  className="grid grid-cols-5 gap-0.5 rounded-2xl bg-muted/70 p-1"
+                <StudioNavigation current={panel.pane} disabled={editor === "pending"} onSelect={open} />
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="absolute top-2.5 right-2 z-10 text-muted-foreground sm:right-3"
+                  disabled={editor === "pending"}
+                  aria-label="Close Studio"
+                  onClick={close}
                 >
-                  {panes.map(([pane, title, Icon]) => (
-                    <Button
-                      className="h-auto min-w-0 flex-col gap-1 rounded-xl px-0 py-2 text-xs max-sm:text-[11px] max-[360px]:text-[10px]"
-                      variant={panel.pane === pane ? "outline" : "ghost"}
-                      key={pane}
-                      disabled={editor === "pending"}
-                      aria-pressed={panel.pane === pane}
-                      onClick={() => {
-                        if (panel.pane !== pane) open(pane);
-                      }}
-                    >
-                      <Icon className={panel.pane === pane ? "text-primary" : ""} />
-                      {title}
-                    </Button>
-                  ))}
+                  <X />
+                </Button>
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 px-3.5 py-4 sm:p-5 md:px-7 md:pb-6 [@media(max-height:540px)]:sm:pr-12">
+                  <StudioHeading current={panel.pane} />
+                  <Suspense fallback={<p role="status">Opening tool…</p>}>
+                    {panel.pane === "search" ? (
+                      <QuickSearch w={w} close={close} inputRef={searchInput} />
+                    ) : panel.pane === "insights" ? (
+                      <Insights />
+                    ) : panel.pane === "branches" ? (
+                      <Branches close={close} key={w.conversationView?.id} />
+                    ) : panel.pane === "arena" ? (
+                      <Ranking />
+                    ) : panel.pane === "temporary" ? (
+                      <TemporaryChat
+                        discover={() => {
+                          close();
+                          w.setSettingsEntry("local-models");
+                        }}
+                      />
+                    ) : (
+                      <LibraryPanel
+                        kind={panel.pane}
+                        key={JSON.stringify([panel.pane, project, w.conversationView?.id])}
+                        onEditorChange={setEditor}
+                        onDeleted={tools.detachCanvas}
+                        selection={panel.selection}
+                        origin={panel.origin}
+                        openCanvas={openCanvas}
+                        close={close}
+                      />
+                    )}
+                  </Suspense>
                 </div>
-                <Suspense fallback={<p role="status">Opening tool…</p>}>
-                  {panel.pane === "search" ? (
-                    <QuickSearch w={w} close={close} />
-                  ) : panel.pane === "insights" ? (
-                    <Insights />
-                  ) : panel.pane === "branches" ? (
-                    <Branches close={close} key={w.conversationView?.id} />
-                  ) : panel.pane === "arena" ? (
-                    <Ranking />
-                  ) : panel.pane === "temporary" ? (
-                    <TemporaryChat
-                      discover={() => {
-                        close();
-                        w.setSettingsEntry("local-models");
-                      }}
-                    />
-                  ) : (
-                    <LibraryPanel
-                      kind={panel.pane}
-                      key={JSON.stringify([panel.pane, project, w.conversationView?.id])}
-                      onEditorChange={setEditor}
-                      onDeleted={tools.detachCanvas}
-                      selection={panel.selection}
-                      origin={panel.origin}
-                      openCanvas={openCanvas}
-                      close={close}
-                    />
-                  )}
-                </Suspense>
               </DialogContent>
             </Dialog>
           )}

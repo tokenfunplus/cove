@@ -11,4 +11,5 @@ export type ConfirmationRequest = {
   stopGeneration?: boolean;
   messageId?: string;
   navigationAction?: () => Promise<void>;
+  onSelected?: () => void;
 };

@@ -18,6 +18,7 @@ import { ProjectInputSummary } from "@/components/projects/ProjectInputSummary";
 import {
   ArrowUp,
   Globe,
+  HardDrive,
   LoaderCircle,
   LockKeyhole,
   Square,
@@ -138,10 +139,12 @@ export function ChatComposer({
   const [composing, setComposing] = useState(false);
   const [suggestionHost, setSuggestionHost] = useState<HTMLDivElement | null>(null);
   const dismissSuggestions = useRef<(() => void) | undefined | null>(null);
-  const belowComposer = !quickPanel && composerId === "generation-input" && !view.messages.length;
+  const mainComposer = !quickPanel && composerId === "generation-input";
+  const standardComposer = mainComposer && !compact;
+  const belowComposer = mainComposer && !view.messages.length;
   const shortViewport = useNarrowLayout("(max-height: 620px)");
   const focusTasks = useRef<(() => void) | null>(null);
-  const tasksInTools = compact && !quickPanel && composerId === "generation-input";
+  const tasksInTools = compact && mainComposer;
   const narrow = useNarrowLayout("(width < 490px)");
   const {
     appWorkspace, bindAppDraft, mention, mentionVisible, mentionKeyboard, setCaret,
@@ -520,13 +523,15 @@ export function ChatComposer({
         <div
           className={cn(
             chatStyles.generationComposer_bar,
-            compact ? "mt-0 shrink-0 gap-1" : "@max-[422px]:flex-wrap @max-[422px]:gap-y-1",
+            standardComposer
+              ? chatStyles.composerToolbar
+              : compact ? "mt-0 shrink-0 gap-1" : "@max-[422px]:flex-wrap @max-[422px]:gap-y-1",
           )}
         >
-          <div className="flex min-w-0 items-center gap-0.5">
+          <div className={cn("flex min-w-0 items-center gap-0.5", standardComposer && chatStyles.composerActions)}>
             {(!compact || quickPanel) && attach?.button}
-            {!quickPanel && !groupTools && webpage?.button}
             {contextAction}
+            {!quickPanel && !groupTools && webpage?.button}
             {(quickPanel || composerId === "generation-input") && attachmentDraft && (
               <TaskEntry
                 key={view.id + "/" + (view.project_id ?? "")}
@@ -615,6 +620,7 @@ export function ChatComposer({
                 aria-label={actionLabel}
                 className={cn(
                   chatStyles.generationComposer_send,
+                  standardComposer && "size-[34px]",
                   compact && "size-8 rounded-lg",
                 )}
                 type={isSending ? "button" : "submit"}
@@ -656,6 +662,7 @@ export function ChatComposer({
       }}
       className={cn(
         chatStyles.generationComposer,
+        standardComposer && "[&_textarea]:min-h-10 md:[&_textarea]:text-[15px]",
         compact && chatStyles.focusComposer,
         quickPanel && "[&_textarea]:max-h-[120px]",
       )}
@@ -680,6 +687,7 @@ export function ChatComposer({
       <div
         className={cn(
           chatStyles.generationComposer_box,
+          standardComposer && chatStyles.composerBox,
           compact && chatStyles.focusComposerBox,
         )}
       >
@@ -768,12 +776,23 @@ export function ChatComposer({
           <div
             className={cn(
               "mt-2 grid gap-1.5 px-1 text-xs text-muted-foreground",
+              standardComposer && "@container/delivery mt-1.5 text-[11px]",
               compact && "mt-1 gap-1 text-[10px] leading-4",
             )}
             aria-label="Execution locations"
           >
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <div className="min-w-0 flex-1">
+            <div className={cn(
+              "flex min-w-0 items-center gap-y-1",
+              standardComposer ? chatStyles.composerDelivery : "flex-wrap justify-between gap-x-3",
+            )}>
+              {standardComposer && (
+                <span className="hidden shrink-0 items-center gap-1.5 @min-[560px]/delivery:inline-flex">
+                  <HardDrive aria-hidden="true" className="size-3.5" />
+                  {copy.localHistory}
+                  <span aria-hidden="true">·</span>
+                </span>
+              )}
+              <div className={cn("min-w-0", standardComposer ? "[&_button]:text-[11px]" : "flex-1")}>
                 <DeliveryTarget
                   key={view.id}
                   delivery={delivery}
@@ -786,8 +805,8 @@ export function ChatComposer({
                 />
               </div>
               <label className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-                <span className="max-sm:sr-only">Only on this Mac</span>
-                <span className="sm:hidden" aria-hidden="true">Local only</span>
+                <span className={standardComposer ? "@max-[480px]/delivery:sr-only" : "max-sm:sr-only"}>Only on this Mac</span>
+                <span className={standardComposer ? "@min-[480px]/delivery:hidden" : "sm:hidden"} aria-hidden="true">Local only</span>
                 <Checkbox
                   aria-label="Only on this Mac"
                   className={chatStyles.localOnly}

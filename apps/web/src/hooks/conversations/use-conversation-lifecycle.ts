@@ -125,6 +125,7 @@ export function useConversationLifecycle({
   async function handleCreateConversation(
     projectId?: string,
     initialDraft?: string,
+    onSelected?: () => void,
   ) {
     if (isNavigating) return;
     if (hasDraft() || activeGeneration) {
@@ -132,25 +133,34 @@ export function useConversationLifecycle({
         kind: "new",
         projectId,
         initialDraft,
+        onSelected,
         discardDraft: hasDraft(),
         stopGeneration: activeGeneration,
       });
       return;
     }
-    return withNavigationBusy(() => createConversation(projectId, initialDraft));
+    return withNavigationBusy(async () => {
+      const created = await createConversation(projectId, initialDraft);
+      if (created) onSelected?.();
+      return created;
+    });
   }
 
-  async function handleConversationListMode(archived: boolean) {
+  async function guardNavigation(navigationAction: () => Promise<void>) {
     if (isNavigating) return;
-    if (archived === showingArchived) return;
     if (hasDraft() || activeGeneration) {
       setConfirmation({
         kind: "navigate",
         discardDraft: hasDraft(),
         stopGeneration: activeGeneration,
-        navigationAction: () => changeListMode(archived),
+        navigationAction,
       });
-    } else await withNavigationBusy(() => changeListMode(archived));
+    } else await withNavigationBusy(navigationAction);
+  }
+
+  async function handleConversationListMode(archived: boolean) {
+    if (archived === showingArchived) return;
+    await guardNavigation(() => changeListMode(archived));
   }
 
   async function handleUpdateConversation(
@@ -187,10 +197,11 @@ export function useConversationLifecycle({
     setMobileSidebarOpen(false);
   }
 
-  async function handleSelectConversation(id: string, messageId?: string) {
+  async function handleSelectConversation(id: string, messageId?: string, onSelected?: () => void) {
     if (isNavigating) return;
     if (id === selectedId) {
       navigateToConversation(id, messageId);
+      onSelected?.();
       return;
     }
     if (activeGeneration || hasDraft()) {
@@ -198,12 +209,14 @@ export function useConversationLifecycle({
         kind: "switch",
         conversationId: id,
         messageId,
+        onSelected,
         discardDraft: hasDraft(),
         stopGeneration: activeGeneration,
       });
       return;
     }
     navigateToConversation(id, messageId);
+    onSelected?.();
   }
 
   function handleOpenProject(projectId?: string) {
@@ -316,6 +329,7 @@ export function useConversationLifecycle({
         } else if (request.conversationId) {
           navigateToConversation(request.conversationId, request.messageId);
         }
+        request.onSelected?.();
         setConfirmation(undefined);
         setMobileSidebarOpen(false);
       } finally {
@@ -341,6 +355,7 @@ export function useConversationLifecycle({
   }
 
   return {
+    guardNavigation,
     handleCreateConversation,
     handleConversationListMode,
     handleUpdateConversation,

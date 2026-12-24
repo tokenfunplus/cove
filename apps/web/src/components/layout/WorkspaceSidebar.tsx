@@ -13,9 +13,9 @@ import { Dialog, DialogOverlay, DialogContent } from "@/components/ui/dialog";
 
 import { type ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 
-type Props = {workspace: ChatWorkspace};
+type Props = { workspace: ChatWorkspace; revealHidden?: () => void };
 
-export function WorkspaceSidebar({ workspace }: Props) {
+export function WorkspaceSidebar({ workspace, revealHidden }: Props) {
   const {
     copy,
     focusMode,
@@ -43,6 +43,7 @@ export function WorkspaceSidebar({ workspace }: Props) {
     isSending,
   } = workspace;
   const studio = useStudio();
+  const hidden = focusMode || Boolean(revealHidden);
   const projectsActive = Boolean(workspace.projectPage || workspace.conversationView?.project_id);
   const sidebarContents = (
     <>
@@ -69,7 +70,7 @@ export function WorkspaceSidebar({ workspace }: Props) {
       <ConversationList
         paging={workspace.sidebarPaging}
         navigation={
-          <>
+          <nav aria-label="Workspace" className={workspaceStyles.workspaceNavigation}>
             <Button
               variant="ghost"
               type="button"
@@ -117,7 +118,7 @@ export function WorkspaceSidebar({ workspace }: Props) {
                 <span>Mini Apps</span>
               </TextLink>
             </Button>
-          </>
+          </nav>
         }
         themeToggle={
           !narrowLayout && !sidebarCollapsed && !focusMode && (
@@ -132,13 +133,12 @@ export function WorkspaceSidebar({ workspace }: Props) {
         }
         onMoveToProject={conversation => {workspace.setProjectMoveTarget(conversation);setMobileSidebarOpen(false);}}
         revealSearch={
-          focusMode
+          hidden || (!narrowLayout && sidebarCollapsed)
             ? () => {
-                exitFocusMode();
-                setSidebarCollapsed(false);
+                if (focusMode) exitFocusMode();
+                if (revealHidden) revealHidden();
+                else setSidebarCollapsed(false);
               }
-            : !narrowLayout && sidebarCollapsed
-            ? () => setSidebarCollapsed(false)
             : undefined
         }
         conversations={conversations.filter(conversation => !conversation.project_id)}
@@ -211,9 +211,9 @@ export function WorkspaceSidebar({ workspace }: Props) {
       className={cn(
         workspaceStyles.conversationSidebar,
         `conversation-sidebar conversation-sidebar--nearai${sidebarCollapsed ? " conversation-sidebar--collapsed" : ""}`,
-        focusMode && "hidden",
+        hidden && "hidden",
       )}
-      hidden={focusMode}
+      hidden={hidden}
       id="conversation-sidebar"
     >
       {sidebarContents}

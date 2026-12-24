@@ -64,11 +64,11 @@ export function DebateControlsFields({ controls, seats, onChange }: { controls: 
 export function DebateUsageStrip({ usage, onEdit, focusMode = false }: { usage?: DebateUsage; onEdit: () => void; focusMode?: boolean }) {
   const budgetCopy = { token_budget: "Token budget reached", cost_budget: "Estimated cost budget reached", usage_missing: "Reported usage is incomplete", rates_missing: "Cost rates are missing" };
   const cost = usage && (usage.cost_complete || usage.estimated_cost_usd > 0) ? `${usage.estimated_cost_usd > 0 && usage.estimated_cost_usd < 0.0001 ? "<$0.0001" : `$${usage.estimated_cost_usd.toFixed(4)}`} estimated${usage.cost_complete ? "" : " · partial"}` : "Cost unavailable";
-  return <div className="shrink-0 border-b border-border/60 bg-card px-5 py-1.5 text-xs sm:px-8" aria-label="Debate usage">
-    <div className={focusMode ? "mx-auto max-w-5xl" : undefined}>
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+  return <div className={focusMode ? "shrink-0 border-t border-border/60 bg-card px-4 pt-1.5 text-xs sm:px-8" : "shrink-0 px-4 pt-1.5 pb-1 text-[11px] sm:px-8"} aria-label="Debate usage">
+    <div className="mx-auto max-w-5xl">
+    <div className="flex items-center justify-between gap-2">
       <p className="text-muted-foreground">{usage ? <>{usage.calls} calls · {(usage.input_tokens + usage.output_tokens).toLocaleString()} reported tokens · {cost}{usage.summary_calls > 0 ? ` · ${usage.summary_calls} ${usage.summary_calls === 1 ? "summary" : "summaries"}` : ""}{usage.active_calls > 0 ? ` · ${usage.active_calls} active` : ""}</> : "Usage not yet recorded"}</p>
-      <Button size="xs" variant="ghost" onClick={onEdit}>Budget &amp; pace</Button>
+      <Button size="xs" variant="ghost" className="-mr-2 font-medium" onClick={onEdit}>Budget &amp; pace</Button>
     </div>
     {usage?.budget_status && <p className="mt-1 text-primary" role="status">{budgetCopy[usage.budget_status]} · Review budget settings to continue or adjust reminders.</p>}
     {!!usage?.missing_usage_calls && <p className="mt-1 text-muted-foreground">{usage.missing_usage_calls} calls have missing usage. Totals include only reported tokens.</p>}

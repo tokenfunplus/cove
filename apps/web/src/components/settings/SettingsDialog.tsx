@@ -226,7 +226,7 @@ export function SettingsDialogContent({
               <span className="min-w-0 md:grid md:gap-0.5 md:text-left">
                 <span className={section.id === "provider" ? "hidden md:inline" : undefined}>{section.label}</span>
                 {section.id === "provider" && <span className="md:hidden">{copy.providers}</span>}
-                <span className={cn("hidden text-[11px] font-normal leading-4 md:block", activeSection !== section.id && "text-muted-foreground")}>{section.hint}</span>
+                <span className="hidden text-[11px] font-normal leading-4 text-muted-foreground md:block">{section.hint}</span>
               </span>
             </Button>
           ))}

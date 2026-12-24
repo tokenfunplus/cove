@@ -74,7 +74,7 @@ export function ComposerLocalTools({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"} disabled={disabled} aria-label="Tools"
-            title="Tools" className={compact ? undefined : "gap-1.5 rounded-lg px-2 font-medium text-foreground/80 @max-[510px]:size-8 @max-[510px]:p-0"}>
+            title="Tools" className={compact ? undefined : "gap-1.5 rounded-lg px-2 text-[13px] font-medium text-muted-foreground @max-[510px]:size-8 @max-[510px]:p-0"}>
             <SlidersHorizontal className="size-4" aria-hidden="true" />
             {!compact && <span className="@max-[510px]:sr-only">Tools</span>}
           </Button>

@@ -4,6 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { SkinPicker } from "@/components/settings/SkinPicker";
 import { IntentModelSettings } from "./IntentModelSettings";
 import { ChatAppearanceSettings } from "./ChatAppearanceSettings";
+import { workspaceStyles } from "@/styles/workspace";
 import { settingsStyles } from "@/styles/settings";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
@@ -142,7 +143,7 @@ export function WorkspaceSettingsPanel({
         </Button>
       </div>
       <form className="workspace-settings__form" onSubmit={save} onChange={() => setFeedback(undefined)}>
-        <section className="rounded-2xl border border-border bg-background/50 px-4 sm:px-5" aria-label={copy.appearance}>
+        <section className="border-y border-border" aria-label={copy.appearance}>
           <div data-setting="theme" tabIndex={-1} role="group" aria-label={copy.theme}
             className="flex flex-wrap items-center justify-between gap-3 border-b py-4">
             <span className="text-[13px] font-semibold">{copy.theme}</span>
@@ -172,7 +173,7 @@ export function WorkspaceSettingsPanel({
           </div>
         </section>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-base font-semibold">Chat defaults</h3>
+          <h3 className={workspaceStyles.sectionTitle}>Chat defaults</h3>
           {changed && <span className="text-xs font-medium text-primary">Unsaved changes</span>}
         </div>
         <div className="flex items-center justify-between gap-4 border-b py-3">

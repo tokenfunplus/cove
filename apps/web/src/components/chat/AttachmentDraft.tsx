@@ -71,8 +71,7 @@ export function AttachmentDraft({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className={cn("rounded-lg", !quickPanel && "text-muted-foreground",
-          !quickPanel && !compact && "rounded-full border-border-strong/80 text-foreground/80")}
+        className={cn("rounded-lg", !quickPanel && "text-muted-foreground")}
         disabled={attachDisabled}
         onClick={openFiles}
       >

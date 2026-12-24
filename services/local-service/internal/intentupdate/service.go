@@ -21,7 +21,8 @@ import (
 
 const (
 	registry = "https://raw.githubusercontent.com/tokenfunplus/cove-intent/main/release/"
-	weights  = "https://huggingface.co/italic-jinxin/cove-intent/resolve/main/model.json"
+	hubModel = "TokenFunPlus/cove-intent"
+	weights  = "https://huggingface.co/" + hubModel + "/resolve/main/model.json"
 )
 
 var (
@@ -91,7 +92,7 @@ func (s *Service) Remove() (Status, error) {
 func allowModelCache(r *http.Request, via []*http.Request) error {
 	if len(via) != 1 || via[0].URL.String() != weights || r.URL.User != nil || r.URL.Scheme != "https" ||
 		r.URL.Host != "huggingface.co" || path.Clean(r.URL.Path) != r.URL.Path ||
-		!strings.HasPrefix(r.URL.Path, "/api/resolve-cache/models/italic-jinxin/cove-intent/") || !strings.HasSuffix(r.URL.Path, "/model.json") {
+		!strings.HasPrefix(r.URL.Path, "/api/resolve-cache/models/"+hubModel+"/") || !strings.HasSuffix(r.URL.Path, "/model.json") {
 		return http.ErrUseLastResponse
 	}
 	r.Header.Del("Referer")

@@ -1,18 +1,28 @@
-import { ChartNoAxesCombined, GitFork } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Bookmark, CornerDownLeft, Folder, GalleryVerticalEnd, MessageCircle, Search } from "lucide-react";
+import { useMemo, useState, type Ref } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bookmark, Folder, GalleryVerticalEnd, MessageCircle } from "lucide-react";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { getProjects, projectKeys } from "@/api/projects";
 import { useConversationSearch } from "@/api/hooks/useConversationSearch";
 import { highlightPrefix, readHighlights } from "@/lib/chat/answer-highlights";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useStudio } from "./StudioContext";
-
+import { useStudio, type StudioPane } from "./StudioContext";
 import { panes } from "./studio-panes";
 
-export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () => void }) {
+// Enter opens the first match. Keep the original action priority across navigation layouts.
+const priority: Partial<Record<StudioPane, number>> = { insights: 0, branches: 1 };
+const searchTools = panes
+  .filter(([pane]) => pane !== "search")
+  .sort(([a], [b]) => (priority[a] ?? 2) - (priority[b] ?? 2));
+
+export default function QuickSearch({
+  w, close, inputRef,
+}: {
+  w: ChatWorkspace;
+  close: () => void;
+  inputRef: Ref<HTMLInputElement>;
+}) {
   const [text, change] = useState("");
   const [saved, onlySaved] = useState(false);
   const studio = useStudio()!;
@@ -36,10 +46,11 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
   const results = (query ? search.results : w.conversations).filter(
     (c) => !saved || highlights.has(c.id),
   );
+  const matchingProjects = !saved && query
+    ? projects.data?.filter((p) => p.name.toLowerCase().includes(query)) ?? []
+    : [];
   const actions = [
-    { title: "Insights", icon: ChartNoAxesCombined, run: () => studio.open("insights") },
-    { title: "Branches", icon: GitFork, run: () => studio.open("branches") },
-    ...panes.slice(1).map(([pane, title, icon]) => ({ title, icon, run: () => studio.open(pane) })),
+    ...searchTools.map(([pane, title, icon]) => ({ title, icon, run: () => studio.open(pane) })),
     {
       title: "New chat",
       icon: MessageCircle,
@@ -59,7 +70,8 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
     },
   ].filter((a) => a.title.toLowerCase().includes(query));
   const row =
-    "flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground";
+    "flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-[13px] hover:bg-muted focus-visible:bg-accent focus-visible:ring-inset [&>svg]:size-4 [&>svg]:text-muted-foreground";
+  const heading = "px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.065em] text-muted-foreground first:pt-1";
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-3"
@@ -81,8 +93,11 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
         }
       }}
     >
-      <div className="flex gap-2">
+      <div className="relative flex gap-2 max-[360px]:[&_button]:px-2">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          ref={inputRef}
+          className="h-10 bg-popover pl-10 text-[13px] focus-visible:ring-2"
           autoFocus
           aria-label="Search Cove"
           placeholder="Find chats, projects or actions…"
@@ -99,17 +114,8 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
           Saved
         </Button>
       </div>
-      {!query && !saved && (
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => studio.open("branches")}>
-            <GitFork /> Branches
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => studio.open("insights")}>
-            <ChartNoAxesCombined /> Insights
-          </Button>
-        </div>
-      )}
-      <div className="min-h-0 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {!saved && query && actions.length > 0 && <p className={heading}>Actions</p>}
         {!saved &&
           query &&
           actions.map(({ title, icon: Icon, run }) => (
@@ -126,28 +132,25 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
               {title}
             </Button>
           ))}
-        {!saved &&
-          query &&
-          projects.data
-            ?.filter((p) => p.name.toLowerCase().includes(query))
-            .map((p) => (
-              <Button
-                variant="plain"
-                size="none"
-                type="button"
-                className={row}
-                key={p.id}
-                data-result
-                onClick={() => {
-                  close();
-                  w.handleOpenProject(p.id);
-                }}
-              >
-                <Folder />
-                {p.name}
-              </Button>
-            ))}
-        <p className="mb-1 px-3 py-1 text-xs font-medium text-muted-foreground">
+        {matchingProjects.length > 0 && <p className={heading}>Projects</p>}
+        {matchingProjects.map((p) => (
+          <Button
+            variant="plain"
+            size="none"
+            type="button"
+            className={row}
+            key={p.id}
+            data-result
+            onClick={() => {
+              close();
+              w.handleOpenProject(p.id);
+            }}
+          >
+            <Folder />
+            <span className="truncate">{p.name}</span>
+          </Button>
+        ))}
+        <p className={heading}>
           {saved ? "Chats with highlights" : w.showingArchived ? "Archived chats" : "Recent chats"}{" "}
           · All projects
         </p>
@@ -158,7 +161,9 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
         ) : query && search.failed ? (
           <p role="alert">Search unavailable.</p>
         ) : !results.length ? (
-          <p className="p-3 text-sm text-muted-foreground">No matching chats</p>
+          <p className="p-3 text-sm text-muted-foreground">
+            {query ? "No matching chats" : saved ? "No chats with highlights yet." : "No chats here yet."}
+          </p>
         ) : (
           (saved ? results : results.slice(0, 50)).map((c) => (
             <Button
@@ -196,6 +201,10 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
             </Button>
           ))
         )}
+      </div>
+      <div className="hidden items-center gap-1.5 border-t border-border px-2 pt-3 text-xs text-muted-foreground sm:flex [@media(max-height:540px)]:hidden">
+        <kbd>↑ ↓</kbd> Navigate <CornerDownLeft className="ml-3 size-3.5" aria-hidden="true" /> Open
+        <kbd className="ml-auto">Esc</kbd> Close
       </div>
     </div>
   );

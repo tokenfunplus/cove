@@ -11,6 +11,10 @@ import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
 import { answerToolsStyles } from "@/styles/answer-tools";
 import { ChatHighlightsProvider, ChatHighlightsButton } from "@/components/chat/ChatHighlights";
 import { ChatHeaderActions } from "@/components/layout/ChatHeaderActions";
+import { WorkspaceViews } from "@/components/layout/WorkspaceViews";
+import { useWorkspaceViews } from "@/hooks/workspace/use-workspace-views";
+import { ArrowLeft, MessageCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { workspaceStyles } from "@/styles/workspace";
 import { cn } from "@/lib/utils";
 import { ConversationPanel } from "@/components/chat/ConversationPanel";
@@ -227,6 +231,9 @@ function ChatWorkspacePage({
   );
   useAppRoute(workspace, firstSetup, bindMainAppDraft);
   const debateTopic = useDebateTopic(conversationView?.debate_id);
+  const views = useWorkspaceViews(workspace, () => setDebateSetupOpen(true));
+  const compactViews = useNarrowLayout("(width < 768px)");
+  const switcher = !firstSetup && !focusMode && <WorkspaceViews views={views} />;
 
   return (
     <LocalSpeechProvider
@@ -263,13 +270,13 @@ function ChatWorkspacePage({
         >
           <div
             className={cn(
-              focusMode
+              focusMode || views.hideSidebar
                 ? workspaceStyles.focusBody
                 : workspaceStyles.workspace_body,
               `workspace__body workspace__body--nearai${sidebarCollapsed ? " workspace__body--sidebar-collapsed" : ""}`,
             )}
           >
-            <WorkspaceSidebar workspace={workspace} />
+            <WorkspaceSidebar workspace={workspace} revealHidden={views.hideSidebar ? views.revealSidebar : undefined} />
             <div
               className={cn(workspaceStyles.workspace_main, "workspace__main")}
             >
@@ -279,10 +286,12 @@ function ChatWorkspacePage({
                 <ChatHighlightsProvider view={conversationView} onDraft={appendToDraft}
                   onNavigate={openSavedAnswer}>
                   <WorkspaceHeader
+                    views={!compactViews && switcher}
                     actions={!conversationView?.debate_id && !firstSetup && (
                       <>
                         <ChatHighlightsButton />
                         <ChatHeaderActions
+                          showNewDebate={Boolean(views.resumeTitle) || focusMode}
                           disableDebate={isSending || isNavigating || connection !== "ready"}
                           newDebate={() => setDebateSetupOpen(true)}
                           toolsOpen={!appWorkspace.panel && workspace.answerTools.open}
@@ -312,7 +321,7 @@ function ChatWorkspacePage({
                     }
                     theme={settings.theme}
                     appearance={appearance}
-                    onToggleTheme={narrowLayout || sidebarCollapsed || focusMode
+                    onToggleTheme={narrowLayout || sidebarCollapsed || focusMode || views.hideSidebar
                       ? () => void handleToggleTheme() : undefined}
                     privacyLabel={
                       privacySummary.status === "paged" ? copy.privacyStatus : privacySummary.status === "confidential"
@@ -360,10 +369,13 @@ function ChatWorkspacePage({
                     onOpenSidebar={
                       narrowLayout
                         ? () => setMobileSidebarOpen(true)
-                        : undefined
+                        : views.hideSidebar ? views.revealSidebar : undefined
                     }
                     copy={copy}
                   />
+                  {compactViews && switcher && (
+                    <div className={workspaceStyles.mobileViews}>{switcher}</div>
+                  )}
                   {(conversationView?.project_id || feedback?.message.includes("240,000")) && (
                     <ProjectControls workspace={workspace} />
                   )}
@@ -390,13 +402,25 @@ function ChatWorkspacePage({
                       <TaskSelection scope={conversationView?.id + "/" + conversationView?.project_id}>
                       <AnswerToolsContext.Provider value={answerActions}>
                         <div
-                          className={answerToolsStyles.main}
+                          className={cn(answerToolsStyles.main, views.view === "workbench" && workspaceStyles.sourceChat)}
                           inert={
                             appWorkspace.panel
                               ? appWorkspace.expanded || narrowAnswerTools
                               : workspace.answerTools.open && narrowAnswerTools
                           }
                         >
+                          {views.view === "workbench" && !narrowAnswerTools && (
+                            <div className={workspaceStyles.sourceToolbar}>
+                              <span className={workspaceStyles.sourceLabel}>
+                                <MessageCircle className="size-4" aria-hidden="true" />
+                                {tools.documentSource?.conversationId && tools.documentSource.conversationId === conversationView?.id
+                                  ? "Source chat" : "Current chat"}
+                              </span>
+                              <Button size="xs" variant="ghost" onClick={() => views.select("chat")}>
+                                <ArrowLeft aria-hidden="true" /> Back to chat
+                              </Button>
+                            </div>
+                          )}
                           <AppDraftScope value={bindMainAppDraft}>
                             <ConversationPanel
                               modelPickerRef={setModelPickerHost}
@@ -611,10 +635,12 @@ function ChatWorkspacePage({
         <DebateSetupDialog
           open={debateSetupOpen}
           onClose={() => setDebateSetupOpen(false)}
+          guardNavigation={workspace.guardNavigation}
           profiles={providerProfiles}
           catalogs={catalogs}
           activeModelSet={activeModelSet}
           onStarted={(id) => {
+            views.setWideDebate(id);
             workspace.answerTools.setOpen(false);
             workspace.setSelectedId(id);
             workspace.setShowingArchived(false);

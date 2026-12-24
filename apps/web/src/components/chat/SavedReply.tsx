@@ -10,6 +10,9 @@ import { AnswerActions } from "./AnswerActions";
 import { FollowUpChips } from "./FollowUpChips";
 import { useHighlights } from "./ChatHighlights";
 import { Postmark } from "./Postmark";
+import { messagesStyles } from "@/styles/messages";
+import day from "@/assets/lighthouse-day.webp";
+import night from "@/assets/lighthouse-night.webp";
 import { isLetterRequest, suggestFollowUps } from "./reply-suggestions";
 
 const InteractiveDiagram = lazyPanel(
@@ -86,7 +89,12 @@ export function SavedReply({ prompt, visualReplies, onDraft, children, ...action
           </RichReply>
         ) : (
           <>
-            {display?.letter && (
+            {display?.letter && /^\s*#{1,2}\s/.test(reply?.answer ?? "") ? (
+              <div data-letter-art aria-hidden="true" className={messagesStyles.letterArt}>
+                <img className="w-full dark:hidden" src={day} alt="" width={1460} height={400} loading="lazy" />
+                <img className="hidden w-full dark:block" src={night} alt="" width={1460} height={400} loading="lazy" />
+              </div>
+            ) : display?.letter && (
               <Postmark className="pointer-events-none float-right mb-1 ml-4 w-[min(24%,110px)] text-success/85 select-none" />
             )}
             {children}

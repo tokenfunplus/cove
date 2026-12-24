@@ -10,13 +10,13 @@ For TypeScript bindings, a standalone mock and a working example, see the
 Keep loading the host script before your bundle and check each feature after
 `cove.ready`. Installing the bindings does not change which APIs Cove provides.
 
-Cove 0.1.0-beta.27 ships SDK 1.22. Mini Apps can receive reviewed browser text
+Cove 0.1.0-beta.28 ships SDK 1.23. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
 with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
 [SDK 1.15 card and panel features](#continue-from-a-card-in-the-panel).
 
-The SDK 1.23 development kit includes [reviewed local tools](#compose-local-tools-sdk-123),
+The SDK 1.23 author kit includes [reviewed local tools](#compose-local-tools-sdk-123),
 [phone capture](#one-photo-on-a-paired-phone),
 [live camera looks](#live-camera-looks) and
 [photo storage and export](#photo-storage-and-export).
@@ -36,6 +36,7 @@ The SDK 1.23 development kit includes [reviewed local tools](#compose-local-tool
 | beta.25 | Context review, adaptive card height and draft transfer from a card to its panel (SDK 1.15). |
 | beta.26 | Phone connection state, reviewed Shortcut transfers, approved local input tools and database change detection (SDK 1.18). |
 | beta.27 | Reviewed browser tables and foreground sessions in compatible extensions, plus camera sequences, local cues and portrait previews on Mac (SDK 1.22). |
+| beta.28 | Reviewed local tools, paired phone capture, live camera looks, per-copy photo storage and reviewed export (SDK 1.23). |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 
@@ -517,7 +518,8 @@ views and standalone author preview.
 
 ### Compose local tools (SDK 1.23)
 
-The development host includes ten optional methods in `cove.local`.
+Beta 28 includes ten optional methods in `cove.local`. Set `min_host_version`
+to `0.1.0-beta.28` if your App needs these methods.
 The published beta.27 SDK predates these methods and its manifest parser
 does not accept the new grants. Wait for `cove.ready` and check
 `cove.supports("local.table")` for each method you use. Support describes
@@ -526,7 +528,7 @@ separate checks. Declare only the capabilities in your workflow.
 
 Import [Local Studio](browser-app-examples/local-studio/) as a folder to
 try page, audio, photo and passage workflows. The example also ships in
-the preview author kit. Its state lives in the open view.
+the Beta 28 author kit. Its state lives in the open view.
 
 Each call opens one review in the active Mac page or panel. Cove can offer
 a missing download. The user chooses Run locally and inspects or edits
@@ -663,7 +665,7 @@ photo. The App should offer a single-photo fallback on the next tap.
 
 ### One photo on a paired phone
 
-The SDK 1.23 development build and a compatible pairing page support
+SDK 1.23 and a compatible pairing page support
 one still per tap. Declare `camera.capture`, grant it to the installed
 copy, then check **Phone camera** when pairing. The user reviews one
 camera or picker photo in the trusted page before sharing. Camera access

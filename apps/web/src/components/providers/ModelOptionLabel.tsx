@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { ImageIcon, Type } from "lucide-react";
 import { ModelBrandIcon } from "@/components/providers/ModelBrandIcon";
 import { privacyModeLabel } from "@/components/providers/model-selection";
 import { modelCatalogCopy as labels } from "@/messages/model-catalog";
@@ -6,6 +7,8 @@ import { modelsStyles } from "@/styles/models";
 import { cn } from "@/lib/utils";
 import type { ApplicationCopy } from "@/messages";
 import type { ProviderModelMetadata } from "@cove/api-contract";
+
+const compactTokens = new Intl.NumberFormat("en-US", { notation: "compact" });
 
 export function modelSearchText(
   modelId: string,
@@ -34,12 +37,14 @@ export function ModelOptionLabel({
   copy,
   showPrivacyMode = false,
   compact = false,
+  providerName,
 }: {
   modelId: string;
   metadata?: ProviderModelMetadata;
   copy: ApplicationCopy;
   showPrivacyMode?: boolean;
   compact?: boolean;
+  providerName?: string;
 }) {
   const mode = showPrivacyMode ? metadata?.privacy_mode : undefined;
   const name = metadata?.name || modelId;
@@ -74,20 +79,47 @@ export function ModelOptionLabel({
         {privacyBadge}
       </span>
     );
+  const capabilities = metadata?.capabilities ?? [];
+  const inputs = providerName
+    ? capabilities.filter(capability => capability === "text_input" || capability === "image_input")
+    : [];
+  const badges = providerName
+    ? capabilities.filter(capability => capability !== "text_input" && capability !== "image_input")
+    : capabilities;
+  const context = metadata?.context_length;
+  const inputTypes = inputs.map(capability => labels[capability]).join(", ");
   return (
     <span className={modelsStyles.modelCatalogRow} data-model-id={modelId}>
       <ModelBrandIcon
         modelId={modelId}
         owner={metadata?.owner}
-        className="mt-1 size-6"
+        className="mt-0.5 size-5"
       />
       <span className={modelsStyles.modelCatalogContent}>
         <span className={modelsStyles.modelCatalogHeading}>
           <strong title={modelId}>{name}</strong>
           {privacyBadge}
+          {providerName && (inputTypes || context !== undefined) && (
+            <span className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              {inputTypes && (
+                <span title={inputTypes + " · " + labels.capabilityNotice}>
+                  {inputs.includes("image_input") ? <ImageIcon size={14} aria-hidden="true" /> : <Type size={14} aria-hidden="true" />}
+                  <span className="sr-only">{inputTypes}</span>
+                </span>
+              )}
+              {context !== undefined && (
+                <span title={context.toLocaleString("en-US") + " " + labels.context} aria-hidden="true">
+                  {compactTokens.format(context)}
+                </span>
+              )}
+            </span>
+          )}
         </span>
-        {name !== modelId && (
-          <span className={modelsStyles.modelCatalogId}>{modelId}</span>
+        {(name !== modelId || providerName) && (
+          <span className={modelsStyles.modelCatalogId}>
+            {providerName && <span aria-hidden="true">{providerName}{name !== modelId && " · "}</span>}
+            {name !== modelId && modelId}
+          </span>
         )}
         <span className={modelsStyles.modelCatalogStats}>
           {hasPrice && (
@@ -97,9 +129,9 @@ export function ModelOptionLabel({
               {labels.perMillion}
             </span>
           )}
-          {metadata?.context_length !== undefined && (
-            <span>
-              {metadata.context_length.toLocaleString("en-US")} {labels.context}
+          {context !== undefined && (
+            <span className={providerName ? "sr-only" : undefined}>
+              {context.toLocaleString("en-US")} {labels.context}
             </span>
           )}
           {metadata?.max_output_tokens !== undefined && (
@@ -110,9 +142,9 @@ export function ModelOptionLabel({
           )}
           {!hasDetails && <span>{labels.detailsUnavailable}</span>}
         </span>
-        {!!metadata?.capabilities?.length && (
+        {badges.length > 0 && (
           <span className={modelsStyles.modelCatalogCapabilities}>
-            {metadata.capabilities.map((capability) => (
+            {badges.map((capability) => (
               <span key={capability} title={labels.capabilityNotice}>
                 {labels[capability]}
               </span>

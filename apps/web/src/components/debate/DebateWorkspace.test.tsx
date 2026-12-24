@@ -95,6 +95,26 @@ test("workspace controls pause, step, resume, and stop through commands", async 
   await user.click(screen.getByRole("button", { name: "New debate" })); expect(newDebate).toHaveBeenCalledOnce();
 });
 
+test("round headings follow the transcript and rotated turns keep their speaker identity", async () => {
+  const first = view.turns[0]!;
+  const second: DebateTurn = { ...first, id: "turn-two", sequence: 2, seat: 1, role: "Challenger", snapshot: fixture.pendingBatch.targets[1]!.generation.snapshot };
+  view.turns.push(second, { ...second, id: "turn-three", sequence: 3, round: 2 }, { ...first, id: "turn-four", sequence: 4, round: 2 });
+  view.session.total_turns = 4;
+  const { rerender } = mount(<DebateWorkspace id="debate-one" onNewDebate={() => {}} />);
+  expect(await screen.findByRole("heading", { name: view.session.topic, level: 1 })).toBeTruthy();
+  const transcript = within(screen.getByLabelText("Debate transcript"));
+  expect(transcript.getAllByRole("heading", { level: 2 })).toHaveLength(2);
+  expect(transcript.getByRole("heading", { name: "Round 1 Independent opening" })).toBeTruthy();
+  expect(transcript.getByRole("heading", { name: "Round 2 Cross-examination" })).toBeTruthy();
+  const turns = transcript.getAllByRole("article");
+  expect(turns.map(turn => turn.id)).toEqual(view.turns.map(turn => `debate-turn-${turn.id}`));
+  expect(within(turns[0]!).getByText("Advocate").className).toBe(within(turns[3]!).getByText("Advocate").className);
+  expect(within(turns[0]!).getByText("Advocate").className).not.toBe(within(turns[1]!).getByText("Challenger").className);
+  rerender(<QueryClientProvider client={cache}><DebateWorkspace id="debate-one" focusMode onNewDebate={() => {}} /></QueryClientProvider>);
+  expect(transcript.getAllByRole("article")[2]).toBe(turns[2]);
+  expect(api.controlDebate).not.toHaveBeenCalled();
+});
+
 test("interventions queue with a stable command identity and rules stay pending", async () => {
   const user = userEvent.setup(); mount(<DebateWorkspace id="debate-one" onNewDebate={() => {}} />);
   await screen.findByText(view.session.topic);
