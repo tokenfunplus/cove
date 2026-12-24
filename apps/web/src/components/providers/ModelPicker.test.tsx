@@ -43,6 +43,8 @@ test("favorite buttons stay outside the listbox and never change the destination
   const favorite = screen.getByRole("button", { name: "Favorite model-two on Other Provider" });
   expect(list.contains(favorite)).toBe(false);
   await user.click(favorite);
+  expect(screen.getAllByRole("option")[0]).toBe(screen.getByRole("option", { name: /Other Provider, model-two/ }));
+  expect(screen.getAllByText("Connected Providers")).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Favorites" }));
   expect(screen.getAllByRole("option")).toHaveLength(1);
   expect(screen.getByRole("option", { name: /Other Provider, model-two/ })).toBeTruthy();
@@ -52,6 +54,29 @@ test("favorite buttons stay outside the listbox and never change the destination
   await user.click(screen.getByRole("button", { name: "Close model picker" }));
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(choose).not.toHaveBeenCalled();
+});
+
+test("panel keyboard dismissal returns to the form without reopening or committing a result", async () => {
+  const user = userEvent.setup();
+  const { profile, models } = createWorkspaceFixture(2);
+  const change = vi.fn();
+  render(<ModelPicker ariaLabel="Model" label="Model" providerId={profile.id}
+    models={models} copy={copy} value={profile.model_id} onValueChange={change} />);
+  const combo = screen.getByRole("combobox");
+  await user.click(combo);
+  await user.keyboard("{F6}two{Escape}");
+  expect(document.activeElement).toBe(combo);
+  await user.tab();
+  expect(screen.queryByRole("listbox")).toBeNull();
+
+  await user.click(combo);
+  await user.keyboard("{F6}two");
+  const last = screen.getByRole("button", { name: "Favorite model-two" });
+  last.focus();
+  await user.tab();
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add model to favorites" }));
+  expect(change).not.toHaveBeenCalled();
 });
 
 test("panel search can select by keyboard and does not submit an enclosing form", async () => {
@@ -199,4 +224,33 @@ test("a comparison chip can replace the second unavailable model before the firs
   expect(duplicate.getAttribute("aria-disabled")).toBe("true");
   await user.click(screen.getByRole("option", { name: /Test Provider, model-two/ }));
   expect(change).toHaveBeenCalledExactlyOnceWith(2, "model-two", profile.id);
+});
+
+test("Recent orders matching IDs across providers by selection time, including favorites", async () => {
+  const user = userEvent.setup();
+  const { profile, models } = createWorkspaceFixture(2);
+  const other = { ...profile, id: "second", name: "Other Provider" };
+  const catalog = { status: "ready" as const, models };
+  const choose = vi.fn();
+  render(<ModelPicker
+    ariaLabel="Model" label="Model & provider" providerId={profile.id}
+    models={models} copy={copy} value={profile.model_id} onValueChange={vi.fn()}
+    connections={{
+      profiles: [profile, other],
+      catalogs: { [profile.id]: catalog, [other.id]: catalog },
+      choose, otherTargets: [],
+    }}
+  />);
+  const combo = screen.getByRole("combobox");
+  await user.click(combo);
+  await user.click(screen.getByRole("button", { name: "Favorite model-two on Test Provider" }));
+  await user.click(screen.getByRole("option", { name: /Test Provider, model-two/ }));
+  await user.click(combo);
+  await user.click(screen.getByRole("option", { name: /Other Provider, model-two/ }));
+  await user.click(combo);
+  await user.click(screen.getByRole("button", { name: "Recent" }));
+  const rows = screen.getAllByRole("option");
+  expect(rows[0]).toBe(screen.getByRole("option", { name: /Other Provider, model-two/ }));
+  expect(rows[1]).toBe(screen.getByRole("option", { name: /Test Provider, model-two/ }));
+  expect(choose).toHaveBeenCalledTimes(2);
 });

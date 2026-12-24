@@ -101,11 +101,13 @@ export function BlindReplies({
   replies,
   round,
   terminal,
+  onPick,
   stop,
 }: {
   replies: Reply[];
   round: string;
   terminal: boolean;
+  onPick?: (position: number) => void;
   stop?: (id: string) => void;
 }) {
   const arena = useContext(ArenaContext)!;
@@ -175,7 +177,10 @@ export function BlindReplies({
                     size="sm"
                     variant="outline"
                     className="w-full rounded-lg text-xs text-primary hover:text-primary pointer-coarse:min-h-11"
-                    onClick={() => arena.reveal(round, arenaName(reply))}
+                    onClick={() => {
+                      arena.reveal(round, arenaName(reply));
+                      onPick?.(reply.position);
+                    }}
                   >
                     <Trophy aria-hidden="true" />
                     Pick {label}

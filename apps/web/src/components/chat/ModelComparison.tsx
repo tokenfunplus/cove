@@ -1,4 +1,4 @@
-import { Check, CircleAlert, CircleStop, CornerDownRight, LoaderCircle } from "lucide-react";
+import { Check, CircleAlert, CircleStop, CornerDownRight, LoaderCircle, Trophy } from "lucide-react";
 import { ArenaContext, arenaName, shuffleReplies } from "../studio/ArenaState";
 import { lazyPanel as deferArena } from "@/components/ui/lazy-panel";
 import { useContext, useId, useState, type ComponentProps } from "react";
@@ -247,6 +247,8 @@ function ComparisonGrid({
   const order = arena?.revealed.has(requestId) ? shuffleReplies(replies, requestId, arena.salt) : undefined;
   const winner = arena?.choices.get(requestId);
   const picks = winner ? replies.filter(reply => arenaName(reply) === winner) : [];
+  const personalPick = picks.length === 1 ? picks[0] : undefined;
+  const arenaLetter = (reply: Reply) => order && String.fromCharCode(65 + order.indexOf(reply));
 
   return (
     <section
@@ -269,6 +271,7 @@ function ComparisonGrid({
           replies={replies}
           round={requestId}
           terminal={terminal}
+          onPick={(position) => tabs.show(requestId, position)}
           stop={batch && onCancelTarget ? (id) => onCancelTarget(batch.id, id) : undefined}
         />
       ) : <>
@@ -279,7 +282,9 @@ function ComparisonGrid({
           value={String(active.position)}
           onValueChange={(position) => tabs.show(requestId, Number(position))}
         >
-          {replies.map(({ key, position, providerId, card }) => {
+          {replies.map((reply) => {
+            const { key, position, providerId, card } = reply;
+            const letter = arenaLetter(reply);
             const { modelId, selected, phase } = card;
             const duplicate = replies.some(
               (reply) => reply.position !== position && reply.card.modelId === modelId,
@@ -289,6 +294,8 @@ function ComparisonGrid({
             const verificationFailed = card.verification?.status === "failed";
             const status = [
               phase.replaceAll("_", " "),
+              letter && "Answer " + letter,
+              reply === personalPick && "Your pick",
               verificationFailed && "verification failed",
               selected && copy.selectedAnswer,
             ].filter(Boolean).join(", ");
@@ -303,13 +310,18 @@ function ComparisonGrid({
               >
                 <ModelBrandIcon modelId={modelId} className={styles.switcherIcon} />
                 <span className="min-w-0">
-                  <span className="line-clamp-2 [overflow-wrap:anywhere]">{modelId}</span>
+                  <span className="line-clamp-2 [overflow-wrap:anywhere]">
+                    {letter && <strong>{letter} · </strong>}{modelId}
+                  </span>
                   {duplicate && providerName && (
                     <span className="block truncate text-[11px] text-muted-foreground">
                       {providerName}
                     </span>
                   )}
                 </span>
+                {reply === personalPick && (
+                  <Trophy className="size-3.5 shrink-0 text-peach-foreground" aria-hidden="true" />
+                )}
                 {selected && (
                   <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                 )}
@@ -389,8 +401,8 @@ function ComparisonGrid({
                 {...card}
                 copy={copy}
                 actions={actions}
-                arenaLetter={order && String.fromCharCode(65 + order.indexOf(reply))}
-                personalPick={picks.length === 1 && picks[0] === reply}
+                arenaLetter={arenaLetter(reply)}
+                personalPick={reply === personalPick}
                 showSelectionBadge={!canSelect}
                 onVerifyAgain={onVerifyAgain
                   ? (kind) => onVerifyAgain(targetId, kind)

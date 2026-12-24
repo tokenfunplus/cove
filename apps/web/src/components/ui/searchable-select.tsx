@@ -166,14 +166,15 @@ export function SearchableSelect({
   const generatedId = useId();
   const triggerId = id ?? generatedId;
   const input = useRef<HTMLInputElement>(null);
-  const container = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const panelId = generatedId + "-popup";
   const filteredOptions = filterFrontSelectOptions(options, query);
   function close() {
-    // Moving focus outside the popup dismisses without selecting an option.
-    input.current?.focus({ preventScroll: true });
-    container.current?.focus({ preventScroll: true });
+    if (!input.current) return;
+    // Restore the combobox before dismissing. Focusing it after closing would
+    // immediately reopen it, including when tabbing away from the panel.
+    input.current.focus({ preventScroll: true });
+    sendComboboxKey(input.current, "Escape");
   }
   const controls = panel?.({
     close,
@@ -227,8 +228,6 @@ export function SearchableSelect({
       immediate
     >
       <div
-        ref={container}
-        tabIndex={panel ? -1 : undefined}
         className={cn(
           primitivesStyles.frontSelect,
           "front-select--searchable",
@@ -305,7 +304,13 @@ export function SearchableSelect({
           ref={popup}
           id={panel ? panelId : undefined}
           onKeyDown={(event) => {
-            if (panel && (event.key === "Escape" || event.key === "F6")) {
+            if (!panel || event.nativeEvent.isComposing) return;
+            if (event.key === "Tab") {
+              // Tab out of the portal from the trigger's place in the form.
+              const controls = event.currentTarget.querySelectorAll("input:enabled, button:enabled");
+              if (event.target === controls[event.shiftKey ? 0 : controls.length - 1]) close();
+            }
+            if (event.key === "Escape" || event.key === "F6") {
               event.preventDefault();
               event.stopPropagation();
               if (event.key === "Escape") close();

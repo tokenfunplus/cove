@@ -62,7 +62,9 @@ export function StudioNavigation({
             >
               <Icon className="size-4 stroke-[1.7]" aria-hidden="true" />
               {title}
-              {pane === "search" && <kbd aria-hidden="true" className="ml-auto font-sans text-xs">⌘ K</kbd>}
+              {pane === "search" && current !== "temporary" && (
+                <kbd aria-hidden="true" className="ml-auto font-sans text-xs">⌘ K</kbd>
+              )}
             </Button>
           </Fragment>
         ))}

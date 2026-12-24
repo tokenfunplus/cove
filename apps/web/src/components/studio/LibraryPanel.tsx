@@ -9,7 +9,7 @@ import {
   type Origin,
 } from "./MemoryMatch";
 import { FrontSelect } from "@/components/ui/front-select";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen, Check, Feather, FilePenLine, FilePlus2, FolderClosed, History,
@@ -124,7 +124,8 @@ export function LibraryPanel({
     (editing.title !== original?.title ||
       editing.body !== original?.body ||
       editing.project_id !== original?.project_id);
-  useEffect(() => {
+  // Publish the guard before another key or click can navigate away from the first edit.
+  useLayoutEffect(() => {
     onEditorChange?.(change.isPending ? "pending" : dirty ? "dirty" : undefined);
     return () => onEditorChange?.(undefined);
   }, [onEditorChange, change.isPending, dirty]);

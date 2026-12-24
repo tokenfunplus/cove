@@ -2424,6 +2424,12 @@ try {
   await chooseOption("Memory");
   await clickText("New memory", studioDialog);
   await fill('input[aria-label="Memory name"]', "Style");
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 4 });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 4 });
+  await until(`document.querySelectorAll('[role="dialog"]').length === 2`);
+  await clickText("Keep editing", studioDialog);
+  await until(`document.querySelectorAll('[role="dialog"]').length === 1`);
+  assert.equal(await evaluate(`document.querySelector('input[aria-label="Memory name"]').value`), "Style");
   await fill('textarea[aria-label="Memory text"]', "Keep paragraphs short.");
   await click('button[aria-label="Close Studio"]');
   await until(`document.querySelectorAll('[role="dialog"]').length === 2`);

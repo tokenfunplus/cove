@@ -1,5 +1,5 @@
 import { Bookmark, CornerDownLeft, Folder, GalleryVerticalEnd, MessageCircle, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type Ref } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { getProjects, projectKeys } from "@/api/projects";
@@ -16,7 +16,13 @@ const searchTools = panes
   .filter(([pane]) => pane !== "search")
   .sort(([a], [b]) => (priority[a] ?? 2) - (priority[b] ?? 2));
 
-export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () => void }) {
+export default function QuickSearch({
+  w, close, inputRef,
+}: {
+  w: ChatWorkspace;
+  close: () => void;
+  inputRef: Ref<HTMLInputElement>;
+}) {
   const [text, change] = useState("");
   const [saved, onlySaved] = useState(false);
   const studio = useStudio()!;
@@ -90,6 +96,7 @@ export default function QuickSearch({ w, close }: { w: ChatWorkspace; close: () 
       <div className="relative flex gap-2 max-[360px]:[&_button]:px-2">
         <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          ref={inputRef}
           className="h-10 bg-popover pl-10 text-[13px] focus-visible:ring-2"
           autoFocus
           aria-label="Search Cove"

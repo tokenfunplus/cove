@@ -213,14 +213,15 @@ Changing use clears that material's vector index and pending retrieval selection
 
 ### Open Studio
 
-Choose **Studio** in the sidebar or press **Command-K**. Studio opens to
+Choose **Studio** in the sidebar or press **Command-K** or **Control-K**. Studio opens to
 **Search**. Choose a tool on the left, or use the menu beside **Cove Studio**
 in a narrow window. **Library** groups Canvas and Memory. **Explore** groups
 Arena, Branches and Insights. **Temporary** opens a private local chat.
 
+The shortcut returns to Search from other Studio tools, except Temporary.
+Leaving Temporary clears the transcript, so switch tools explicitly there.
 Search across projects and chats in the current active or archived view.
-Use **Saved** to restrict
-results to chats with highlights in this browser. Search also finds actions
+Use **Saved** to restrict results to chats with highlights in this browser. Search also finds actions
 such as **New chat** and **Focus mode**. Arrow keys move between results.
 Escape returns to the current view.
 
@@ -487,7 +488,7 @@ The Continuum harbor changes with local time. Dark appearance keeps the
 night scene. Disable **Chat motion** under **Chat appearance** to reduce
 animation. Cove also follows the system reduced motion setting.
 
-Click the four-corner button beside **Compare** to enter Focus. It hides the sidebar, compacts the header and composer, and gives replies more room. Exit Focus or press Escape to restore the previous layout. Escape closes an open preview or dialog first. Drafts, attachments, model selections, and active responses are preserved. Command-K or Control-K leaves Focus and opens conversation search.
+Click the four-corner button beside **Compare** to enter Focus. It hides the sidebar, compacts the header and composer, and gives replies more room. Exit Focus or press Escape to restore the previous layout. Escape closes an open preview or dialog first. Drafts, attachments, model selections, and active responses are preserved. Command-K or Control-K opens Studio search while keeping Focus active.
 
 In Focus, open the **Tools** icon for **Attach files**, **Read webpage**, **Review context**, and local document search. The execution line and **Only on this Mac** control remain visible; focus or hover over the execution line for the processing notice.
 

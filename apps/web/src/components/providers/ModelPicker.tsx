@@ -77,8 +77,21 @@ export function ModelPicker({
     : [{ providerId, name: "", models, metadata, showPrivacyMode, local: false }];
   const filtered = sources.flatMap(source =>
     browseModels(source.models, source.metadata, source.providerId, preferences, filter)
-      .map(item => ({ ...item, source, hidden: false })),
+      .map(item => ({
+        ...item, source, hidden: false,
+        group: filter.view === "recent" ? "Recently selected" : item.group,
+      })),
   );
+  // Group the merged catalog across connections, preserving catalog order
+  // within each group and the global selection order for recent models.
+  function position({ id, group, source }: (typeof filtered)[number]) {
+    if (group === "Favorites") return -1;
+    if (group === "Recently selected") {
+      return preferences.recent.findIndex(p => p.providerId === source.providerId && p.modelId === id);
+    }
+    return preferences.recent.length + Number(source.local);
+  }
+  filtered.sort((a, b) => position(a) - position(b));
   // A model ID can occur on several connections. Resolve the selected option
   // against this render's catalog instead of parsing an untrusted identifier.
   const valueFor = (target: ActiveSelection) => connections

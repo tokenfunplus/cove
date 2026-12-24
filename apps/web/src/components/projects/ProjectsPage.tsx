@@ -54,7 +54,7 @@ import { primitivesStyles } from "@/styles/primitives";
 export function ProjectsPage({ workspace: w }: { workspace: ChatWorkspace }) {
   return (
     <section
-      className="min-h-0 flex-1 overflow-y-auto"
+      className="flex min-h-0 flex-1 flex-col"
       aria-label="Project workspace"
     >
       {w.projectPage?.projectId ? (
@@ -127,7 +127,9 @@ function ProjectFrame({
           <WorkspaceToast feedback={w.feedback} onDismiss={w.setFeedback} />
         </div>
       )}
-      <div className={styles.body}>{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={styles.body}>{children}</div>
+      </div>
     </>
   );
 }

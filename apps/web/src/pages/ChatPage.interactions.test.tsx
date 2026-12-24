@@ -829,6 +829,48 @@ test("switching Studio tools protects memory edits and leaves the chat draft int
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
+test("Studio search shortcut respects unsaved memory edits and refocuses the current query", async () => {
+  vi.spyOn(projectApi, "getProjects").mockResolvedValue([]);
+  vi.spyOn(libraryApi, "getLibrary").mockResolvedValue([]);
+  const { user } = await openWorkspace();
+  await user.keyboard("{Control>}k{/Control}");
+  const tools = within(await screen.findByRole("navigation", { name: "Studio tools" }));
+  await user.click(tools.getByRole("button", { name: "Memory" }));
+  await user.click(await screen.findByRole("button", { name: "New memory" }));
+  const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Memory text" });
+  await user.type(body, "Use full sentences");
+  await user.keyboard("{Meta>}k{/Meta}");
+  await user.click(await screen.findByRole("button", { name: "Keep editing" }));
+  expect(body.value).toBe("Use full sentences");
+  await user.keyboard("{Control>}k{/Control}");
+  await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+  const search = await screen.findByRole<HTMLInputElement>("textbox", { name: "Search Cove" });
+  await user.type(search, "reading");
+  await user.keyboard("{Tab}{Control>}k{/Control}");
+  expect(document.activeElement).toBe(search);
+  expect(search.value).toBe("reading");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
+test("Studio search shortcut never discards a temporary chat", async () => {
+  vi.spyOn(projectApi, "getProjects").mockResolvedValue([]);
+  vi.spyOn(localApi, "getLocalModels").mockResolvedValue([{
+    id: "managed", name: "Managed", role: "chat", state: "installed", runtime_ready: true,
+    bytes: 1, downloaded_bytes: 1, revision: "fixture", sha256: "a".repeat(64),
+    runtime_version: "fixture", filename: "fixture.gguf", source_url: "https://example.test/model",
+  }]);
+  const { user } = await openWorkspace();
+  await user.keyboard("{Control>}k{/Control}");
+  const tools = within(await screen.findByRole("navigation", { name: "Studio tools" }));
+  await user.click(tools.getByRole("button", { name: "Temporary" }));
+  const draft = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Temporary message" });
+  await user.type(draft, "Still writing");
+  fireEvent.keyDown(draft, { key: "k", metaKey: true });
+  expect(screen.queryByRole("textbox", { name: "Search Cove" })).toBeNull();
+  expect(draft.isConnected).toBe(true);
+  expect(draft.value).toBe("Still writing");
+});
+
 test("global search preserves Focus and returns to the conversation on Escape", async () => {
   vi.spyOn(projectApi, "getProjects").mockResolvedValue([]);
   const { user } = await openWorkspace();

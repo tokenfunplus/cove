@@ -227,6 +227,31 @@ const savedProject: Project = {
   updated_at: "2026-01-01T00:00:00Z",
 };
 
+test("project feedback and navigation stay outside the scrolling chat list", async () => {
+  vi.mocked(api.getProject).mockResolvedValue(savedProject);
+  vi.spyOn(transport, "getConversations").mockResolvedValue([]);
+  const setFeedback = vi.fn();
+  const workspace = {
+    projectPage: { projectId: savedProject.id },
+    projectDrafts: {},
+    connection: "ready",
+    feedback: { message: "Could not update the conversation", tone: "error" },
+    setFeedback,
+  } as unknown as ChatWorkspace;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ProjectsPage workspace={workspace} />
+    </QueryClientProvider>,
+  );
+  const chats = await screen.findByRole("region", { name: "Project chats" });
+  const scroller = chats.closest(".overflow-y-auto");
+  expect(scroller).toBeTruthy();
+  expect(scroller?.contains(screen.getByRole("status"))).toBe(false);
+  expect(scroller?.contains(screen.getByRole("button", { name: "Project actions: Research" }))).toBe(false);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Dismiss notification" }));
+  expect(setFeedback).toHaveBeenCalledWith();
+});
+
 test("project home distinguishes search-only materials and keeps Canvas separate from starting a chat", async () => {
   const project: Project = {
     ...savedProject,

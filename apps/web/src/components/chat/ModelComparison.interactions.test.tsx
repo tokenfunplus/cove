@@ -264,6 +264,37 @@ test("blind comparisons withhold model identities and shortcuts until revealed",
   expect(select).not.toHaveBeenCalled();
 });
 
+test("a narrow Arena vote opens the winning tab without selecting it for context", async () => {
+  narrowReadingColumn();
+  const user = userEvent.setup();
+  const { completedBatch, completedView } = createWorkspaceFixture(2);
+  const select = vi.fn();
+  const skip = vi.fn();
+  function Fixture() {
+    const arena = useArenaState();
+    return (
+      <ArenaContext.Provider value={arena}>
+        <ConversationPanel view={completedView} generationBatches={[completedBatch]}
+          onSelectAnswer={select} onSkipContext={skip} />
+      </ArenaContext.Provider>
+    );
+  }
+  const { container } = render(<Fixture />);
+  expect(screen.getByRole("radio", { name: /model-one/, checked: true })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Arena" }));
+  const cards = await screen.findAllByRole("article", { name: /Answer [AB]/ });
+  const second = cards.find(card => card.dataset.generationTarget === completedBatch.targets[1].id)!;
+  const label = second.getAttribute("aria-label")!;
+  await user.click(within(second).getByRole("button", { name: "Pick " + label }));
+  localStorage.removeItem("cove.arena.vote." + completedBatch.client_request_id);
+  expect(container.querySelector('[data-viewed="true"]')?.textContent).toContain("Your pick");
+  expect(screen.getByRole("radio", { name: /model-two/, checked: true }).getAttribute("aria-label")).toContain(label);
+  expect(screen.getByRole("button", { name: /Use this reply.*model-two/ })).toBeTruthy();
+  expect(screen.getByText(/No reply chosen/)).toBeTruthy();
+  expect(select).not.toHaveBeenCalled();
+  expect(skip).not.toHaveBeenCalled();
+});
+
 test("Arena reveals the voted card while a different answer can be chosen for context", async () => {
   const user = userEvent.setup();
   const { completedBatch, completedView } = createWorkspaceFixture(2);

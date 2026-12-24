@@ -48,6 +48,8 @@ export function Studio({
   const project = panel?.pane === "canvas" ? (panel.canvasProject ?? activeProject) : activeProject;
   const [editor, setEditor] = useState<EditorState>();
   const [discard, setDiscard] = useState<{ next: typeof panel }>();
+  const dialog = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   function navigate(next?: typeof panel) {
     if (editor === "pending") return;
     if (editor === "dirty") setDiscard({ next });
@@ -99,16 +101,23 @@ export function Studio({
         e.altKey ||
         e.shiftKey ||
         (!e.metaKey && !e.ctrlKey) ||
-        e.key.toLowerCase() !== "k" ||
-        document.querySelector('[role="dialog"],[aria-modal="true"]')
+        e.key.toLowerCase() !== "k"
+      )
+        return;
+      // Other dialogs own their shortcuts. Leaving Temporary would erase its transcript.
+      if (discard || panel?.pane === "temporary") return;
+      if (
+        document.querySelector('[role="dialog"],[aria-modal="true"]') &&
+        (!(e.target instanceof Node) || !dialog.current?.contains(e.target))
       )
         return;
       e.preventDefault();
-      setPanel({ pane: "search" });
+      if (searchInput.current) searchInput.current.focus();
+      else openEvent("search");
     }
     window.addEventListener("keydown", shortcut, true);
     return () => window.removeEventListener("keydown", shortcut, true);
-  }, [active]);
+  }, [active, discard, openEvent, panel?.pane]);
   useEffect(() => {
     if (w.isClearingChatData) close();
   }, [w.isClearingChatData]);
@@ -124,7 +133,10 @@ export function Studio({
               className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4"
             >
               <DialogOverlay />
-              <DialogContent className="flex h-[min(90dvh,740px)] w-full max-w-[840px] flex-col overflow-hidden rounded-[20px] sm:h-[min(90dvh,620px)] sm:flex-row">
+              <DialogContent
+                ref={dialog}
+                className="flex h-[min(90dvh,740px)] w-full max-w-[840px] flex-col overflow-hidden rounded-[20px] sm:h-[min(90dvh,620px)] sm:flex-row"
+              >
                 {discard && (
                   <Dialog
                     open
@@ -171,7 +183,7 @@ export function Studio({
                   <StudioHeading current={panel.pane} />
                   <Suspense fallback={<p role="status">Opening tool…</p>}>
                     {panel.pane === "search" ? (
-                      <QuickSearch w={w} close={close} />
+                      <QuickSearch w={w} close={close} inputRef={searchInput} />
                     ) : panel.pane === "insights" ? (
                       <Insights />
                     ) : panel.pane === "branches" ? (
