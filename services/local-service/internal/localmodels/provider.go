@@ -44,9 +44,23 @@ func (manager *Manager) Metadata() []provider.ModelMetadata {
 		case Qwen3AbliteratedID:
 			owner = "mlabonne / Qwen"
 			description = "Experimental abliterated model with reduced refusals. Non-thinking mode. Facts and code may be wrong."
+		case Qwen35TwoBID, Qwen35FourBID:
+			description = "Summarize notes and rewrite short passages in multiple languages. Text only, with thinking disabled."
+		case LFM2ID:
+			owner = "Liquid AI"
+			description = "Extract names, dates and action items from supplied text. Check the results against the original."
+		case Ministral3ID:
+			owner = "Mistral AI"
+			description = "Draft replies and follow short instructions in multiple languages. Text only."
 		case QwenCoder15BID:
 			description = "Experimental local coding model. Review generated code and run independent tests."
-		case Gemma3ID:
+		case Phi4MiniID:
+			owner = "Microsoft"
+			description = "Work through short math and logic problems. Check each result independently."
+		case SmolLM3ID:
+			owner = "Hugging Face"
+			description = "Rewrite and summarize in English and five other European languages. Thinking is disabled."
+		case Gemma3ID, Gemma3FourBID:
 			owner = "Google"
 			description = "Experimental local text-only model for short writing and summarization. Facts and code may be wrong."
 		}

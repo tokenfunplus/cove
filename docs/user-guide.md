@@ -181,7 +181,21 @@ For game sprites, choose **mini-pixel-art M-P1** for 16 x 16 items, **UbaNova-32
 
 For local image recognition, filter by **Work with images**, then install **SmolVLM2 500M** for short English descriptions or **InternVL3 1B** for Chinese and English questions. Select **Use in this chat**, attach a PNG, and ask about its contents. Installation includes the matching vision projector. These chat models require Apple Silicon with macOS 13.3 or later.
 
-Discover also installs **Qwen2.5 1.5B Instruct** and **Qwen2.5 Coder 1.5B Instruct** (about 1.12 GB each), plus **Gemma 3 1B IT** (about 806 MB). All three use Q4_K_M weights with the same local context/output limits, streaming, history, and Stop controls. Gemma 3 1B accepts text only and retains the custom Gemma model license. Review and independently test generated code. Discover shows downloads up to 2.5 GB by default and includes smaller size filters. All five text-only chat models can remain installed and selected independently. Installing does not switch the current chat target, and removing one model does not replace another model's weights or saved answers. See [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md).
+Discover also installs **Qwen2.5 1.5B Instruct** and **Qwen2.5 Coder 1.5B Instruct** (about 1.12 GB each), plus **Gemma 3 1B IT** (about 806 MB). All three use Q4_K_M weights with the same local context/output limits, streaming, history, and Stop controls. Gemma 3 1B accepts text only and retains the custom Gemma model license. Review and independently test generated code. Discover shows downloads up to 2.5 GB by default and includes smaller size filters. All twelve text-only chat models can remain installed and selected independently. Installing does not switch the current chat target, and removing one model does not replace another model's weights or saved answers. See [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md).
+
+For a larger text model, open **Settings → On this Mac → Discover** and search for a model name. Install the one you want, then choose **Use in this chat**.
+
+| Model | Download | Try it with |
+| --- | ---: | --- |
+| Qwen3.5 2B | 2.01 GB | Summarize Chinese notes in English. Cove disables thinking mode. |
+| LFM2 2.6B | 2.11 GB | Extract names, dates and tasks from an update. Check the [LFM license](https://huggingface.co/LiquidAI/LFM2-2.6B-GGUF/blob/a759abdc5955d4ca97763e5cb7ff3940589ba898/LICENSE) before use. |
+| Ministral 3 3B Instruct | 2.15 GB | Draft a short reply in the language and tone you specify. |
+| Qwen3.5 4B | 2.29 GB | Compare two documents in different languages with thinking disabled. |
+| Gemma 3 4B IT | 2.10 GB | Rewrite a paragraph for a new audience. The [Gemma terms](https://ai.google.dev/gemma/terms) apply. |
+| Phi-4 Mini Instruct | 2.12 GB | Check a calculation or explain a short function. Verify the steps. |
+| SmolLM3 3B | 1.92 GB | Draft in English, French, Spanish, German, Italian or Portuguese with thinking disabled. |
+
+These downloads include text weights only. They share the 4,096-token context and 1,024-token output limits. Working memory varies by model and prompt. Check results against the source.
 
 Downloads show progress, support cancellation, and verify pinned file sizes and SHA-256 hashes before installation. Removing BGE deletes its vector indexes but keeps original library documents for reindexing. Deleting a library document removes its original, vectors, and pending result attachments; copies already saved in conversations remain. Clearing chat data also clears the library and keeps installed weights.
 

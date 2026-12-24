@@ -482,6 +482,221 @@ export const curatedLocalModels = [
     "revision": "92351f431cfdd36f71149aaf072a6490a68e144e"
   },
   {
+    "id": "qwen35-2b-chat",
+    "name": "Qwen3.5 2B",
+    "publisher": "Qwen / Unsloth conversion",
+    "purpose": "write",
+    "role": "Chat model",
+    "availability": "ready",
+    "benefit": "Summarize and rewrite multilingual notes",
+    "example": "Condense a Chinese meeting transcript into three English bullet points.",
+    "limitation": "Text only in Cove, with thinking disabled. Check names and figures against the original.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual, including Chinese and Japanese",
+    "weightMB": 2012.0,
+    "format": "GGUF \u00b7 Q8_0",
+    "runtime": "llama.cpp",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/Qwen/Qwen3.5-2B",
+    "files": [
+      "Qwen3.5-2B-Q8_0.gguf"
+    ],
+    "setup": "Cove verifies the GGUF with SHA-256 and runs its embedded chat template. The context limit is 4,096 tokens, with up to 1,024 output tokens.",
+    "modelUrl": "https://huggingface.co/Qwen/Qwen3.5-2B",
+    "filesUrl": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/f6d5376be1edb4d416d56da11e5397a961aca8ae",
+    "source": "Community conversion",
+    "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae"
+  },
+  {
+    "id": "lfm2-2-6b-chat",
+    "name": "LFM2 2.6B",
+    "publisher": "Liquid AI",
+    "purpose": "write",
+    "role": "Chat model",
+    "availability": "ready",
+    "benefit": "Extract structured details from text",
+    "example": "Turn a project update into a table of owners, tasks, and due dates.",
+    "limitation": "Check extracted fields against the source. The LFM license applies.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual, including Chinese and Japanese",
+    "weightMB": 2110.8,
+    "format": "GGUF \u00b7 Q6_K",
+    "runtime": "llama.cpp",
+    "license": "LFM Open License 1.0",
+    "licenseUrl": "https://huggingface.co/LiquidAI/LFM2-2.6B-GGUF/blob/a759abdc5955d4ca97763e5cb7ff3940589ba898/LICENSE",
+    "files": [
+      "LFM2-2.6B-Q6_K.gguf"
+    ],
+    "setup": "Cove verifies the GGUF with SHA-256 and runs its embedded chat template. The context limit is 4,096 tokens, with up to 1,024 output tokens.",
+    "modelUrl": "https://huggingface.co/LiquidAI/LFM2-2.6B",
+    "filesUrl": "https://huggingface.co/LiquidAI/LFM2-2.6B-GGUF/tree/a759abdc5955d4ca97763e5cb7ff3940589ba898",
+    "source": "Publisher",
+    "revision": "a759abdc5955d4ca97763e5cb7ff3940589ba898"
+  },
+  {
+    "id": "ministral3-3b-chat",
+    "name": "Ministral 3 3B Instruct",
+    "publisher": "Mistral AI / Unsloth conversion",
+    "purpose": "write",
+    "role": "Chat model",
+    "availability": "ready",
+    "benefit": "Draft replies from short instructions",
+    "example": "Turn rough notes into a polite email in English, Chinese, or Japanese.",
+    "limitation": "Text only in Cove. Check that the draft preserves your facts and tone.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual, including Chinese and Japanese",
+    "weightMB": 2146.5,
+    "format": "GGUF \u00b7 Q4_K_M",
+    "runtime": "llama.cpp",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512",
+    "files": [
+      "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
+    ],
+    "setup": "Cove verifies the GGUF with SHA-256 and runs its embedded chat template. The context limit is 4,096 tokens, with up to 1,024 output tokens.",
+    "modelUrl": "https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512",
+    "filesUrl": "https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/tree/7564922f37fa5bbb62b87f09a55c12f1f91d7a6a",
+    "source": "Community conversion",
+    "revision": "7564922f37fa5bbb62b87f09a55c12f1f91d7a6a"
+  },
+  {
+    "id": "qwen35-4b-chat",
+    "name": "Qwen3.5 4B",
+    "publisher": "Qwen / Unsloth conversion",
+    "purpose": "write",
+    "role": "Chat model",
+    "availability": "ready",
+    "benefit": "Compare multilingual drafts offline",
+    "example": "Compare two Chinese project updates and list the changes in English.",
+    "limitation": "Text only, with thinking disabled. This 3-bit conversion can lose detail. Verify the summary.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual, including Chinese and Japanese",
+    "weightMB": 2293.4,
+    "format": "GGUF \u00b7 Q3_K_M",
+    "runtime": "llama.cpp",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/Qwen/Qwen3.5-4B",
+    "files": [
+      "Qwen3.5-4B-Q3_K_M.gguf"
+    ],
+    "setup": "Cove verifies the GGUF with SHA-256 and runs its embedded chat template. The context limit is 4,096 tokens, with up to 1,024 output tokens.",
+    "modelUrl": "https://huggingface.co/Qwen/Qwen3.5-4B",
+    "filesUrl": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523",
+    "source": "Community conversion",
+    "revision": "e87f176479d0855a907a41277aca2f8ee7a09523"
+  },
+  {
+    "id": "gemma3-4b-chat",
+    "name": "Gemma 3 4B IT",
+    "publisher": "Google / Unsloth conversion",
+    "purpose": "write",
+    "role": "Chat model",
+    "availability": "ready",
+    "benefit": "Edit short articles for a new audience",
+    "example": "Rewrite a technical paragraph as a short explanation for a first-time reader.",
+    "limitation": "Text only in Cove. Check the wording and facts. The Gemma terms apply.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual, including Chinese and Japanese",
+    "weightMB": 2098.5,
+    "format": "GGUF \u00b7 Q3_K_M",
+    "runtime": "llama.cpp",
+    "license": "Gemma",
+    "licenseUrl": "https://ai.google.dev/gemma/terms",
+    "files": [
+      "gemma-3-4b-it-Q3_K_M.gguf"
+    ],
+    "setup": "Cove verifies the GGUF with SHA-256 and runs its embedded chat template. The context limit is 4,096 tokens, with up to 1,024 output tokens.",
+    "modelUrl": "https://huggingface.co/google/gemma-3-4b-it",
+    "filesUrl": "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/tree/5a3566e716d80f709ed7b79817eaf7733d2a1fce",
+    "source": "Community conversion",
+    "revision": "5a3566e716d80f709ed7b79817eaf7733d2a1fce"
+  },
+  {
+    "id": "phi4-mini-chat",
+    "name": "Phi-4 Mini Instruct",
+    "publisher": "Microsoft / Unsloth conversion",
+    "purpose": "write",
+    "role": "Chat model",
+    "availability": "ready",
+    "benefit": "Work through math and logic questions",
+    "example": "Calculate a discount or explain a short code example step by step.",
+    "limitation": "Small numerical errors can change the result. Check calculations and test generated code.",
+    "languages": [
+      "en",
+      "zh",
+      "ja",
+      "multilingual"
+    ],
+    "languageLabel": "Multilingual, including Chinese and Japanese",
+    "weightMB": 2117.5,
+    "format": "GGUF \u00b7 Q3_K_M",
+    "runtime": "llama.cpp",
+    "license": "MIT",
+    "licenseUrl": "https://huggingface.co/microsoft/Phi-4-mini-instruct",
+    "files": [
+      "Phi-4-mini-instruct-Q3_K_M.gguf"
+    ],
+    "setup": "Cove verifies the GGUF with SHA-256 and runs its embedded chat template. The context limit is 4,096 tokens, with up to 1,024 output tokens.",
+    "modelUrl": "https://huggingface.co/microsoft/Phi-4-mini-instruct",
+    "filesUrl": "https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/tree/78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
+    "source": "Community conversion",
+    "revision": "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80"
+  },
+  {
+    "id": "smollm3-3b-chat",
+    "name": "SmolLM3 3B",
+    "publisher": "Hugging Face / Unsloth conversion",
+    "purpose": "write",
+    "role": "Chat model",
+    "availability": "ready",
+    "benefit": "Rewrite English and European language drafts",
+    "example": "Turn rough notes into a concise English email or a French summary.",
+    "limitation": "Thinking is disabled. For Chinese or Japanese, choose another model.",
+    "languages": [
+      "en",
+      "multilingual"
+    ],
+    "languageLabel": "English, French, Spanish, German, Italian, and Portuguese",
+    "weightMB": 1915.3,
+    "format": "GGUF \u00b7 Q4_K_M",
+    "runtime": "llama.cpp",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://huggingface.co/HuggingFaceTB/SmolLM3-3B",
+    "files": [
+      "SmolLM3-3B-Q4_K_M.gguf"
+    ],
+    "setup": "Cove verifies the GGUF with SHA-256 and runs its embedded chat template. The context limit is 4,096 tokens, with up to 1,024 output tokens.",
+    "modelUrl": "https://huggingface.co/HuggingFaceTB/SmolLM3-3B",
+    "filesUrl": "https://huggingface.co/unsloth/SmolLM3-3B-GGUF/tree/a7bc17204c8a326d6bd6e466e076959eddae2025",
+    "source": "Community conversion",
+    "revision": "a7bc17204c8a326d6bd6e466e076959eddae2025"
+  },
+  {
     "id": "qwen25-1-5b-chat",
     "name": "Qwen2.5 1.5B Instruct",
     "publisher": "Qwen",

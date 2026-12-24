@@ -140,7 +140,7 @@ Schema 23 stores Projects, current instructions/background and fixed sources in 
 
 Installed chat artifacts share the managed Provider but retain independent model targets, workers, and saved artifact revisions/hashes. Model selection, local-only admission, and removal honor the chosen target. Qwen3 Abliterated runs its embedded template in non-thinking mode. See [multiple local chat targets](adr/0054-add-qwen3-abliterated-local-chat.md).
 
-The registry also includes Qwen2.5 1.5B Instruct, Qwen2.5 Coder 1.5B Instruct, and text-only Gemma 3 1B IT, each as a pinned Q4_K_M artifact. Discover includes file-size filters through 2.5 GB. See [additional managed chat models](adr/0069-add-qwen15b-and-gemma-local-chat.md).
+The registry also includes Qwen2.5 1.5B Instruct, Qwen2.5 Coder 1.5B Instruct, and text-only Gemma 3 1B IT, each as a pinned Q4_K_M artifact. Qwen3.5 2B and 4B, LFM2 2.6B, Ministral 3 3B Instruct, Gemma 3 4B IT, Phi-4 Mini Instruct and SmolLM3 3B use the same text-only path. Cove disables extended thinking in the Qwen3.5 and SmolLM3 chat templates. Discover includes file-size filters through 2.5 GB. See [additional managed chat models](adr/0069-add-qwen15b-and-gemma-local-chat.md).
 
 Managed vision chat verifies and loads a matched model/projector pair with the existing llama.cpp worker. The image generator uses a separate one-shot diffusion worker on the same inference lease. Its prompt and PNG travel over process pipes, and the browser owns the temporary preview. See [local image generation and vision](adr/0080-add-local-image-generation-and-vision.md).
 
