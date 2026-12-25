@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0-beta.29 - 2026-12-24
+
 ### Before upgrading
 
 - [Back up all data directories](docs/releases/0.1.0-beta.29.md#before-upgrading) before first launch. Schema 38 requires a restored backup to return to Beta 28 or earlier.
@@ -9,9 +11,20 @@
 ### Added
 
 - Choose from seven new offline text models in **On this Mac → Discover**. Qwen3.5 2B and 4B, LFM2 2.6B, Ministral 3 3B Instruct, Gemma 3 4B IT, Phi-4 Mini Instruct and SmolLM3 3B each download about 2 GB.
-- Install Cove Intent from **Settings → General** to see optional draft suggestions for tools, skills, installed Mini Apps and saved memories.
+- Install Cove Intent from **Settings → On this Mac** to see optional draft suggestions for tools, skills, installed Mini Apps and saved memories.
 - Review local tasks, save reusable skills, search related chats and prepare fields for compatible Mini Apps in Chat and Quick Panel.
 - Manage shared memories in Studio or Tasks. Clearing chat history also removes chat-only memories and local suggestion examples.
+- Review an MP4 or WebM export up to 32 MiB from a Mini App on Mac or a phone paired through Local HTTPS. Standard pairing does not yet support video export.
+
+### Changed
+
+- Refreshed Chat, Workbench, Debate, Studio and Projects. The model picker and Compare / Arena have updated layouts and keyboard navigation.
+- Updated the NEAR AI inference SDK to 0.5.0.
+
+### Fixed
+
+- Protect unsent drafts when starting a debate and keep Workbench tied to the selected chat.
+- Keep Arena votes attached to the answer attempt that received them.
 
 ## 0.1.0-beta.28 - 2026-12-21
 

@@ -5,7 +5,7 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.28 ships SDK 1.23. Mini Apps can receive reviewed browser text
+Cove 0.1.0-beta.29 ships SDK 1.23. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
 with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
@@ -32,6 +32,7 @@ The SDK 1.23 author kit includes [reviewed local tools](#compose-local-tools-sdk
 | beta.26 | Phone connection state, reviewed Shortcut transfers, approved local input tools and database change detection (SDK 1.18). |
 | beta.27 | Reviewed browser tables and foreground sessions in compatible extensions, plus camera sequences, local cues and portrait previews on Mac (SDK 1.22). |
 | beta.28 | Reviewed local tools, paired phone capture, live camera looks, per-copy photo storage and reviewed export (SDK 1.23). |
+| beta.29 | Reviewed MP4 and WebM export on Mac and the Local HTTPS phone page. Standard pairing does not yet support video export. |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 

@@ -4,7 +4,7 @@ For continuous multi-model discussions, see [Debate mode](debate.md).
 
 Cove is a local-first AI chat application for Apple Silicon Macs running macOS 13 or later. Its menu-bar Launcher starts a Local Service and opens the Chat Surface in your browser or the Quick Panel. The interface is English. Messages, titles, and prompts support Unicode content.
 
-For the published Beta 28, use the [versioned user guide](https://github.com/tokenfunplus/cove/blob/v0.1.0-beta.28/docs/user-guide.md). This guide covers the [Beta 29 preview](releases/0.1.0-beta.29.md).
+This guide covers [Beta 29](releases/0.1.0-beta.29.md). If you are staying on Beta 28, see the [previous guide](https://github.com/tokenfunplus/cove/blob/v0.1.0-beta.28/docs/user-guide.md).
 
 ## Install and upgrade
 
@@ -163,7 +163,7 @@ macOS may request permission when Cove first reads an existing Provider Key or w
 
 ## Install and use small local models
 
-Open **Settings > On this Mac > Discover** to explore 44 models across thirteen uses, including retrieval, reranking, writing, code, translation, OCR, transcription, speech synthesis, audio preparation, image generation, image recognition, and text classification. **Ready to use in Cove** separates integrated models from **Explore other models**, whose entries require separate integration. Choose a task, search text, or **Cove integration**; **Filters** adds language, file-size limits, and sorting by the smallest files first within each group. Explore-only results appear six at a time; **Show more models** reveals the next group. Switching between Installed and Discover preserves filters while Settings stays open. **Files and requirements** expands limitations, selected files, runtime, model license, publisher, conversion source, source revision, and external source links. Management and removal remain in Installed.
+Open **Settings > On this Mac > Discover** to explore the local model catalog by task, including retrieval, reranking, writing, code, translation, OCR, transcription, speech synthesis, audio preparation, image generation, image recognition, and text classification. **Ready to use in Cove** separates integrated models from **Explore other models**, whose entries require separate integration. Choose a task, search text, or **Cove integration**; **Filters** adds language, file-size limits, and sorting by the smallest files first within each group. Explore-only results appear six at a time; **Show more models** reveals the next group. Switching between Installed and Discover preserves filters while Settings stays open. **Files and requirements** expands limitations, selected files, runtime, model license, publisher, conversion source, source revision, and external source links. Management and removal remain in Installed.
 
 For local speech recognition, choose **Transcribe speech** in Discover. Install Whisper Tiny INT8 (103.6 MB), Whisper Base INT8 (160.6 MB), Whisper Small INT8 (375.5 MB), Whisper Medium Q5_0 (539.2 MB), or SenseVoice Small (239.5 MB). In **Tools > Transcribe audio**, select the model and choose a recording up to five minutes and 16 MiB. Supported browsers also offer **Record audio**. Review the transcript, then choose **Copy text** or **Add to draft**.
 

@@ -17,7 +17,7 @@ Cove keeps conversation history on your Mac. You choose the model provider and c
 
 [![A weekend budget in a Cove visual reply, with totals changing as the budget is adjusted.](docs/images/budget-tour.gif)](https://www.hicove.io/playground?scene=budget)
 
-**[Beta 28](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.28)** adds ten local tools and lets you review Mini App photos on a paired phone. [Check upgrade and photo backup instructions](docs/releases/0.1.0-beta.28.md#before-upgrading).
+**[Beta 29](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.29)** adds optional on-device draft suggestions, reviewed tasks and seven offline chat models. [Back up your data before upgrading](docs/releases/0.1.0-beta.29.md#before-upgrading).
 
 Try these examples in the browser with sample data, then use the prompts in Cove for Mac.
 
@@ -37,22 +37,26 @@ Requires an Apple Silicon Mac running macOS 13 or later.
 
 > 🎁 **NEAR AI starter key** · [Sign in to Cove Web](https://www.hicove.io/account) to claim an API key with a $1 spending limit. One key per verified account, while supplies last.
 
-**Used the Beta 29 preview?** Beta 28 cannot open a database upgraded to schema 38. Keep preview data in a separate directory or [restore a compatible backup](docs/releases/0.1.0-beta.29.md#before-upgrading) before starting Beta 28.
+**Before upgrading**, [back up every data directory](docs/releases/0.1.0-beta.29.md#before-upgrading). First launch upgrades the database to schema 38. Beta 28 and earlier cannot open it. Returning to those versions requires a compatible backup.
 
-1. Download [Cove 0.1.0-beta.28 for Mac](https://github.com/tokenfunplus/cove/releases/download/v0.1.0-beta.28/Cove-0.1.0-beta.28-arm64.dmg).
-2. Quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Confirm all Local Services have exited, and [back up every data folder](docs/releases/0.1.0-beta.28.md#before-upgrading) if upgrading from Beta 26 or earlier. Beta 28 keeps Beta 27’s database format. Open the DMG and drag **Cove.app** to **Applications**.
+1. Download [Cove 0.1.0-beta.29 for Mac](https://github.com/tokenfunplus/cove/releases/download/v0.1.0-beta.29/Cove-0.1.0-beta.29-arm64.dmg).
+2. Quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Confirm all Local Services have exited and make the backups above. Open the DMG and drag **Cove.app** to **Applications**.
 3. Launch Cove. For offline chat, open **Settings → On this Mac** and install a chat model. For a cloud account or a running local server, open **Settings → Provider settings**, choose a preset, enter a key if needed, test the connection, select a model and save.
 4. Confirm the Provider/model target in the workspace, then send your first message. Use **Model comparison** to select up to four targets.
 
 Provider Profiles describe connections; model targets belong to the Active Model Set. Initial setup adds the chosen target only when no targets are selected. Saving Provider edits leaves an existing set unchanged; change its targets through the workspace's model controls.
 
-Check the release page for Apple signing and notarization status. [Release notes and checksums](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.28) accompany the download. Existing history, file attachments, and settings are retained when upgrading. The interface is English and supports Unicode messages, titles, and prompts.
+Check the release page for Apple signing and notarization status. [Release notes and checksums](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.29) accompany the download. Existing history, file attachments, and settings are retained when upgrading. The interface is English and supports Unicode messages, titles, and prompts.
 
 See the [user guide](docs/user-guide.md) for file chat, Focus mode, and timeline bookmarks, or the [configuration reference](docs/configuration.md) for Provider and generation settings.
 
 ### Run from source
 
-**Building the Beta 29 preview from source?** [Back up every data directory first](docs/releases/0.1.0-beta.29.md#before-upgrading). This build upgrades the database to schema 38. Beta 28 cannot open the upgraded database.
+Source builds also upgrade existing databases to schema 38. [Back up every data directory](docs/releases/0.1.0-beta.29.md#before-upgrading) before upgrading.
+
+For an isolated test, run `make stop-local` in this checkout and confirm the service has stopped. A running service keeps its original directory and credential settings. Set `COVE_DATA_DIR` to a fresh directory before running `make start-local`.
+
+Changing the data directory still leaves macOS Keychain shared with your regular installation. If the test uses credentials, also set `COVE_INSECURE_FILE_SECRET_STORE=1` for that invocation of `make start-local`. Use only disposable keys. The [test store](docs/configuration.md) saves them in plaintext in the test directory. Run `make stop-local` when finished.
 
 The development build offers [three first-chat options](docs/user-guide.md#start-your-first-chat). Offline inference requires the bundled runtime.
 
@@ -83,7 +87,7 @@ Additional captures: [Local math rendering](docs/images/chat-math.png) · [Revie
 
 ## Features
 
-See the [Beta 28 release notes](docs/releases/0.1.0-beta.28.md) for upgrade instructions.
+See the [Beta 29 release notes](docs/releases/0.1.0-beta.29.md) for upgrade instructions.
 
 - Open [Studio](docs/user-guide.md#open-studio) with **Command-K** to search chats, restore canvas versions, review saved memories or compare answers with model names hidden.
 - Try [interactive replies](docs/user-guide.md#explore-interactive-replies) with linked charts and sliders. Pin scenarios or save a separate Mini App on your Mac.
