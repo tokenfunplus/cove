@@ -12,7 +12,7 @@ require (
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/tokenfunplus/cove-intent v0.0.0-20261221112306-3a9694dec50b
 	github.com/yuin/goldmark v1.8.7
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
