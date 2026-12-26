@@ -80,3 +80,28 @@ func TestLegacyPreviewSectionsStayOutOfProviderSelection(t *testing.T) {
 		t.Fatal("mutated frozen history")
 	}
 }
+
+func TestCurrentSelectionIsBoundedAndKeepsNamesWithoutRoutingData(t *testing.T) {
+	items := []apprefs.Item{{Label: "A and B", Content: "I picked A and B."}}
+	ref := apprefs.Reference{Name: "Planner", Description: "Current selection in this chat. It supersedes earlier suggestions.", Instance: "local-copy", Release: "private-release", Result: apprefs.Result{Items: &items}}
+	source := Prepared{Snapshot: Snapshot{Name: "Current app selection.covecontext", AppContext: &ref}}
+	got := Prompt("What did I pick?", []Prepared{source})
+	if !strings.HasPrefix(got, "What did I pick?") || !strings.Contains(got, `"exact_names":"A and B"`) ||
+		!strings.Contains(got, items[0].Content) || strings.Contains(got, ref.Instance) || strings.Contains(got, ref.Release) {
+		t.Fatal("missing or overbroad selection")
+	}
+	items[0].Content += "\u2028"
+	if currentSelection(source) != "" {
+		t.Fatal("hidden lines must not be projected")
+	}
+	items[0].Content = "I picked A and B."
+	items[0].Label = "Unrelated text"
+	if currentSelection(source) != "" {
+		t.Fatal("hidden names must not be projected")
+	}
+	items[0].Label = "A"
+	ref.Guide = "A full record"
+	if currentSelection(source) != "" {
+		t.Fatal("ordinary references need the complete projection")
+	}
+}

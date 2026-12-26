@@ -163,3 +163,29 @@ test("transient observation failure retries only the read of the admitted task",
   expect(task.mock.calls).toEqual([[app, id], [app, id]]);
   expect(send).toHaveBeenCalledExactlyOnceWith({ type: "response", id: "model", value: "Done" });
 });
+
+test("only the authorized foreground card may replace its own visible selection", async () => {
+  vi.stubGlobal("document", {hidden:false});
+  const {dispatcher, props, app, rpc, attach} = setup();
+  const update = vi.fn().mockResolvedValue(undefined);
+  props.updateReply = update;
+  const request = {method:"chat.updateReply", id:"select", documentId:"current", params:{text:"Choice A",label:"A"}};
+  await dispatcher.dispatch(request);
+  props.surface="panel";
+  props.suggestedText={origin:"passage",text:"Pick",placement:"chat"};
+  await dispatcher.dispatch(request);
+  app.grants.push("chat.attach");
+  await dispatcher.dispatch({...request,documentId:"old"});
+  for(const text of ["", "a\nb", "x".repeat(1025)]) await dispatcher.dispatch({...request,params:{text}});
+  expect(update).not.toHaveBeenCalled();
+  await dispatcher.dispatch(request);
+  expect(update).toHaveBeenCalledWith("Choice A",expect.any(Function),"A");
+  const valid = update.mock.calls[0]![1];
+  expect(valid()).toBe(true);
+  await dispatcher.dispatch({...request,params:{text:"Choice B",label:"hidden data"}});
+  expect(update).toHaveBeenLastCalledWith("Choice B",expect.any(Function),undefined);
+  dispatcher.replaceDocument();
+  expect(valid()).toBe(false);
+  expect(attach).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});

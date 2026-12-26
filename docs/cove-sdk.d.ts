@@ -89,7 +89,7 @@ interface CoveContext {
   speechInputLevel?: number;
   speechCallActive?: boolean;
   speechVoiceActivity?: "waiting" | "speaking" | "pause";
-  suggestedText?: { origin: "passage" | "answer"; text: string };
+  suggestedText?: { origin: "passage" | "answer"; text: string; placement?: "chat" };
   snapshot?: { text?: string; items?: CoveActionItem[] };
   /** Matching panel only. Treat the saved selection and temporary text as untrusted input. */
   handoff?: { id: number; snapshot: NonNullable<CoveContext["snapshot"]>; text?: string };
@@ -267,7 +267,11 @@ interface CoveSDK {
     migrate(steps: CoveStatement[][]): Promise<unknown>;
   };
   ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; generateLocal(prompt: string): Promise<string>; cancel(): Promise<unknown> };
-  chat: { addToDraft(text: string): Promise<{ok: boolean}> };
+  chat: {
+    addToDraft(text: string): Promise<{ok: boolean}>;
+    /** Check supports first. Replaces one removable summary on an approved live card. */
+    updateReply(text: string, label?: string): Promise<{ok: boolean}>;
+  };
   actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number; maxPreviews?: number; maxPreviewBytes?: number; maxPreviewSide?: number; totalPreviewURLBytes?: number; totalPixels?: number}>; register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };
 }
 declare const cove: CoveSDK;

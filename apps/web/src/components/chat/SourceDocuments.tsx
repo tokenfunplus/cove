@@ -1,3 +1,4 @@
+import { replyFilename } from "@/hooks/chat/use-attachment-draft";
 import { FileText, Globe, Image, Layers, LayoutGrid } from "lucide-react";
 import { messagesStyles } from "@/styles/messages";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
@@ -111,6 +112,7 @@ export function BatchSources({ batch }: { batch: GenerationBatch }) {
       aria-label={copy.sources}
     >
       {batch.attachments.map((document) => {
+        const label = document.name === replyFilename && document.app_context ? "Current selection" : document.name;
         const Icon = document.image ? Image : document.app_context ? LayoutGrid : document.web ? Globe : FileText;
         return (
           <Button
@@ -119,14 +121,14 @@ export function BatchSources({ batch }: { batch: GenerationBatch }) {
             variant="outline"
             className={messagesStyles.message_file}
             onClick={() => setSelected(document)}
-            aria-label={document.name}
-            title={document.name}
+            aria-label={label}
+            title={label}
           >
             <span className={messagesStyles.message_fileIcon}>
               <Icon aria-hidden="true" className="size-5" />
             </span>
             <span className="min-w-0 [overflow-wrap:anywhere]">
-              <span className="line-clamp-2">{document.name}</span>
+              <span className="line-clamp-2">{label}</span>
               <small className="mt-0.5 block font-normal">{attachmentLabel(document)}</small>
             </span>
           </Button>

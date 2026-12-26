@@ -1,0 +1,406 @@
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { LayoutGrid, Maximize2, Minimize2, X } from "lucide-react";
+import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import {
+  useAppDraftScope,
+  useAppWorkspace,
+  type AppReferenceTarget,
+} from "@/components/browserapps/AppWorkspaceContext";
+
+import { replyPurpose, type AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useWorkspaceActive } from "@/lib/workspace-active";
+import "./prompt-to-app.css";
+
+const BrowserAppFrame = lazy(async () => ({
+  default: (await import("@/components/browserapps/BrowserAppFrame")).BrowserAppFrame,
+}));
+
+// Consent is scoped to this mounted message and one installed release.
+// No grant, app data or live view is serialized into conversation history.
+type ReplySlot = { messageId: string; stage: AttachmentDraft["stageReply"] };
+export function PromptToApp({ text, slot }: { text: string; slot?: ReplySlot }) {
+  const cache = useContext(QueryClientContext);
+  const workspace = useAppWorkspace();
+  const bind = useAppDraftScope();
+  const active = useWorkspaceActive();
+  if (
+    !cache ||
+    !active ||
+    !bind ||
+    !workspace ||
+    workspace.panel ||
+    !text.trim() ||
+    text.length > 24000 ||
+    Array.from(text).length > 12000
+  )
+    return null;
+  return (
+    <PromptTargets
+      key={text}
+      slot={slot}
+      text={text}
+      bind={bind}
+      side={(app) =>
+        workspace.open(bind(), app.id, false, {
+          instanceId: app.id,
+          releaseId: app.releaseId,
+          source: { origin: "passage", text },
+        })
+      }
+    />
+  );
+}
+
+function accepts(app: BrowserApp) {
+  return app.enabled && app.manifest.views?.panel && app.manifest.views.accepts?.includes("text/plain");
+}
+
+type Target = { app: BrowserApp; attach?: AppReferenceTarget; sync?: boolean };
+type EditAction = NonNullable<React.ComponentProps<typeof BrowserAppFrame>["reviewedAction"]>;
+function editsMeals(app: BrowserApp) {
+  return app.manifest.actions?.some(
+    (a) => a.name === "meals.edit" && a.inputSchema.properties?.text?.type === "string",
+  );
+}
+function PromptTargets({
+  text,
+  slot,
+  bind,
+  side,
+}: {
+  text: string;
+  slot?: ReplySlot;
+  bind: () => AppReferenceTarget;
+  side: (app: BrowserApp) => void;
+}) {
+  const inventory = useQuery({
+    queryKey: ["browser-apps"],
+    queryFn: browserApps.list,
+    staleTime: 30000,
+    retry: false,
+  });
+  const [target, setTarget] = useState<Target>();
+  const [include, setInclude] = useState(true);
+  const [removed, setRemoved] = useState(false);
+  const stopped = useRef(false);
+  const [expanded, setExpanded] = useState(false);
+  const [notice, setNotice] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const attempt = useRef(0);
+  const apps = inventory.data?.enabled ? inventory.data.apps.filter(accepts) : [];
+  const active = apps.find(
+    (a) =>
+      a.id === target?.app.id &&
+      a.releaseId === target.app.releaseId &&
+      a.generation === target.app.generation,
+  );
+  const setEditor = useAppWorkspace()?.setMealEditor;
+  const [editAction, setEditAction] = useState<EditAction>();
+  const editing = useRef(false);
+  const [receipt, setReceipt] = useState<{ request: string; result?: string }>();
+  const messageId = slot?.messageId;
+  const editable = !!target?.sync && !!active?.grants.includes("chat.attach") &&
+    active.revision === target.app.revision && editsMeals(active) && !removed && !inventory.isError;
+  useEffect(() => {
+    if (!editable || !messageId || !target || !setEditor) return;
+    const session = attempt.current;
+    let open = true;
+    const current = () => open && !stopped.current && attempt.current === session;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    function busy(value: boolean) {
+      setEditor?.(entry => entry?.submit === submit ? { ...entry, busy: value } : entry);
+    }
+    function submit(text: string) {
+      if (!current() || editing.current || document.hidden || !box.current?.isConnected) return false;
+      editing.current = true;
+      busy(true);
+      setReceipt({ request: text });
+      let sent = false;
+      function finish(result: string) {
+        if (!current() || !editing.current) return;
+        clearTimeout(timeout);
+        editing.current = false;
+        busy(false);
+        setEditAction(undefined);
+        setReceipt({ request: text, result });
+      }
+      const cancel = () => finish("Check the active card. This change could not be confirmed.");
+      // A frame that never registers its action must not hold the composer.
+      timeout = setTimeout(cancel, 10000);
+      setEditAction({
+        name: "meals.edit",
+        cancel,
+        start(invoke) {
+          if (sent || !current() || !editing.current) return;
+          clearTimeout(timeout);
+          sent = true;
+          void invoke({ text }, current).then(
+            (result) => finish(result.text?.slice(0, 512) || "Check the card."),
+            cancel,
+          );
+        },
+      });
+      return true;
+    }
+    const editor = { messageId, name: target.app.name, app: target.app, busy: false, submit };
+    setEditor(editor);
+    return () => {
+      open = false;
+      clearTimeout(timeout);
+      editing.current = false;
+      setEditor((value) => (value?.submit === submit ? undefined : value));
+      setEditAction(undefined);
+      setReceipt(undefined);
+    };
+  }, [editable, messageId, target, setEditor]);
+  const unavailable = "App unavailable or changed. Check the app and try again.";
+  useEffect(
+    () => () => {
+      attempt.current++;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (target && (!active || active.revision !== target.app.revision || inventory.isError)) {
+      attempt.current++;
+      setTarget(undefined);
+      setNotice(unavailable);
+    }
+  }, [target, active, inventory.isError]);
+  useEffect(() => {
+    if (!target) return;
+    const animation = requestAnimationFrame(() => {
+      const boxToShow = receipt ? box.current?.querySelector(".chat-edit-receipt") : box.current;
+      boxToShow?.scrollIntoView?.({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(animation);
+  }, [target, expanded, receipt]);
+
+  function cancel() {
+    attempt.current++;
+    setTarget(undefined);
+    setExpanded(false);
+  }
+  function label(app: BrowserApp) {
+    return apps.some((other) => other.id !== app.id && other.name === app.name)
+      ? app.name + " · " + app.id.slice(-6)
+      : app.name;
+  }
+  async function allow(app: BrowserApp, inChat: boolean) {
+    const id = ++attempt.current;
+    const result = await inventory.refetch();
+    if (id !== attempt.current || document.hidden || !box.current?.isConnected) return;
+    const fresh = result.isSuccess && result.data.enabled && result.data.apps.find((a) => a.id === app.id);
+    if (
+      !fresh ||
+      fresh.releaseId !== app.releaseId ||
+      fresh.generation !== app.generation ||
+      !accepts(fresh)
+    ) {
+      cancel();
+      setNotice(unavailable);
+      return;
+    }
+    if (inChat) {
+      stopped.current = false;
+      setRemoved(false);
+      setTarget({
+        app: fresh,
+        attach: bind(),
+        sync:
+          !!slot && include && !!app.grants?.includes("chat.attach") && fresh.grants.includes("chat.attach"),
+      });
+    } else side(fresh);
+  }
+  if (target && active && !inventory.isError) {
+    const name = label(active);
+    const share = !!slot && active.grants?.includes("chat.attach");
+    const updateReply =
+      target.sync && slot && !removed && share
+        ? async (text: string, current: () => boolean, label?: string) => {
+            if (stopped.current) throw new Error("Sharing stopped");
+            if (!editing.current) setReceipt(undefined);
+            const session = attempt.current;
+            const valid = () => session === attempt.current && !stopped.current && current();
+            await slot.stage(
+              { messageId: slot.messageId, name, text },
+              async () => {
+                const reference = await browserApps.context(
+                  active,
+                  label ? { items: [{ label, content: text }] } : { text },
+                );
+                if (
+                  reference.instance !== active.id ||
+                  reference.release !== active.releaseId ||
+                  (reference.result.text ?? reference.result.items?.[0]?.content) !== text
+                )
+                  throw new Error("The app selection changed.");
+                // Only the displayed summary, never the author's guide or unrelated data.
+                return {
+                  ...reference,
+                  fields: undefined,
+                  guide: undefined,
+                  description: replyPurpose,
+                };
+              },
+              valid,
+              () => {
+                if (attempt.current !== session) return;
+                stopped.current = true;
+                setRemoved(true);
+              },
+            );
+          }
+        : undefined;
+    return (
+      <div
+        ref={box}
+        className="chat-live-app"
+        data-expanded={expanded}
+        role="region"
+        aria-label={name + " in chat"}
+      >
+        {target.attach ? (
+          <>
+            <div className="chat-live-tools">
+              <LayoutGrid size={14} />
+              <strong className="truncate">{name}</strong> · {removed ? "Sharing off" : "Live"}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="ml-auto"
+                aria-label={expanded ? "Shrink app" : "Enlarge app"}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? <Minimize2 /> : <Maximize2 />}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Close live app"
+                onClick={cancel}
+              >
+                <X />
+              </Button>
+            </div>
+            <Suspense fallback={<div className="p-4">Opening app…</div>}>
+              <BrowserAppFrame
+                app={active}
+                surface="panel"
+                allowContextReview
+                attach={target.attach}
+                reviewedAction={editAction}
+                updateReply={updateReply}
+                suggestedText={{ origin: "passage", text, placement: "chat" }}
+              />
+            </Suspense>
+            {receipt && (
+              <div className="chat-edit-receipt" role="status">
+                <span>{receipt.request}</span>
+                <p>{receipt.result || "Updating the menu…"}</p>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="chat-live-consent">
+            <strong>Share this message with {name}?</strong>
+            <blockquote className="my-2 max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap">
+              {text}
+            </blockquote>
+            <p>
+              {name} can use this message, its saved data and existing permissions. Close the card to end this
+              session.
+            </p>
+            {share && (
+              <label className="mb-3 flex items-start gap-2">
+                <Checkbox
+                  checked={include}
+                  className="mt-1"
+                  onCheckedChange={value => setInclude(value === true)}
+                />
+                <span>
+                  Keep the card’s latest summary in this chat. Review or remove it before sending your next
+                  message to the model.
+                  {editsMeals(active) &&
+                    " While this card is open, Send can update dishes, servings and meal preferences directly in the app. Check the destination above the input."}
+                </span>
+              </label>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void allow(active, true)}
+                disabled={inventory.isFetching}
+              >
+                Allow once in chat
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void allow(active, false)}
+                disabled={inventory.isFetching}
+              >
+                Use side panel
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={cancel}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+  function choose(app: BrowserApp) {
+    return (
+      <Button
+        key={app.id}
+        type="button"
+        variant="outline"
+        size="sm"
+        className="my-2 max-w-full"
+        onClick={() => {
+          setNotice("");
+          setTarget({ app });
+        }}
+      >
+        <LayoutGrid />
+        <span className="truncate">Open {label(app)} in chat</span>
+      </Button>
+    );
+  }
+  return (
+    <>
+      {apps.length === 1 ? (
+        choose(apps[0]!)
+      ) : apps.length > 1 ? (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="ghost" size="xs">
+              <LayoutGrid />
+              Open an app in chat
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent aria-label="Choose an app" className="max-h-72 w-60 overflow-auto">
+            {apps.map((app) => (
+              <div key={app.id}>{choose(app)}</div>
+            ))}
+          </PopoverContent>
+        </Popover>
+      ) : null}
+      {notice && (
+        <span role="status" className="text-xs">
+          {notice}
+        </span>
+      )}
+    </>
+  );
+}

@@ -249,7 +249,10 @@ export function useBrowserAppSession(props: AppSessionProps) {
         actionRequests.finish(data.id, data.value, data.error);
         return;
       }
-      if (data.type === "request") void dispatcher.dispatch(data);
+      if (data.type === "request") {
+        if (data.method === "chat.updateReply" && !canSendPanelContext()) return;
+        void dispatcher.dispatch(data);
+      }
     }
     window.addEventListener("message", receive);
     return () => {

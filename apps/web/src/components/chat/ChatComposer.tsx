@@ -1,3 +1,5 @@
+import { mealCommand } from "./meal-command";
+import { MealEditSuggestion } from "./MealEditSuggestion";
 import { useComposerApps } from "./use-composer-apps";
 import { type ComposerDraft, useDraftText } from "@/hooks/chat/use-composer-draft";
 import {
@@ -149,7 +151,7 @@ export function ChatComposer({
   const {
     appWorkspace, bindAppDraft, mention, mentionVisible, mentionKeyboard, setCaret,
     setDismissedMention, selectedApp, setAppTurn, appTargetAllowed, appsOpen,
-    openApps, closeApps, discoveryPrompt, initialApp, availableApps, setAvailableApps, submit,
+    openApps, closeApps, discoveryPrompt, initialApp, availableApps, setAvailableApps, submit: submitChat,
   } = useComposerApps({
     view, quickPanel, draft, isSending, navigationBusy, attachmentDraft, onDraftChange, activeModelSet, webSearch, profiles, onSend,
   });
@@ -240,8 +242,20 @@ export function ChatComposer({
     !navigationBusy &&
     !isSending &&
     appDiscoveryIntent(draft, availableApps).discover;
-  const canSubmit = canSend || canDiscover;
-  const actionLabel = isSending ? copy.stopGeneration : copy.sendMessage;
+  const source = attachmentDraft?.attachments.length === 1 ? attachmentDraft.attachments[0] : undefined;
+  const selection = source?.selection;
+  const editor = appWorkspace?.mealEditor;
+  const menu = mainComposer && !selectedApp && !webSearch?.enabled && activeModelSet.length === 1 &&
+    selection && editor?.messageId === selection.messageId && view.messages.at(-1)?.id === selection.messageId &&
+    source.snapshot?.app_context?.instance === editor.app.id &&
+    source.snapshot.app_context.release === editor.app.releaseId ? editor : undefined;
+  const edit = menu && selection && mealCommand(draft, selection.text) ? menu : undefined;
+  const canSubmit = !editor?.busy && (canSend || (!edit && canDiscover));
+  function submit() {
+    if (!edit) return submitChat();
+    if (edit.submit(draft.trim())) useText("");
+  }
+  const actionLabel = isSending ? copy.stopGeneration : edit ? "Update menu in " + edit.name : copy.sendMessage;
   function renderInput(attach?: AttachmentAction, webpage?: AttachmentAction) {
     const groupTools = !quickPanel && (compact || narrow);
     const localTools = (context?: { open: () => void; disabled: boolean }) => attachmentDraft && (
@@ -412,6 +426,19 @@ export function ChatComposer({
           />
         )}
         {!belowComposer && <div ref={setSuggestionHost} className="min-w-0 basis-full empty:hidden" />}
+        {menu && selection && !edit && !menu.busy && canSend && draft.trim() && draft.length <= 360 &&
+          menu.app.grants.includes("ai.generate") && (
+            <MealEditSuggestion
+              key={JSON.stringify([source.key, draft, activeModelSet, execution?.localOnly])}
+              editor={menu} summary={selection.text} request={draft.trim()}
+              localOnly={!!execution?.localOnly} onApplied={() => useText("")}
+            />
+          )}
+        {edit && <div className="flex items-center justify-between gap-2 text-xs" role="status">
+          <span>Update menu in <strong>{edit.name}</strong> · Local edit</span>
+          <Button size="xs" type="button" variant="outline" disabled={!canSend || edit.busy}
+            onClick={submitChat}>Ask the model instead</Button>
+        </div>}
         <label htmlFor={composerId}>{copy.sendMessage}</label>
         {mentionVisible && mention && (
           <AppMentionMenu

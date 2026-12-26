@@ -139,7 +139,7 @@ export function AttachmentDraft({
           {appContexts.map((item) => {
             const reference = item.snapshot!.app_context!;
             const count = reference.result.items?.length ?? 0;
-            const summary =
+            const summary = item.selection ? item.selection.text :
               count > 0
                 ? `${count} selected ${count === 1 ? "record" : "records"}`
                 : reference.result.text?.trim()
@@ -167,7 +167,7 @@ export function AttachmentDraft({
                       <span className="block max-w-[14rem] truncate text-[13px] font-medium leading-5">
                         {reference.name}
                       </span>
-                      <span className="block text-[11px] leading-4 text-muted-foreground">
+                      <span className="block max-w-[min(24rem,52vw)] truncate text-[11px] leading-4 text-muted-foreground">
                         {summary}
                       </span>
                     </span>

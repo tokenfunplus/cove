@@ -20,7 +20,7 @@ export function BrowserAppFrame({
   requestExpand, openChromeSetup,
   actionsOpen,
   onActionsClose,
-  suggestedText,
+  suggestedText, updateReply,
   contextOpen = false,
   allowContextReview,
   handoff,
@@ -56,7 +56,7 @@ export function BrowserAppFrame({
     registered, canSendPanelContext, invokeAction, attachReference, error, setError,
     reviewRequested, setReviewRequested,
   } = useBrowserAppSession({
-    app, attach, surface, suggestedText, snapshot, requestExpand, openPanel, openChromeSetup,
+    app, attach, surface, suggestedText, updateReply, snapshot, requestExpand, openPanel, openChromeSetup,
     allowContextReview, handoff, setInlineHeight,
   });
   // A composer confirmation opens the panel. Deliver it only to the first

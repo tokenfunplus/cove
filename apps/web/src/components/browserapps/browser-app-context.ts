@@ -13,6 +13,7 @@ export type AppSessionProps = {
   attach: AppReferenceTarget;
   surface: "page" | "panel" | "inline";
   suggestedText?: SuggestedText;
+  updateReply?: (text: string, current: () => boolean, label?: string) => Promise<void>;
   snapshot?: AppReference;
   openChromeSetup?: () => void;
   requestExpand?: () => void;
@@ -31,6 +32,11 @@ export function chromeSetupFor({ app, surface, openChromeSetup }: AppSessionProp
   return app.enabled && surface === "page" ? openChromeSetup : undefined;
 }
 
+export function canUpdateReply(props: AppSessionProps) {
+  return !!props.updateReply && props.app.enabled && props.surface === "panel" &&
+    props.suggestedText?.placement === "chat" && props.app.grants.includes("chat.attach");
+}
+
 export function appMethods(props: AppSessionProps) {
   return availableMethods(props.surface === "inline", {
     deviceSpeech: typeof window.speechSynthesis !== "undefined",
@@ -39,7 +45,7 @@ export function appMethods(props: AppSessionProps) {
     chromeSetup: !!chromeSetupFor(props),
     camera: (props.surface === "page" || props.surface === "panel") && canCapturePhotos(),
     expand: !!props.requestExpand, panel: !!props.openPanel,
-    reviewContext: canReviewContext(props),
+    reviewContext: canReviewContext(props), liveReply: canUpdateReply(props),
     inlineHeight: !!props.setInlineHeight, panelDraft: !!props.openPanel && !!props.snapshot,
   });
 }

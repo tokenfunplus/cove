@@ -5,7 +5,7 @@ type ServiceRule = {
   revision?: "always" | "role";
 };
 type Feature = "deviceSpeech" | "managedSpeech" | "speech" | "recording" | "camera" | "expand" | "panel"
-  | "chromeSetup" | "reviewContext" | "inlineHeight" | "panelDraft";
+  | "liveReply" | "chromeSetup" | "reviewContext" | "inlineHeight" | "panelDraft";
 type Method = { preview?: boolean; requires?: Feature } & (
   | { route: "context" | "action" | "draft" | "extension" | "transfer" | "navigation" | "review" | "inline" }
   | { route: "service" | "model"; service: ServiceRule }
@@ -37,6 +37,7 @@ export const sdkMethods = {
   } },
   "ai.generateLocal": { route: "model", preview: true, service: { fields: ["prompt", "id", "expectedTarget"] } },
   "ai.cancel": { route: "service", service: admission, preview: true },
+  "chat.updateReply": { route: "draft", requires: "liveReply" },
   "chat.addToDraft": { route: "draft", preview: true },
   "actions.register": { route: "action", preview: true },
   "web.readPage": { route: "tool", params: ["url"], service: review, grant: "web.readPage" },

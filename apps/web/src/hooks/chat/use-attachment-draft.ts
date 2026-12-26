@@ -3,7 +3,12 @@ import { LocalServiceError, prepareWebSource, releaseWebSource } from "@/api";
 import type { AppReference, AttachmentInput, AttachmentSnapshot, PreparedWebSource } from "@cove/api-contract";
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 
+export const replyPurpose = "Current selection in this chat. It supersedes earlier suggestions.";
+export const replyFilename = "Current app selection.covecontext";
+export type LiveSelection = { messageId: string; name: string; text: string };
 export type DraftAttachment = {
+  selection?: LiveSelection;
+  onRemoveSelection?: () => void;
   key: string;
   name: string;
   input?: AttachmentInput;
@@ -139,6 +144,38 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
       throw error;
     }
   }
+  // Replace this turn's single reviewed selection before doing asynchronous work.
+  // A unique key per revision makes late context/preview results harmless.
+  async function stageReply(selection: LiveSelection, capture: () => Promise<AppReference>,
+    isCurrent: () => boolean, onRemoveSelection: () => void) {
+    if (currentConversation.current !== conversationId || !isCurrent()) return;
+    const old = attachmentsRef.current.find(item => item.selection?.messageId === selection.messageId);
+    if (!old && count.current >= 4)
+      throw new Error("Remove a source before sharing the current selection.");
+    const key = crypto.randomUUID();
+    const pending = { key, name: selection.name + " selection", selection, onRemoveSelection };
+    if (!old) count.current++;
+    const batch = epoch.current;
+    setAttachments(items => old ? items.map(item => item === old ? pending : item) : [...items, pending]);
+    const pendingHere = () => batch === epoch.current && currentConversation.current === conversationId &&
+      attachmentsRef.current.some(item => item.key === key);
+    try {
+      const reference = await capture();
+      if (!pendingHere()) return;
+      if (!isCurrent()) throw new Error("Card closed before the selection was ready.");
+      const { input } = appSource(reference);
+      input.name = replyFilename;
+      const snapshot = await preview(input);
+      if (!pendingHere()) return;
+      if (!isCurrent()) throw new Error("Card closed before the selection was ready.");
+      setAttachments(items => items.map(item => item.key === key ? { ...pending, input, snapshot } : item));
+    } catch (error) {
+      if (!pendingHere()) return;
+      setAttachments(items => items.map(item => item.key === key ?
+        { ...pending, error: "Selection unavailable. Remove this source or update the card." } : item));
+      throw error;
+    }
+  }
   function addRetrievedSources(sources: PreparedWebSource[]) {
     if (currentConversation.current !== conversationId) {
       for (const source of sources) void releaseWebSource(source.source_token).catch(()=>undefined);
@@ -154,6 +191,9 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     count.current+=added.length;setAttachments(current=>[...current,...added]);setSelectionError(undefined);return true;
   }
   function removeAttachment(key: string) {
+    const removed = attachmentsRef.current.find(item => item.key === key);
+    if (!removed) return;
+    removed.onRemoveSelection?.();
     webRequests.current.get(key)?.abort();
     webRequests.current.delete(key);
     const token = webTokens.current.get(key);
@@ -289,6 +329,7 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     addScreenCapture,
     hasImage: attachments.some(item => item.snapshot?.media_type === "image/png"),
     addAppContext,
+    stageReply,
     prepareAppContext,
     addWebSource,
     removeAttachment,

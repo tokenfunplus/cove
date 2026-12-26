@@ -1,3 +1,4 @@
+import type { BrowserApp } from "@/api/browser-apps";
 import type { SuggestedText } from "@/lib/chat/app-suggestions";
 import {
   createContext,
@@ -50,7 +51,16 @@ type Panel = {
   activation: number;
   review: boolean;
 };
+export type MealEditor = {
+  app: BrowserApp;
+  busy: boolean;
+  messageId: string;
+  name: string;
+  submit: (text: string) => boolean;
+};
 type Workspace = {
+  mealEditor?: MealEditor;
+  setMealEditor: React.Dispatch<React.SetStateAction<MealEditor | undefined>>;
   panel?: Panel;
   expanded: boolean;
   expand: (value: boolean) => void;
@@ -68,6 +78,7 @@ const Context = createContext<Workspace | undefined>(undefined);
 export const useAppWorkspace = () => useContext(Context);
 
 export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
+  const [mealEditor, setMealEditor] = useState<MealEditor>();
   const [panel, setPanel] = useState<Panel>();
   const [expanded, expand] = useState(false);
   const open = useCallback(
@@ -116,8 +127,8 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
     [],
   );
   const value = useMemo(
-    () => ({ panel, open, select, close, expanded, expand, review }),
-    [panel, open, select, close, expanded, review],
+    () => ({ panel, open, select, close, expanded, expand, review, mealEditor, setMealEditor }),
+    [panel, open, select, close, expanded, review, mealEditor],
   );
   return <Context value={value}>{children}</Context>;
 }

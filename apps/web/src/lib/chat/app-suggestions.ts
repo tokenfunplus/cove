@@ -7,6 +7,7 @@ import {
 import type { BrowserApp } from "@/api/browser-apps";
 
 export interface SuggestedText {
+  placement?: "chat";
   origin: "passage" | "answer";
   text: string;
 }

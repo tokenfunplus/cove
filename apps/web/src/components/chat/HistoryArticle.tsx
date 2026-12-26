@@ -19,6 +19,8 @@ import type { CardContinue } from "@/components/interactive/InteractiveAnswer";
 import { BatchSources, ContextSnapshotButton } from "./SourceDocuments";
 import { AssistantMessage } from "./AssistantMessage";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
+import { CurrentReply } from "./CurrentReply";
+import { PromptToApp } from "./PromptToApp";
 import { MessageMeta } from "./MessageMeta";
 import { SavedReply } from "./SavedReply";
 import { WebSearchTrace } from "./WebSearchTrace";
@@ -55,6 +57,10 @@ type Props = {
   destination: string;
   onContinue?: CardContinue;
   appSource?: string;
+  sharePrompt?: string;
+  replySlot?: ComponentProps<typeof PromptToApp>["slot"];
+  liveSelection?: ComponentProps<typeof CurrentReply>["live"];
+  savedSelection?: ComponentProps<typeof CurrentReply>["saved"];
   editable: boolean;
   hasDraft: boolean;
   setEditError: (error?: string) => void;
@@ -83,6 +89,7 @@ export const HistoryArticle = memo(function HistoryArticle({
   destination,
   onContinue,
   appSource,
+  sharePrompt, replySlot, liveSelection, savedSelection,
   editable,
   hasDraft,
   setEditError,
@@ -105,6 +112,7 @@ export const HistoryArticle = memo(function HistoryArticle({
       data-quick-panel-question={quickPanel && message.role === "user" ? "" : undefined}
       key={message.id}
     >
+      <CurrentReply live={liveSelection} saved={savedSelection} answer={message.body}>
       {message.role === "user" ? (
         <>
           <span className="sr-only" data-message-meta="user">
@@ -181,6 +189,8 @@ export const HistoryArticle = memo(function HistoryArticle({
           {message.body}
         </p>
       )}
+      </CurrentReply>
+      {sharePrompt && <PromptToApp text={sharePrompt} slot={replySlot} />}
       <MiniAppSourceLinks
         userBody={
           message.role === "user"
