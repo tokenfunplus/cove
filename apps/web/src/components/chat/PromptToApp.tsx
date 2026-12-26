@@ -156,6 +156,8 @@ function PromptTargets({
             if (!valid() || dispatched || latest.current !== approved || !approved.consume()) return false;
             clearTimeout(timeout);
             dispatched = true;
+            // Dispatch consumes approval. A missing receipt must never trap the composer.
+            timeout = setTimeout(cancel, 30000);
             latest.current = undefined;
             setSync("waiting");
             return true;

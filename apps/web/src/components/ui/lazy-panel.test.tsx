@@ -89,6 +89,24 @@ test.each([false, true])("Escape dismisses the first keyboard open and restores 
   expect(document.activeElement).toBe(trigger);
 });
 
+test.each(["Escape", "Cancel"])("controlled close restores focus on %s", async method => {
+  const user = userEvent.setup();
+  const close = vi.fn();
+  const Panel = lazyPanel<{ open: boolean }>("tool", () => new Promise<never>(() => {}), close);
+  const view = render(<><button>Open</button><Panel open={false} /></>);
+  const trigger = screen.getByRole("button");
+  trigger.focus();
+  view.rerender(<><button>Open</button><Panel open /></>);
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  expect(document.activeElement).toBe(cancel);
+  if (method === "Escape") await user.keyboard("{Escape}");
+  else await user.click(cancel);
+  expect(close).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(trigger);
+  view.rerender(<><button>Open</button><Panel open={false} /></>);
+  expect(document.activeElement).toBe(trigger);
+});
+
 test("keyboard retry retains focus on Cancel and Escape dismisses only the notice", async () => {
   const close = vi.fn();
   const parent = vi.fn();

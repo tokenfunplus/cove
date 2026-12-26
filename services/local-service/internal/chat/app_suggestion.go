@@ -42,7 +42,15 @@ func corroboratesPanel(text string, terms []appTerm, sample string, action bool)
 }
 
 func quietPanelRequest(text string) bool {
-	return quietAppRequest.MatchString(text) || conversational.MatchString(text)
+	if quietAppRequest.MatchString(text) {
+		return true
+	}
+	// A conversion may mention a conversation or translation in the source.
+	// Keep the leading operation, so "translate X into Y" still stays quiet.
+	if request := appActionRequest.FindString(text); request != "" {
+		return conversational.MatchString(request) || conversational.MatchString(appOutput(text[len(request):], request))
+	}
+	return conversational.MatchString(text)
 }
 
 // SuggestApps ranks panel descriptions and examples on the device.

@@ -576,9 +576,10 @@ func (s *Server) browserImportDatabase(w http.ResponseWriter, r *http.Request) {
 		browserReply(w, nil, err)
 		return
 	}
-	rt.Store.Changes.Lock()
+	copyID := r.PathValue("copy")
+	rt.LockCopyChange(copyID)
 	defer rt.Store.Changes.Unlock()
-	value, err := rt.Store.ImportDatabase(r.Context(), r.PathValue("copy"), expected, raw)
+	value, err := rt.Store.ImportDatabase(r.Context(), copyID, expected, raw)
 	browserReply(w, value, err)
 }
 

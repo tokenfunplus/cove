@@ -216,6 +216,27 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   await publish();
   expect(screen.getByText(/latest shared selection/)).toBeTruthy();
 
+  vi.useFakeTimers();
+  try {
+    let acknowledge!: () => void;
+    act(() => { expect(editor!.submit("Revise the list")).toBe(true); });
+    act(() => {
+      frame.reviewedAction!.start((_, admit) => new Promise(resolve => {
+        expect(admit()).toBe(true);
+        acknowledge = () => resolve({ text: "Late confirmation" });
+      }));
+    });
+    expect(editor!.busy).toBe(true);
+    act(() => { vi.advanceTimersByTime(30000); });
+    expect(editor!.busy).toBe(false);
+    expect(screen.getByText(/could not be confirmed/)).toBeTruthy();
+    await act(async () => acknowledge());
+    expect(screen.queryByText("Late confirmation")).toBeNull();
+    expect(editor!.submit("Repeat")).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+  await publish();
   act(() => { expect(editor!.submit("Add two chapters")).toBe(true); });
   act(() => {
     frame.reviewedAction!.start((_, admit) => new Promise((_resolve, fail) => {

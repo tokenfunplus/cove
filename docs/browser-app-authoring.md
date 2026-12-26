@@ -267,7 +267,9 @@ still validate readiness inside its action handler.
 Dispatch detaches the reviewed source. An unsuccessful edit leaves normal
 Chat available without that source. Publish a fresh selection after checking
 the actual state, including when a declined edit leaves it unchanged.
-A receipt alone cannot replace the selection.
+A receipt alone cannot replace the selection. Chat waits up to 10 seconds
+for dispatch and 30 seconds after dispatch for a receipt. A missing receipt
+does not prove the action failed. Check the App before repeating an edit.
 
 **Limits and recovery.** Publish one nonempty line of at most 1,024 UTF-16
 code units without controls, bidirectional controls or line separators. An

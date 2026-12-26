@@ -1,7 +1,6 @@
 import "./prompt-to-app.css";
-import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { getAttachmentSnapshot } from "@/api/generations";
+import { useSavedAppReference } from "@/hooks/chat/use-saved-app-reference";
 import type { AppReference, GenerationBatch } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
 import { isReplyReference, replyFilename, type LiveSelection } from "@/hooks/chat/use-attachment-draft";
@@ -75,21 +74,8 @@ function Summary({ name, text }: { name: string; text: string }) {
 }
 
 function SavedSummary({ source, answer }: { source: Saved; answer?: string }) {
-  const { batchId, documentId, reference } = source;
-  const query = useQuery({
-    queryKey: ["app-reference", batchId, documentId],
-    enabled: !reference.result?.text && !reference.result?.items?.length,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: 0,
-    queryFn: async ({ signal }) => {
-      const doc = await getAttachmentSnapshot(batchId, documentId, signal);
-      const app = doc.app_context;
-      if (!app || app.instance !== reference.instance || app.release !== reference.release)
-        throw new Error("App reference unavailable");
-      return app;
-    },
-  });
+  const { reference } = source;
+  const query = useSavedAppReference(reference, reference.result?.text || reference.result?.items?.length ? undefined : source);
   if (query.isError) return <p role="alert">Could not load the saved App selection.{" "}
     <Button type="button" size="xs" variant="outline" onClick={() => void query.refetch()}>Retry</Button>
   </p>;

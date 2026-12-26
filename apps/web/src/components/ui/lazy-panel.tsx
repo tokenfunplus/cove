@@ -64,6 +64,11 @@ export function lazyPanel<P extends object>(
       return () => { current = false; };
     }, [Panel, failed, closed]);
 
+    function closeNotice() {
+      restoreFocus.current?.();
+      dismiss?.(props);
+    }
+
     if (Panel) return <Panel {...props} />;
     if (closed) return null;
     if (!failed && loading) return loading(props);
@@ -73,7 +78,7 @@ export function lazyPanel<P extends object>(
           if (event.key !== "Escape" || event.defaultPrevented) return;
           event.preventDefault();
           event.stopPropagation();
-          dismiss(props);
+          closeNotice();
         } : undefined}
         className={dismiss
         ? "fixed left-1/2 top-4 z-[120] flex w-max max-w-[95vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-[var(--control-radius)] border bg-popover p-3 text-sm text-popover-foreground shadow-popover"
@@ -90,7 +95,7 @@ export function lazyPanel<P extends object>(
             </Button>
           </>
         ) : <LoadingStatus>Opening {name}…</LoadingStatus>}
-        {dismiss && <Button ref={cancel} type="button" size="sm" variant="ghost" onClick={() => dismiss(props)}>Cancel</Button>}
+        {dismiss && <Button ref={cancel} type="button" size="sm" variant="ghost" onClick={closeNotice}>Cancel</Button>}
       </div>
     );
   }

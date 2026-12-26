@@ -143,9 +143,28 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if accepted.Code != http.StatusOK || json.Unmarshal(accepted.Body.Bytes(), &dispatch) != nil || dispatch.DispatchID == "" || dispatch.WindowMS <= 0 {
 		t.Fatal("reviewed edit did not reserve delivery")
 	}
+	// Even a stale restore must queue behind the reviewed handoff. Use a
+	// stale generation so that the restore leaves this copy unchanged.
+	restore := make(chan int, 1)
+	go func() {
+		restore <- call("POST", prefix+"/database?generation=2&releaseId="+app.ReleaseID, host, string(snapshot)).Code
+	}()
+	select {
+	case code := <-restore:
+		t.Fatalf("database restore bypassed dispatch: %d", code)
+	case <-time.After(50 * time.Millisecond):
+	}
 	ack, _ := json.Marshal(map[string]string{"posted": dispatch.DispatchID})
 	if call("POST", prefix+"/actions/chat.edit", host, string(ack)).Code != http.StatusNoContent {
 		t.Fatal("delivery acknowledgement failed")
+	}
+	select {
+	case code := <-restore:
+		if code != http.StatusConflict {
+			t.Fatalf("stale restore after dispatch: %d", code)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("database restore still waiting after dispatch acknowledgement")
 	}
 	before := updated.Revision
 	updated, err = runtime.Configure(app.ID, before, "Notebook", true, manifest.Capabilities, false, "", "", nil)
