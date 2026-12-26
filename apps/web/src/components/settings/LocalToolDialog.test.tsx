@@ -63,8 +63,9 @@ test.each(["local.layout","local.segments"] as const)("%s preserves indentation 
   render(<LocalToolDialog onClose={vi.fn()} initialMethod={method} onUseText={useText}/>);
   await user.click(screen.getByRole("checkbox",{name:speech ? /Include a transcript/ : /Include recognized text/}));
   await user.upload(screen.getByLabelText("Local input"),new File(["input"],speech ? "recording.wav" : "page.png"));
-  const button = screen.getByRole("button",{name:"Run locally"});
-  await vi.waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  // FileReader may still be active when user.upload finishes dispatching events.
+  const button = await screen.findByRole("button",{name:"Run locally"});
+  expect(button.hasAttribute("disabled")).toBe(false);
   await user.click(button);
   if (speech) expect(run.mock.calls[0]?.[1].transcriber).toBe("whisper-small-int8");
   await user.click(await screen.findByRole("button",{name:"Add to draft"}));
