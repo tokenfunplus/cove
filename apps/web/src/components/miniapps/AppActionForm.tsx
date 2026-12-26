@@ -1,5 +1,5 @@
 import { DateTimeField } from "@/components/ui/date-time-field";
-import { validDate } from "@/lib/calendar-date";
+import { actionInputsComplete } from "./action-inputs";
 import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -186,11 +186,7 @@ export function AppActionForm({
     }
   }
   const prefix = useId();
-  const complete = Object.entries(inputs).every(
-    ([key, x]) =>
-      typeof x !== "string" ||
-      (x.trim() ? action.inputs?.[key] !== "date" || validDate(x) : action.defaults?.[key] === ""),
-  );
+  const complete = actionInputsComplete(action, inputs);
   const editableFields = Object.entries(action.inputs ?? {}).filter(
     ([key]) => !localFields.has(key),
   );

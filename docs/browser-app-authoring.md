@@ -686,7 +686,8 @@ hide it before shooting. On Mac, **Open camera** starts the preview, then
 **Start** begins the sequence. On a paired phone, the existing review
 still precedes sharing. The reference stays off system pickers, captured
 images and saved media. Only use it when the current context advertises
-`cameraReference`. The reference can accompany a look. Use portrait effects
+`cameraReference`. Phones with only a system photo picker omit the flag.
+The reference can accompany a look. Use portrait effects
 and animated effects in a separate session.
 
 ### One photo on a paired phone

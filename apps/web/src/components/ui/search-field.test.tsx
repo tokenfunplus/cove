@@ -28,7 +28,7 @@ test("invalid fields show an inline message and still block submission", async (
   const user = userEvent.setup();
   const submit = vi.fn();
   render(<form onSubmit={event => { event.preventDefault(); submit(); }}>
-    <Input type="number" min={1} max={4} required />
+    <fieldset><Input type="number" min={1} max={4} required /></fieldset>
     <button>Save</button>
   </form>);
   const field = screen.getByRole("spinbutton");

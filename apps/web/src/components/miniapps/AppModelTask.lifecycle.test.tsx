@@ -90,6 +90,29 @@ function form() {
     </QueryClientProvider>,
   );
 }
+test("generate actions block impossible dates before model admission", () => {
+  vi.spyOn(miniApps, "tasks").mockResolvedValue({ tasks: [] });
+  const start = vi.spyOn(miniApps, "startTask").mockResolvedValue(running);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = (date: string) => (
+    <QueryClientProvider client={client}>
+      <AppModelTask
+        instance={{ id: "book", name: "Book", enabled: true, revision: 1, release_id: "r", grants: ["ai.generate"] }}
+        actionId="study"
+        action={{ title: "Generate", op: "generate", inputs: { date: "date" }, surfaces: ["page"] }}
+        inputs={{ date }} surface="page" localRequired={false} previewCandidates={vi.fn()} choose={vi.fn()}
+      />
+    </QueryClientProvider>
+  );
+  const page = render(view("2026-02-30"));
+  const button = screen.getByRole("button", { name: "Start model task" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.click(button);
+  expect(start).not.toHaveBeenCalled();
+  page.rerender(view("2028-02-29"));
+  expect(button.disabled).toBe(false);
+});
+
 test("an unsaved result blocks new generation and retries only the retained save", async () => {
   let saved = false;
   const waiting: AppTask = {

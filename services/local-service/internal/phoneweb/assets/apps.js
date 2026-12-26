@@ -615,7 +615,7 @@ const phoneApps = (() => {
       view.frame.clientHeight > 0 && !document.hidden && document.hasFocus();
     const enhanced = view.grants.cameraLooks === true;
     const allowed = enhanced ? ["count","look","timerSeconds","highResolution"] : ["count"];
-    if (view.grants.cameraReference === true) allowed.push("reference");
+    if (view.grants.cameraReference === true && typeof navigator.mediaDevices?.getUserMedia === "function") allowed.push("reference");
     if (!params || Object.getPrototypeOf(params) !== Object.prototype ||
         Object.keys(params).some(k => !allowed.includes(k))) return respond(null,"Unsupported phone camera options.");
     const {count = 1, timerSeconds = 0, highResolution = false} = params;

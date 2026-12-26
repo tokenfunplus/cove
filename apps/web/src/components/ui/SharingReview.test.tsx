@@ -12,23 +12,24 @@ afterEach(() => {
   replaceBrowserSession("");
 });
 
-function challenge() {
+function challenge(message = "Send to Test Provider?") {
   const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({
-    error: { code: "review_required", message: "Send to Test Provider?" },
+    error: { code: "review_required", message },
   }, { status: 409, headers: { "X-Cove-Review": "test-review" } })));
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }
 
 test("sharing only retries the reviewed request once", async () => {
-  const fetch = challenge();
+  const message = "Send to Test Provider?\n\nApprove new project destinations for 15 minutes.";
+  const fetch = challenge(message);
   const user = userEvent.setup();
   render(<SharingReview />);
   const result = request("/api/test").catch(error => error.envelope.error.code);
-  await screen.findByText("Send to Test Provider?");
+  expect((await screen.findByRole("dialog")).textContent).toContain(message);
   expect(document.activeElement?.textContent).toBe("Cancel");
   expect(fetch).toHaveBeenCalledTimes(1);
-  await user.click(screen.getByRole("button", { name: "Share once" }));
+  await user.click(screen.getByRole("button", { name: "Approve and send" }));
   expect(await result).toBe("review_required");
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(fetch.mock.calls[1][1].headers.get("X-Cove-Review")).toBe("test-review");
@@ -47,7 +48,7 @@ test.each(["escape", "abort", "unmount", "new session", "missing reviewer"])(
     if (reason === "unmount") view.unmount();
     if (reason === "new session") {
       replaceBrowserSession("replacement");
-      await user.click(screen.getByRole("button", { name: "Share once" }));
+      await user.click(screen.getByRole("button", { name: "Approve and send" }));
     }
     expect(await result).toBe("review_cancelled");
     expect(fetch).toHaveBeenCalledTimes(1);

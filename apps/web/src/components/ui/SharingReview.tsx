@@ -7,7 +7,7 @@ export function SharingReview() {
   useEffect(() => registerSharingReview((description, signal) => ask({
     title: "Review sharing",
     description,
-    confirmLabel: "Share once",
+    confirmLabel: "Approve and send",
     focusCancel: true,
   }, signal)), [ask]);
   return dialog ?? null;

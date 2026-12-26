@@ -1,6 +1,7 @@
 import { FrontSelect } from "@/components/ui/front-select";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
+import { actionInputsComplete } from "./action-inputs";
 import { useAppTaskStatus } from "./use-app-task-status";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -355,12 +356,7 @@ export function AppModelTask({
             !profile ||
             !model ||
             savePending ||
-            Object.entries(inputs).some(
-              ([key, v]) =>
-                typeof v === "string" &&
-                !v.trim() &&
-                action.defaults?.[key] !== "",
-            ) ||
+            !actionInputsComplete(action, inputs) ||
             (action.count_input !== undefined &&
               (!Number.isInteger(inputs[action.count_input]) ||
                 Number(inputs[action.count_input]) < 1 ||

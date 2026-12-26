@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
+import {createRequire} from "node:module";
 import vm from "node:vm";
 import {parseMediaExport} from "../apps/web/src/lib/browser-app-export.ts";
 
@@ -155,6 +156,27 @@ test("SDK albums export only flat, matching photo entries under review", async (
   assert.throws(() => parseMediaExport("shot.pdf",entry.dataUrl),/format/);
   await f.emit({type:"response",id:req.id,documentId:req.documentId,value:{downloaded:true}});
   assert.equal((await promise).downloaded,true);
+});
+
+test("a paired phone offers reference frames only with a live camera and a grant", async t => {
+  const { JSDOM } = createRequire(new URL("../apps/web/package.json", import.meta.url))("jsdom");
+  const asset = file => readFile(new URL("../services/local-service/internal/phoneweb/assets/" + file, import.meta.url), "utf8");
+  const dom = new JSDOM(await asset("index.html"), { url: "https://phone.example/", runScripts: "outside-only" });
+  t.after(() => dom.window.close());
+  const context = dom.getInternalVMContext();
+  context.TextEncoder = TextEncoder;
+  vm.runInContext(await asset("phone.js"), context);
+  const collect = vm.runInContext(`camera => {
+    collectApps([{ id: "test", name: "Test", protocol: 2, camera, cameraReference: true }]);
+    return copies.get("test");
+  }`, context);
+  Object.defineProperty(dom.window.navigator, "mediaDevices", { value: {} });
+  const pickerOnly = collect(true);
+  assert.equal(pickerOnly.camera, true);
+  assert.equal(pickerOnly.cameraReference, undefined);
+  dom.window.navigator.mediaDevices.getUserMedia = () => assert.fail("Grant detection opened the camera");
+  assert.equal(collect(false).cameraReference, undefined);
+  assert.equal(collect(true).cameraReference, true);
 });
 
 test("desktop and phone review matching MP4 and WebM containers only as single files", async () => {

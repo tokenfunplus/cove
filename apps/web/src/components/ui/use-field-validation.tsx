@@ -19,7 +19,7 @@ export function useFieldValidation<T extends HTMLInputElement | HTMLTextAreaElem
         event.preventDefault();
         const field = event.currentTarget;
         setMessage(field.validationMessage);
-        if (!field.form || field.form.querySelector(":invalid") === field) field.focus();
+        if (!field.form || field.form.querySelector("input:invalid, textarea:invalid, select:invalid") === field) field.focus();
       },
       onInput(event: React.FormEvent<T>) {
         if (message) setMessage(event.currentTarget.validationMessage);
