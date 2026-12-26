@@ -45,7 +45,20 @@ func sharesPanelTerms(terms []appTerm, sample string) bool {
 	return false
 }
 
-var intentLead = regexp.MustCompile(`(?i)^(?:i (?:want|need|could use)|i['’]d like)\s+(?:(?:you\s+)?to\s+)?`)
+var intentLead = regexp.MustCompile(`(?i)^(?:i (?:want|need|could use)|i['’]d like)\s+(?:(?:you\s+)?to\s+)?(?:(?:please|just)\s+)*`)
+
+// Keep the same operation for suppression and ranking. A prefix like "I want
+// you to" must not hide a conversion verb when its source contains "from".
+func appRequestPrefix(text string) string {
+	lead := intentLead.FindString(text)
+	rest := text[len(lead):]
+	if lead != "" {
+		if at := conversational.FindStringIndex(rest); at != nil && at[0] == 0 {
+			return text[:len(lead)+at[1]]
+		}
+	}
+	return lead + appActionRequest.FindString(rest)
+}
 
 func quietPanelRequest(text string) bool {
 	if quietAppRequest.MatchString(text) {
@@ -53,16 +66,7 @@ func quietPanelRequest(text string) bool {
 	}
 	// A conversion may mention a conversation or translation in the source.
 	// Keep the leading operation, so "translate X into Y" still stays quiet.
-	if request := appActionRequest.FindString(text); request != "" {
-		// "I want you to" expresses intent, not the operation. Inspect the
-		// verb before output extraction discards everything up to "into".
-		if lead := intentLead.FindString(text); lead != "" {
-			if operation := appActionRequest.FindString(text[len(lead):]); operation != "" {
-				request = lead + operation
-			} else if at := conversational.FindStringIndex(text[len(lead):]); at != nil && at[0] == 0 {
-				return true
-			}
-		}
+	if request := appRequestPrefix(text); request != "" {
 		return conversational.MatchString(request) || conversational.MatchString(appOutput(text[len(request):], request))
 	}
 	return conversational.MatchString(text)
