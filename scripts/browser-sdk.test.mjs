@@ -19,7 +19,7 @@ async function fixture(phone = false, schedule = setTimeout, clock = undefined) 
      this.onload();
    }
  }
- vm.runInNewContext(source,{window,parent,document,MessagePort,Blob,FileReader,TextEncoder,atob,performance:clock,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
+ vm.runInNewContext(source,{window,parent,document,MessagePort,Blob,FileReader,TextEncoder,atob,performance:clock,Date:clock ?? Date,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
  const receive = phone ? window.covePhonePort.onmessage : listeners.get("message");
  return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>receive({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
 }
@@ -212,20 +212,27 @@ test("a phone transfer cannot resume across a connection change", async () => {
   assert.equal(f.sent.at(-1),request);
 });
 
-test("the first native context extends an early text save exactly once without replaying it", async () => {
+test("partial context updates cannot shorten or restart an early native save", async () => {
+  let now = 1000;
   const timers = [];
-  const f = await fixture(false, (expire, ms) => timers.push({expire, ms}));
+  const f = await fixture(false, (expire, ms) => timers.push({expire, ms}), {now:()=>now});
   const save = f.cove.files.save({name:"report.txt", text:"notes"});
   const request = f.sent.at(-1);
   assert.equal(request.method, "files.save");
   const context = {type:"host-context", documentId:request.documentId, value:{surface:"page", nativeFileDialogs:true}};
   await f.emit({...context, documentId:"stale"});
+  for (const speechAutoplay of [false, true])
+    await f.emit({...context, value:{speechAutoplay}});
   assert.equal(timers.length, 1);
+  now += 35000;
   await f.emit(context);
   await f.emit({type:"theme", value:"light"});
   await f.cove.ready;
   await f.emit(context);
-  assert.deepEqual(timers.map(timer => timer.ms), [120000, 630000]);
+  await f.emit({...context, value:{nativeFileDialogs:false}});
+  await f.emit(context);
+  assert.deepEqual(timers.map(timer => timer.ms), [120000, 595000]);
+  assert.equal(request.saveExpiresAt, 601000);
   timers[0].expire();
   await f.emit({type:"response", id:request.id, documentId:request.documentId, value:{downloaded:true}});
   assert.deepEqual(await save, {downloaded:true});
@@ -245,7 +252,7 @@ test("a browser context keeps the original deadline of an early text save", asyn
 test("only reviewed Mac downloads wait for the ten-minute save sheet plus reply time", async () => {
   for (const nativeFileDialogs of [false, true]) {
     const delays = [];
-    const f = await fixture(false, (_, ms) => { delays.push(ms); });
+    const f = await fixture(false, (_, ms) => { delays.push(ms); }, {now:()=>1000});
     await f.emit({type:"host-context", value:{surface:"page", nativeFileDialogs, methods:["media.export", "files.save", "files.open"]}});
     for (const [method, start] of [
       ["media.export", () => f.cove.media.export({name:"photo.png", dataUrl:"data:image/png;base64,iVBORw0KGgo="})],
@@ -255,6 +262,8 @@ test("only reviewed Mac downloads wait for the ten-minute save sheet plus reply 
       const pending = start();
       const request = f.sent.at(-1);
       assert.equal(request.method, method);
+      if (nativeFileDialogs && method !== "files.open") assert.equal(request.saveExpiresAt, 601000);
+      if (method === "files.open") assert.equal(request.saveExpiresAt, undefined);
       const value = method === "files.open" ? null : {downloaded:false};
       await f.emit({type:"response", id:request.id, documentId:request.documentId, value});
       assert.deepEqual(await pending, value);

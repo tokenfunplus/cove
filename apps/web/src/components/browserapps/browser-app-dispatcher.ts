@@ -8,7 +8,7 @@ type Host = {
   current: () => AppSessionProps;
   documentId: () => string | undefined;
   send: (message: Record<string, unknown>) => void;
-  handleTool: (method: HostToolMethod, params: unknown) => Promise<unknown>;
+  handleTool: (method: HostToolMethod, params: unknown, saveExpiresAt?: number) => Promise<unknown>;
   ask: ModelApproval;
   reportError: (message: string) => void;
   requestReview: () => void;
@@ -19,6 +19,7 @@ type FrameRequest = {
   id: unknown;
   method: unknown;
   documentId?: unknown;
+  saveExpiresAt?: unknown;
   params?: Record<string, unknown>;
 };
 
@@ -45,7 +46,7 @@ export function createAppRpcDispatcher(host: Host) {
   let lifetime = new AbortController();
   let active = true;
 
-  async function dispatch({ id, method, documentId, params: input }: FrameRequest) {
+  async function dispatch({ id, method, documentId, saveExpiresAt, params: input }: FrameRequest) {
     if (!active || typeof id !== "string" || id.length > 80 || inflight.has(id)) return;
     if (performance.now() - requestWindow >= 1000) {
       requestWindow = performance.now();
@@ -121,7 +122,10 @@ export function createAppRpcDispatcher(host: Host) {
         value = approved && isCurrent() && app.revision === host.current().app.revision
           ? await host.receive(app, signal) : null;
       } else if (routesTo(method, "tool")) {
-        value = await host.handleTool(method, params);
+        value = (method === "files.save" || method === "media.export") &&
+          typeof saveExpiresAt === "number" && Number.isSafeInteger(saveExpiresAt)
+          ? await host.handleTool(method, params, saveExpiresAt)
+          : await host.handleTool(method, params);
       } else if (method === "chat.updateReply") {
         const current = () => isCurrent() && host.current().app.releaseId === app.releaseId &&
           app.revision === host.current().app.revision && canUpdateReply(host.current()) && host.documentId() === documentId;

@@ -2,6 +2,7 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
+  const saveTimeoutMs = 600000;
   const longRequestTimeoutMs = 630000;
   let latestSelection;
   const interactive = new Set(["local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank", "browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
@@ -100,11 +101,15 @@
     }
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal" || method.startsWith("media.");
-      // Leave room for the host to receive the native result after its ten-minute deadline.
-      const nativeSave = hostContext.nativeFileDialogs && (method === "files.save" || method === "media.export");
+      // Start the write deadline before transport and authorization, even before cove.ready.
+      const save = !port && (method === "files.save" || method === "media.export");
+      const startedAt = save ? Date.now() : undefined;
+      const nativeSave = save && hostContext.nativeFileDialogs === true;
       const timer = requestTimer(id, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? longRequestTimeoutMs : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
-      pending.set(id, { resolve, reject, timer, hostTool, phoneCamera, method });
-      send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
+      pending.set(id, { resolve, reject, timer, hostTool, phoneCamera,
+        ...(save && !nativeSave && {nativeReplyBy: startedAt + longRequestTimeoutMs}) });
+      send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}),
+        ...(save && {saveExpiresAt: startedAt + saveTimeoutMs}) });
     });
   }
   const receive = async event => {
@@ -118,12 +123,14 @@
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
         Object.hasOwn(data.value, "handoff");
       if (needsDocument && data.documentId !== documentId) return;
-      // Text saves can be sent before ready. Keep the original RPC and document binding.
-      if (!contextReceived && !port && data.value.nativeFileDialogs === true) {
+      // Speech updates may precede the first capability announcement. Upgrade each
+      // outstanding save once, without restarting its clock or replaying the request.
+      if (!port && data.value.nativeFileDialogs === true && hostContext.nativeFileDialogs !== true) {
         for (const [id, request] of pending) {
-          if (request.method !== "files.save") continue;
+          if (request.nativeReplyBy === undefined) continue;
           clearTimeout(request.timer);
-          request.timer = requestTimer(id, longRequestTimeoutMs);
+          request.timer = requestTimer(id, Math.max(0, request.nativeReplyBy - Date.now()));
+          delete request.nativeReplyBy;
         }
       }
       hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});

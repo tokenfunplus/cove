@@ -113,6 +113,46 @@ test.each([
     history.replaceState(null, "", original);
   }
 });
+test.each(["delayed", "expired", "legacy", "oversized"])("Mac save includes transport and authorization time: %s", async scenario => {
+  vi.useFakeTimers();
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    const admitted = deferred<{ok:boolean}>();
+    vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true}).mockReturnValueOnce(admitted.promise);
+    const postMessage = vi.fn().mockResolvedValue(true);
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:save"; static revokeObjectURL = vi.fn(); });
+    const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+    const frame = view.container.querySelector("iframe")!.contentWindow!;
+    const reply = vi.spyOn(frame, "postMessage");
+    const emit = (data: object) => act(() => {
+      window.dispatchEvent(new MessageEvent("message", {source:frame, origin:location.origin,
+        data:{namespace:"cove-spike", documentId:"current", ...data}}));
+    });
+    emit({type:"sdk-ready"});
+    const start = Date.now();
+    const saveExpiresAt = scenario === "legacy" ? undefined : start +
+      (scenario === "oversized" ? 900_000 : scenario === "expired" ? 30_000 : 596_000);
+    emit({type:"request", id:"save", method:"files.save", params:{name:"notes.txt", text:"notes"}, saveExpiresAt});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(35_000);
+      admitted.resolve({ok:true});
+    });
+    if (scenario === "expired") {
+      expect(view.queryByRole("dialog")).toBeNull();
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:"save", error:expect.stringContaining("save request expired")}), location.origin);
+      return;
+    }
+    await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action:"save-download", expiresAt:start + (scenario === "delayed" ? 596_000 : 600_000),
+    }));
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
 test("a failed Mac save releases its blob and can be retried in the same review", async () => {
   const original = location.href;
   history.replaceState(null, "", "/apps/tools/main?surface=app-window");

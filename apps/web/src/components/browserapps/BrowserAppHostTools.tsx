@@ -262,8 +262,13 @@ export function useBrowserAppHostTools(
         frozen.generation !== current.current.generation || frozen.revision !== current.current.revision)
       throw new Error("App changed before the host request completed.");
   }
-  async function handle(method: HostToolMethod, params: unknown, onImageReviewChange?: (open: boolean) => void) {
+  async function handle(method: HostToolMethod, params: unknown, onImageReviewChange?: (open: boolean) => void, saveExpiresAt?: number) {
     if (surface === "inline") throw new Error("Saved App views cannot use host tools.");
+    // The frame may shorten the host's native save window, never extend it.
+    // Older SDKs omit the deadline, so start their clock before authorization.
+    const nativeDeadline = (method === "files.save" || method === "media.export") && nativeDownloadBridge()
+      ? Math.min(saveExpiresAt ?? Infinity, Date.now() + 600_000) : undefined;
+    if (nativeDeadline !== undefined && nativeDeadline <= Date.now()) throw new Error(saveExpired);
     const request = parseHostTool(method, params);
     const version = epoch.current;
     if (!alive.current) throw new Error("App closed.");
@@ -353,18 +358,19 @@ export function useBrowserAppHostTools(
       noticeTimer.current = setTimeout(() => { if (alive.current && version === epoch.current) setNotice(""); }, 5000);
       return {ok: true};
     }
-    return reviewTool(request, frozen, onImageReviewChange);
+    return reviewTool(request, frozen, onImageReviewChange, nativeDeadline);
   }
-  function reviewTool(request: HostToolRequest, frozen: BrowserApp, onImageReviewChange?: (open: boolean) => void) {
+  function reviewTool(request: HostToolRequest, frozen: BrowserApp, onImageReviewChange?: (open: boolean) => void, nativeDeadline?: number) {
+    const now = Date.now();
+    if (nativeDeadline !== undefined && nativeDeadline <= now) throw new Error(saveExpired);
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
     if (recordingOwner) throw new Error("Finish recording before opening another App request.");
     dialogOwner = owner.current;
     return new Promise((resolve, reject) => {
       const method = request.method;
       const isImageReview = method.startsWith("images.") || isBrowserFileTool(method) || isLocalToolMethod(method);
-      const nativeSave = (method === "media.export" || method === "files.save") && !!nativeDownloadBridge();
-      const timeout = method === "camera.capture" ? 115000 : isImageReview || nativeSave ? 600000 : 90000;
-      const expiresAt = Date.now() + timeout;
+      const nativeSave = nativeDeadline !== undefined;
+      const expiresAt = nativeDeadline ?? now + (method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000);
       const timer = setTimeout(() => {
         if (pending.current !== item) return;
         // Swift enforces the write deadline. A completed move can still have its reply in transit.
@@ -375,7 +381,7 @@ export function useBrowserAppHostTools(
           return;
         }
         settle(undefined, new Error(nativeSave ? saveExpired : "Host request expired. Try again."));
-      }, timeout);
+      }, expiresAt - now);
       const imageReviewChanged = isImageReview || method === "web.readPage" || method === "camera.capture" ? onImageReviewChange : undefined;
       const item: Pending = {request, app: frozen, resolve, reject, timer, expiresAt, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
       pending.current = item;
