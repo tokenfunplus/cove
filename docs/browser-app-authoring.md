@@ -16,6 +16,10 @@ The SDK 1.23 author kit includes [reviewed local tools](#compose-local-tools-sdk
 [live camera looks](#live-camera-looks) and
 [photo storage and export](#photo-storage-and-export).
 
+The development build adds [original audio import and WAV export](#original-audio-import-and-wav-export-sdk-124-development)
+in SDK 1.24. Published beta.29 hosts cannot install a manifest that declares
+`audio.open`.
+
 ## Host and author kit compatibility
 
 | First published host | Authoring features introduced |
@@ -750,6 +754,17 @@ the user can select an installed speech recognizer. Speech intervals are
 approximate and do not identify speakers. Both text options are off by
 default and the user can decline them.
 
+The development host also offers word timing in `local.segments` on
+macOS 26 or later with a supported Speech language already installed.
+The user chooses the recognizer and language in Cove and can replay
+or correct text before sharing it. The App receives the same reviewed
+`segments` structure. Expect intervals of varying lengths. A recognizer
+can group words together or return no words. Sharing an empty result
+returns `{segments: []}`. Canceling the review returns `null`. Word text
+can include leading or trailing whitespace that separates adjacent words.
+Never assume a timestamp marks a safe cut. Keep playback and manual
+confirmation available.
+
 Use one to twenty non-empty passages up to 1,024 characters each and a
 query up to 400 characters. SigLIP descriptions use up to 64 tokens.
 Compare visual vectors with a dot product. Treat scores as ordering hints.
@@ -968,10 +983,10 @@ const {downloaded} = await cove.media.export(shot);
 const exportAlbum = files => cove.media.export({name: "Roll.zip", files});
 ```
 
-`downloaded` means the host initiated the export. The browser or
-operating system controls the final save. Cancellation returns
-`{downloaded:false}`. A permission change or interruption can reject
-the request. If the phone review ends while a system share is pending,
+In a [native Mac window](#save-results), `downloaded: true` confirms that
+Cove saved the file. Browser or phone hosts report that the export started.
+Cancellation returns `{downloaded:false}`. A permission change or interruption
+can reject the request. If the phone review ends while a system share is pending,
 the outcome is unknown. Ask the user to check the destination before
 retrying and never repeat the export automatically.
 
@@ -1075,6 +1090,50 @@ Apply the selected effects locally to copies for export. Neither the
 original photographs nor the segmentation masks go to the Local Service
 during camera capture.
 
+### Original audio import and WAV export (SDK 1.24, development)
+
+Use these methods from the **installed Mac page or panel**. Saved inline views,
+paired phones and `coveapp dev` omit them. After `await cove.ready`, check
+`cove.supports("audio.open")` and `cove.supports("audio.save")` separately.
+Availability describes the host surface. Each call also requires the
+installed copy's current grant and a user action in a Cove dialog.
+
+| Method | Manifest capability | Result |
+| --- | --- | --- |
+| `cove.audio.open()` | `audio.open` | `{name, mime, bytes: ArrayBuffer}` or `null` on cancel |
+| `cove.audio.save({name, bytes})` | `files.save` | `{downloaded: boolean}`, false on cancel |
+
+Open accepts one WAV, MP3, M4A or FLAC recording up to 64 MiB. The App receives
+its basename, MIME type (`audio/wav`, `audio/mpeg`, `audio/mp4` or `audio/flac`)
+and original file bytes. The App handles decoding and codec support. The
+bridge passes the bytes locally without uploading them to Local Service,
+starting a model or transcribing the audio. `files.open` covers text only.
+Use `local.denoise` separately when the user requests a processed copy.
+
+Save accepts an `ArrayBuffer` containing a complete RIFF/WAVE file up to
+128 MiB with the standard 44-byte header, a 16-byte PCM format chunk and one
+nonempty data chunk. Use signed little-endian 16-bit samples, mono or
+interleaved stereo at 8,000–96,000 Hz, and a plain `.wav` filename up to
+180 UTF-8 bytes. Pass the exact encoded buffer, for example
+`await cove.audio.save({name: "Edit.wav", bytes: await wavBlob.arrayBuffer()})`.
+Cove checks the header, frame lengths and name before review.
+WAV exports follow the same [save results](#save-results) as text and media.
+Keep the current edit intact if the call rejects or the user cancels.
+
+### Save results
+
+After `await cove.ready`, check `cove.ui.getContext().nativeFileDialogs`.
+When it is true, `files.save`, `audio.save` and `media.export` share a
+ten-minute limit from dispatch through the Mac save sheet. Cove returns
+`{downloaded: true}` after moving the file to the chosen location and
+`{downloaded: false}` on confirmed cancellation. The path stays private.
+If the destination changes during the download, the user must confirm it again.
+If the result is unconfirmed, ask the user to check the destination before
+retrying. Never repeat a save automatically.
+
+In a browser, `downloaded: true` means the download started. The browser
+controls the destination and completion.
+
 ### Optional foreground host tools (SDK 1.2)
 
 These methods are available from Cove 0.1.0-beta.16. Check
@@ -1102,10 +1161,9 @@ Download there; the App cannot choose a path or silently read a directory.
 Only `.txt`, `.md`, `.csv`, `.tsv` and `.json` UTF-8 files up to **1 MiB** are
 supported. Binary/NUL-containing and invalid UTF-8 input is rejected. `open()`
 returns the basename and text, preserving any leading UTF-8 byte-order mark.
-Export requires a plain filename with one of those extensions and uses a text
-download. `downloaded:true` means
-the browser download was initiated, not that bytes are durably saved. Imported
-text is not automatically stored or sent to AI/Chat: review it in the App first.
+Export requires a plain filename with one of those extensions. See
+[save results](#save-results) for the meaning of `downloaded`. Review imported
+text in the App before storing it or sending it to Chat.
 
 Speech opens a host review with a Start reading button and uses only voices the
 browser identifies as local. Use explicit language tags such as `ja-JP`, `en-US`

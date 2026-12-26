@@ -229,7 +229,7 @@ pairing-scoped view of the same sandbox and database. See
 
 Foreground App host tools use the same instance-bound RPC bridge. Go admits
 current enabled copies and grants. The trusted browser host owns confirmation,
-text file selection/download and speech playback. For managed Japanese speech,
+text and audio file selection/download and speech playback. For managed Japanese speech,
 Chat owns the model job and returns its temporary WAV to the trusted host.
 App frames receive playback state and can request a saved automatic reading
 approval for the installed copy. Closing or replacing the view stops its audio.

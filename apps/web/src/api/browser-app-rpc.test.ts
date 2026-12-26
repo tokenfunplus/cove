@@ -65,7 +65,7 @@ test("boxed operation names cannot evade the bridge's AI approval branch", () =>
 });
 
 test("reviewed tool admission forwards the host revision and never forwards App tool input", () => {
-  for (const method of ["camera.capture", "web.readPage", "images.recognize", "images.generate", "images.generatePixel",
+  for (const method of ["audio.open", "audio.save", "camera.capture", "web.readPage", "images.recognize", "images.generate", "images.generatePixel",
     "images.extractText", "images.removeBackground", "speech.read", "speech.record", "speech.transcribe",
     "speech.setAutoplay", "speech.autoplay"]) {
     expect(browserAppRequest(7, method, {}, 9)).toEqual({ method, generation: 7, revision: 9 });
@@ -73,6 +73,9 @@ test("reviewed tool admission forwards the host revision and never forwards App 
   }
   for (const key of ["cues", "photos", "count", "intervalMs", "mirror", "dataUrl"])
     expect(() => browserAppRequest(7, "camera.capture", { [key]: "private" }, 9)).toThrow("Unexpected");
+  for (const method of ["audio.open", "audio.save"])
+    for (const key of ["bytes", "name", "mime"])
+      expect(() => browserAppRequest(7, method, { [key]: "private" }, 9)).toThrow("Unexpected");
   expect(() => browserAppRequest(7, "files.save", { text: "File contents" }, 9)).toThrow("Unexpected");
   expect(browserAppRequest(7, "files.save", {}, 9)).toEqual({ method: "files.save", generation: 7 });
   expect(browserAppRequest(7, "ai.generate", { role: "guide" }, 9)).toHaveProperty("revision", 9);

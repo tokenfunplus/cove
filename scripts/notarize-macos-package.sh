@@ -35,7 +35,7 @@ cove_sensitive="$(find "$cove_source" -type f \( -name '*.sqlite' -o -name '*.sq
 [ -z "$cove_sensitive" ] || fail 'The source app contains local state or credential files'
 cove_minimum="$(plist_value "$cove_info" LSMinimumSystemVersion)"
 cove_quick_look="Contents/PlugIns/CoveQuickLook.appex"
-for cove_executable in Contents/MacOS/Cove Contents/Resources/cove-local-service Contents/MacOS/coveapp Contents/Helpers/cove Contents/Resources/cove-reader "$cove_quick_look/Contents/MacOS/CoveQuickLook"; do
+for cove_executable in Contents/MacOS/Cove Contents/Resources/cove-local-service Contents/MacOS/coveapp Contents/Helpers/cove Contents/Resources/cove-reader Contents/Resources/cove-word-timing "$cove_quick_look/Contents/MacOS/CoveQuickLook"; do
   [ -x "$cove_source/$cove_executable" ] || fail "Missing executable: $cove_executable"
   case "$(file -b "$cove_source/$cove_executable")" in
     *arm64*) ;;

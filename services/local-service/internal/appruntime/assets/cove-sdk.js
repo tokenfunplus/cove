@@ -8,6 +8,8 @@
   let latestSelection;
   const interactive = new Set(["local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank", "browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
   interactive.add("media.export");
+  interactive.add("audio.open");
+  interactive.add("audio.save");
   const hostTools = new Set([...interactive, "chat.updateReply", "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -23,6 +25,9 @@
   const port = typeof MessagePort !== "undefined" && window.covePhonePort instanceof MessagePort ? window.covePhonePort : null;
   const supports = method => {
     if (typeof method !== "string" || !(hostContext.methods ?? []).includes(method)) return false;
+    if (method.startsWith("audio."))
+      return !port && !hostContext.phone && !hostContext.readOnly &&
+        (hostContext.surface === "page" || hostContext.surface === "panel");
     if (port && method === "camera.capture") {
       // Older pairing pages have no foreground camera review.
       return hostContext.surface === "page" && hostContext.phone === true &&
@@ -68,6 +73,13 @@
       return Promise.reject(new Error("Open this App in a Cove host with local-only text generation."));
     if (method === "web.readPage" && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with webpage reading."));
+    const audio = method.startsWith("audio.");
+    if (audio && !supports(method))
+      return Promise.reject(new Error("Open this installed App on a Mac with audio file support."));
+    // Bound the copy before postMessage. The trusted host validates the WAV and filename.
+    if (method === "audio.save" && (!(params?.bytes instanceof ArrayBuffer) ||
+        params.bytes.byteLength <= 44 || params.bytes.byteLength > 128 * 1024 * 1024))
+      return Promise.reject(new Error("Provide a PCM WAV ArrayBuffer up to 128 MiB."));
     if (method.startsWith("local.") && !supports(method))
       return Promise.reject(new Error("Open this App on a Mac with support for this local tool."));
     if (method.startsWith("images.") && !hostContext.methods?.includes(method))
@@ -103,11 +115,11 @@
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal" || method.startsWith("media.");
       // Start the write deadline before transport and authorization, even before cove.ready.
-      const save = !port && (method === "files.save" || method === "media.export");
+      const save = !port && (method === "files.save" || method === "media.export" || method === "audio.save");
       const startedAt = save ? Date.now() : undefined;
       const nativeSave = save && hostContext.nativeFileDialogs === true;
       const timer = requestTimer(id, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? longRequestTimeoutMs : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
-      pending.set(id, { resolve, reject, timer, hostTool, phoneCamera,
+      pending.set(id, { resolve, reject, timer, hostTool, requireDocument: phoneCamera || audio,
         ...(save && !nativeSave && {nativeReplyBy: elapsedNow() + longRequestTimeoutMs}) });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}),
         ...(save && {saveExpiresAt: startedAt + saveTimeoutMs}) });
@@ -168,7 +180,7 @@
     if (data.type !== "response" || typeof data.id !== "string") return;
     if (data.documentId !== undefined && data.documentId !== documentId) return;
     const request = pending.get(data.id); if (!request) return;
-    if (request.phoneCamera && data.documentId !== documentId) return;
+    if (request.requireDocument && data.documentId !== documentId) return;
     pending.delete(data.id); clearTimeout(request.timer);
     if (data.error) {const error=new Error(data.error);error.code=data.code;request.reject(error);} else request.resolve(data.value);
   };
@@ -280,7 +292,7 @@
   }
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.23.0",
+    sdkVersion: "1.24.0",
     ready,
     supports,
     ui: Object.freeze({
@@ -346,6 +358,10 @@
         }
         return rpc("media.export",{name,dataUrl});
       },
+    }),
+    audio: Object.freeze({
+      open: () => rpc("audio.open"),
+      save: options => rpc("audio.save", {name: options?.name, bytes: options?.bytes})
     }),
     files: Object.freeze({open: () => rpc("files.open"), save: options => rpc("files.save", options)}),
     camera: Object.freeze({capture: options => supports("camera.capture")

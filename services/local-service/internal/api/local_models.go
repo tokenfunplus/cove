@@ -24,6 +24,7 @@ type projectLocalChat interface {
 
 type localChat interface {
 	LocalModels() ([]localmodels.Status, error)
+	WordTimingLocales(context.Context) []string
 	InstallLocalModel(string) error
 	CancelLocalModel(context.Context, string) error
 	RemoveLocalModel(context.Context, string) error
@@ -46,6 +47,15 @@ func (server *Server) localModelCommand(writer http.ResponseWriter, request *htt
 		var statuses []localmodels.Status
 		statuses, err = service.LocalModels()
 		if err == nil {
+			if values := request.URL.Query()["word_timing"]; len(values) == 1 && values[0] == "1" {
+				writer.Header().Set("Cache-Control", "no-store")
+				for i := range statuses {
+					if statuses[i].ID == localmodels.SegmentsID {
+						statuses[i].WordTiming = service.WordTimingLocales(request.Context())
+						break
+					}
+				}
+			}
 			writeJSON(writer, 200, statuses)
 			return
 		}

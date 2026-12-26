@@ -328,6 +328,10 @@ func (host *Host) api(w http.ResponseWriter, r *http.Request) {
 	}
 	var value any
 	var err error
+	if in.Method == "audio.open" || in.Method == "audio.save" {
+		replyError(w, errors.New("audio files require an installed app on Mac"))
+		return
+	}
 	if capability, ok := hostToolCapability(in.Method); ok {
 		if in.Generation != host.Database.Generation() {
 			replyError(w, persistence.ErrAppGeneration)

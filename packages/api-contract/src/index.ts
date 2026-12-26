@@ -560,6 +560,7 @@ export interface LocalModelStatus {
   projector?: { filename: string; sha256: string; bytes: number };
   revision: string; sha256: string;
   bytes: number; filename: string; source_url: string; state: "not_installed" | "downloading" | "installed" | "failed";
+  word_timing?: string[];
   downloaded_bytes: number; error?: string; runtime_ready: boolean; runtime_version: string;
 }
 export interface LocalImageResult { png_base64: string }

@@ -1,6 +1,7 @@
 import { LocalToolDialog } from "@/components/settings/LocalTools";
 import { isLocalToolMethod, isToolRequest } from "@/lib/local-tools";
 import { hostGrant } from "@/lib/browser-app-contract";
+import { AUDIO_ACCEPT, MAX_AUDIO_OPEN_BYTES, describeWav, readAudioFile } from "@/lib/browser-app-audio";
 import { FilePicker } from "@/components/ui/file-input";
 import { BrowserAppImageReview, isReadyPixelModel, type GeneratedImage } from "./BrowserAppImageReview";
 import { CameraCapture } from "./CameraCapture";
@@ -11,7 +12,7 @@ import { recordMicrophone, type MicrophoneRecording } from "@/lib/microphone-rec
 import type { VoiceActivity } from "@/lib/voice-turn";
 import { readFileBase64 } from "@/lib/read-file-base64";
 import { useWorkspaceActive } from "@/lib/workspace-active";
-import { nativeDownloadBridge } from "./browser-app-context";
+import { isDownload, nativeDownloadBridge } from "./browser-app-context";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { browserApps, resolveModelRole, type BrowserApp, type BrowserSpeechVoice } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ type Pending = {
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
   nativeDeadline?: NativeSaveDeadline;
+  nativeSave?: "saving" | "waiting";
   pixelApprovalRevision: number;
   imageReviewChanged?: (open: boolean) => void;
   busy?: boolean;
@@ -37,6 +39,7 @@ let dialogOwner: symbol | undefined;
 let recordingOwner: symbol | undefined;
 const nativeSaveReplyGraceMs = 10_000;
 const saveExpired = "The save request expired. Choose Save to try again.";
+const saveUnconfirmed = "Save unconfirmed. Check the destination before retrying.";
 
 type NativeSaveDeadline = {wall: number; monotonic: number};
 
@@ -49,6 +52,23 @@ function saveDeadline(requested?: number): NativeSaveDeadline {
 // A wall-clock adjustment during authorization or review must not add time.
 function remainingSaveTime(deadline: NativeSaveDeadline, now = Date.now()) {
   return Math.min(deadline.wall - now, Math.floor(deadline.monotonic - performance.now()));
+}
+
+function reviewTitle(request?: HostToolRequest) {
+  switch (request?.method) {
+    case "images.generatePixel": return "Remember a pixel model?";
+    case "speech.setAutoplay": return "Allow automatic reading?";
+    case "web.readPage": return "Read a public webpage";
+    case "images.generate": return "Generate an image";
+    case "images.recognize": return "Recognize an image";
+    case "ui.confirm": return request.title;
+    case "files.open": return "Import a text file";
+    case "audio.open": return "Open an audio file";
+    case "audio.save": return "Save a WAV file?";
+    case "media.export": return "Save media from this App?";
+    case "files.save": return "Export a text file";
+    default: return "Read aloud on this device";
+  }
 }
 
 export type SpeechPlayback = "idle" | "preparing" | "playing" | "failed";
@@ -85,6 +105,7 @@ export function useBrowserAppHostTools(
   const lastToast = useRef(-Infinity);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [readingPage, setReadingPage] = useState(false);
+  const [readingAudio, setReadingAudio] = useState(false);
   const [savingApproval, setSavingApproval] = useState<Pending>();
   const [dialogItem, setDialogItem] = useState<Pending>();
   const dialog = dialogItem?.request;
@@ -108,12 +129,14 @@ export function useBrowserAppHostTools(
     clearTimeout(item.timer);
     item.imageReviewChanged?.(false);
     if (dialogOwner === owner.current) dialogOwner = undefined;
+    setReadingAudio(false);
     setReadingPage(false); setSavingApproval(undefined); setDialogItem(undefined); setError("");
     if (failure || item.request.method === "camera.capture") item.controller?.abort();
     if (failure) item.reject(failure);
     else item.resolve(value);
   }
   function clearView() {
+    setReadingAudio(false);
     setReadingPage(false); setSavingApproval(undefined); setDialogItem(undefined); setNotice(""); setError("");
     if (playback.current !== "idle") setPlayback("idle");
   }
@@ -226,9 +249,13 @@ export function useBrowserAppHostTools(
   useEffect(() => {
     updatePixelApproval({appID: app.id, model: app.pixelModelId ?? "", revision: app.pixelModelRevision ?? 0});
   }, [app.id, app.pixelModelId, app.pixelModelRevision]);
+  function cancelForegroundReview() {
+    const method = pending.current?.request.method;
+    if (method === "camera.capture" || method?.startsWith("local.") || method?.startsWith("audio.")) cancel();
+  }
   useLayoutEffect(() => {
     activeWorkspace.current = workspaceActive;
-    if (!workspaceActive && pending.current?.request.method.startsWith("local.")) settle(null);
+    if (!workspaceActive) cancelForegroundReview();
   }, [workspaceActive]);
   const cameraAllowed = workspaceActive && app.enabled && app.grants.includes("camera.capture");
   useLayoutEffect(() => {
@@ -247,7 +274,7 @@ export function useBrowserAppHostTools(
     };
     const visibility = () => {
       if (document.visibilityState === "hidden") {
-        if (pending.current?.request.method === "camera.capture" || pending.current?.request.method.startsWith("local.")) settle(null);
+        cancelForegroundReview();
         stopSpeech(!callActive.current);
         endCall();
         cancelRecording();
@@ -263,28 +290,44 @@ export function useBrowserAppHostTools(
     };
   }, [app.id, app.generation, app.revision, reload, surface]);
 
+  function requireGrant(method: HostToolMethod | "speech.autoplay") {
+    const capability = hostGrant(method);
+    if (capability && !current.current.grants.includes(capability))
+      throw new Error(`Allow ${capability} in App settings first.`);
+  }
+  function requireActiveAudioView() {
+    if (!current.current.enabled || !activeWorkspace.current || document.visibilityState !== "visible" ||
+        (surface !== "page" && surface !== "panel"))
+      throw new Error("Open this App in an active page or panel.");
+  }
   async function authorize(method: HostToolMethod | "speech.autoplay", signal?: AbortSignal) {
     const version = epoch.current;
     const frozen = current.current;
-    const capability = hostGrant(method);
-    if (capability && !frozen.grants.includes(capability))
-      throw new Error(`Allow ${capability} in App settings first.`);
+    requireGrant(method);
     if (signal) await browserApps.rpc(frozen, method, {}, signal);
     else await browserApps.rpc(frozen, method);
     if (!alive.current || version !== epoch.current || frozen.id !== current.current.id ||
         frozen.generation !== current.current.generation || frozen.revision !== current.current.revision)
       throw new Error("App changed before the host request completed.");
+    if (method.startsWith("audio.")) requireActiveAudioView();
   }
   async function handle(method: HostToolMethod, params: unknown, onImageReviewChange?: (open: boolean) => void, saveExpiresAt?: number) {
     if (surface === "inline") throw new Error("Saved App views cannot use host tools.");
     // The frame may shorten the host's native save window, never extend it.
     // Older SDKs omit the deadline, so start their clock before authorization.
-    const nativeDeadline = (method === "files.save" || method === "media.export") && nativeDownloadBridge()
+    const nativeDeadline = isDownload(method) && nativeDownloadBridge(surface)
       ? saveDeadline(saveExpiresAt) : undefined;
     if (nativeDeadline && remainingSaveTime(nativeDeadline) <= 0) throw new Error(saveExpired);
     const request = parseHostTool(method, params);
     const version = epoch.current;
     if (!alive.current) throw new Error("App closed.");
+    if (request.method === "audio.open" || request.method === "audio.save") {
+      requireGrant(request.method);
+      requireActiveAudioView();
+      // Reserve the review before awaiting permission so leaving the view
+      // invalidates the request even if the user returns before it resolves.
+      return reviewTool(request, current.current, onImageReviewChange, nativeDeadline);
+    }
     if (request.method === "camera.capture") {
       if ((surface !== "page" && surface !== "panel") || !current.current.enabled || !canCapturePhotos())
         throw new Error("Open an enabled App in a Cove page or panel with camera support.");
@@ -373,6 +416,19 @@ export function useBrowserAppHostTools(
     }
     return reviewTool(request, frozen, onImageReviewChange, nativeDeadline);
   }
+  // Swift may have moved the file just before a cancellation or timeout.
+  // Only the original save reply can confirm the outcome.
+  function waitForSaveReply(item: Pending) {
+    if (!item.nativeDeadline || !item.nativeSave) return false;
+    if (item.nativeSave === "waiting") return true;
+    item.nativeSave = "waiting";
+    clearTimeout(item.timer);
+    const overdue = Math.max(0, -remainingSaveTime(item.nativeDeadline));
+    item.timer = setTimeout(() => {
+      if (pending.current === item) settle(undefined, new Error(saveUnconfirmed));
+    }, Math.max(0, nativeSaveReplyGraceMs - overdue));
+    return true;
+  }
   function reviewTool(request: HostToolRequest, frozen: BrowserApp, onImageReviewChange?: (open: boolean) => void, nativeDeadline?: NativeSaveDeadline) {
     const remaining = nativeDeadline && remainingSaveTime(nativeDeadline);
     if (remaining !== undefined && remaining <= 0) throw new Error(saveExpired);
@@ -382,18 +438,13 @@ export function useBrowserAppHostTools(
     return new Promise((resolve, reject) => {
       const method = request.method;
       const isImageReview = method.startsWith("images.") || isBrowserFileTool(method) || isLocalToolMethod(method);
+      const isAudioReview = method === "audio.open" || method === "audio.save";
       const timer = setTimeout(() => {
-        if (pending.current !== item) return;
-        // Swift enforces the write deadline. A completed move can still have its reply in transit.
-        if (nativeDeadline && item.controller) {
-          item.timer = setTimeout(() => {
-            if (pending.current === item) settle(undefined, new Error("Save unconfirmed. Check the destination before retrying."));
-          }, Math.max(0, nativeSaveReplyGraceMs + Math.min(0, remainingSaveTime(nativeDeadline))));
-          return;
-        }
+        if (pending.current !== item || waitForSaveReply(item)) return;
         settle(undefined, new Error(nativeDeadline ? saveExpired : "Host request expired. Try again."));
       }, remaining ?? (method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000));
-      const imageReviewChanged = isImageReview || nativeDeadline || method === "web.readPage" || method === "camera.capture" ? onImageReviewChange : undefined;
+      const imageReviewChanged = isImageReview || isAudioReview || nativeDeadline || method === "web.readPage" || method === "camera.capture"
+        ? onImageReviewChange : undefined;
       const item: Pending = {request, app: frozen, resolve, reject, timer, nativeDeadline, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
       pending.current = item;
       imageReviewChanged?.(true);
@@ -401,6 +452,12 @@ export function useBrowserAppHostTools(
       if (method === "camera.capture") {
         item.controller = new AbortController();
         void checkCamera(item);
+      } else if (isAudioReview) {
+        item.controller = new AbortController();
+        void authorize(method, item.controller.signal).then(
+          () => { if (pending.current === item) setDialogItem(item); },
+          error => { if (pending.current === item) settle(undefined, error); },
+        );
       } else setDialogItem(item);
     });
   }
@@ -472,6 +529,10 @@ export function useBrowserAppHostTools(
     const item = pending.current;
     if (!item || item.busy) return;
     item.busy = true;
+    if (item.request.method === "audio.open") {
+      setReadingAudio(true);
+      setError("");
+    }
     try {
       if (item.request.method === "speech.speak") {
         item.controller = new AbortController();
@@ -485,21 +546,21 @@ export function useBrowserAppHostTools(
       if (pending.current !== item) return;
       const value = await action(item.request, item);
       if (pending.current !== item) return;
-      if (item.request.method === "files.open") await authorize(item.request.method);
+      if (item.request.method === "files.open" || item.request.method === "audio.open") await authorize(item.request.method);
       if (pending.current === item) settle(value);
     } catch (failure) {
       if (pending.current === item) {
         item.busy = false;
         item.controller = undefined;
+        setReadingAudio(false);
         setReadingPage(false);
         setError(failure instanceof Error ? failure.message : "Host operation failed.");
       }
     }
   }
   async function saveReviewedFile(request: HostToolRequest, item: Pending) {
-    if (request.method !== "files.save" && request.method !== "media.export") throw new Error("Export request changed.");
     const deadline = item.nativeDeadline;
-    const bridge = deadline && nativeDownloadBridge();
+    const bridge = deadline && nativeDownloadBridge(surface);
     if (deadline && !bridge) throw new Error("The Mac save dialog is unavailable. Try again.");
     const now = Date.now();
     const remaining = deadline && remainingSaveTime(deadline, now);
@@ -507,8 +568,16 @@ export function useBrowserAppHostTools(
       settle(undefined, new Error(saveExpired));
       return;
     }
-    const url = URL.createObjectURL(request.method === "media.export" ? request.file : new Blob([request.text], {type: "text/plain;charset=utf-8"}));
+    let file: Blob;
+    switch (request.method) {
+      case "media.export": file = request.file; break;
+      case "files.save": file = new Blob([request.text], {type: "text/plain;charset=utf-8"}); break;
+      case "audio.save": file = new Blob([request.bytes], {type: "audio/wav"}); break;
+      default: throw new Error("Export request changed.");
+    }
+    const url = URL.createObjectURL(file);
     if (bridge && deadline && remaining !== undefined) {
+      item.nativeSave = "saving";
       setSavingApproval(item);
       const controller = new AbortController();
       item.controller = controller;
@@ -520,9 +589,17 @@ export function useBrowserAppHostTools(
       controller.signal.addEventListener("abort", abort, {once: true});
       try {
         const saved = await bridge.postMessage({action: "save-download", url, name: request.name, expiresAt: now + remaining});
-        if (typeof saved !== "boolean") throw new Error("Invalid save result.");
+        if (typeof saved !== "boolean") {
+          item.controller = undefined;
+          if (pending.current === item) settle(undefined, new Error(saveUnconfirmed));
+          return;
+        }
         return {downloaded: saved};
       } catch {
+        if (controller.signal.aborted) {
+          if (pending.current === item) settle(undefined, new Error(saveUnconfirmed));
+          return;
+        }
         if (pending.current === item && remainingSaveTime(deadline) <= 0) {
           item.controller = undefined;
           settle(undefined, new Error(saveExpired));
@@ -530,21 +607,32 @@ export function useBrowserAppHostTools(
         }
         throw new Error("Could not save this file on your Mac. Try again.");
       } finally {
+        item.nativeSave = undefined;
         controller.signal.removeEventListener("abort", abort);
         if (!controller.signal.aborted) URL.revokeObjectURL(url);
         item.controller = undefined;
         setSavingApproval(saving => saving === item ? undefined : saving);
       }
     }
-    const link = document.createElement("a"); link.href = url; link.download = request.name;
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = request.name;
     document.body.append(link);
     try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
     return {downloaded: true};
   }
   function cancel() {
-    pending.current?.controller?.abort();
-    const method = pending.current?.request.method;
-    settle(method === "speech.setAutoplay" ? {enabled: false} : method === "ui.confirm" ? {confirmed: false} : (method === "web.readPage" || method === "files.open" || method?.startsWith("images.") || method?.startsWith("local.") || method === "speech.transcribe") ? null : (method === "files.save" || method === "media.export") ? {downloaded: false} : method === "speech.read" ? {accepted: false} : {started: false});
+    const item = pending.current;
+    item?.controller?.abort();
+    if (item && waitForSaveReply(item)) return;
+    const method = item?.request.method;
+    if (isDownload(method)) settle({downloaded: false});
+    else if (method === "speech.setAutoplay") settle({enabled: false});
+    else if (method === "ui.confirm") settle({confirmed: false});
+    else if (method === "speech.read") settle({accepted: false});
+    else if (method === "web.readPage" || method === "files.open" || method === "audio.open" || method === "camera.capture" ||
+        method?.startsWith("images.") || method?.startsWith("local.") || method === "speech.transcribe") settle(null);
+    else settle({started: false});
   }
   async function approveAutoplay(_request: HostToolRequest, item: Pending) {
     const audio = typeof AudioContext === "function" ? new AudioContext() : undefined;
@@ -705,8 +793,7 @@ export function useBrowserAppHostTools(
     if (active() && !finished) setPlayback("playing", request.controls !== "app");
     return {started: true};
   }
-  const title = dialog?.method === "images.generatePixel" ? "Remember a pixel model?" : dialog?.method === "speech.setAutoplay" ? "Allow automatic reading?" : dialog?.method === "web.readPage" ? "Read a public webpage" : dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "media.export" ? "Save media from this App?" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
-  const saveLocation = nativeDownloadBridge() ? "Choose a save location on this Mac." : "Your browser controls the save location.";
+  const saveLocation = dialogItem?.nativeDeadline ? "Choose a save location on this Mac." : "Your browser controls the save location.";
   const fileMethod = dialog && isBrowserFileTool(dialog.method) ? dialog.method : undefined;
   const cameraSpeaker = dialog?.method === "camera.capture" && dialog.voiceLanguage &&
     app.grants.includes("speech.speak") && dialogItem?.app.grants.includes("speech.speak") ? dialogItem.app : undefined;
@@ -753,7 +840,7 @@ export function useBrowserAppHostTools(
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogContent className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6">
           <p className="mb-2 text-sm text-muted-foreground">Cove · Request from {app.name}</p>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>{reviewTitle(dialog)}</DialogTitle>
           {(dialog?.method === "images.generate" || dialog?.method === "images.recognize" || dialog?.method === "images.generatePixel") &&
             <BrowserAppImageReview app={app} request={dialog} onShare={value => void act(() => value)} onRemember={rememberPixelModel} onCancel={cancel} />}
           {dialog?.method === "web.readPage" && <>
@@ -761,13 +848,31 @@ export function useBrowserAppHostTools(
             <p dir="ltr" className="max-h-32 overflow-auto break-all rounded-lg bg-muted p-3 text-sm">{dialog.url}</p>
           </>}
           {dialog?.method === "ui.confirm" && <p className="my-4 whitespace-pre-wrap">{dialog.message}</p>}
+          {dialog?.method === "audio.open" && <div className="my-4 grid gap-2 text-sm">
+            Choose a WAV, MP3, M4A or FLAC file up to {MAX_AUDIO_OPEN_BYTES / 1048576} MiB. {app.name} will receive the original recording, filename and any embedded metadata.
+            <FilePicker label="Audio file for App" buttonLabel={readingAudio ? "Reading audio…" : "Choose audio file"}
+              accept={AUDIO_ACCEPT} disabled={readingAudio}
+              onPickerCancel={() => { if (pending.current === dialogItem && !dialogItem?.busy) settle(null); }}
+              onChange={event => {
+                if (pending.current !== dialogItem || dialogItem?.busy) return;
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void act(() => readAudioFile(file));
+                else settle(null);
+              }} />
+          </div>}
           {dialog?.method === "files.open" && <div className="my-4 grid gap-2 text-sm">Choose UTF-8 text (.txt, .md, .csv, .tsv, .json), up to 1 MiB. Only this file's name and text are shared with this App.
             <FilePicker label="Text file for App" buttonLabel="Choose text file" accept={textFileAccept} onPickerCancel={() => settle(null)} onChange={event => {
               const file = event.currentTarget.files?.[0]; event.currentTarget.value = "";
               if (file) void act(() => readTextFile(file));
             }} />
           </div>}
-          {dialog?.method === "media.export" && <><p className="my-3 break-all text-sm">{dialog.name}</p><p className="text-sm text-muted-foreground">{dialog.file.type} · {(dialog.file.size / 1048576).toFixed(2)} MiB. {saveLocation}</p></>}
+          {(dialog?.method === "media.export" || dialog?.method === "audio.save") && <>
+            <p className="my-3 break-all text-sm">{dialog.name}</p>
+            <p className="text-sm text-muted-foreground">
+              {dialog.method === "audio.save" ? describeWav(dialog.bytes) : `${dialog.file.type} · ${(dialog.file.size / 1048576).toFixed(2)} MiB`}. {saveLocation}
+            </p>
+          </>}
           {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. {saveLocation}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
           {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : dialog.language ? "Cove will read this on your Mac using a voice for the selected language." : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.language ?? (dialog.role ? undefined : "ja")}>{[dialog.text, ...(dialog.continuation ?? [])].join("\n\n")}</pre></>}
@@ -782,7 +887,7 @@ export function useBrowserAppHostTools(
               return browserApps.readWebpage(item.app, dialog.url, item.controller.signal);
             })}>{readingPage ? "Reading…" : "Read and share"}</Button>}
             {dialog?.method === "ui.confirm" && <Button onClick={() => void act(() => ({confirmed: true}))}>Confirm</Button>}
-            {(dialog?.method === "files.save" || dialog?.method === "media.export") && <Button disabled={Boolean(savingApproval)} onClick={() => void act(saveReviewedFile)}>Download file</Button>}
+            {isDownload(dialog?.method) && <Button disabled={Boolean(savingApproval)} onClick={() => void act(saveReviewedFile)}>Download file</Button>}
             {(dialog?.method === "speech.speak" || dialog?.method === "speech.read") && <Button onClick={() => void act(startReading)}>Start reading</Button>}
             {dialog?.method === "speech.setAutoplay" && <Button disabled={Boolean(savingApproval)} onClick={() => void act(approveAutoplay)}>{savingApproval ? "Saving approval…" : "Allow automatic reading"}</Button>}
           </div>

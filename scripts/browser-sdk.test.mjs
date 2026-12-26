@@ -19,7 +19,7 @@ async function fixture(phone = false, schedule = setTimeout, clock = undefined, 
      this.onload();
    }
  }
- vm.runInNewContext(source,{window,parent,document,MessagePort,Blob,FileReader,TextEncoder,atob,performance:clock,Date:wallClock,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
+ vm.runInNewContext(source,{window,parent,document,MessagePort,ArrayBuffer,Blob,FileReader,TextEncoder,atob,performance:clock,Date:wallClock,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
  const receive = phone ? window.covePhonePort.onmessage : listeners.get("message");
  return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>receive({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
 }
@@ -156,6 +156,62 @@ test("SDK host tools preserve the RPC envelope and return user choices",async()=
  }
 });
 
+test("audio file requests bind raw bytes and cancellation to a live Mac document", async () => {
+  const deadlines = [];
+  const f = await fixture(false, (_, delay) => { deadlines.push(delay); });
+  const documentId = f.sent[0].documentId;
+  const methods = ["audio.open", "audio.save"];
+  await f.emit({type:"host-context", value:{surface:"panel", methods}});
+  for (const method of methods) assert.equal(f.cove.supports(method), true);
+  const selected = {name:"take.wav", mime:"audio/wav", bytes:new ArrayBuffer(46)};
+  const opened = f.cove.audio.open();
+  const request = f.sent.at(-1);
+  assert.equal(request.documentId, documentId);
+  assert.deepEqual(Object.keys(request.params), []);
+  await f.emit({type:"response", id:request.id, value:null});
+  await f.emit({type:"response", id:request.id, documentId:"another", value:null});
+  await f.emit({type:"response", id:request.id, documentId, value:selected});
+  assert.equal(await opened, selected);
+  const saved = f.cove.audio.save(selected);
+  const saveRequest = f.sent.at(-1);
+  assert.equal(saveRequest.documentId, documentId);
+  assert.deepEqual({...saveRequest.params}, {name:selected.name, bytes:selected.bytes});
+  await f.emit({type:"response", id:saveRequest.id, documentId, value:{downloaded:false}});
+  assert.equal((await saved).downloaded, false);
+  const cancelled = f.cove.audio.open();
+  await f.emit({type:"response", id:f.sent.at(-1).id, documentId, value:null});
+  assert.equal(await cancelled, null);
+  assert.deepEqual(deadlines, [120000, 120000, 120000]);
+  const pending = f.cove.audio.save(selected);
+  f.listeners.get("pagehide")();
+  await assert.rejects(pending, /cancelled/);
+});
+
+test("audio stays unavailable in unsupported surfaces and rejects invalid buffers before posting", async () => {
+  const methods = ["audio.open", "audio.save"];
+  for (const [phone, value] of [
+    [false, {surface:"page", methods:[]}],
+    [false, {surface:"inline", methods}],
+    [false, {surface:"panel", readOnly:true, methods}],
+    [false, {surface:"page", phone:true, methods}],
+    [true, {surface:"page", methods}],
+  ]) {
+    const f = await fixture(phone);
+    await f.emit({type:"host-context", value});
+    for (const method of methods) assert.equal(f.cove.supports(method), false);
+    await assert.rejects(f.cove.audio.open(), /Mac/);
+    await assert.rejects(f.cove.audio.save({name:"a.wav",bytes:new ArrayBuffer(46)}), /Mac/);
+    assert.equal(f.sent.some(m => m.type === "request"), false);
+  }
+  const f = await fixture();
+  await f.emit({type:"host-context", value:{surface:"page", methods:["audio.save"]}});
+  await assert.rejects(f.cove.audio.open(), /Mac/);
+  for (const bytes of [new Uint8Array(88), new ArrayBuffer(44), new ArrayBuffer(128 * 1024 * 1024 + 1)]) {
+    await assert.rejects(f.cove.audio.save({name:"a.wav", bytes}), /128 MiB/);
+  }
+  assert.equal(f.sent.some(m => m.type === "request"), false);
+});
+
 test("media transfer uses bounded messages and reconstructs the original photo", async () => {
   const f = await fixture();
   await f.emit({type:"host-context",value:{methods:["media.put", "media.get"]}});
@@ -271,22 +327,26 @@ test("only reviewed Mac downloads wait for the ten-minute save sheet plus reply 
   for (const nativeFileDialogs of [false, true]) {
     const delays = [];
     const f = await fixture(false, (_, ms) => { delays.push(ms); }, {now:()=>1000});
-    await f.emit({type:"host-context", value:{surface:"page", nativeFileDialogs, methods:["media.export", "files.save", "files.open"]}});
+    await f.emit({type:"host-context", value:{surface:"page", nativeFileDialogs, methods:["media.export", "files.save", "audio.save", "audio.open", "files.open"]}});
     for (const [method, start] of [
       ["media.export", () => f.cove.media.export({name:"photo.png", dataUrl:"data:image/png;base64,iVBORw0KGgo="})],
       ["files.save", () => f.cove.files.save({name:"notes.txt", text:"notes"})],
+      ["audio.save", () => f.cove.audio.save({name:"take.wav", bytes:new ArrayBuffer(46)})],
+      ["audio.open", () => f.cove.audio.open()],
       ["files.open", () => f.cove.files.open()]
     ]) {
       const pending = start();
       const request = f.sent.at(-1);
       assert.equal(request.method, method);
-      if (nativeFileDialogs && method !== "files.open") assert.equal(request.saveExpiresAt, 601000);
-      if (method === "files.open") assert.equal(request.saveExpiresAt, undefined);
-      const value = method === "files.open" ? null : {downloaded:false};
+      const opening = method.endsWith(".open");
+      assert.equal(request.saveExpiresAt, opening ? undefined : 601000);
+      const value = opening ? null : {downloaded:false};
+      if (method === "audio.save") await f.emit({type:"response", id:request.id, value:{downloaded:true}});
       await f.emit({type:"response", id:request.id, documentId:request.documentId, value});
       assert.deepEqual(await pending, value);
     }
-    assert.deepEqual(delays, nativeFileDialogs ? [630000, 630000, 120000] : [120000, 120000, 120000]);
+    const saveDelay = nativeFileDialogs ? 630000 : 120000;
+    assert.deepEqual(delays, [saveDelay, saveDelay, saveDelay, 120000, 120000]);
   }
 });
 
@@ -840,7 +900,7 @@ test("host SDK functions and author declarations match the method registry", asy
     members && typeof members === "object"
       ? Object.keys(members).filter(key => typeof members[key] === "function").map(key => group + "." + key)
       : []);
-  assert.equal(cove.sdkVersion, "1.23.0");
+  assert.equal(cove.sdkVersion, "1.24.0");
   assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
 
   // Parse the author kit separately so its global `cove` never enters the host's type environment.
@@ -872,7 +932,9 @@ test("each SDK request uses its registered wire name and document binding", asyn
   for (const [name, entry] of Object.entries(sdkMethods)) {
     if (entry.route === "context" || entry.route === "action") continue;
     const [group, method] = name.split(".");
-    const response = f.cove[group][method](name === "media.put" ? {dataUrl:"data:image/jpeg;base64,/9j/"} : {});
+    const params = name === "media.put" ? {dataUrl:"data:image/jpeg;base64,/9j/"} :
+      name === "audio.save" ? {name:"take.wav", bytes:new ArrayBuffer(46)} : {};
+    const response = f.cove[group][method](params);
     const message = f.sent.at(-1);
     assert.equal(message.type, "request", name);
     assert.equal(message.method, name);
@@ -881,7 +943,7 @@ test("each SDK request uses its registered wire name and document binding", asyn
     if (entry.route === "service") {
       assert.deepEqual(Object.keys(message.params), entry.service.fields, name);
     }
-    await f.emit({ type: "response", id: message.id, value: name === "media.get" ? null : {} });
+    await f.emit({ type: "response", id: message.id, documentId:message.documentId, value: name === "media.get" ? null : {} });
     await response;
   }
 });
