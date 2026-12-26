@@ -47,6 +47,13 @@
     else parent.postMessage(message, "*");
   };
   const announce = () => send({type: "sdk-ready", documentId});
+  function interruptionError(request, message) {
+    if (request.method !== "browser.tabs.commit") return new Error(message);
+    // Chrome may have applied the approved action before the reply was lost.
+    const error = new Error("The tab action's outcome is unknown. Refresh tabs in this copy and check for a pending return before retrying.");
+    error.code = "tab_commit_unknown";
+    return error;
+  }
   addEventListener("pagehide", event => {
     // A cached phone document retains the same private port and host dialog.
     if (port && event.persisted) return;
@@ -58,7 +65,7 @@
       if (!request.hostTool) continue;
       pending.delete(id);
       clearTimeout(request.timer);
-      request.reject(new Error("App document closed; the host request was cancelled."));
+      request.reject(interruptionError(request, "App document closed; the host request was cancelled."));
     }
   });
   addEventListener("pageshow", event => { if (event.persisted) announce(); });
@@ -67,7 +74,7 @@
       const request = pending.get(id);
       if (!request || request.timer !== timer) return;
       pending.delete(id);
-      request.reject(new Error("Request interrupted. Inspect saved data before retrying."));
+      request.reject(interruptionError(request, "Request interrupted. Inspect saved data before retrying."));
     }, delay);
     return timer;
   }
@@ -126,7 +133,7 @@
       const startedAt = save ? Date.now() : undefined;
       const nativeSave = save && hostContext.nativeFileDialogs === true;
       const timer = requestTimer(id, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? longRequestTimeoutMs : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
-      pending.set(id, { resolve, reject, timer, hostTool, requireDocument: phoneCamera || audio || tabMethods.includes(method),
+      pending.set(id, { resolve, reject, timer, method, hostTool, requireDocument: phoneCamera || audio || tabMethods.includes(method),
         ...(save && !nativeSave && {nativeReplyBy: elapsedNow() + longRequestTimeoutMs}) });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}),
         ...(save && {saveExpiresAt: startedAt + saveTimeoutMs}) });

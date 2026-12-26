@@ -154,6 +154,8 @@ interface CoveSDK {
     tabs: {
       list(): Promise<CoveTabSelection | CoveTabCancelled>;
       prepare(options: {token: string; action: "pull" | "restore" | "dismiss"; ids: string[]}): Promise<CoveTabApproval | CoveTabCancelled>;
+      /** On rejection with code "tab_commit_unknown", the action may have completed.
+       * Call list() in the same copy and review any pending return before retrying with fresh approval. */
       commit(options: {approval: string}): Promise<CoveTabSelection | CoveTabCompletion>;
     };
     openSource(source: CoveBrowserSource): Promise<{ok: boolean}>;

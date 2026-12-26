@@ -1046,6 +1046,31 @@ test("tab tools require explicit support in the paired panel document", async ()
   await assert.rejects(f.cove.browser.tabs.list(), /side panel/);
 });
 
+test("only unacknowledged tab commits report an unknown outcome on pagehide or timeout", async () => {
+  for (const reason of ["pagehide", "timeout"]) {
+    const timers = [];
+    const f = await fixture(false, expire => timers.push(expire));
+    const {documentId} = f.sent[0];
+    const methods = ["browser.tabs.list", "browser.tabs.prepare", "browser.tabs.commit"];
+    await f.emit({type:"host-context", documentId, value:{surface:"panel", methods}});
+    const tabs = f.cove.browser.tabs;
+    const list = tabs.list();
+    const review = tabs.prepare({action:"restore", token:"snapshot", ids:["a"]});
+    const commit = tabs.commit({approval:"once"});
+    const {id} = f.sent.at(-1);
+    await f.emit({type:"response", id, documentId:"other", value:{ok:true}});
+    if (reason === "pagehide") f.listeners.get("pagehide")({persisted:true});
+    else for (const expire of timers) expire();
+    const expected = reason === "pagehide" ? /cancelled/ : /interrupted/;
+    await assert.rejects(list, expected);
+    await assert.rejects(review, expected);
+    await assert.rejects(commit, {code:"tab_commit_unknown", message:/unknown.*this copy.*pending return/});
+    await f.emit({type:"response", id, documentId, value:{ok:true}});
+    if (reason === "pagehide") f.listeners.get("pageshow")({persisted:true});
+    assert.equal(f.sent.filter(message => message.method === "browser.tabs.commit").length, 1);
+  }
+});
+
 test("database change tokens are read without parameters or a copy identifier", async()=>{
  const f=await fixture();
  const version=f.cove.sql.dataVersion();

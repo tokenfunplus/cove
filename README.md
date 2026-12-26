@@ -150,7 +150,7 @@ Browse the [full FAQ](docs/faq.md) for language and support questions. For build
 make dmg
 ```
 
-The build produces `.artifacts/Cove.app`, `Cove-0.1.0-beta.29-arm64.dmg`, and a SHA-256 checksum. App packages are ad-hoc signed unless `COVE_SIGNING_IDENTITY` is configured. Developer ID signing and notarization require your own Apple credentials. See [releasing](docs/releasing.md) for how to sign a CI-built app with Command Line Tools.
+By default, the build writes `Cove.app`, `Cove-<version>-arm64.dmg`, and a SHA-256 checksum to `.artifacts/`. App packages are ad-hoc signed unless `COVE_SIGNING_IDENTITY` is configured. Developer ID signing and notarization require your own Apple credentials. See [releasing](docs/releasing.md) for how to sign a CI-built app with Command Line Tools.
 
 ## Community
 

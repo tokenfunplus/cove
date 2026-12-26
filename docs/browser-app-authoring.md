@@ -1710,6 +1710,13 @@ all of its selected IDs. Ask Cove reviews each move or return, rechecks the
 window and consumes the approval once. On a stale selection, ask the user to
 refresh. Keep tokens and approvals in memory and never log them.
 
+If the document closes or the SDK times out while waiting for a `commit`
+reply, the promise rejects with `error.code === "tab_commit_unknown"`.
+Chrome may already have applied the action. Never replay the approval or
+report cancellation. Ask the user to refresh with `cove.browser.tabs.list()`
+in the same installed copy and review any pending return before retrying.
+Each new action needs fresh approval.
+
 A successful move returns an `undo` selection with a `returnId`. Compare it
 with `endedTabReturn` in `cove.ui.onContextChange` to clear stale UI after a
 return in another window. To keep the windows separate, prepare `dismiss`
