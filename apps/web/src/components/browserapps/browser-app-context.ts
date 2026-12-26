@@ -8,6 +8,21 @@ import { canCapturePhotos } from "@/lib/browser-app-host-tools";
 import { canRecordMicrophone } from "@/lib/microphone-recording";
 import type { useBrowserAppHostTools } from "./BrowserAppHostTools";
 
+export function isDownload(method?: string) {
+  return method === "files.save" || method === "media.export" || method === "audio.save";
+}
+
+export function nativeDownloadBridge(surface: string) {
+  if (surface !== "page" || window.top !== window || window.location.search !== "?surface=app-window") return;
+  type Download =
+    | {action: "save-download"; url: string; name: string; expiresAt: number}
+    | {action: "cancel-download"; url: string};
+  const host = window as Window & {
+    webkit?: {messageHandlers?: {coveMiniAppWindow?: {postMessage(message: Download): Promise<unknown>}}};
+  };
+  return host.webkit?.messageHandlers?.coveMiniAppWindow;
+}
+
 export type AppSessionProps = {
   localOnly?: boolean;
   app: BrowserApp;
@@ -81,6 +96,7 @@ export function publishAppContext({
       ...(surface !== "inline" && {modelRoles: (app.modelRoles ?? []).map(role => role.id), speechRoles}),
       surface,
       imageInput: surface !== "inline",
+      ...(nativeDownloadBridge(surface) && {nativeFileDialogs: true}),
       readOnly: surface === "inline",
       snapshot: inlineSnapshot(snapshot),
       ...(includeSuggestion && { suggestedText: surface === "panel" ? props.suggestedText : undefined }),

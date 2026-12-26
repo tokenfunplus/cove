@@ -73,6 +73,8 @@ interface CoveContext {
   /** Supports a static, preview-only RGBA reference on this camera surface. */
   cameraReference?: boolean;
   imageInput?: boolean;
+  /** The Mac window accepts file inputs and reports the outcome of its system save sheet. */
+  nativeFileDialogs?: boolean;
   modelRoles?: readonly string[];
   speechRoles?: ReadonlyArray<{id: string; languages: readonly string[]; model: string; voice: string}>;
   speechVoice?: {model: string; voice: string};
@@ -170,7 +172,8 @@ interface CoveSDK {
     /** Mac only. Delete after removing the final reference to this deduplicated photo. */
     remove(options: {id: string}): Promise<{removed: boolean}>;
     /** Reviewed download via files.save. One JPEG, PNG, PDF, MP4 or WebM up to 32 MiB, or a ZIP of up to 36 photos and 96 MiB.
-     * Video export requires Mac or Local HTTPS pairing. Standard pairing does not yet support video. */
+     * Video export requires Mac or Local HTTPS pairing. Standard pairing does not yet support video.
+     * The downloaded flag follows the same rules as files.save. */
     export(options: {name: string; dataUrl: string} | {name: string; files: {name: string; dataUrl: string}[]}): Promise<{downloaded: boolean}>;
   };
   /** SDK 1.24. Installed Mac pages and panels only. Check supports() for each method. */
@@ -179,12 +182,13 @@ interface CoveSDK {
      * Returns the original file bytes and basename, or null on cancellation. */
     open(): Promise<{name: string; mime: string; bytes: ArrayBuffer} | null>;
     /** Requires files.save. Offer one 16-bit PCM WAV, mono or stereo, 8–96 kHz, up to 128 MiB.
-     * downloaded indicates that a reviewed browser download started. */
+     * Browsers report download initiation. With nativeFileDialogs, downloaded means the WAV was saved. */
     save(options: {name: string; bytes: ArrayBuffer}): Promise<{downloaded: boolean}>;
   };
   files: {
     open(): Promise<{name: string; text: string} | null>;
-    /** Acknowledges initiating a browser download, not durable disk saving. */
+    /** Browsers acknowledge download initiation. With nativeFileDialogs, downloaded is true
+     * after the file is saved and false when the user cancels the system sheet. */
     save(options: {name: string; text: string}): Promise<{downloaded: boolean}>;
   };
   camera: {

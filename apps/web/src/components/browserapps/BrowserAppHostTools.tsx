@@ -12,6 +12,7 @@ import { recordMicrophone, type MicrophoneRecording } from "@/lib/microphone-rec
 import type { VoiceActivity } from "@/lib/voice-turn";
 import { readFileBase64 } from "@/lib/read-file-base64";
 import { useWorkspaceActive } from "@/lib/workspace-active";
+import { isDownload, nativeDownloadBridge } from "./browser-app-context";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { browserApps, resolveModelRole, type BrowserApp, type BrowserSpeechVoice } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,8 @@ type Pending = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  nativeDeadline?: NativeSaveDeadline;
+  nativeSave?: "saving" | "waiting";
   pixelApprovalRevision: number;
   imageReviewChanged?: (open: boolean) => void;
   busy?: boolean;
@@ -34,6 +37,22 @@ type PixelApproval = {appID: string; model: string; revision: number};
 type AutoplayWrite = {appID: string; enabled: boolean; result: Promise<{enabled: boolean}>};
 let dialogOwner: symbol | undefined;
 let recordingOwner: symbol | undefined;
+const nativeSaveReplyGraceMs = 10_000;
+const saveExpired = "The save request expired. Choose Save to try again.";
+const saveUnconfirmed = "Save unconfirmed. Check the destination before retrying.";
+
+type NativeSaveDeadline = {wall: number; monotonic: number};
+
+function saveDeadline(requested?: number): NativeSaveDeadline {
+  const now = Date.now();
+  const wall = Math.min(requested ?? Infinity, now + 600_000);
+  return {wall, monotonic: performance.now() + (wall - now)};
+}
+
+// A wall-clock adjustment during authorization or review must not add time.
+function remainingSaveTime(deadline: NativeSaveDeadline, now = Date.now()) {
+  return Math.min(deadline.wall - now, Math.floor(deadline.monotonic - performance.now()));
+}
 
 function reviewTitle(request?: HostToolRequest) {
   switch (request?.method) {
@@ -50,27 +69,6 @@ function reviewTitle(request?: HostToolRequest) {
     case "files.save": return "Export a text file";
     default: return "Read aloud on this device";
   }
-}
-
-function isDownload(method?: HostToolMethod) {
-  return method === "files.save" || method === "media.export" || method === "audio.save";
-}
-
-function download(request: HostToolRequest) {
-  let file: Blob;
-  switch (request.method) {
-    case "media.export": file = request.file; break;
-    case "files.save": file = new Blob([request.text], {type: "text/plain;charset=utf-8"}); break;
-    case "audio.save": file = new Blob([request.bytes], {type: "audio/wav"}); break;
-    default: throw new Error("Export request changed.");
-  }
-  const url = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = request.name;
-  document.body.append(link);
-  try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
-  return {downloaded: true};
 }
 
 export type SpeechPlayback = "idle" | "preparing" | "playing" | "failed";
@@ -313,8 +311,13 @@ export function useBrowserAppHostTools(
       throw new Error("App changed before the host request completed.");
     if (method.startsWith("audio.")) requireActiveAudioView();
   }
-  async function handle(method: HostToolMethod, params: unknown, onImageReviewChange?: (open: boolean) => void) {
+  async function handle(method: HostToolMethod, params: unknown, onImageReviewChange?: (open: boolean) => void, saveExpiresAt?: number) {
     if (surface === "inline") throw new Error("Saved App views cannot use host tools.");
+    // The frame may shorten the host's native save window, never extend it.
+    // Older SDKs omit the deadline, so start their clock before authorization.
+    const nativeDeadline = isDownload(method) && nativeDownloadBridge(surface)
+      ? saveDeadline(saveExpiresAt) : undefined;
+    if (nativeDeadline && remainingSaveTime(nativeDeadline) <= 0) throw new Error(saveExpired);
     const request = parseHostTool(method, params);
     const version = epoch.current;
     if (!alive.current) throw new Error("App closed.");
@@ -323,7 +326,7 @@ export function useBrowserAppHostTools(
       requireActiveAudioView();
       // Reserve the review before awaiting permission so leaving the view
       // invalidates the request even if the user returns before it resolves.
-      return reviewTool(request, current.current, onImageReviewChange);
+      return reviewTool(request, current.current, onImageReviewChange, nativeDeadline);
     }
     if (request.method === "camera.capture") {
       if ((surface !== "page" && surface !== "panel") || !current.current.enabled || !canCapturePhotos())
@@ -411,9 +414,24 @@ export function useBrowserAppHostTools(
       noticeTimer.current = setTimeout(() => { if (alive.current && version === epoch.current) setNotice(""); }, 5000);
       return {ok: true};
     }
-    return reviewTool(request, frozen, onImageReviewChange);
+    return reviewTool(request, frozen, onImageReviewChange, nativeDeadline);
   }
-  function reviewTool(request: HostToolRequest, frozen: BrowserApp, onImageReviewChange?: (open: boolean) => void) {
+  // Swift may have moved the file just before a cancellation or timeout.
+  // Only the original save reply can confirm the outcome.
+  function waitForSaveReply(item: Pending) {
+    if (!item.nativeDeadline || !item.nativeSave) return false;
+    if (item.nativeSave === "waiting") return true;
+    item.nativeSave = "waiting";
+    clearTimeout(item.timer);
+    const overdue = Math.max(0, -remainingSaveTime(item.nativeDeadline));
+    item.timer = setTimeout(() => {
+      if (pending.current === item) settle(undefined, new Error(saveUnconfirmed));
+    }, Math.max(0, nativeSaveReplyGraceMs - overdue));
+    return true;
+  }
+  function reviewTool(request: HostToolRequest, frozen: BrowserApp, onImageReviewChange?: (open: boolean) => void, nativeDeadline?: NativeSaveDeadline) {
+    const remaining = nativeDeadline && remainingSaveTime(nativeDeadline);
+    if (remaining !== undefined && remaining <= 0) throw new Error(saveExpired);
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
     if (recordingOwner) throw new Error("Finish recording before opening another App request.");
     dialogOwner = owner.current;
@@ -421,11 +439,13 @@ export function useBrowserAppHostTools(
       const method = request.method;
       const isImageReview = method.startsWith("images.") || isBrowserFileTool(method) || isLocalToolMethod(method);
       const isAudioReview = method === "audio.open" || method === "audio.save";
-      const timeout = method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000;
-      const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), timeout);
-      const imageReviewChanged = isImageReview || isAudioReview || method === "web.readPage" || method === "camera.capture"
+      const timer = setTimeout(() => {
+        if (pending.current !== item || waitForSaveReply(item)) return;
+        settle(undefined, new Error(nativeDeadline ? saveExpired : "Host request expired. Try again."));
+      }, remaining ?? (method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000));
+      const imageReviewChanged = isImageReview || isAudioReview || nativeDeadline || method === "web.readPage" || method === "camera.capture"
         ? onImageReviewChange : undefined;
-      const item: Pending = {request, app: frozen, resolve, reject, timer, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
+      const item: Pending = {request, app: frozen, resolve, reject, timer, nativeDeadline, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
       pending.current = item;
       imageReviewChanged?.(true);
       setError("");
@@ -538,9 +558,74 @@ export function useBrowserAppHostTools(
       }
     }
   }
+  async function saveReviewedFile(request: HostToolRequest, item: Pending) {
+    const deadline = item.nativeDeadline;
+    const bridge = deadline && nativeDownloadBridge(surface);
+    if (deadline && !bridge) throw new Error("The Mac save dialog is unavailable. Try again.");
+    const now = Date.now();
+    const remaining = deadline && remainingSaveTime(deadline, now);
+    if (remaining !== undefined && remaining <= 0) {
+      settle(undefined, new Error(saveExpired));
+      return;
+    }
+    let file: Blob;
+    switch (request.method) {
+      case "media.export": file = request.file; break;
+      case "files.save": file = new Blob([request.text], {type: "text/plain;charset=utf-8"}); break;
+      case "audio.save": file = new Blob([request.bytes], {type: "audio/wav"}); break;
+      default: throw new Error("Export request changed.");
+    }
+    const url = URL.createObjectURL(file);
+    if (bridge && deadline && remaining !== undefined) {
+      item.nativeSave = "saving";
+      setSavingApproval(item);
+      const controller = new AbortController();
+      item.controller = controller;
+      const abort = () => {
+        // A blob URL identifies exactly one reviewed save, including retries.
+        URL.revokeObjectURL(url);
+        void bridge.postMessage({action: "cancel-download", url}).catch(() => {});
+      };
+      controller.signal.addEventListener("abort", abort, {once: true});
+      try {
+        const saved = await bridge.postMessage({action: "save-download", url, name: request.name, expiresAt: now + remaining});
+        if (typeof saved !== "boolean") {
+          item.controller = undefined;
+          if (pending.current === item) settle(undefined, new Error(saveUnconfirmed));
+          return;
+        }
+        return {downloaded: saved};
+      } catch {
+        if (controller.signal.aborted) {
+          if (pending.current === item) settle(undefined, new Error(saveUnconfirmed));
+          return;
+        }
+        if (pending.current === item && remainingSaveTime(deadline) <= 0) {
+          item.controller = undefined;
+          settle(undefined, new Error(saveExpired));
+          return;
+        }
+        throw new Error("Could not save this file on your Mac. Try again.");
+      } finally {
+        item.nativeSave = undefined;
+        controller.signal.removeEventListener("abort", abort);
+        if (!controller.signal.aborted) URL.revokeObjectURL(url);
+        item.controller = undefined;
+        setSavingApproval(saving => saving === item ? undefined : saving);
+      }
+    }
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = request.name;
+    document.body.append(link);
+    try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    return {downloaded: true};
+  }
   function cancel() {
-    pending.current?.controller?.abort();
-    const method = pending.current?.request.method;
+    const item = pending.current;
+    item?.controller?.abort();
+    if (item && waitForSaveReply(item)) return;
+    const method = item?.request.method;
     if (isDownload(method)) settle({downloaded: false});
     else if (method === "speech.setAutoplay") settle({enabled: false});
     else if (method === "ui.confirm") settle({confirmed: false});
@@ -708,6 +793,7 @@ export function useBrowserAppHostTools(
     if (active() && !finished) setPlayback("playing", request.controls !== "app");
     return {started: true};
   }
+  const saveLocation = dialogItem?.nativeDeadline ? "Choose a save location on this Mac." : "Your browser controls the save location.";
   const fileMethod = dialog && isBrowserFileTool(dialog.method) ? dialog.method : undefined;
   const cameraSpeaker = dialog?.method === "camera.capture" && dialog.voiceLanguage &&
     app.grants.includes("speech.speak") && dialogItem?.app.grants.includes("speech.speak") ? dialogItem.app : undefined;
@@ -784,10 +870,10 @@ export function useBrowserAppHostTools(
           {(dialog?.method === "media.export" || dialog?.method === "audio.save") && <>
             <p className="my-3 break-all text-sm">{dialog.name}</p>
             <p className="text-sm text-muted-foreground">
-              {dialog.method === "audio.save" ? describeWav(dialog.bytes) : `${dialog.file.type} · ${(dialog.file.size / 1048576).toFixed(2)} MiB`}. Your browser controls the save location.
+              {dialog.method === "audio.save" ? describeWav(dialog.bytes) : `${dialog.file.type} · ${(dialog.file.size / 1048576).toFixed(2)} MiB`}. {saveLocation}
             </p>
           </>}
-          {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
+          {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. {saveLocation}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
           {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : dialog.language ? "Cove will read this on your Mac using a voice for the selected language." : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.language ?? (dialog.role ? undefined : "ja")}>{[dialog.text, ...(dialog.continuation ?? [])].join("\n\n")}</pre></>}
           {dialog?.method === "speech.setAutoplay" && <p className="my-3 text-sm">Allow {app.name} to play local speech automatically when you use this App copy. Cove remembers your choice. Turn off automatic reading in the App to revoke it.</p>}
@@ -801,7 +887,7 @@ export function useBrowserAppHostTools(
               return browserApps.readWebpage(item.app, dialog.url, item.controller.signal);
             })}>{readingPage ? "Reading…" : "Read and share"}</Button>}
             {dialog?.method === "ui.confirm" && <Button onClick={() => void act(() => ({confirmed: true}))}>Confirm</Button>}
-            {isDownload(dialog?.method) && <Button onClick={() => void act(download)}>Download file</Button>}
+            {isDownload(dialog?.method) && <Button disabled={Boolean(savingApproval)} onClick={() => void act(saveReviewedFile)}>Download file</Button>}
             {(dialog?.method === "speech.speak" || dialog?.method === "speech.read") && <Button onClick={() => void act(startReading)}>Start reading</Button>}
             {dialog?.method === "speech.setAutoplay" && <Button disabled={Boolean(savingApproval)} onClick={() => void act(approveAutoplay)}>{savingApproval ? "Saving approval…" : "Allow automatic reading"}</Button>}
           </div>

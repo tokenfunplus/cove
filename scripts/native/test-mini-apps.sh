@@ -7,7 +7,7 @@ fi
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
-swiftc -swift-version 5 -module-name CoveLauncher -emit-library -enable-testing -emit-module \
+swiftc -swift-version 5 -module-name CoveLauncher -package-name macos -emit-library -enable-testing -emit-module \
   -emit-module-path "$build/CoveLauncher.swiftmodule" -o "$build/libCoveLauncher.dylib" \
   "$root"/apps/macos/Sources/CoveLauncher/*.swift
 swiftc -swift-version 5 -parse-as-library -I "$build" -L "$build" -lCoveLauncher -Xlinker -rpath -Xlinker "$build" \

@@ -37,6 +37,79 @@ async function advance(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
 
+test.each(["cancelled", "saved before hide", "cancelled on hide", "unconfirmed", "invalid result", "failed cancellation"] as const)(
+  "a Mac WAV export waits for the native result and respects its SDK deadline: %s", async outcome => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/audio/main?surface=app-window");
+  try {
+    vi.useFakeTimers();
+    let finish!: (saved: unknown) => void;
+    let fail!: () => void;
+    const postMessage = vi.fn().mockResolvedValue(false)
+      .mockReturnValueOnce(new Promise((resolve, reject) => {
+        finish = resolve;
+        fail = () => reject(new Error("Disconnected"));
+      }));
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    const create = vi.fn(() => "blob:wav");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = revoke; });
+    const {view, emit, reply, expectReply} = setup();
+    const saveExpiresAt = Date.now() + 420_000;
+    await act(async () => { emit({type:"request", id:"wave", method:"audio.save", params:audio, saveExpiresAt}); });
+    await advance(95_000);
+    await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({type:"audio/wav", size:bytes.byteLength}));
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({action:"save-download", url:"blob:wav", name:audio.name, expiresAt:saveExpiresAt});
+    await advance(60_000);
+    expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response", id:"wave"}), location.origin);
+    if (outcome !== "cancelled" && outcome !== "invalid result") {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      fireEvent(document, new Event("visibilitychange"));
+      await advance(9_999);
+      expect(postMessage).toHaveBeenNthCalledWith(2, {action:"cancel-download", url:"blob:wav"});
+      expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({id:"wave"}), location.origin);
+    }
+    if (outcome === "unconfirmed" || outcome === "invalid result" || outcome === "failed cancellation") {
+      if (outcome === "invalid result") await act(async () => finish(null));
+      else if (outcome === "failed cancellation") await act(async () => fail());
+      else await advance(1);
+      expectReply("wave", {error:expect.stringContaining("Check the destination")});
+      await act(async () => finish(true));
+    } else {
+      const downloaded = outcome === "saved before hide";
+      await act(async () => finish(downloaded));
+      expectReply("wave", {value:{downloaded}});
+    }
+    expect(reply.mock.calls.filter(([message]) => message.id === "wave")).toHaveLength(1);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:wav");
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+
+test("an expired WAV authorization cannot open the native sheet or consume reply grace", async () => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/audio/main?surface=app-window");
+  try {
+    vi.useFakeTimers();
+    const postMessage = vi.fn();
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    const {view, authorize, emit, expectReply} = setup();
+    let complete!: () => void;
+    authorize.mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve({ok:true}); }));
+    emit({type:"request", id:"wave", method:"audio.save", params:audio, saveExpiresAt:Date.now() + 2_000});
+    await advance(2_000);
+    expectReply("wave", {error:expect.stringContaining("save request expired")});
+    expect(authorize.mock.calls[0]?.[3]?.aborted).toBe(true);
+    await act(async () => complete());
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(postMessage).not.toHaveBeenCalled();
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+
 async function startReviewFromAction(method: "audio.open" | "audio.save") {
   vi.useFakeTimers();
   const validate = vi.spyOn(browserApps, "action").mockResolvedValue({});

@@ -6,7 +6,7 @@ import {createRequire} from "node:module";
 import vm from "node:vm";
 import {parseMediaExport} from "../apps/web/src/lib/browser-app-export.ts";
 
-async function fixture(phone = false, schedule = setTimeout, clock = undefined) {
+async function fixture(phone = false, schedule = setTimeout, clock = undefined, wallClock = clock ?? Date) {
  const source=await readFile(new URL("../services/local-service/internal/appruntime/assets/cove-sdk.js",import.meta.url),"utf8");
  const listeners=new Map(), listenerOptions=new Map(), sent=[]; let tick;
  const parent={postMessage:message=>sent.push(message)};
@@ -19,7 +19,7 @@ async function fixture(phone = false, schedule = setTimeout, clock = undefined) 
      this.onload();
    }
  }
- vm.runInNewContext(source,{window,parent,document,MessagePort,ArrayBuffer,Blob,FileReader,TextEncoder,atob,performance:clock,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
+ vm.runInNewContext(source,{window,parent,document,MessagePort,ArrayBuffer,Blob,FileReader,TextEncoder,atob,performance:clock,Date:wallClock,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
  const receive = phone ? window.covePhonePort.onmessage : listeners.get("message");
  return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>receive({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
 }
@@ -270,6 +270,84 @@ test("a phone transfer cannot resume across a connection change", async () => {
   await f.emit({type:"response",id:request.id,value:{id:"upload"}});
   await assert.rejects(upload,/interrupted/);
   assert.equal(f.sent.at(-1),request);
+});
+
+test("partial context updates cannot shorten or restart an early native save", async () => {
+  let now = 1000;
+  const timers = [];
+  const f = await fixture(false, (expire, ms) => timers.push({expire, ms}), {now:()=>now});
+  const save = f.cove.files.save({name:"report.txt", text:"notes"});
+  const request = f.sent.at(-1);
+  assert.equal(request.method, "files.save");
+  const context = {type:"host-context", documentId:request.documentId, value:{surface:"page", nativeFileDialogs:true}};
+  await f.emit({...context, documentId:"stale"});
+  for (const speechAutoplay of [false, true])
+    await f.emit({...context, value:{speechAutoplay}});
+  assert.equal(timers.length, 1);
+  now += 35000;
+  await f.emit(context);
+  await f.emit({type:"theme", value:"light"});
+  await f.cove.ready;
+  await f.emit(context);
+  await f.emit({...context, value:{nativeFileDialogs:false}});
+  await f.emit(context);
+  assert.deepEqual(timers.map(timer => timer.ms), [120000, 595000]);
+  assert.equal(request.saveExpiresAt, 601000);
+  timers[0].expire();
+  await f.emit({type:"response", id:request.id, documentId:request.documentId, value:{downloaded:true}});
+  assert.deepEqual(await save, {downloaded:true});
+  assert.equal(f.sent.filter(message => message.type === "request").length, 1);
+});
+
+test("clock rollback before the Mac context arrives cannot extend the SDK reply timeout", async () => {
+  let elapsed = 0, wall = 100000;
+  const timers = [];
+  const f = await fixture(false, (expire, ms) => timers.push({expire, ms}), {now:()=>elapsed}, {now:()=>wall});
+  const save = f.cove.files.save({name:"report.txt", text:"notes"});
+  assert.equal(f.sent.at(-1).saveExpiresAt, wall + 600000);
+  elapsed += 35000;
+  wall -= 60000;
+  await f.emit({type:"host-context", value:{surface:"page", nativeFileDialogs:true}});
+  assert.deepEqual(timers.map(timer => timer.ms), [120000, 595000]);
+  timers[1].expire();
+  await assert.rejects(save, /interrupted/);
+});
+
+test("a browser context keeps the original deadline of an early text save", async () => {
+  const timers = [];
+  const f = await fixture(false, (expire, ms) => timers.push({expire, ms}));
+  const save = f.cove.files.save({name:"report.txt", text:"notes"});
+  await f.emit({type:"host-context", value:{surface:"page"}});
+  assert.deepEqual(timers.map(timer => timer.ms), [120000]);
+  timers[0].expire();
+  await assert.rejects(save, /interrupted/);
+});
+
+test("only reviewed Mac downloads wait for the ten-minute save sheet plus reply time", async () => {
+  for (const nativeFileDialogs of [false, true]) {
+    const delays = [];
+    const f = await fixture(false, (_, ms) => { delays.push(ms); }, {now:()=>1000});
+    await f.emit({type:"host-context", value:{surface:"page", nativeFileDialogs, methods:["media.export", "files.save", "audio.save", "audio.open", "files.open"]}});
+    for (const [method, start] of [
+      ["media.export", () => f.cove.media.export({name:"photo.png", dataUrl:"data:image/png;base64,iVBORw0KGgo="})],
+      ["files.save", () => f.cove.files.save({name:"notes.txt", text:"notes"})],
+      ["audio.save", () => f.cove.audio.save({name:"take.wav", bytes:new ArrayBuffer(46)})],
+      ["audio.open", () => f.cove.audio.open()],
+      ["files.open", () => f.cove.files.open()]
+    ]) {
+      const pending = start();
+      const request = f.sent.at(-1);
+      assert.equal(request.method, method);
+      const opening = method.endsWith(".open");
+      assert.equal(request.saveExpiresAt, opening ? undefined : 601000);
+      const value = opening ? null : {downloaded:false};
+      if (method === "audio.save") await f.emit({type:"response", id:request.id, value:{downloaded:true}});
+      await f.emit({type:"response", id:request.id, documentId:request.documentId, value});
+      assert.deepEqual(await pending, value);
+    }
+    const saveDelay = nativeFileDialogs ? 630000 : 120000;
+    assert.deepEqual(delays, [saveDelay, saveDelay, saveDelay, 120000, 120000]);
+  }
 });
 
 test("SDK albums export only flat, matching photo entries under review", async () => {

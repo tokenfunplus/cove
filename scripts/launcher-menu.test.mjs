@@ -20,7 +20,7 @@ test("launcher menu preserves release tags, one-time authorization, and private 
   try {
     const library = path.join(root, "apps/macos/Sources/CoveLauncher");
     const sources = (await readdir(library)).filter(name => name.endsWith(".swift")).map(name => path.join(library, name));
-    run("swiftc", ["-emit-library", "-static", "-emit-module", "-module-name", "CoveLauncher",
+    run("swiftc", ["-emit-library", "-static", "-emit-module", "-module-name", "CoveLauncher", "-package-name", "macos",
       "-emit-module-path", path.join(directory, "CoveLauncher.swiftmodule"),
       "-o", path.join(directory, "libCoveLauncher.a"), ...sources]);
     const main = path.join(directory, "main.swift");

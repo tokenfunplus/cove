@@ -2,6 +2,9 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
+  const saveTimeoutMs = 600000;
+  const longRequestTimeoutMs = 630000;
+  const elapsedNow = () => globalThis.performance?.now() ?? Date.now();
   let latestSelection;
   const interactive = new Set(["local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank", "browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
   interactive.add("media.export");
@@ -52,6 +55,15 @@
     }
   });
   addEventListener("pageshow", event => { if (event.persisted) announce(); });
+  function requestTimer(id, delay) {
+    const timer = setTimeout(() => {
+      const request = pending.get(id);
+      if (!request || request.timer !== timer) return;
+      pending.delete(id);
+      request.reject(new Error("Request interrupted. Inspect saved data before retrying."));
+    }, delay);
+    return timer;
+  }
   function rpc(method, params = {}) {
     if ((method.startsWith("browser.") || method === "ui.acceptBrowserTable") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open a compatible Mini App in the Ask Cove side panel."));
@@ -102,9 +114,15 @@
     }
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal" || method.startsWith("media.");
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
-      pending.set(id, { resolve, reject, timer, hostTool, requireDocument: phoneCamera || audio });
-      send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
+      // Start the write deadline before transport and authorization, even before cove.ready.
+      const save = !port && (method === "files.save" || method === "media.export" || method === "audio.save");
+      const startedAt = save ? Date.now() : undefined;
+      const nativeSave = save && hostContext.nativeFileDialogs === true;
+      const timer = requestTimer(id, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? longRequestTimeoutMs : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
+      pending.set(id, { resolve, reject, timer, hostTool, requireDocument: phoneCamera || audio,
+        ...(save && !nativeSave && {nativeReplyBy: elapsedNow() + longRequestTimeoutMs}) });
+      send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}),
+        ...(save && {saveExpiresAt: startedAt + saveTimeoutMs}) });
     });
   }
   const receive = async event => {
@@ -118,6 +136,16 @@
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
         Object.hasOwn(data.value, "handoff");
       if (needsDocument && data.documentId !== documentId) return;
+      // Speech updates may precede the first capability announcement. Upgrade each
+      // outstanding save once, without restarting its clock or replaying the request.
+      if (!port && data.value.nativeFileDialogs === true && hostContext.nativeFileDialogs !== true) {
+        for (const [id, request] of pending) {
+          if (request.nativeReplyBy === undefined) continue;
+          clearTimeout(request.timer);
+          request.timer = requestTimer(id, Math.max(0, request.nativeReplyBy - elapsedNow()));
+          delete request.nativeReplyBy;
+        }
+      }
       hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});
       contextReceived = true; finishReady();
       document.documentElement.dataset.coveSurface = hostContext.surface;
@@ -166,7 +194,7 @@
   let photoSchedule = 0;
   function photoDelay() {
     if (port) return 0;
-    const now = globalThis.performance?.now() ?? Date.now();
+    const now = elapsedNow();
     photoSchedule = Math.max(photoSchedule, now - 200) + 25;
     return photoSchedule - now;
   }

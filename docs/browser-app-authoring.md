@@ -983,10 +983,10 @@ const {downloaded} = await cove.media.export(shot);
 const exportAlbum = files => cove.media.export({name: "Roll.zip", files});
 ```
 
-`downloaded` means the host initiated the export. The browser or
-operating system controls the final save. Cancellation returns
-`{downloaded:false}`. A permission change or interruption can reject
-the request. If the phone review ends while a system share is pending,
+In a [native Mac window](#save-results), `downloaded: true` confirms that
+Cove saved the file. Browser or phone hosts report that the export started.
+Cancellation returns `{downloaded:false}`. A permission change or interruption
+can reject the request. If the phone review ends while a system share is pending,
 the outcome is unknown. Ask the user to check the destination before
 retrying and never repeat the export automatically.
 
@@ -1117,8 +1117,22 @@ interleaved stereo at 8,000–96,000 Hz, and a plain `.wav` filename up to
 180 UTF-8 bytes. Pass the exact encoded buffer, for example
 `await cove.audio.save({name: "Edit.wav", bytes: await wavBlob.arrayBuffer()})`.
 Cove checks the header, frame lengths and name before review.
-`downloaded: true` confirms that the browser started the download. Handle a
-rejected call separately from cancellation and keep the current edit intact.
+WAV exports follow the same [save results](#save-results) as text and media.
+Keep the current edit intact if the call rejects or the user cancels.
+
+### Save results
+
+After `await cove.ready`, check `cove.ui.getContext().nativeFileDialogs`.
+When it is true, `files.save`, `audio.save` and `media.export` share a
+ten-minute limit from dispatch through the Mac save sheet. Cove returns
+`{downloaded: true}` after moving the file to the chosen location and
+`{downloaded: false}` on confirmed cancellation. The path stays private.
+If the destination changes during the download, the user must confirm it again.
+If the result is unconfirmed, ask the user to check the destination before
+retrying. Never repeat a save automatically.
+
+In a browser, `downloaded: true` means the download started. The browser
+controls the destination and completion.
 
 ### Optional foreground host tools (SDK 1.2)
 
@@ -1147,10 +1161,9 @@ Download there; the App cannot choose a path or silently read a directory.
 Only `.txt`, `.md`, `.csv`, `.tsv` and `.json` UTF-8 files up to **1 MiB** are
 supported. Binary/NUL-containing and invalid UTF-8 input is rejected. `open()`
 returns the basename and text, preserving any leading UTF-8 byte-order mark.
-Export requires a plain filename with one of those extensions and uses a text
-download. `downloaded:true` means
-the browser download was initiated, not that bytes are durably saved. Imported
-text is not automatically stored or sent to AI/Chat: review it in the App first.
+Export requires a plain filename with one of those extensions. See
+[save results](#save-results) for the meaning of `downloaded`. Review imported
+text in the App before storing it or sending it to Chat.
 
 Speech opens a host review with a Start reading button and uses only voices the
 browser identifies as local. Use explicit language tags such as `ja-JP`, `en-US`

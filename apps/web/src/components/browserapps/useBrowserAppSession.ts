@@ -145,8 +145,8 @@ export function useBrowserAppSession(props: AppSessionProps) {
       current: documentProps,
       documentId: () => hostDocument.current,
       send, ask, receive: receivePhone, reportError: setError,
-      handleTool: (method, params) => currentHostTools.current.handle(method, params,
-        open => actionRequests.setImageReviewOpen(open)),
+      handleTool: (method, params, saveExpiresAt) => currentHostTools.current.handle(method, params,
+        open => actionRequests.setImageReviewOpen(open), saveExpiresAt),
     });
     let loadedDocument: string | undefined;
     let hasLoadedDocument = false;
