@@ -249,6 +249,10 @@ type backupSum struct {
 // The digest covers the ordered directory structure, paths, file sizes and
 // contents. Paths come from the filesystem, never from a backup manifest.
 func snapshotFiles(src, dst string) (backupSum, error) {
+	return walkBackupFiles(src, dst, nil)
+}
+
+func walkBackupFiles(src, dst string, onPartialUpload func(string) error) (backupSum, error) {
 	var result backupSum
 	if fi, err := os.Lstat(src); err != nil || !fi.IsDir() {
 		return result, errors.New("invalid backup source")
@@ -292,8 +296,14 @@ func snapshotFiles(src, dst string) (backupSum, error) {
 			if !d.Type().IsRegular() {
 				return errors.New("unsupported file in Cove backup")
 			}
-			if d.Name() == ".DS_Store" || (strings.HasPrefix(rel, "browser-apps/instances/") &&
-				strings.HasPrefix(d.Name(), ".upload-") && filepath.Base(filepath.Dir(path)) == "photos") {
+			if d.Name() == ".DS_Store" {
+				return nil
+			}
+			if strings.HasPrefix(rel, "browser-apps/instances/") &&
+				strings.HasPrefix(d.Name(), ".upload-") && filepath.Base(filepath.Dir(path)) == "photos" {
+				if onPartialUpload != nil {
+					return onPartialUpload(rel)
+				}
 				return nil
 			}
 			fi, err := d.Info()

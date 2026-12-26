@@ -158,7 +158,19 @@ func (s BackupStore) install(pending string) (Backup, error) {
 	if err := moveStores(s.Directory, old); err != nil {
 		return Backup{}, err
 	}
-	sum, err := snapshotFiles(old, "")
+	// Moving whole instance directories also moves unfinished uploads. Drop
+	// those temporary files from the displaced copy before publishing it.
+	displaced, err := os.OpenRoot(old)
+	if err != nil {
+		return Backup{}, err
+	}
+	sum, err := walkBackupFiles(old, "", func(rel string) error {
+		if err := displaced.Remove(rel); err != nil {
+			return err
+		}
+		return syncDirectory(filepath.Join(old, filepath.Dir(rel)))
+	})
+	err = errors.Join(err, displaced.Close())
 	if err != nil {
 		return Backup{}, err
 	}

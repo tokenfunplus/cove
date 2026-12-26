@@ -15,7 +15,8 @@ download. Offer a smaller artifact, coding or image input when supported.
 Installation, use, and selecting a server are distinct decisions.
 
 Studio opens Recent work. Project lists request active conversations for that
-project and filter the combined library to its exact scope. Reopening a draft
+project. Filter the library, conversation list and draft to the current scope.
+Personal Recent work excludes project conversations and drafts of unknown scope. Reopening a draft
 preserves unsaved text. Personal Recent work shows pending App tasks and
 saved summaries for enabled copies. Project views skip this activity query.
 Selecting a memory opens its editor. The user decides
@@ -51,6 +52,7 @@ discard them. Existing backups may contain earlier captions.
 Sharing a manual action result opens a review in the Chat panel. The user
 chooses an enabled text panel, reviews the exact text and confirms the switch.
 Recheck both copies, generations and settings revisions before switching.
+Reopening the source panel cancels pending transfer approval.
 Deliver the selection as a passage through the existing suggested text contract.
 The host neither submits it to Chat nor invokes an action on the receiving App.
 The recipient controls its own handling after delivery.

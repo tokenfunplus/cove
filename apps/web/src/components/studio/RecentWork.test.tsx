@@ -11,6 +11,7 @@ import * as apps from "@/components/browserapps/AppWorkspaceContext";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { highlightPrefix, writeHighlights } from "@/lib/chat/answer-highlights";
 import { setupControlTests } from "@/test/control-helpers";
+import type { AnswerSource } from "@/components/chat/AnswerActions";
 import { RecentWork } from "./RecentWork";
 import { ActiveChat, StudioContext } from "./StudioContext";
 
@@ -54,7 +55,7 @@ function panel(conversations: Conversation[] = [], draft = false) {
   const close = vi.fn();
   const open = vi.fn();
   const appendDraft = vi.fn();
-  const documentSource = draft
+  const documentSource: AnswerSource | undefined = draft
     ? { messageId: "draft", conversationId: "", body: "Unsent notes", canvas }
     : undefined;
   const workspace = {
@@ -139,6 +140,25 @@ test("Continue opens active project debates by recency and skips archived or unr
   expect(p.close).toHaveBeenCalledOnce();
   expect(p.workspace.handleSelectConversation).toHaveBeenCalledWith("Seed debate", undefined);
   p.expectNoInsertion();
+});
+
+test("personal recent work excludes project chats and drafts with unknown ownership", async () => {
+  const p = panel([chat("Project chat"), chat("My chat", { project_id: "" })], true);
+  const draft = p.workspace.answerTools.documentSource!;
+  draft.conversationId = "missing";
+  delete draft.canvas;
+  p.refresh("");
+  expect(await screen.findByText("My chat")).toBeTruthy();
+  expect(screen.queryByText("Project chat")).toBeNull();
+  expect(screen.queryByText("Working draft")).toBeNull();
+});
+
+test("debates beyond the Continue limit remain in recent conversations", async () => {
+  panel(["First", "Second", "Third", "Fourth"].map(id => chat(id, { debate_status: "paused" })));
+  const section = (await screen.findByRole("heading", { name: "Continue" })).closest("section")!;
+  expect(within(section).getAllByRole("button")).toHaveLength(3);
+  const recent = screen.getByRole("heading", { name: "Project conversations" }).closest("section")!;
+  expect(within(recent).getByText("Fourth")).toBeTruthy();
 });
 
 test("a highlighted conversation navigates to the saved message without copying its contents", async () => {

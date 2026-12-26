@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
@@ -24,7 +24,10 @@ function Fixture() {
   const current = workspace.panel;
   if (!current) return <button onClick={() => workspace.open(attach, app.id)}>Open notes</button>;
   if (current.id !== app.id) return <output>{JSON.stringify(current.handoff)}</output>;
-  return <AppResultTools app={app} text="Initial result" panel resume />;
+  return <>
+    <button onClick={() => workspace.open(attach, app.id)}>Reopen notes</button>
+    <AppResultTools app={app} text="Initial result" panel resume />
+  </>;
 }
 
 test.each([true,false])("review binds edited text to a current receiving copy (changed %s)", async changed => {
@@ -54,6 +57,24 @@ test.each([true,false])("review binds edited text to a current receiving copy (c
   }
   expect(attach).not.toHaveBeenCalled();
   expect(JSON.stringify(localStorage)).not.toContain("paragraph");
+});
+
+test("reopening the source panel cancels a transfer awaiting inventory validation", async () => {
+  const user = userEvent.setup();
+  const inventory = { enabled: true, apps: [app, target] };
+  const list = vi.spyOn(browserApps, "list").mockResolvedValue(inventory);
+  render(<QueryClientProvider client={new QueryClient()}><AppWorkspaceProvider><Fixture /></AppWorkspaceProvider></QueryClientProvider>);
+  await user.click(screen.getByText("Open notes"));
+  await user.click(screen.getByText("Send to another app"));
+  await chooseOption(user, await screen.findByLabelText("Receiving app"), "Caption · demo · target");
+  let finish!: () => void;
+  list.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(inventory); }));
+  await user.click(screen.getByText("Share text and open"));
+  await user.click(screen.getByText("Reopen notes"));
+  await act(async () => finish());
+  expect(screen.queryByLabelText("Text to share")).toBeNull();
+  expect(screen.getByText("Send to another app")).toBeTruthy();
+  expect(attach).not.toHaveBeenCalled();
 });
 
 test("sample data stays inert before installation", () => {

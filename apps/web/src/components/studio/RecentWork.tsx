@@ -23,13 +23,14 @@ export function RecentWork({ close }: { close: () => void }) {
   }))});
   const items = lists.flatMap(query => query.data ?? []).filter(item => item.project_id === project).sort((a,b) => b.updated_at - a.updated_at);
   const conversations = useConversations(false, project || undefined);
-  const chats = (conversations.data ?? []).filter(c => !c.archived && (!project || project === c.project_id))
+  const chats = (conversations.data ?? []).filter(c => !c.archived && (c.project_id ?? "") === project)
     .sort((a,b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  const pending = chats.filter(c => c.debate_status === "paused" || c.debate_status === "running");
+  const pending = chats.filter(c => c.debate_status === "paused" || c.debate_status === "running").slice(0, 3);
   const source = tools.documentSource;
+  const sourceChat = source?.conversationId === w.conversationView?.id
+    ? w.conversationView : w.conversations.find(c => c.id === source?.conversationId);
   const scope = source?.canvas?.project_id ?? source?.saveProjectId ??
-    (source?.conversationId === w.conversationView?.id ? w.conversationView?.project_id :
-      w.conversations.find(c => c.id === source?.conversationId)?.project_id) ?? "";
+    (source?.conversationId && !sourceChat ? undefined : sourceChat?.project_id ?? "");
   const document = scope === project ? source : undefined;
   const row = "flex w-full min-w-0 items-center justify-start gap-3 rounded-xl px-3 py-3 text-left text-[13px] hover:bg-muted focus-visible:ring-inset [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-primary";
   const heading = "mb-1 flex items-center gap-2 px-3 text-[11px] font-semibold tracking-[.075em] text-muted-foreground uppercase";
@@ -55,7 +56,7 @@ export function RecentWork({ close }: { close: () => void }) {
         <span className="text-xs text-muted-foreground">This window</span>
         <ChevronRight aria-hidden="true" />
       </Button>}
-      {pending.slice(0,3).map(conversationRow)}
+      {pending.map(conversationRow)}
     </section>}
     {!project && <AppActivity close={close} row={row} heading={heading} />}
     <section>

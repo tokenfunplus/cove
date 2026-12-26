@@ -133,6 +133,9 @@ func TestBackupScopeRestoreAndRollBack(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(backups.root(), before.ID, "data", "browser-apps", "transfer.seed")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("rollback point contains the host identity")
 	}
+	if _, err := os.Lstat(filepath.Join(backups.root(), before.ID, "data", "browser-apps", "instances", app.ID, "photos", ".upload-1")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("rollback point contains an unfinished photo upload")
+	}
 	contents, err := os.ReadFile(photo)
 	if err != nil || string(contents) != "original" {
 		t.Fatal("missing photo", err)

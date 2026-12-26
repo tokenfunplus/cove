@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,7 @@ function ReviewTransfer({ app, text, cancel }: { app: BrowserApp; text: string; 
   const target = options?.find(item => item.id === id);
   const active = useRef(false);
   const panel = workspace?.panel;
-  useEffect(() => {
+  useLayoutEffect(() => {
     let current = true;
     active.current = true;
     void browserApps.list().then(inventory => {
@@ -85,12 +85,13 @@ export function AppResultTools({ app, text, panel, resume }: {
   app: BrowserApp; text: string; panel: boolean; resume: boolean;
 }) {
   const workspace = useAppWorkspace();
-  const [review, setReview] = useState(false);
+  const activation = workspace?.panel?.activation;
+  const [review, setReview] = useState<number>();
   const [note, setNote] = useState(() => Array.from(text.replace(/\s+/g, " ").trim()).slice(0,160).join(""));
   const [status, setStatus] = useState("");
   return <div className="mt-3 grid gap-2">
     {resume && <>
-      <Input aria-label="Library summary" value={note} maxLength={160}
+      <Input aria-label="Library summary" value={note} maxLength={160} disabled={status === "Saving…"}
         onChange={e => { setStatus(""); setNote(e.target.value); }} />
       <p>Save this summary on this Mac until you replace or clear it. Visible in My apps.</p>
       <Button variant="outline" size="sm" disabled={!note.trim() || status === "Saving…"} onClick={() => {
@@ -99,9 +100,9 @@ export function AppResultTools({ app, text, panel, resume }: {
       }}>Show on My apps</Button>
       {status && <p role="status">{status}</p>}
     </>}
-    {panel && workspace?.panel?.id === app.id && (review
-      ? <ReviewTransfer app={app} text={text} cancel={() => setReview(false)} />
-      : <Button variant="outline" size="sm" onClick={() => setReview(true)}>Send to another app</Button>)}
+    {panel && workspace?.panel?.id === app.id && (review === activation
+      ? <ReviewTransfer app={app} text={text} cancel={() => setReview(undefined)} />
+      : <Button variant="outline" size="sm" onClick={() => setReview(activation)}>Send to another app</Button>)}
     {!panel && <p>Use App actions in the Chat panel to share text with another app.</p>}
   </div>;
 }

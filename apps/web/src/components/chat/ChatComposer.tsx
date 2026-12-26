@@ -226,6 +226,7 @@ export function ChatComposer({
     requestAnimationFrame(() => composerRef.current?.focus());
   }
   const canSend =
+    !changingRecipients &&
     connectionReady &&
     !localMismatch &&
     !imageTargetWarning &&
@@ -237,13 +238,14 @@ export function ChatComposer({
     !requiresContextChoice &&
     Boolean(draft.trim() || attachmentDraft?.hasImage);
   const canDiscover =
+    !changingRecipients &&
     !selectedApp &&
     !quickPanel &&
     connectionReady &&
     !navigationBusy &&
     !isSending &&
     appDiscoveryIntent(draft, availableApps).discover;
-  const canSubmit = !changingRecipients && (canSend || canDiscover);
+  const canSubmit = canSend || canDiscover;
   const actionLabel = isSending ? copy.stopGeneration : copy.sendMessage;
   function renderInput(attach?: AttachmentAction, webpage?: AttachmentAction) {
     const groupTools = !quickPanel && (compact || narrow);
