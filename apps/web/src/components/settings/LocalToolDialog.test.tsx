@@ -44,21 +44,24 @@ test("Find speech can add timed text to a draft with no Mini App or managed mode
   const word = await screen.findByRole("textbox",{name:"Selected word"});
   expect((word as HTMLInputElement).value).toBe("One");
   await user.clear(word);
-  await user.type(word,"Uno");
+  await user.type(word,"First one");
   await user.click(await screen.findByRole("button",{name:"Add to draft"}));
-  expect(useText).toHaveBeenCalledWith("Uno two.");
+  expect(useText).toHaveBeenCalledWith("First one two.");
 });
 
-test("an empty word timing result can be reviewed and explicitly shared", async () => {
+test("only a successful empty transcript can be shared when no words are returned", async () => {
   const user = userEvent.setup();
   mockAudioPreview();
   const share = vi.fn();
-  run.mockResolvedValueOnce({segments:[]});
+  run.mockResolvedValueOnce({}).mockResolvedValueOnce({segments:[]});
   render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share}}/>);
   await user.click(screen.getByRole("button",{name:"Run locally"}));
+  const send = {name:"Share result with Test App"};
+  expect((await screen.findByRole("button",send)).hasAttribute("disabled")).toBe(true);
+  await user.click(screen.getByRole("button",{name:"Run again"}));
   expect((await screen.findByRole("status")).textContent).toContain("No words detected");
   expect(share).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button",{name:"Share result with Test App"}));
+  await user.click(screen.getByRole("button",send));
   expect(share).toHaveBeenCalledExactlyOnceWith({segments:[]});
 });
 
@@ -92,6 +95,16 @@ test("a reviewed transcript can use installed system speech without a model down
   fireEvent.change(word,{target:{value:"Hello!"}});
   await user.click(send);
   expect(share).toHaveBeenCalledWith({segments:[{text:" Hello!\n",start:0,end:0.42}]});
+});
+
+test("correcting adjacent Chinese words does not insert spaces or move timestamps", async () => {
+  const user = userEvent.setup();
+  const update = vi.fn();
+  const segments = [{text:"\u4f60",start:0,end:0.4},{text:"\u53f7",start:0.5,end:1}];
+  render(<LocalToolResults result={{segments}} update={update} seek={vi.fn()} passages={[]} busy={false} timed/>);
+  await user.click(screen.getByRole("button",{name:"\u53f7"}));
+  fireEvent.change(screen.getByRole("textbox",{name:"Selected word"}),{target:{value:"\u597d"}});
+  expect(update).toHaveBeenCalledWith({segments:[segments[0],{text:"\u597d",start:0.5,end:1}]});
 });
 
 test("time-aligned words support local playback, paging and corrections without moving boundaries", async () => {

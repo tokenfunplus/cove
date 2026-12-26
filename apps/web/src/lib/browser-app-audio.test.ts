@@ -39,13 +39,16 @@ describe("original recording import", () => {
     }
   });
   it("accepts ID3v2.4 with or without a matching footer and rejects broken footers", async () => {
-    const tag = (flags: number) => [73,68,51,4,0,flags,0,0,0,1,0];
-    const footer = [51,68,73,4,0,16,0,0,0,1];
+    const title = [84,73,84,50,0,0,0,2,0,0,3,65]; // TIT2 frame with a one-character UTF-8 title.
+    const tag = (flags: number) => [73,68,51,4,0,flags,0,0,0,title.length,...title];
+    const footer = [51,68,73,4,0,16,0,0,0,title.length];
     const frame = [255,251,144,100,0];
     for (const [flags, tail] of [[0, []], [16, footer]] as const) {
       const bytes = Uint8Array.of(...tag(flags), ...tail, ...frame).buffer;
       expect((await readAudioFile(selected("song.mp3",bytes))).bytes).toBe(bytes);
     }
+    const metadataOnly = Uint8Array.of(...tag(16),...footer).buffer;
+    await expect(readAudioFile(selected("song.mp3",metadataOnly))).rejects.toThrow(/format/);
     for (const tail of [[], footer.slice(0,4), [0,...footer.slice(1)], [...footer.slice(0,9),2]]) {
       const bytes = Uint8Array.of(...tag(16),...tail,...frame).buffer;
       await expect(readAudioFile(selected("song.mp3",bytes))).rejects.toThrow(/format/);
