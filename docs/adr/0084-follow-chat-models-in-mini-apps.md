@@ -1,6 +1,6 @@
 # 0084. Preselect Mini App permissions and follow Chat model selection
 
-Accepted.
+Accepted. [ADR 0123](0123-select-all-mini-app-permissions.md) supersedes the installation defaults below.
 
 This revises the installation defaults in [ADR 0073](0073-host-declarative-mini-apps-on-the-mac.md)
 and the model workflow in [ADR 0074](0074-run-app-owned-mini-app-interfaces.md).

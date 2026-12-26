@@ -66,9 +66,65 @@ test("A native package handoff opens the existing installation review", async ()
     </QueryClientProvider>,
   );
   await screen.findByRole("dialog", { name: "Install app" });
+  expect(screen.queryByRole("checkbox", { name: "Allow all" })).toBeNull();
   expect(review).toHaveBeenCalledWith(id, expect.any(AbortSignal));
   expect(install).not.toHaveBeenCalled();
   expect(window.location.search).toBe("");
+});
+
+function reviewPermissions(capabilities: string[], matches: BrowserApp[] = []) {
+  const id = "b".repeat(48);
+  window.history.replaceState(null, "", "/apps?review=" + id);
+  vi.spyOn(browserApps, "importReview").mockResolvedValue({
+    id, manifest: { ...escapedApp.manifest, capabilities }, matches,
+  });
+  const install = vi.spyOn(browserApps, "install").mockReturnValue(new Promise(() => {}));
+  renderLibrary(matches);
+  return { id, install };
+}
+
+test("Allow all selects and clears the entire install review, including external AI", async () => {
+  const capabilities = ["files.save", "ai.generate"];
+  const { id, install } = reviewPermissions(capabilities);
+  const all = await screen.findByRole("checkbox", { name: "Allow all" });
+  const ai = screen.getByRole("checkbox", { name: /Use Cove's selected AI model/ });
+  const cloud = { name: /Allow external AI/ };
+  expect(all.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByRole("checkbox", cloud)).toBeNull();
+  fireEvent.click(all);
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(4);
+  fireEvent.click(screen.getByRole("checkbox", cloud));
+  expect(all.getAttribute("aria-checked")).toBe("mixed");
+  fireEvent.click(all);
+  fireEvent.click(ai);
+  expect(screen.queryByRole("checkbox", cloud)).toBeNull();
+  fireEvent.click(ai);
+  expect(screen.getByRole("checkbox", cloud).getAttribute("aria-checked")).toBe("false");
+  expect(all.getAttribute("aria-checked")).toBe("mixed");
+  fireEvent.click(all);
+  fireEvent.click(all);
+  expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(3);
+  fireEvent.click(all);
+  expect(install).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Install app" }));
+  expect(install).toHaveBeenCalledExactlyOnceWith(id, "", escapedApp.name, capabilities, true);
+});
+
+test("Allow all keeps prior update grants until clicked and only submits declared permissions", async () => {
+  const previous = ["chat.attach", "ai.generate"];
+  const copy = {
+    ...escapedApp, grants: previous, cloudEnabled: true,
+    manifest: { ...escapedApp.manifest, capabilities: previous },
+  };
+  const capabilities = ["files.save", "chat.attach"];
+  const { id, install } = reviewPermissions(capabilities, [copy]);
+  const all = await screen.findByRole("checkbox", { name: "Allow all" });
+  expect(all.getAttribute("aria-checked")).toBe("mixed");
+  expect(screen.getByRole("checkbox", { name: /Add reference text/ }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("checkbox", { name: /Allow external AI/ })).toBeNull();
+  fireEvent.click(all);
+  fireEvent.click(screen.getByRole("button", { name: "Back up & update" }));
+  expect(install).toHaveBeenCalledExactlyOnceWith(id, copy.id, escapedApp.name, capabilities, false);
 });
 
 test("closing a native launch during review loading releases the slot and ignores a late response", async () => {

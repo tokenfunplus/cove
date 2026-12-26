@@ -10,7 +10,8 @@ own approvals and model requirements.
 
 The installed copy must declare and hold `camera.capture`. On the Mac,
 the user can approve **Phone camera** for that copy on the current
-channel. The switch starts off, including under **Allow All**. Eligible
+channel. The switch starts off. **Allow All** includes it when available
+under [ADR 0123](0123-select-all-mini-app-permissions.md). Eligible
 copies show the individual permissions even in the single-copy Launcher
 flow. No model, record editing or deletion grant is implied.
 

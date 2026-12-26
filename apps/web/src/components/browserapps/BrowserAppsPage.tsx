@@ -118,6 +118,9 @@ export function BrowserAppsPage({
   );
   const reviewDialog = useImportReview(path);
   const { preview } = reviewDialog;
+  const capabilities = preview?.manifest.capabilities ?? [];
+  const offersAI = capabilities.includes("ai.generate");
+  const allGranted = capabilities.every(grant => grants.includes(grant)) && (!offersAI || cloudEnabled);
   const route = readAppRoute(path);
   const mounted = useRef(true);
   useEffect(() => {
@@ -161,10 +164,11 @@ export function BrowserAppsPage({
   };
   function chooseInstallTarget(preview: ImportPreview, copy?: BrowserApp) {
     setTarget(copy?.id ?? "");
-    setGrants(installGrants(preview.manifest.capabilities, copy && {
+    const initial = installGrants(preview.manifest.capabilities, copy && {
       declared: copy.manifest.capabilities, grants: copy.grants,
-    }));
-    setCloudEnabled(Boolean(copy?.grants.includes("ai.generate") && copy.cloudEnabled));
+    });
+    setGrants(initial);
+    setCloudEnabled(initial.includes("ai.generate") && !!copy?.cloudEnabled);
   }
   function dismissImportReview() {
     if (busy) return;
@@ -485,28 +489,48 @@ export function BrowserAppsPage({
                 />
               </label>
             )}
-            <h3>Optional access</h3>
-            <p>
-              New permissions start off. Turn on only the features this copy needs. You can revoke them in App settings.
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3>Optional access</h3>
+              {capabilities.length > 0 && (
+                <label className="browser-grant browser-grant-all">
+                  <Checkbox
+                    checked={allGranted ? true : grants.length ? "indeterminate" : false}
+                    disabled={busy}
+                    aria-describedby="install-access-description"
+                    onCheckedChange={state => {
+                      setGrants(state === true ? [...capabilities] : []);
+                      setCloudEnabled(state === true && offersAI);
+                    }}
+                  />
+                  Allow all
+                </label>
+              )}
+            </div>
+            <p id="install-access-description">
+              New permissions start off. {offersAI
+                ? "Allow all includes external AI. You still review each prompt before sending."
+                : "Turn on only the features this copy needs."} You can revoke access in App settings.
             </p>
-            {preview.manifest.capabilities.map((grant) => (
+            {capabilities.map((grant) => (
               <label key={grant} className="browser-grant">
                 <Checkbox
                   checked={grants.includes(grant)}
-                  onCheckedChange={(state) =>
+                  disabled={busy}
+                  onCheckedChange={(state) => {
+                    if (grant === "ai.generate" && state !== true) setCloudEnabled(false);
                     setGrants(
                       state === true
                         ? [...grants, grant]
                         : grants.filter((item) => item !== grant),
-                    )
-                  }
+                    );
+                  }}
                 />
                 {capabilityLabels[grant] ?? grant}
               </label>
             ))}
             {grants.includes("ai.generate") && (
               <label className="browser-grant">
-                <Checkbox checked={cloudEnabled} onCheckedChange={state => setCloudEnabled(state === true)} />
+                <Checkbox checked={cloudEnabled} disabled={busy} onCheckedChange={state => setCloudEnabled(state === true)} />
                 Allow external AI after reviewing each prompt
               </label>
             )}

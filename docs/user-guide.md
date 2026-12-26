@@ -58,7 +58,7 @@ Choose **Chat**, **Workbench**, or **Debate** at the top of the workspace. On na
 
 ## Use a Mini App
 
-Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. Optional permissions start off. Enable only what this copy needs. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
+Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. New optional permissions start off. During installation or update, **Allow all** checks all requested permissions, including external AI if offered. Clear any you do not need or click the checked box again to clear all. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
 
 You can also drop one `.coveapp` file onto **My apps** to open the same review.
 Click a card to open it. Use the window icon to open a separate Mac window or the speech bubble to use the app in Chat.
@@ -113,7 +113,7 @@ Select **Use this image** to return the PNG. **Cancel** discards the request.
 
 ## Connect a phone
 
-Choose **Pair a Phone…** on the Mac. Select **Standard** to pair through the Cove website or **Local HTTPS** to pair offline using the certificate shown on your Mac. Choose **Show QR Code**, scan with your phone camera and compare the six digits. Choose a local chat model, check individual Mini Apps or use **Allow All** for every listed copy. Each selected copy starts with read access to its own records and photos. To let the phone make changes, enable **Add photos and edit records** for that copy. Enable **Delete records** separately if needed. Review the permissions before choosing **Allow Once**. Both modes need direct Wi-Fi connectivity. See [phone setup and certificate instructions](phone-access.md).
+Choose **Pair a Phone…** on the Mac. Select **Standard** to pair through the Cove website or **Local HTTPS** to pair offline using the certificate shown on your Mac. Choose **Show QR Code**, scan with your phone camera and compare the six digits. Choose a local chat model or **Off**. Check individual Mini Apps for read access to their own records and photos. Select **Add photos and edit records** to allow changes and reveal **Delete records**. **Allow All** checks every listed copy and every available permission, including deletion. It leaves the Chat model unchanged. Review the permissions before choosing **Allow Once**. Both modes need direct Wi-Fi connectivity. See [phone setup and certificate instructions](phone-access.md).
 
 Check **Phone camera** for a compatible Mini App to [review and share one photo or a burst of three](phone-access.md#photos-audio-and-shortcut-transfers) on your phone. Saving photos on your Mac requires **Add photos and edit records**. Export photos before deleting an installed copy. Mini App database backups exclude the photo files.
 

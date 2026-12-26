@@ -160,6 +160,10 @@
   align-items: center;
   gap: 10px !important;
 }
+.browser-import-dialog .browser-grant-all {
+  margin: 0;
+  font-weight: 500;
+}
 .browser-result small {
   display: block;
   color: var(--muted-foreground);
