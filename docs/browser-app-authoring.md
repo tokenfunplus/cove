@@ -1221,6 +1221,18 @@ the current one plays. Stop cancels the queue. Calm tone uses the requested
 rate directly and softens playback with band limiting, leveling and short
 fades. Device speech is unchanged.
 
+### Managed speech bitcrusher
+
+Check `cove.ui.getContext().speechBitcrusherAvailable` before sending
+`bitcrusher` to `cove.speech.read`. Older hosts can reject unknown options.
+Use a finite number from 0 to 1. Omit the option or pass 0 for normal playback.
+Higher values reduce sample precision and hold samples longer for a stronger
+retro sound. The effect applies to each passage before any optional calm
+filtering. It preserves duration, playback rate and the host's volume control.
+
+The trusted host processes decoded audio locally. The App receives the usual
+approval and playback state. No audio samples are shared with the App.
+
 ### Automatic reading
 
 Cove beta.20 introduced saved automatic playback in installed App views.

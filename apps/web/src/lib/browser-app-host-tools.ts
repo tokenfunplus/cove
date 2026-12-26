@@ -5,6 +5,7 @@ import { sdkMethods, type HostToolMethod } from "./browser-app-contract";
 import { isLocalToolMethod, parseLocalTool, type LocalToolRequest } from "./local-tools";
 import type { BrowserFileTool } from "./local-file-tools";
 import { waitForBrowserAudio } from "./browser-audio";
+import { bitcrushSpeech } from "./speech-bitcrusher";
 import { cameraLook, type CameraLook } from "./camera-look";
 
 // Device streams stay in the trusted host. Camera approval covers one set of stills.
@@ -83,7 +84,7 @@ export type HostToolRequest =
   | { method: "audio.save"; name: string; bytes: ArrayBuffer }
   | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app"; autoplay?: boolean }
   | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app"; autoplay?: boolean; visualize?: boolean;
-      language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[] }
+      language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[]; bitcrusher?: number }
   | { method: "speech.setAutoplay"; enabled: boolean }
   | { method: "speech.record"; language: string; mode?: "call" | "continue" }
   | { method: "speech.stopRecording" }
@@ -226,6 +227,9 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
         if (language !== undefined && language !== "en" && language !== "zh" && language !== "ja")
           throw new Error("Choose English, Chinese, or Japanese narration.");
         if (params.tone !== undefined && params.tone !== "calm") throw new Error("Unknown speech tone.");
+        const {bitcrusher} = params;
+        if (bitcrusher !== undefined && (typeof bitcrusher !== "number" || !Number.isFinite(bitcrusher) || bitcrusher < 0 || bitcrusher > 1))
+          throw new Error("Speech bitcrusher strength must be between 0 and 1.");
         if (params.visualize !== undefined && typeof params.visualize !== "boolean") throw new Error("Invalid speech visualization option.");
         if (params.continuation !== undefined && (!Array.isArray(params.continuation) || params.continuation.length > 12))
           throw new Error("Provide up to 12 additional speech passages.");
@@ -233,6 +237,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
         if ([value, ...continuation].some(part => [...part].length > 2400) || bytes([value, ...continuation].join("\n")) > 32000)
           throw new Error("Use up to 2,400 characters per passage and 32 KB in total.");
         return {method, ...options, language, tone: params.tone,
+          ...(bitcrusher !== undefined && {bitcrusher}),
           ...(continuation.length && {continuation}),
           ...(params.role !== undefined && {role: text(params.role, "Model role", 64)}),
           ...(params.visualize === true && {visualize: true})};
@@ -297,7 +302,7 @@ export function readAppSpeech(
   ended: (error?: string) => void,
   approvedAudio?: AudioContext,
   onOutputLevel?: (level: number) => void,
-  options?: {calm: boolean; continuation: LoadSpeech[]},
+  options?: {calm: boolean; continuation: LoadSpeech[]; bitcrusher?: number},
 ): void {
   if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
   const audio = approvedAudio ?? new AudioContext();
@@ -325,7 +330,10 @@ export function readAppSpeech(
       const passages = [load, ...(options?.continuation ?? [])];
       const decode = (loader: LoadSpeech) => loader(signal).then(async ({bytes, volume, playbackRate, speechVoice}) => {
         signal.throwIfAborted();
-        return {buffer: await audio.decodeAudioData(bytes), volume, playbackRate, speechVoice};
+        const buffer = await audio.decodeAudioData(bytes);
+        signal.throwIfAborted();
+        bitcrushSpeech(buffer, options?.bitcrusher);
+        return {buffer, volume, playbackRate, speechVoice};
       }).then(data => ({data} as const), error => ({error} as const));
       let upcoming = decode(load);
       let input: AudioNode = audio.destination;

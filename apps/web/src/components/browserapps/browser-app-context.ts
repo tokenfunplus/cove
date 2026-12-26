@@ -86,7 +86,9 @@ export function publishAppContext({
     value: {
       methods,
       ...(methods.includes("camera.capture") && {cameraLooks: true, cameraReference: true}),
-      ...(methods.includes("speech.read") && {speechOutputLevelAvailable: true, speechNarrationAvailable: true}),
+      ...(methods.includes("speech.read") && {
+        speechOutputLevelAvailable: true, speechNarrationAvailable: true, speechBitcrusherAvailable: true,
+      }),
       ...(methods.includes("speech.stop") ? {
         speechPlayback: tools.playback.current,
         speechError: tools.playbackError.current,
