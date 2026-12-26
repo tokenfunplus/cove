@@ -24,7 +24,7 @@ import { AppIcon } from "./AppIcon";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import "./browser-apps.css";
 
-export function AppSidePanel() {
+export function AppSidePanel({ localOnly }: { localOnly?: boolean } = {}) {
   const workspace = useAppWorkspace()!;
   const active = useWorkspaceActive();
   const panel = workspace.panel;
@@ -218,6 +218,7 @@ export function AppSidePanel() {
             key={current.id + ":" + current.generation + ":" + (panel.handoff ? panel.activation : "manual")}
             app={current}
             surface="panel"
+            localOnly={localOnly || panel.handoff?.localOnly}
             allowContextReview
             handoff={
               apps.data?.enabled &&

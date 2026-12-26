@@ -20,10 +20,10 @@ const BrowserAppFrame = lazy(async () => ({
 
 // Consent is scoped to this mounted message and one installed release.
 // No grant, app data or live view is serialized into conversation history.
-type ReplySlot = { localOnly?: boolean; messageId: string; stage: AttachmentDraft["stageReply"] };
-type Request = { app: BrowserApp; close: () => void; text: string; slot?: ReplySlot };
+type ReplySlot = { messageId: string; stage: AttachmentDraft["stageReply"] };
+type Request = { app: BrowserApp; close: () => void; text: string; localOnly?: boolean; slot?: ReplySlot };
 
-export function PromptToApp({ app, close, text, slot }: Request) {
+export function PromptToApp({ app, close, text, slot, localOnly }: Request) {
   const cache = useContext(QueryClientContext);
   const workspace = useAppWorkspace();
   const bind = useAppDraftScope();
@@ -46,12 +46,16 @@ export function PromptToApp({ app, close, text, slot }: Request) {
       app={app}
       close={close}
       slot={slot}
+      localOnly={localOnly}
       text={text}
       bind={bind}
       side={(app) =>
         workspace.open(bind(), app.id, false, {
           instanceId: app.id,
           releaseId: app.releaseId,
+          generation: app.generation,
+          revision: app.revision,
+          localOnly,
           source: { origin: "passage", text },
         })
       }
@@ -66,6 +70,7 @@ function PromptTargets({
   close,
   text,
   slot,
+  localOnly,
   bind,
   side,
 }: Request & {
@@ -342,7 +347,7 @@ function PromptTargets({
               allowContextReview
               attach={target.attach}
               reviewedAction={editAction}
-              localOnly={slot?.localOnly}
+              localOnly={localOnly}
               updateReply={updateReply}
               onPanelReplaced={target.sync ? stopSharing : undefined}
               suggestedText={{ origin: "passage", text, placement: "chat" }}
@@ -376,7 +381,11 @@ function PromptTargets({
               <Checkbox
                 checked={include}
                 className="mt-1"
-                onCheckedChange={value => setInclude(value === true)}
+                onCheckedChange={value => {
+                  // A pending inventory refresh belongs to the previous consent.
+                  attempt.current++;
+                  setInclude(value === true);
+                }}
               />
               <span>
                 Keep the card’s latest summary in this chat. Review or remove it before sending your next

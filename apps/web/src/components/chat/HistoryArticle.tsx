@@ -201,7 +201,7 @@ export const HistoryArticle = memo(function HistoryArticle({
       )}
       </CurrentReply>
       {sharePrompt && chosen && <PromptToApp text={sharePrompt} app={chosen} close={() => choose(undefined)}
-        slot={stageReply ? { messageId: message.id, stage: stageReply, localOnly } : undefined} />}
+        localOnly={localOnly} slot={stageReply ? { messageId: message.id, stage: stageReply } : undefined} />}
       <MiniAppSourceLinks
         userBody={
           message.role === "user"

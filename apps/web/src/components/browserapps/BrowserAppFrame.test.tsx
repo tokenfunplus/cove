@@ -308,6 +308,12 @@ test.each([true, false])("external model approval belongs to the requesting docu
     expect(rpc).not.toHaveBeenCalled();
     send({ type: "sdk-ready", documentId: "second" });
     ask("second");
+    await view.findByRole("dialog", { name: "Send prompt to Test provider?" });
+    view.rerender(createElement(BrowserAppFrame, { app, attach: vi.fn(), localOnly: true }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(rpc).not.toHaveBeenCalled();
+    view.rerender(createElement(BrowserAppFrame, { app, attach: vi.fn(), localOnly: false }));
+    ask("second");
     fireEvent.click(await view.findByRole("button", { name: "Send prompt" }));
     await waitFor(() => expect(rpc).toHaveBeenCalledExactlyOnceWith(app, "ai.generate",
       expect.objectContaining({ approved: true, expectedTarget, destination: "https://model.example", prompt: "Review this prompt." })));

@@ -43,7 +43,7 @@ const app = {
 } as unknown as BrowserApp;
 const text = "Organize my reading list.";
 
-function mount(next: BrowserApp, prompt = text, initial = app) {
+function mount(next: BrowserApp, prompt = text, initial = app, localOnly = false) {
   const cache = new QueryClient();
   cache.setQueryData(["browser-apps"], { enabled: true, apps: [initial] });
   const list = vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps: [next] });
@@ -55,7 +55,7 @@ function mount(next: BrowserApp, prompt = text, initial = app) {
   function Choose() {
     const [open, setOpen] = useState(false);
     return open
-      ? <PromptToApp app={initial} close={() => setOpen(false)} text={prompt} />
+      ? <PromptToApp app={initial} close={() => setOpen(false)} text={prompt} localOnly={localOnly} />
       : <button onClick={() => setOpen(true)}>Open Notebook in chat</button>;
   }
   render(
@@ -71,7 +71,8 @@ function mount(next: BrowserApp, prompt = text, initial = app) {
   return { list, bind };
 }
 test("sharing hands off exactly the submitted passage after a click", async () => {
-  const { list, bind } = mount(app);
+  const copy = { ...app, revision: 3 };
+  const { list, bind } = mount(copy, text, copy, true);
   expect(bind).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Open Notebook in chat" }));
   fireEvent.click(screen.getByText("Use side panel"));
@@ -80,6 +81,9 @@ test("sharing hands off exactly the submitted passage after a click", async () =
   expect(JSON.parse(screen.getByRole("status").textContent!)).toEqual({
     instanceId: "one",
     releaseId: "r1",
+    generation: 1,
+    revision: 3,
+    localOnly: true,
     source: { origin: "passage", text },
   });
 });
@@ -280,4 +284,52 @@ test("explicit view mode overrides a compatible edit action and an existing gran
   expect(chatPanelMode({ ...app, manifest: { ...app.manifest,
     views: { ...app.manifest.views, chat: "view" },
   } })).toBe("view");
+});
+
+test("changing consent during the refresh invalidates the pending approval", async () => {
+  const data = { enabled: true, apps: [app] };
+  const client = new QueryClient();
+  client.setQueryData(["browser-apps"], data);
+  let finish!: (result: typeof data) => void;
+  const pending = new Promise<typeof data>(resolve => { finish = resolve; });
+  const refresh = vi.spyOn(browserApps, "list").mockReturnValueOnce(pending).mockResolvedValue(data);
+  const bind = vi.fn(() => vi.fn());
+  render(<QueryClientProvider client={client}><AppWorkspaceProvider>
+    <AppDraftScope value={bind}>
+      <PromptToApp app={app} close={vi.fn()} text={text} slot={{messageId: "m", stage: vi.fn()}} />
+    </AppDraftScope>
+  </AppWorkspaceProvider></QueryClientProvider>);
+  const allow = screen.getByRole("button", { name: "Allow once in chat" });
+  fireEvent.click(allow);
+  await waitFor(() => expect(allow.hasAttribute("disabled")).toBe(true));
+  fireEvent.click(screen.getByRole("checkbox"));
+  await act(async () => finish(data));
+  await waitFor(() => expect(allow.hasAttribute("disabled")).toBe(false));
+  expect(bind).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("live")).toBeNull();
+  fireEvent.click(allow);
+  await screen.findByTestId("live");
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(frame.updateReply).toBeUndefined();
+});
+
+test("local-only policy survives losing the single-model reply slot", async () => {
+  const data = { enabled: true, apps: [app] };
+  const client = new QueryClient();
+  client.setQueryData(["browser-apps"], data);
+  vi.spyOn(browserApps, "list").mockResolvedValue(data);
+  const slot = { messageId: "m", stage: vi.fn() };
+  const card = (single: boolean) => <QueryClientProvider client={client}><AppWorkspaceProvider>
+    <AppDraftScope value={() => vi.fn()}>
+      <PromptToApp app={app} close={vi.fn()} text={text} localOnly slot={single ? slot : undefined} />
+    </AppDraftScope>
+  </AppWorkspaceProvider></QueryClientProvider>;
+  const view = render(card(true));
+  fireEvent.click(screen.getByText("Allow once in chat"));
+  await screen.findByTestId("live");
+  expect(frame.localOnly).toBe(true);
+  expect(frame.updateReply).toBeDefined();
+  view.rerender(card(false));
+  expect(frame.localOnly).toBe(true);
+  expect(frame.updateReply).toBeUndefined();
 });

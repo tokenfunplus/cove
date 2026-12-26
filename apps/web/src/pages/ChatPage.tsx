@@ -582,7 +582,7 @@ function ChatWorkspacePage({
                         <Suspense
                           fallback={<LoadingStatus>Opening app panel…</LoadingStatus>}
                         >
-                          <AppSidePanel />
+                          <AppSidePanel localOnly={workspace.localOnly} />
                         </Suspense>
                       )}
                       {!appWorkspace.panel && workspace.answerTools.open && (
