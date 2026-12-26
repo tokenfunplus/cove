@@ -284,6 +284,12 @@ export async function runLongHistoryAcceptance({
       console.log("Stress result", JSON.stringify({ messages: turns * 2, articles, heapBytes: heap.usedSize }));
       assert(articles < 120, "A deep jump mounted too many messages");
       assert(heap.usedSize < 128 * 1024 * 1024, "History retained over 128 MiB of JavaScript heap");
+      await click('button[aria-label="Show full text transcript"]');
+      await until(`document.querySelectorAll("[data-transcript-block]").length === ${Math.ceil(turns * 2 / 100)}`);
+      assert(await evaluate(`document.querySelector("[data-transcript-block]:last-child").textContent.includes("stop ${turns}?")`));
+      await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await until('!document.querySelector("[data-transcript-block]")');
+      await checkWindow("After closing full text");
     }
     return history.stop();
   }

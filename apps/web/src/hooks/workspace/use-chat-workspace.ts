@@ -1,4 +1,6 @@
+import { observeReply } from "@/lib/workspace-study";
 import { useHistoryReview } from "@/api/hooks/useHistoryPages";
+import { useProjectLocalOnly } from "@/api/hooks/useProjectPolicy";
 import { useChatAppearance } from "@/theme/chat-appearance";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
@@ -37,13 +39,15 @@ export function useChatWorkspace({
   const createConversation = useCreateConversation().mutateAsync;
   const interactiveDirty = useInteractiveDraftWarning();
 
-  const workspaceUi = useWorkspaceUi();
+  const windowUi = useWorkspaceUi();
   const workspaceState = useWorkspaceState(
-    workspaceUi.showingArchived,
+    windowUi.showingArchived,
     quickPanel,
-    !!workspaceUi.settingsEntry || workspaceUi.historyFilters.kind !== "all" ||
-      workspaceUi.historyFilters.activity !== "all",
+    !!windowUi.settingsEntry || windowUi.historyFilters.kind !== "all" ||
+      windowUi.historyFilters.activity !== "all",
   );
+  const projectLocalOnly = useProjectLocalOnly(workspaceState.conversationView?.project_id);
+  const workspaceUi = { ...windowUi, projectLocalOnly, localOnly: windowUi.localOnly || projectLocalOnly };
   const conversationSearch = useConversationSearch(
     workspaceUi.conversationSearchQuery,
     workspaceUi.showingArchived,
@@ -60,6 +64,9 @@ export function useChatWorkspace({
   } = workspaceState;
   const { setFeedback, setMobileSidebarOpen } = workspaceUi;
   const generationState = useGenerationState();
+  useEffect(() => {
+    observeReply(generationState.generationBatch);
+  }, [generationState.generationBatch]);
   useHistoryReview(workspaceState.history, workspaceUi.privacyStatusOpen);
   const privacySummary = useMemo(
     () => privacyStatusFromConversation(conversationView, generationState.generationBatch, providerProfiles),

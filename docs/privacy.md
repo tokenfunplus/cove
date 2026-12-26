@@ -56,7 +56,7 @@ Opening Memory can suggest a sentence from the current draft. **Find related** c
 
 **Compact history** uses original questions and reply excerpts. Answers may quote attachments. Check the new draft before sharing it. **Send next** and **Redirect** authorize another Provider request. A stale turn or changed Provider Profile prevents the queued request from starting.
 
-Temporary chat uses only a managed local model and the current panel transcript. Closing the panel drops that transcript. Arena picks stay in browser storage until reset. Reading positions and marked decisions store references without message text.
+Temporary chat uses only a managed local model and the current panel transcript. Closing the panel drops that transcript. Arena picks stay in browser storage until reset. In the development build they include the task, eligible provider and model IDs, elapsed time and estimated cost where available. Recent tool suggestions remember only the last tool type. An optional local quality study records timing and counts, fixed task categories, outcomes and study days. Stop or delete it under Studio → Insights. These browser records have a separate lifetime from chat history. Reading positions and marked decisions store references without message text.
 
  General model pricing preferences stay browser-local. Rates explicitly saved with a debate are copied into its local record so the Local Service can enforce estimated budgets while the page is closed. Stage summaries use public answers only, with an additional call to a selected participant model. Generation Metrics contain timing observations and optional Provider-reported token counts; they are not billing receipts or independently verified performance evidence.
 
@@ -127,7 +127,9 @@ Search keys stay in macOS Keychain and are absent from browser responses and exp
 
 ## Shared project input
 
-Local chat only in the project bar blocks remote chat submission, remote chat retries and Web Search during those turns. It applies to new admissions, not requests already in flight, separate Debate runs or explicit webpage imports. The policy is kept in the protected data directory when enabled. Otherwise the first project send to each Provider endpoint requires confirmation for that browser session and destination, valid for fifteen minutes. Switching endpoints requires a new review.
+Turn on **Only on this Mac** in a project's Shared context panel or **Local chat only** in its chat bar. Both controls save the same restriction in the Local Service data directory. All windows must use managed Cove models for that project's new chat turns, including side chats and branches. The composer suppresses Web search and webpage reading while the restriction applies. The window's own local-only preference remains unchanged. Already active requests, separate Debate runs, explicit webpage imports in the project editor and model downloads remain independent.
+
+The service checks both the conversation's current project and the original project of a retried or edited turn. A batch accepted under the restriction keeps it for retries. Moving a conversation out of a restricted project or dissolving that project requires confirmation if future turns could use remote models. Selected history can then travel with a new question. For unrestricted projects the first send to each Provider endpoint requires confirmation for that browser session and destination, valid for fifteen minutes. Switching endpoints requires a new review.
 
 Cove checks text prepared for remote chat, including earlier context and extracted source text, for common credential patterns and email addresses. A match requires a separate confirmation for that request. The check does not classify images, find every secret or replace manual review. Approval prompts omit detected text. A challenge expires after two minutes and is bound to the session, request, destinations and content.
 
@@ -156,3 +158,9 @@ AI as a guarantee that malicious App code cannot disclose data it receives.
 ## Archive retention
 
 Archive retention is manual. Chat Data remembers a 30, 90 or 365 day preference in this browser. Review selects at most 200 old, inactive archived chats, excluding the current selection, phone thread, pinned chats, projects, debates and browser threads. Confirmation rechecks the selection in a transaction before deleting chats and dependent records. This is logical deletion. Projects, the document library, app data, exported files, backups and remote copies have independent lifetimes. Other open tabs may still display previously loaded content until refreshed.
+
+## Development build storage and sharing
+
+A reviewed library summary is visible on the My apps card and in the local app registry. Clear it from the card menu. When you share an action result with another installed copy, the receiving app can read and store the reviewed text. Its existing permissions apply.
+
+[Local backups](adr/0118-back-up-and-restore-local-work.md) contain saved conversations, project policies, app databases, permissions, captions and photos. Backup copies survive deletion of live records. They exclude Provider Keys, model weights, browser storage and unsaved drafts. Keep independent device backups for disk loss.

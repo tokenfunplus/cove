@@ -57,6 +57,7 @@ public enum ChatLaunchDestination: String {
 @MainActor
 public final class LauncherStateMachine: ObservableObject {
     @Published public private(set) var state: LauncherState = .stopped
+    @Published public private(set) var preparingUpgradeBackup = false
 
     private let service: ServiceManaging
     private let browser: BrowserOpening
@@ -78,6 +79,44 @@ public final class LauncherStateMachine: ObservableObject {
 
     public func startIfNeededAndOpenChat() {
         startAtLaunch(isLoginItem: false)
+    }
+
+    // Copying a large library before a release upgrade can take longer than
+    // an ordinary startup. Keep the menu responsive and block session minting
+    // until this process has reported readiness.
+    public func startBundledAtLaunch(opensChat: Bool) async {
+        guard case .stopped = state, let manager = service as? BundledServiceManager else { return }
+        state = .starting
+        defer { preparingUpgradeBackup = false }
+        do {
+            let readiness = try await Task.detached(priority: .userInitiated) { [weak self] in
+                try manager.start {
+                    Task { @MainActor [weak self] in
+                        if self?.state == .starting { self?.preparingUpgradeBackup = true }
+                    }
+                }
+            }.value
+            guard state == .starting else { return }
+            state = .ready(readiness)
+            if opensChat { openChat() }
+        } catch {
+            if state == .starting { state = .failed(error.localizedDescription) }
+        }
+    }
+
+    // Reuse the existing starting state to fence shortcuts, incoming links
+    // and automatic recovery while the service is deliberately offline.
+    public func beginBackup() async -> Bool {
+        guard state != .starting, let manager = service as? BundledServiceManager else { return false }
+        state = .starting
+        await Task.detached(priority: .userInitiated) { manager.stop() }.value
+        return state == .starting
+    }
+
+    public func finishBackup(restart: Bool) async {
+        guard state == .starting else { return }
+        state = .stopped
+        if restart { await startBundledAtLaunch(opensChat: false) }
     }
 
     public func startAtLaunch(isLoginItem: Bool, opensChat: Bool = true) {

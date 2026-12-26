@@ -53,6 +53,8 @@
     ]
   },
   "views": {
-    "inline": "inline.html"
+    "inline": "inline.html",
+    "panel": "index.html",
+    "accepts": ["text/plain"]
   }
 }

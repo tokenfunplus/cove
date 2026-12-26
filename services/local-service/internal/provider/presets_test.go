@@ -31,13 +31,15 @@ func TestKeylessAuthenticationIsRestrictedToLoopback(t *testing.T) {
 	}
 }
 
-func TestCloudPresetsValidateAndStreamAtTheirExpectedRoutes(t *testing.T) {
+func TestPresetsValidateAndStreamAtTheirExpectedRoutes(t *testing.T) {
 	for _, p := range presets {
-		if p.AuthMethod == AuthNone {
-			continue
-		}
 		t.Run(p.ID, func(t *testing.T) {
-			profile, err := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: p.Endpoint, AuthMethod: AuthBearer, Model: "fixture-model"})
+			secret := credentials.Secret{Value: "fixture-key"}
+			wantAuthorization := "Bearer fixture-key"
+			if p.AuthMethod == AuthNone {
+				secret, wantAuthorization = credentials.Secret{}, ""
+			}
+			profile, err := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: p.Endpoint, AuthMethod: p.AuthMethod, Model: "fixture-model"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -46,10 +48,13 @@ func TestCloudPresetsValidateAndStreamAtTheirExpectedRoutes(t *testing.T) {
 			}
 			posts := 0
 			adapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-				if request.Header.Get("Authorization") != "Bearer fixture-key" || !strings.HasPrefix(request.URL.String(), p.Endpoint+"/") {
+				if request.Header.Get("Authorization") != wantAuthorization || request.Header.Get("X-Api-Key") != "" || !strings.HasPrefix(request.URL.String(), p.Endpoint+"/") {
 					t.Fatal("preset used the wrong authentication or API base")
 				}
-				body := `{"data":[{"id":"fixture-model"}]}`
+				if p.AuthMethod == AuthNone && request.Method == http.MethodGet && request.URL.Path != "/v1/models" {
+					t.Fatal("local preset used the wrong discovery route")
+				}
+				body := `{"data":[{"id":"fixture-model"},{"id":"other-model"}]}`
 				contentType := "application/json"
 				if request.Method == http.MethodPost {
 					posts++
@@ -64,8 +69,8 @@ func TestCloudPresetsValidateAndStreamAtTheirExpectedRoutes(t *testing.T) {
 					if p.ID == "openai" {
 						field, absent = absent, field
 					}
-					if payload[field] == nil || payload[absent] != nil {
-						t.Fatal("incorrect completion token parameter")
+					if payload[field] == nil || payload[absent] != nil || payload["model"] != profile.Model {
+						t.Fatal("incorrect completion model or token parameter")
 					}
 					body = `{}`
 					if payload["stream"] == true {
@@ -74,9 +79,12 @@ func TestCloudPresetsValidateAndStreamAtTheirExpectedRoutes(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{contentType}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})})
-			secret := credentials.Secret{Value: "fixture-key"}
-			if _, err := adapter.Validate(context.Background(), ValidateInput{Profile: profile, Secret: secret}); err != nil {
+			result, err := adapter.Validate(context.Background(), ValidateInput{Profile: profile, Secret: secret})
+			if err != nil {
 				t.Fatal(err)
+			}
+			if p.AuthMethod == AuthNone && (profile.RuntimeLocation != "User local service" || len(p.Models) != 0 || !reflect.DeepEqual(result.Models, []string{"fixture-model", "other-model"})) {
+				t.Fatal("local preset should discover the running server's catalog")
 			}
 			limit := 32
 			stream, err := adapter.Stream(context.Background(), CompletionInput{Profile: profile, Secret: secret, Messages: []ProviderMessage{{Role: "user", Content: "Synthetic input"}}, GenerationParameters: GenerationParameters{MaxTokens: &limit}})
@@ -363,6 +371,8 @@ func TestPresetMatchingNormalizesOriginsAndPreservesAPIPaths(t *testing.T) {
 		{"https://api.trustedrouter.com/proxy/v1", ""},
 		{"http://127.0.0.1:11434/v1/", "ollama"},
 		{"http://127.0.0.1:1234", "lmstudio"},
+		{"http://127.0.0.1:8080/v1/", "llamacpp"},
+		{"http://127.0.0.1:8080/custom/v1", ""},
 		{"https://api.openai.com:8443/v1", ""},
 		{"https://api.openai.com/proxy/v1", ""},
 		{"https://api.openai.com/v2", ""},

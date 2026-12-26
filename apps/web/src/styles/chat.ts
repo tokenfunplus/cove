@@ -30,9 +30,7 @@ export const chatStyles = {
     [&>:first-child]:mt-5 max-[767px]:[&>:first-child]:mt-4
     [&_.model-comparison-grid]:w-full [&_.model-comparison-grid]:max-w-[1680px]
     [&_.message]:max-w-(--chat-focus-width)
-    [&_.message\_\_markdown]:text-[16px] [&_.message\_\_markdown]:leading-[1.85]
-    [&_.model-answer-card\_\_body_.message\_\_markdown]:text-[15px]
-    [&_.model-answer-card\_\_body_.message\_\_markdown]:leading-[1.85]
+    [&_.message\_\_markdown]:leading-[1.75]
     [&_.model-answer-card\_\_header]:sticky [&_.model-answer-card\_\_header]:top-0
     [&_.model-answer-card\_\_header]:z-10 [&_.model-answer-card\_\_header]:bg-popover
   `),

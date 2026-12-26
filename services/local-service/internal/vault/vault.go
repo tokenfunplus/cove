@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"golang.org/x/sys/unix"
 )
 
@@ -31,7 +32,7 @@ const identityName = ".cove-vault"
 const verified = ".verified"
 
 // The list deliberately excludes downloaded models, launch state and exports.
-var names = []string{"privacy-policy.json", "cove.sqlite", "cove.sqlite-wal", "cove.sqlite-shm", "cove.sqlite-journal", "browser-app-tasks.sqlite", "browser-app-tasks.sqlite-wal", "browser-app-tasks.sqlite-shm", "browser-app-tasks.sqlite-journal", "browser-apps"}
+var names = persistence.ProtectedStoreNames()
 
 type Volume struct {
 	Directory string
@@ -80,12 +81,10 @@ func open(root string, enable bool, keys credentials.SecretStore) (*Volume, erro
 			_ = v.Close()
 		}
 	}()
-	level := unix.LOCK_SH
-	if enable {
-		level = unix.LOCK_EX
-	}
-	if err := unix.Flock(int(f.Fd()), level|unix.LOCK_NB); err != nil {
-		return nil, errors.New("quit other Cove services before changing data protection")
+	// SQLite alone cannot coordinate a restore of the registry, photos,
+	// privacy policy and multiple independent databases as one unit.
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return nil, errors.New("this data folder is in use. Quit other Cove services and retry")
 	}
 	marker := filepath.Join(root, identityName)
 	image := filepath.Join(root, imageName)
@@ -108,9 +107,6 @@ func open(root string, enable bool, keys credentials.SecretStore) (*Volume, erro
 	}
 	if runtime.GOOS != "darwin" {
 		return nil, errors.New("Cove encrypted volumes require macOS")
-	}
-	if !enable && unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
-		return nil, errors.New("Cove encrypted data already in use")
 	}
 	ctx := context.Background()
 	id := string(raw)
@@ -283,8 +279,13 @@ func verifyFiles(root, dst string) error {
 
 func retireOriginals(root, dst string, enable bool) error {
 	var paths []string
-	if err := visit(root, func(rel string, _ fs.DirEntry) error {
+	if err := visit(root, func(rel string, entry fs.DirEntry) error {
 		if !enable {
+			// Older protected installs could leave this empty directory
+			// outside the image. WalkDir still rejects any files inside.
+			if rel == "browser-app-tasks.sqlite.pending" && entry.IsDir() {
+				return nil
+			}
 			return errors.New("plaintext files remain, review them before repeating -protect-data")
 		}
 		paths = append(paths, rel)

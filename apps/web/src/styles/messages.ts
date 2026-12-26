@@ -71,7 +71,7 @@ export const messagesStyles = {
     [&.message\_\_body--pending]:text-xs [&.message\_\_body--pending]:text-muted-foreground
   `),
   message_markdown: cn(String.raw`
-    message__markdown text-foreground text-[15px] min-[1180px]:text-base leading-[1.7] tracking-[-0.008em]
+    message__markdown text-foreground [font-size:var(--chat-answer-size)] leading-[1.65] tracking-[-0.008em]
     [font-family:var(--chat-font)] [&_strong]:font-semibold [&_em]:[font-synthesis-style:auto] [&_p]:text-pretty
     [&_>_*_+_*]:mt-3 [&_>_*_+_:is(h1,h2,h3)]:mt-6 [&_>_:is(h1,h2,h3)_+_p]:mt-2
     [&_:is(h1,h2,h3)]:[font-family:var(--chat-title-font,var(--heading-font,inherit))]
@@ -80,9 +80,6 @@ export const messagesStyles = {
     [&_h1]:text-[1.42em] [&_h2]:text-[1.24em] [&_h3]:text-[1.1em]
     [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:[font-family:var(--chat-title-font,var(--welcome-font,var(--heading-font,inherit)))]
     [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:[font-weight:var(--welcome-weight,550)]
-    [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:text-[clamp(25px,5cqw,36px)]
-    [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:leading-[1.14]
-    [:is(.message--assistant,[data-draft-preview])_&>:is(h1,h2):first-child]:tracking-[-0.04em]
     [&_ul]:pl-5 [&_ol]:pl-6 [&_ul]:list-disc [&_ol]:list-decimal [&_li]:pl-1
     [&_li_+_li]:mt-1.5 [&_li::marker]:text-[color:var(--chat-accent)] [&_ol_li::marker]:font-semibold
     [&_:not(pre)_>_code]:bg-muted [&_:not(pre)_>_code]:rounded-md [&_:not(pre)_>_code]:py-0.5

@@ -34,7 +34,7 @@ test("changing appearance updates chat immediately without saving workspace sett
   const toggle = screen.getByRole("button", { name: "Chat appearance" });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   await user.click(toggle);
-  for (const name of ["Serif", "Wide", "Mint", "Dots"]) {
+  for (const name of ["Serif", "Small", "Wide", "Mint", "Dots"]) {
     await user.click(screen.getByRole("radio", { name }));
   }
   for (const name of ["Visual replies", "Follow-up suggestions", "Chat motion"]) {
@@ -43,21 +43,22 @@ test("changing appearance updates chat immediately without saving workspace sett
     await user.click(checkbox);
   }
   expect(result.current).toEqual({
-    font: "serif", width: "wide", bubble: "mint", background: "dots",
+    font: "serif", size: "small", width: "wide", bubble: "mint", background: "dots",
     motion: false, visualReplies: false, followUpSuggestions: false,
   });
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual(result.current);
   expect(document.documentElement.dataset).toMatchObject({
-    chatFont: "serif", chatWidth: "wide", chatBubble: "mint", chatBackground: "dots",
+    chatFont: "serif", chatSize: "small", chatWidth: "wide", chatBubble: "mint", chatBackground: "dots",
   });
   await user.click(screen.getByRole("button", { name: "Reset chat appearance" }));
   expect(result.current).toEqual(defaultChatAppearance);
+  expect(document.documentElement.dataset.chatSize).toBe("medium");
   expect(screen.queryByText("Unsaved changes")).toBeNull();
   expect(onSave).not.toHaveBeenCalled();
 });
 
 test("only recognized settings are restored at startup and after another tab changes them", () => {
-  localStorage.setItem(key, JSON.stringify({ font: "invalid", bubble: "neutral", visualReplies: "false" }));
+  localStorage.setItem(key, JSON.stringify({ font: "invalid", size: "invalid", bubble: "neutral", visualReplies: "false" }));
   dispose = initializeChatAppearance();
   const { result } = renderHook(useChatAppearance);
   expect(result.current).toEqual({ ...defaultChatAppearance, bubble: "neutral" });
@@ -65,8 +66,8 @@ test("only recognized settings are restored at startup and after another tab cha
     localStorage.setItem(key, value);
     act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
   }
-  sync(JSON.stringify({ visualReplies: false, width: "narrow" }));
-  expect(result.current).toEqual({ ...defaultChatAppearance, visualReplies: false, width: "narrow" });
+  sync(JSON.stringify({ visualReplies: false, size: "large", width: "narrow" }));
+  expect(result.current).toEqual({ ...defaultChatAppearance, visualReplies: false, size: "large", width: "narrow" });
   sync("broken");
   expect(result.current).toEqual(defaultChatAppearance);
 });

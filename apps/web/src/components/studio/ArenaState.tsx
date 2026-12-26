@@ -1,6 +1,7 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { useState, useContext, createContext, useEffect, useCallback } from "react";
 import { Shuffle } from "lucide-react";
+import { resultKey, type Match } from "./arena-results";
 import type { Reply } from "../chat/ModelComparison";
 
 export function arenaName(reply: Reply) {
@@ -62,20 +63,25 @@ export function useArenaState() {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
-  function reveal(key: string, picked?: Reply) {
+  function reveal(key: string, picked?: Reply, match?: Match) {
     setRevealed((prev) => new Set(prev).add(key));
     if (!picked) return;
     const name = arenaName(picked);
     setChoices((prev) => new Map(prev).set(key, { name, generationId: picked.generationId }));
     try {
+      localStorage.removeItem(resultKey(key));
       localStorage.setItem(prefix + key, name);
+      if (match) localStorage.setItem(resultKey(key), JSON.stringify(match));
     } catch {
       limited(true);
     }
   }
   function reset() {
     try {
-      for (const key of choices.keys()) localStorage.removeItem(prefix + key);
+      for (const key of choices.keys()) {
+        localStorage.removeItem(resultKey(key));
+        localStorage.removeItem(prefix + key);
+      }
     } catch {
       limited(true);
     }

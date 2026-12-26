@@ -24,6 +24,7 @@ const Branches = lazy(() => import("./Branches").then((m) => ({ default: m.Branc
 const Insights = lazy(() => import("./Insights").then((m) => ({ default: m.Insights })));
 
 const Ranking = lazy(() => import("./Arena").then(m => ({default: m.Ranking})));
+const RecentWork = lazyPanel("recent work", async () => (await import("./RecentWork")).RecentWork);
 const QuickSearch = lazy(() => import("./QuickSearch"));
 export function Studio({
   workspace: w,
@@ -184,12 +185,14 @@ export function Studio({
                   <Suspense fallback={<p role="status">Opening tool…</p>}>
                     {panel.pane === "search" ? (
                       <QuickSearch w={w} close={close} inputRef={searchInput} />
+                    ) : panel.pane === "recent" ? (
+                      <RecentWork close={close} />
                     ) : panel.pane === "insights" ? (
                       <Insights />
                     ) : panel.pane === "branches" ? (
                       <Branches close={close} key={w.conversationView?.id} />
                     ) : panel.pane === "arena" ? (
-                      <Ranking />
+                      <Ranking byTask={panel.byTask} />
                     ) : panel.pane === "temporary" ? (
                       <TemporaryChat
                         discover={() => {
@@ -203,6 +206,7 @@ export function Studio({
                         key={JSON.stringify([panel.pane, project, w.conversationView?.id])}
                         onEditorChange={setEditor}
                         onDeleted={tools.detachCanvas}
+                        itemId={panel.itemId}
                         selection={panel.selection}
                         origin={panel.origin}
                         openCanvas={openCanvas}

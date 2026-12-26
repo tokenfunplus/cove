@@ -76,10 +76,12 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
         let opensWindow = isDefaultLaunch && launchReason != keyAELaunchedAsServiceItem && !openedDesktopContent
         let login = launchReason == keyAELaunchedAsLogInItem
         let opensApps = ProcessInfo.processInfo.environment["COVE_START_IN_APPS"] == "1" && opensWindow && !login
-        launcher?.startAtLaunch(isLoginItem: login, opensChat: opensWindow && !opensApps)
-        if opensApps, case .ready = launcher?.state {
-            launcher?.openChatOrRecover(destination: .apps)
-            if showPairing { phonePanel?.show() }
+        Task { @MainActor in
+            await launcher?.startBundledAtLaunch(opensChat: opensWindow && !login && !opensApps)
+            if opensApps, case .ready = launcher?.state {
+                launcher?.openChatOrRecover(destination: .apps)
+                if showPairing { phonePanel?.show() }
+            }
         }
     }
 

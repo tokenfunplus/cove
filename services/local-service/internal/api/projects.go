@@ -57,12 +57,13 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
 			DeleteConversations bool   `json:"delete_conversations"`
 			MembershipToken     string `json:"membership_token"`
 			LibraryToken        string `json:"library_token"`
+			ConfirmLocalExit    bool   `json:"confirm_local_exit"`
 		}
 		if decodeJSON(r, &input) != nil {
 			writeProjectError(w, persistence.ErrInvalidProject)
 			return
 		}
-		err = p.DeleteProject(r.Context(), id, input.Revision, input.DeleteConversations, input.MembershipToken, input.LibraryToken)
+		err = p.DeleteProject(r.Context(), id, input.Revision, input.DeleteConversations, input.MembershipToken, input.LibraryToken, input.ConfirmLocalExit)
 		result = map[string]bool{"deleted": true}
 	case r.Method == http.MethodPost || r.Method == http.MethodPatch:
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -87,6 +88,8 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
 }
 func writeProjectError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, chat.ErrProjectLocalExit):
+		writeError(w, 409, "project_local_exit", err.Error())
 	case errors.Is(err, chat.ErrGenerationBatchInProgress), errors.Is(err, chat.ErrGenerationInProgress):
 		writeError(w, 409, "project_busy", "The service has active work. Stop active generations or pause running debates before moving a conversation or dissolving a project.")
 	case errors.Is(err, persistence.ErrProjectChanged):
@@ -108,12 +111,13 @@ func (s *Server) moveProjectConversation(w http.ResponseWriter, r *http.Request)
 	var input struct {
 		ProjectID          string `json:"project_id"`
 		MembershipRevision int64  `json:"membership_revision"`
+		ConfirmLocalExit   bool   `json:"confirm_local_exit"`
 	}
 	if decodeJSON(r, &input) != nil {
 		writeProjectError(w, persistence.ErrInvalidProject)
 		return
 	}
-	if e := p.MoveProjectConversation(r.Context(), r.PathValue("id"), input.ProjectID, input.MembershipRevision); e != nil {
+	if e := p.MoveProjectConversation(r.Context(), r.PathValue("id"), input.ProjectID, input.MembershipRevision, input.ConfirmLocalExit); e != nil {
 		writeProjectError(w, e)
 		return
 	}
@@ -165,8 +169,10 @@ func previewEnvelope(preview chat.ProjectPreview) any {
 }
 
 func (s *Server) projectPrivacy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	id := r.PathValue("project")
-	if s.privacy == nil || len(id) > 128 {
+	projects, ok := s.chat.(chat.ProjectChat)
+	if !ok || s.privacy == nil || len(id) > 128 {
 		writeError(w, 404, "not_found", "Project policy unavailable.")
 		return
 	}
@@ -179,7 +185,11 @@ func (s *Server) projectPrivacy(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "invalid_policy", "Select a privacy mode.")
 			return
 		}
-		if s.privacy.SetLocal(id, *in.Local) != nil {
+		if err := projects.SetProjectLocal(r.Context(), id, *in.Local); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeProjectError(w, err)
+				return
+			}
 			writeError(w, 500, "policy_failed", "Could not save this policy.")
 			return
 		}

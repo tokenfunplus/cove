@@ -67,10 +67,19 @@ func run() error {
 	flag.BoolVar(&insecureFileSecretStore, "insecure-file-secret-store", false, "store Provider Keys in an owner-only test file instead of macOS Keychain")
 	flag.StringVar(&dataDirectory, "data-dir", os.Getenv("COVE_DATA_DIR"), "application data directory (defaults to ~/Library/Application Support/cove)")
 	protect := flag.Bool("protect-data", false, "move stopped-service databases to an encrypted macOS volume and exit")
+	backup := flag.Bool("backup", false, "create a local backup while the service is stopped")
+	listBackups := flag.Bool("list-backups", false, "list local backup metadata while the service is stopped")
+	restoreBackup := flag.String("restore-backup", "", "verify and restore a local backup ID while the service is stopped")
 	flag.Parse()
 	applicationDataDirectory, err := applicationDataDirectoryPath(dataDirectory)
 	if err != nil {
 		return err
+	}
+	if *backup || *listBackups || *restoreBackup != "" {
+		if *protect || controlToken != "" || (*backup && *listBackups) || (*restoreBackup != "" && (*backup || *listBackups)) {
+			return errors.New("run one offline backup command at a time")
+		}
+		return runBackupCommand(applicationDataDirectory, *listBackups, *restoreBackup, os.Stdout)
 	}
 	if *protect {
 		if insecureFileSecretStore {
@@ -115,6 +124,10 @@ func run() error {
 			fmt.Fprintln(os.Stderr, "Cove volume detach failed", e)
 		}
 	}()
+	backups := persistence.BackupStore{Directory: volume.Directory}
+	if err := backups.Prepare(appruntime.HostVersion(), announceUpgradeBackup); err != nil {
+		return errors.New("could not prepare the local backup. Check free space and access to the Cove data folder")
+	}
 	storePath := filepath.Join(volume.Directory, "cove.sqlite")
 	store, err := persistence.OpenSQLite(storePath)
 	if err != nil {
@@ -268,6 +281,9 @@ func run() error {
 		handler.ServeHTTP(w, r)
 	})
 
+	if err := backups.MarkReady(appruntime.HostVersion()); err != nil {
+		return errors.New("could not finish recording the local upgrade")
+	}
 	if err := localruntime.WriteReadiness(os.Stdout, listener.Addr(), launchToken); err != nil {
 		return err
 	}

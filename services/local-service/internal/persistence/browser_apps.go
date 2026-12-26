@@ -41,6 +41,7 @@ type BrowserModelRole struct {
 }
 
 type BrowserInstance struct {
+	LibraryNote        string             `json:"libraryNote,omitempty"`
 	ModelRoles         []BrowserModelRole `json:"modelRoles,omitempty"`
 	ID                 string             `json:"id"`
 	Name               string             `json:"name"`
@@ -317,6 +318,10 @@ func (store *BrowserApps) Configure(row BrowserInstance, revision uint64) (Brows
 	row.PreviousBackup = old.PreviousBackup
 	row.PendingUpgrade = old.PendingUpgrade
 	row.Generation = old.Generation
+	row.LibraryNote = old.LibraryNote
+	if !row.Enabled {
+		row.LibraryNote = ""
+	}
 	row.Revision = old.Revision + 1
 	row.SpeechAutoplay = old.SpeechAutoplay && row.Enabled && slices.Contains(row.Grants, "speech.speak")
 	row.PixelModelRevision = old.PixelModelRevision
@@ -336,6 +341,32 @@ func (store *BrowserApps) Configure(row BrowserInstance, revision uint64) (Brows
 	}
 	return cloneBrowserInstance(row), nil
 }
+
+// A host-approved library caption does not change app permissions or
+// invalidate open sessions. It belongs to one installed database generation.
+func (store *BrowserApps) SetLibraryNote(id string, generation, revision uint64, text string) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	row, ok := store.index.Instances[id]
+	if !ok {
+		return ErrBrowserAppMissing
+	}
+	if !row.Enabled || row.Generation != generation || row.Revision != revision {
+		return ErrAppGeneration
+	}
+	if _, pending := store.index.Replacements[id]; pending {
+		return ErrBrowserAppRecovery
+	}
+	old := row
+	row.LibraryNote = text
+	store.index.Instances[id] = row
+	if err := store.saveLocked(); err != nil {
+		store.index.Instances[id] = old
+		return err
+	}
+	return nil
+}
+
 func (store *BrowserApps) SetSpeechAutoplay(id string, enabled bool) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
@@ -495,6 +526,7 @@ func (store *BrowserApps) Upgrade(ctx context.Context, id, releaseID string, gra
 		row.CloudEnabled = *cloud
 	}
 	row.ReleaseID = releaseID
+	row.LibraryNote = ""
 	row.Generation++
 	row.Revision++
 	row.Grants = append([]string{}, grants...)
@@ -566,6 +598,7 @@ func (store *BrowserApps) RecoverUpgrade(ctx context.Context, id string, expecte
 	row.PreviousReleaseID = ""
 	row.PreviousBackup = ""
 	row.PendingUpgrade = false
+	row.LibraryNote = ""
 	row.Generation++
 	row.Revision++
 	row.CloudEnabled = false
@@ -702,6 +735,7 @@ func (store *BrowserApps) ImportDatabase(ctx context.Context, id string, expecte
 		return row, errors.Join(err, ErrBrowserAppRecovery)
 	}
 	old := row
+	row.LibraryNote = ""
 	row.Generation++
 	row.Revision++
 	row.Grants = []string{}

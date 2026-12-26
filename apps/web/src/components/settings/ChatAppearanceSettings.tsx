@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 const fields = [
   ["font", "Answer font"],
+  ["size", "Answer size"],
   ["width", "Reading width"],
   ["bubble", "My messages"],
   ["background", "Background"],
@@ -32,7 +33,7 @@ export function ChatAppearanceSettings() {
       <DisclosureTrigger type="button" data-setting="chat-appearance" aria-label="Chat appearance"
         className="min-h-12 gap-2 py-3 text-[13px] font-semibold">
         Chat appearance
-        <span className="ml-auto hidden text-xs font-normal text-muted-foreground capitalize @min-[410px]:inline">
+        <span className="ml-auto hidden truncate text-xs font-normal text-muted-foreground capitalize @min-[470px]:inline">
           {summary}
         </span>
       </DisclosureTrigger>
@@ -45,7 +46,7 @@ export function ChatAppearanceSettings() {
             <p className="justify-self-end rounded-xl rounded-br-sm bg-(--chat-bubble) px-3 py-1.5">
               Give me an opening line.
             </p>
-            <p className="[font-family:var(--chat-font)]">At dawn, the bay was still as glass.</p>
+            <p className="[font-family:var(--chat-font)] [font-size:var(--chat-answer-size)] leading-[1.65]">At dawn, the bay was still as glass.</p>
           </div>
         </div>
         <div className="my-4 grid gap-3 @min-[530px]:grid-cols-2 @min-[530px]:gap-x-5">

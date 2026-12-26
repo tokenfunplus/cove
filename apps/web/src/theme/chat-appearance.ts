@@ -3,6 +3,7 @@ import { withStorageLock } from "@/lib/storage-lock";
 
 export const chatChoices = {
   font: ["sans", "serif", "mono"],
+  size: ["small", "medium", "large"],
   width: ["narrow", "standard", "wide"],
   bubble: ["tinted", "mint", "neutral"],
   background: ["plain", "mist", "dots"],
@@ -18,6 +19,7 @@ export type ChatAppearance = {
 
 export const defaultChatAppearance: ChatAppearance = {
   font: "sans",
+  size: "medium",
   width: "standard",
   bubble: "tinted",
   background: "plain",
@@ -37,6 +39,7 @@ function read(): ChatAppearance {
     const saved = JSON.parse(localStorage.getItem(key) ?? "{}");
     return {
       font: chatChoices.font.find(value => value === saved.font) ?? defaultChatAppearance.font,
+      size: chatChoices.size.find(value => value === saved.size) ?? defaultChatAppearance.size,
       width: chatChoices.width.find(value => value === saved.width) ?? defaultChatAppearance.width,
       bubble: chatChoices.bubble.find(value => value === saved.bubble) ?? defaultChatAppearance.bubble,
       background: chatChoices.background.find(value => value === saved.background) ?? defaultChatAppearance.background,
@@ -54,6 +57,7 @@ function apply(value: ChatAppearance) {
   const root = document.documentElement.dataset;
   root.chatMotion = value.motion ? "on" : "off";
   root.chatFont = value.font;
+  root.chatSize = value.size;
   root.chatWidth = value.width;
   root.chatBubble = value.bubble;
   root.chatBackground = value.background;

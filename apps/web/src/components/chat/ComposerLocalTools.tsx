@@ -91,12 +91,13 @@ export function ComposerLocalTools({
           className="w-64 max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain p-1.5"
           aria-label="Chat tools"
         >
-          {context && (
+          {(context || attach || webpage || onTasks) && (
             <div className="mb-1 border-b border-border pb-1">
-              <p className={groupLabel}>Attachments and context</p>
+              <p className={groupLabel}>Sources and tasks</p>
               {attach && <ToolRow icon={Paperclip} disabled={attach.disabled} onClick={() => launch(attach.open)}>{copy.attachFiles}</ToolRow>}
               {webpage && <ToolRow icon={Link} disabled={webpage.disabled} onClick={() => showDialog(webpage)}>{copy.readWebpage}</ToolRow>}
-              <ToolRow icon={ListFilter} disabled={context.disabled} onClick={() => showDialog(context)}>{copy.reviewContext}</ToolRow>
+              {context && <ToolRow icon={ListFilter} disabled={context.disabled} onClick={() => showDialog(context)}>{copy.reviewContext}</ToolRow>}
+              {onTasks && <ToolRow icon={Workflow} onClick={() => showDialog({ open: onTasks, disabled: false })}>Tasks</ToolRow>}
             </div>
           )}
           {onWrite && <div role="group" aria-label="Write and edit" className="mb-1 border-b border-border pb-1">
@@ -128,9 +129,8 @@ export function ComposerLocalTools({
             <ToolRow icon={AudioLines} onClick={() => launch(() => setFileTool("transcription"))}>{localFileTools.transcription.title}</ToolRow>
             {onDiscover && <ToolRow icon={Volume2} onClick={() => launch(() => onDiscover("speak"))}>Read aloud settings</ToolRow>}
           </div>
-          {(onTasks || onApps || onManage) && (
+          {(onApps || onManage) && (
             <div className="mt-1 border-t border-border pt-1">
-              {onTasks && <ToolRow icon={Workflow} onClick={() => launch(onTasks)}>Tasks</ToolRow>}
               {onApps && <ToolRow icon={LayoutGrid} onClick={() => launch(onApps)}>Mini Apps</ToolRow>}
               {onManage && <ToolRow icon={HardDrive} onClick={() => launch(onManage)}>Manage local capabilities</ToolRow>}
             </div>

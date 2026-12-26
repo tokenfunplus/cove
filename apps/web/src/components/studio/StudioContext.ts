@@ -5,6 +5,7 @@ export const ActiveChat = createContext<ChatWorkspace | undefined>(undefined);
 export const useActiveChat = () => useContext(ActiveChat);
 
 export type StudioPane =
+  | "recent"
   | "insights"
   | "branches"
   | "search"
@@ -14,6 +15,8 @@ export type StudioPane =
   | "temporary";
 export type StudioOptions = {
   selection?: string;
+  itemId?: string;
+  byTask?: boolean;
   origin?: { conversationId: string; messageId: string };
   canvasProject?: string;
 };

@@ -26,7 +26,7 @@ import {
   subscribeAddress,
   rememberApp,
 } from "@/lib/browser-app-workspace";
-import { AppWindow, ArrowLeft, ArrowUpRight, Globe, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2 } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowUpRight, Globe, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2, SlidersHorizontal } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   browserApps,
@@ -35,6 +35,7 @@ import {
 } from "@/api/browser-apps";
 import { useLocalSession } from "@/api/hooks/useSession";
 import { request } from "@/api/client";
+import { PackageExamples } from "./PackageExamples";
 import { BrowserAppFrame } from "./BrowserAppFrame";
 import { Button } from "@/components/ui/button";
 import {
@@ -127,6 +128,7 @@ export function BrowserAppsPage({
   function onThisPage() {
     return mounted.current && window.location.pathname === path;
   }
+  const [actionsFor, setActionsFor] = useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [libraryView, setLibraryView] = useState<LibraryView>("all");
   const [librarySearch, setLibrarySearch] = useState("");
@@ -330,6 +332,13 @@ export function BrowserAppsPage({
         </>}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {current && <>
+            {current.enabled && !settings && !!current.manifest.actions?.length && (
+              <Button type="button" size="icon-sm" variant="ghost" aria-label="App actions" title="App actions"
+                aria-expanded={actionsFor === current.id}
+                onClick={() => setActionsFor(value => value === current.id ? undefined : current.id)}>
+                <SlidersHorizontal aria-hidden="true" />
+              </Button>
+            )}
             {canPair && <ChromeSetup key={current.id} name={current.name} open={setupFor === current.id}
               setOpen={show => setSetupFor(show ? current.id : undefined)} />}
             <Button type="button" size="sm" variant="ghost" aria-label="Use in Chat" title="Use in Chat"
@@ -404,6 +413,9 @@ export function BrowserAppsPage({
             <BrowserAppFrame
               key={current.id + ":" + current.generation}
               app={current}
+              actions
+              actionsOpen={actionsFor === current.id}
+              onActionsClose={() => setActionsFor(undefined)}
               allowContextReview
               openChromeSetup={canPair ? () => setSetupFor(current.id) : undefined}
               attach={attach}
@@ -450,6 +462,7 @@ export function BrowserAppsPage({
               Browser isolation cannot guarantee zero network access or prevent
               an app from freezing a tab.
             </p>
+            {preview.examples?.length ? <PackageExamples key={preview.id} examples={preview.examples} /> : null}
             {preview.matches.length > 0 && (
               <FrontSelect
                 label="Where to install"

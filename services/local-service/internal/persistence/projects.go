@@ -48,6 +48,7 @@ type ProjectSource struct {
 }
 type Project struct {
 	ID                string          `json:"id"`
+	LocalOnly         bool            `json:"local_only"`
 	Name              string          `json:"name"`
 	Description       string          `json:"description"`
 	Instructions      string          `json:"instructions"`
@@ -80,6 +81,7 @@ type ProjectContext struct {
 	Sources          []ProjectSource `json:"sources"`
 }
 type ProjectStore interface {
+	ConversationProjectID(context.Context, string) (string, error)
 	ListProjectConversations(context.Context, bool, string) ([]Conversation, error)
 	ListProjects(context.Context) ([]Project, error)
 	GetProject(context.Context, string) (Project, error)
@@ -90,6 +92,14 @@ type ProjectStore interface {
 	MoveConversation(context.Context, string, string, int64) error
 	DeleteProject(context.Context, string, int64, bool, string, string) error
 	PreviewProjectContext(context.Context, string) (*ProjectContext, ProjectExpectation, error)
+}
+
+// ConversationProjectID reads only current membership before Chat resolves a
+// Provider. This avoids loading project source text or conversation history.
+func (s *SQLiteStore) ConversationProjectID(ctx context.Context, id string) (string, error) {
+	var project string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(project_id,'') FROM conversations WHERE id=?`, id).Scan(&project)
+	return project, err
 }
 
 type projectReader interface {

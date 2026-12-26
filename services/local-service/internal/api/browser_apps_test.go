@@ -56,7 +56,7 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 		return w
 	}
 	for _, origin := range []string{"null", "http://127.0.0.1:47124"} {
-		for _, path := range []string{"/api/browser-apps/updates", "/api/browser-apps/instances/" + app.ID + "/activity"} {
+		for _, path := range []string{"/api/browser-apps/updates", "/api/browser-apps/instances/" + app.ID + "/library-note", "/api/browser-apps/instances/" + app.ID + "/activity"} {
 			if response := call("POST", path, origin, "{}"); response.Code != 403 {
 				t.Fatalf("bad library origin admitted: %d", response.Code)
 			}
@@ -80,6 +80,20 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	}
 	if w := call("POST", prefix, host, `{"operation":"recover","generation":2,"releaseId":"`+app.ReleaseID+`"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "refresh_required") {
 		t.Fatalf("stale version recovery: %d %s", w.Code, w.Body)
+	}
+	for _, invalid := range []string{`{"generation":1,"revision":2,"text":"Stale"}`, `{"generation":2,"revision":1,"text":"Stale"}`, `{"generation":1,"revision":1,"text":"Line\nBreak"}`} {
+		if w := call("POST", prefix+"/library-note", host, invalid); w.Code < 400 {
+			t.Fatal("bad library note accepted")
+		}
+	}
+	if w := call("POST", prefix+"/library-note", host, `{"generation":1,"revision":1,"text":"One draft"}`); w.Code != 200 {
+		t.Fatalf("note rejected %d", w.Code)
+	}
+	if w := call("GET", "/api/browser-apps/status", host, ""); !strings.Contains(w.Body.String(), "One draft") {
+		t.Fatal("missing note")
+	}
+	if w := call("GET", "/api/browser-apps", host, ""); strings.Contains(w.Body.String(), "One draft") {
+		t.Fatal("note exposed outside host library")
 	}
 	if w := call("POST", prefix+"/activity", host, `{"frame":"win","generation":1,"state":"ready"}`); w.Code != 200 {
 		t.Fatalf("frame lease rejected: %d", w.Code)

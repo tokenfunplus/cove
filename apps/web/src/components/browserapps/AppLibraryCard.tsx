@@ -11,13 +11,14 @@ import { AppIcon } from "./AppIcon";
 
 export type CardAction = "rename" | "storage" | "group" | "updates";
 
-export function AppLibraryCard({ app, pinned, group, status, update, updateFailed, pin, open, remember, show, error, move, dragStart, dragOver, dragEnd, drop, target }: {
+export function AppLibraryCard({ app, pinned, group, status, update, updateFailed, pin, open, clearNote, remember, show, error, move, dragStart, dragOver, dragEnd, drop, target }: {
   app: BrowserApp;
   pinned: boolean;
   group?: string;
   status?: LibraryStatus;
   update?: AppUpdate;
   updateFailed: boolean;
+  clearNote?: () => void;
   pin: () => void;
   open: (settings?: boolean) => void;
   remember: () => void;
@@ -35,6 +36,7 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
     setMenu(false);
     fn();
   }
+  const note = app.enabled && status?.generation === app.generation ? status.note : undefined;
   const failed = updateFailed || (status?.failed && status.pendingUpgrade);
   const waitingToSave = (status?.waiting ?? 0) > 0;
   const attention = failed ? "Update failed"
@@ -71,6 +73,9 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
           <PopoverContent className="grid w-56 gap-0.5 p-1.5 [&_button]:justify-start">
             <p className="truncate border-b border-border px-2 py-1.5 text-xs text-muted-foreground">v{app.manifest.version}{group && " · " + group}</p>
             <Button size="sm" variant="ghost" onClick={() => act(() => open(true))}><Settings2 />Manage</Button>
+            {note && <Button size="sm" variant="ghost" onClick={() => act(() => {
+              void browserApps.note(app, "").then(() => clearNote?.()).catch(e => error(String(e)));
+            })}>Clear summary</Button>}
             <Button size="sm" variant="ghost" onClick={() => act(() => show("rename"))}><Pencil />Rename</Button>
             <Button size="sm" variant="ghost" onClick={() => act(pin)} aria-label={(pinned ? "Unpin " : "Pin ") + app.name}>
               {pinned ? <PinOff /> : <Pin />}{pinned ? "Unpin" : "Pin"}
@@ -87,7 +92,9 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
           </PopoverContent>
         </Popover>
       </div>
-      <p title={app.manifest.description}>{app.manifest.description}</p>
+      <p title={note || app.manifest.description}>
+        {note ? <><strong className="font-medium text-primary">Continue · </strong>{note}</> : app.manifest.description}
+      </p>
       {(status?.approval || waitingToSave || attention || running) && <div className="browser-library-badges">
         {status?.approval && (
           <Popover>

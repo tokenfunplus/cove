@@ -244,7 +244,7 @@ export function AppLibrary({ backLink, importMenu, installed, busy, view, setVie
             {status.isError && <p className="mb-2 text-xs text-muted-foreground">Live app status is unavailable.</p>}
             <div ref={grid} className="browser-app-grid" data-display={display}>
               {listed.map((app, index) => <AppLibraryCard key={app.id} app={app} group={layout.membership[app.id]}
-                status={status.isError ? undefined : status.data?.[app.id]} update={updates.data?.[app.id]} updateFailed={failed[app.id] === app.releaseId}
+                clearNote={() => void status.refetch()} status={status.isError ? undefined : status.data?.[app.id]} update={updates.data?.[app.id]} updateFailed={failed[app.id] === app.releaseId}
                 pinned={prefs.pinned.includes(app.id)} pin={() => pin(app.id)} open={settings => open(app, !!settings || !app.enabled)}
                 remember={() => { rememberApp(app.id); setPrefs(readAppPreferences()); }}
                 show={kind => show(kind, app)} error={error} target={target === app.id}

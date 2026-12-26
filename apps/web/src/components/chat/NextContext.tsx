@@ -8,6 +8,64 @@ import { comparisonStyles as styles } from "@/styles/comparison";
 import { cn } from "@/lib/utils";
 import { ArenaContext } from "../studio/ArenaState";
 import { canUseReply, type useComparisonTabs } from "./ModelComparison";
+import type { ActiveModelSet } from "@/components/providers/model-selection";
+
+type RecipientChoice = {
+  recipients?: ActiveModelSet;
+  changeRecipients?: (targets: ActiveModelSet) => Promise<boolean | undefined>;
+  changingRecipients?: boolean;
+  localOnly?: boolean;
+};
+
+function RecipientChoice({
+  batch, recipients, changeRecipients, changingRecipients, localOnly, busy,
+}: RecipientChoice & { batch: GenerationBatch; busy: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (!changeRecipients || !recipients) return null;
+  const targets = [...batch.targets].sort((a, b) => a.position - b.position);
+  const all = targets.map(t => ({ providerId: t.provider_id, modelId: t.model_id }));
+  const options = targets.map((t, index) => {
+    const full = t.model_id + " · " + (t.generation.snapshot.provider_name || t.provider_id);
+    return {
+      name: targets.some(other => other !== t && other.model_id === t.model_id) ? full : t.model_id,
+      full,
+      models: [all[index]],
+    };
+  });
+  options.push({ name: targets.length === 2 ? "Both" : "All", full: "All comparison models", models: all });
+  const matches = (models: ActiveModelSet) => models.length === recipients.length &&
+    models.every((m, i) => recipients[i].providerId === m.providerId && recipients[i].modelId === m.modelId);
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      <span>{changingRecipients ? "Updating…" : "Send to"}</span>
+      <div className="flex min-w-0 flex-1 gap-0.5 rounded-xl border bg-popover p-0.5"
+        role="group" aria-label="Send to" aria-busy={changingRecipients}>
+        {options.map(({ name, full, models }, i) => {
+          const current = matches(models);
+          return (
+            <Button key={i} type="button" variant="ghost" size="xs" title={full}
+              className={cn("h-7 min-w-0 rounded-lg px-2 font-medium aria-pressed:bg-accent aria-pressed:text-primary pointer-coarse:min-h-10",
+                i < targets.length && "flex-1 shrink")}
+              aria-pressed={current}
+              disabled={busy || changingRecipients || (localOnly && models.some(m => m.providerId !== "cove-local"))}
+              onClick={async () => {
+                if (current) return;
+                setFailed(false);
+                setFailed(await changeRecipients(models) === false);
+              }}>
+              <span className="truncate">{name}</span>
+            </Button>
+          );
+        })}
+      </div>
+      {failed ? (
+        <span role="alert" className="basis-full text-destructive">Could not switch. Check the model picker.</span>
+      ) : !options.some(o => matches(o.models)) && (
+        <span className="basis-full">Using the selection beside Send.</span>
+      )}
+    </div>
+  );
+}
 
 // The comparison switcher follows the reading column, not the viewport.
 // Measure its stable parent even when the cards are outside the history window.
@@ -29,8 +87,8 @@ function useTabbedComparison(contentRef: RefObject<HTMLElement | null>, enabled:
 }
 
 export function NextContext({
-  batch, tabs, contentRef, focusMode, copy, busy, onSkip, onSelect,
-}: {
+  batch, tabs, contentRef, focusMode, copy, busy, onSkip, onSelect, ...recipientChoice
+}: RecipientChoice & {
   batch?: GenerationBatch;
   tabs: ReturnType<typeof useComparisonTabs>;
   contentRef: RefObject<HTMLElement | null>;
@@ -61,6 +119,7 @@ export function NextContext({
     !selectedTarget && copy.contextEarlierReply, selected.model_id, selected.provider_name,
   ].filter(Boolean).join(" · ");
   const Icon = skipped ? SkipForward : selected ? CheckCheck : CornerDownRight;
+  const paired = comparison && !blind && !!recipientChoice.changeRecipients && !focusMode;
 
   if (!selected && !skipped && !onSkip && !onSelect) return null;
   return (
@@ -68,18 +127,25 @@ export function NextContext({
       data-next-context={skipped ? "skipped" : selected ? "selected" : "choice"}>
       <div className={cn(
         chatStyles.noteBand_inner, focusMode && chatStyles.focusNoteInner,
-        target && styles.contextStack,
+        (target || paired) && styles.contextStack,
+        paired && "rounded-xl border bg-muted/50 px-2 py-1.5",
       )}>
         <div
           role="status"
           aria-atomic="true"
           className={cn(
             chatStyles.noteBand_text, focusMode && chatStyles.focusNoteText,
-            styles.context, target && "basis-full",
+            styles.context, (target || (paired && tabbed)) && "basis-full",
+            paired && !tabbed && "max-w-[40%]",
           )}
         >
           <Icon aria-hidden="true" />
-          {blind ? copy.contextBlind : tabbed && (available || selected || skipped) ? (
+          {blind ? copy.contextBlind : paired && (available || selected || skipped) ? (
+            <span className="truncate" title={skipped ? copy.contextExcluded : nextName}>
+              Context · <strong>{skipped ? copy.contextSkipped : nextName ?? copy.contextNotChosen}</strong>
+              <span className="sr-only">{skipped ? copy.contextExcluded : selected ? copy.contextIncluded + " " + nextName : copy.contextDispositionNote}</span>
+            </span>
+          ) : tabbed && (available || selected || skipped) ? (
             <span className="truncate" title={skipped ? copy.contextExcluded : nextName}>
               {copy.nextTurn} · <strong>{skipped ? copy.contextSkipped : nextName ?? copy.contextNotChosen}</strong>
             </span>
@@ -125,6 +191,11 @@ export function NextContext({
           >
             {copy.continueWithoutAnswer}
           </Button>
+        )}
+        {paired && (
+          <div className={cn("min-w-0 flex-1", tabbed && "basis-full")}>
+            <RecipientChoice key={batch.id} {...recipientChoice} batch={batch} busy={busy} />
+          </div>
         )}
       </div>
     </div>

@@ -73,9 +73,16 @@ public final class BundledServiceManager: ServiceManaging, ServiceStatusReading,
     }
 
     public func start() throws -> ServiceReadiness {
+        try start(onUpgradeBackup: {})
+    }
+
+    func start(onUpgradeBackup: () -> Void) throws -> ServiceReadiness {
         lock.lock()
         defer { lock.unlock() }
-        if let running, running.process.isRunning, let readiness = running.readiness() {
+        if let running, running.process.isRunning {
+            guard !running.stopWasRequested(), let readiness = running.readiness() else {
+                throw LauncherError.serviceDidNotBecomeReady
+            }
             return readiness
         }
         guard fileSystem.isExecutableFile(at: executableURL) else {
@@ -100,6 +107,7 @@ public final class BundledServiceManager: ServiceManaging, ServiceStatusReading,
                 collector.append(data)
             },
             onTermination: {
+                collector.finish()
                 exitMonitor.recordExit()
             }
         )
@@ -111,10 +119,19 @@ public final class BundledServiceManager: ServiceManaging, ServiceStatusReading,
             }
             self.didExit(running)
         }
-        guard let readiness = collector.waitForReadiness(using: clock) else {
+        // A large library may take minutes to copy. Let Quit stop the
+        // process even while it is still waiting to report readiness.
+        lock.unlock()
+        let result = collector.waitForReadiness(using: clock, onUpgradeBackup: onUpgradeBackup)
+        lock.lock()
+        guard self.running === running, !running.stopWasRequested() else {
+            process.stopReadingOutput()
+            throw LauncherError.serviceDidNotBecomeReady
+        }
+        guard let readiness = result else {
             self.running = nil
             process.stopReadingOutput()
-            process.terminate()
+            if process.isRunning { process.terminate() }
             throw LauncherError.serviceDidNotBecomeReady
         }
         guard !exitMonitor.hasExited(), process.isRunning else {
@@ -213,6 +230,13 @@ public final class BundledServiceManager: ServiceManaging, ServiceStatusReading,
         _ = try await postLauncherControl("/internal/control/desktop-model-tasks/" + id + "/cancel", expectedStatus: 204)
     }
 
+    public func offlineBackup(_ command: BackupCommand) async throws -> [LocalBackup] {
+        let executable = executableURL
+        return try await Task.detached(priority: .userInitiated) {
+            try command.run(executable: executable)
+        }.value
+    }
+
     public func transcribeVoiceNote(_ audio: Data, modelID: String) async throws -> String {
         let data = try await postLauncherControl(
             "/internal/control/voice-note/" + modelID,
@@ -304,7 +328,7 @@ public final class BundledServiceManager: ServiceManaging, ServiceStatusReading,
             running = nil
         }
         lock.unlock()
-        if isCurrent && !exited.stopWasRequested() {
+        if isCurrent && exited.readiness() != nil && !exited.stopWasRequested() {
             onUnexpectedExit?()
         }
     }
@@ -330,6 +354,7 @@ public final class FoundationProcessLauncher: ServiceProcessLaunching {
         let process = Process()
         process.executableURL = executableURL
         process.arguments = arguments
+        process.environment = ProcessInfo.processInfo.environment.merging(["COVE_REPORT_UPGRADE": "1"]) { _, value in value }
         let output = Pipe()
         process.standardOutput = output
         process.standardError = Pipe()
@@ -468,11 +493,12 @@ private final class RunningService: @unchecked Sendable {
     }
 }
 
-private final class ReadinessCollector: @unchecked Sendable {
+final class ReadinessCollector: @unchecked Sendable {
     private let lock = NSLock()
     private let signal = DispatchSemaphore(value: 0)
     private var buffer = Data()
     private var result: ServiceReadiness?
+    private var upgrading = false
 
     func append(_ data: Data) {
         guard !data.isEmpty else {
@@ -484,20 +510,33 @@ private final class ReadinessCollector: @unchecked Sendable {
             return
         }
         buffer.append(data)
-        guard let newline = buffer.firstIndex(of: 10) else {
+        while let newline = buffer.firstIndex(of: 10) {
+            let line = String(decoding: buffer[..<newline], as: UTF8.self)
+            buffer.removeSubrange(...newline)
+            if line == #"{"status":"preparing_backup"}"# && !upgrading {
+                upgrading = true
+                signal.signal()
+                continue
+            }
+            guard let readiness = try? ServiceReadiness.parse(line) else { return }
+            result = readiness
+            signal.signal()
             return
         }
-        let line = String(decoding: buffer[..<newline], as: UTF8.self)
-        guard let readiness = try? ServiceReadiness.parse(line) else {
-            return
-        }
-        result = readiness
-        signal.signal()
     }
 
-    func waitForReadiness(using clock: any ServiceClock) -> ServiceReadiness? {
+    func finish() { signal.signal() }
+
+    func waitForReadiness(using clock: any ServiceClock, onUpgradeBackup: () -> Void = {}) -> ServiceReadiness? {
         guard clock.wait(on: signal, timeout: 5) == .success else {
             return nil
+        }
+        lock.lock()
+        let waitingForBackup = upgrading && result == nil
+        lock.unlock()
+        if waitingForBackup {
+            onUpgradeBackup()
+            guard clock.wait(on: signal, timeout: 600) == .success else { return nil }
         }
         lock.lock()
         defer { lock.unlock() }

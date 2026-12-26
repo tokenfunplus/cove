@@ -344,6 +344,7 @@ export function QuickPanelPage() {
         imageTargetWarning={workspace.imageTargetWarning}
         execution={{
           localOnly: workspace.localOnly,
+          projectLocalOnly: workspace.projectLocalOnly,
           localChoice: workspace.localChoice,
           setLocalOnly: workspace.setLocalOnly,
           openLocalModels: () => workspace.setSettingsEntry("local-models"),

@@ -110,7 +110,7 @@ test("a Model Comparison renders one independent answer card per Generation Targ
   );
   expect(markup).toContain("Answer A");
   expect(markup).toContain("Answer B");
-  expect(markup).toContain("Use for next turn");
+  expect(markup).toContain("Use as context");
   expect(markup).toContain("Skip this turn");
   expect(markup).toContain("conversation-panel__skip-context");
   expect(markup).toContain("note-band");
@@ -250,7 +250,7 @@ test("completed comparison answers move from the Live Turn into history without 
   expect(markup.match(/Answer A/g)).toHaveLength(1);
   expect(markup).toContain('data-app-selection-source="conversation-1"');
   expect(markup.match(/Answer B/g)).toHaveLength(1);
-  expect(markup).toContain("Use for next turn");
+  expect(markup).toContain("Use as context");
 });
 
 test("a historical Model Comparison retains the selected answer after its context is frozen", () => {

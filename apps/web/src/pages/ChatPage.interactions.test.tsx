@@ -901,6 +901,8 @@ test.each(["before opening", "during streaming"])("local Qwen starts and stops w
       });
     }
   }
+  // The starter list asks only the local service about installed tools.
+  vi.spyOn(localApi, "getLocalModels").mockResolvedValue([]);
   if (offlineAt === "before opening") onlineManager.setOnline(false);
   const { user } = await sendPrompt();
   await act(async () => feed.emit(0, "delta", "Synthetic offline answer"));
@@ -1056,7 +1058,7 @@ test("comparison streams update independently and the chosen answer is saved", a
       screen.queryByRole("button", { name: "Stop generation" }),
     ).toBeNull(),
   );
-  const choices = screen.getAllByRole("button", { name: "Use for next turn" });
+  const choices = screen.getAllByRole("button", { name: "Use as context" });
   expect(choices).toHaveLength(2);
 
   const selectedBatch = {
@@ -1070,8 +1072,8 @@ test("comparison streams update independently and the chosen answer is saved", a
     generation_batches: [selectedBatch],
   });
   await user.click(choices[1]!);
-  const selected = await screen.findByRole("button", { name: "Selected for context", pressed: true });
-  expect(screen.getAllByText("Selected for context")).toHaveLength(1);
+  const selected = await screen.findByRole("button", { name: "In context", pressed: true });
+  expect(screen.getAllByText("In context")).toHaveLength(1);
   await user.click(selected);
   expect(transport.selectGenerationAnswer).toHaveBeenCalledTimes(1);
   expect(transport.selectGenerationAnswer).toHaveBeenCalledWith("generation-1");
@@ -1124,7 +1126,7 @@ test.each(["skip", "select"])("a pending context %s blocks follow-ups without cl
   const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send message" });
   expect(send.disabled).toBe(false);
   await user.click(screen.getByRole("button", {
-    name: action === "skip" ? "Skip this turn" : "Use for next turn",
+    name: action === "skip" ? "Skip this turn" : "Use as context",
   }));
   await screen.findByText("Saving context selection…");
   expect(send.disabled).toBe(true);
@@ -1159,7 +1161,7 @@ test.each(["skip", "select"])("a committed %s with a failed refresh blocks sendi
   vi.mocked(save).mockResolvedValue(undefined);
   get.mockRejectedValueOnce(new Error("Refresh failed"));
   await user.click(screen.getAllByRole("button", {
-    name: action === "skip" ? "Skip this turn" : "Use for next turn",
+    name: action === "skip" ? "Skip this turn" : "Use as context",
   })[0]!);
   const retry = await screen.findByRole("button", { name: "Refresh context" });
   const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send message" });
@@ -1195,7 +1197,7 @@ test("context reconciliation does not reuse a read that started before the choic
     ...fixture.completedView,
     generation_batches: [{ ...batch, selected_generation_id: batch.targets[0]!.generation.id }],
   });
-  await user.click(screen.getAllByRole("button", { name: "Use for next turn" })[0]!);
+  await user.click(screen.getAllByRole("button", { name: "Use as context" })[0]!);
   await act(async () => { release(); await read; });
   await screen.findByText(/Next context includes/);
   expect(get).toHaveBeenCalledTimes(3);
@@ -2342,6 +2344,7 @@ test.each(["ordinary", "NearAI"])("webpages are previewed, included in context, 
   vi.mocked(transport.previewGenerationContext).mockResolvedValue([{ role: "user", content: "Question and saved webpage evidence" }]);
   const { composer, user } = await openWorkspace();
   await user.type(composer, "Read https://fixture.example/article");
+  await user.click(screen.getByRole("button", { name: "Tools" }));
   await user.click(screen.getByRole("button", { name: "Read webpage" }));
   const dialog = screen.getByRole("dialog", { name: "Read webpage" });
   expect((within(dialog).getByRole("textbox", { name: "Webpage URL" }) as HTMLInputElement).value).toBe(snapshot.web.original_url);
@@ -2368,6 +2371,7 @@ test("removing a webpage during download aborts the request and discards a late 
   let complete!: (value: Awaited<ReturnType<typeof transport.prepareWebSource>>) => void;
   vi.mocked(transport.prepareWebSource).mockImplementation(() => new Promise(resolve => { complete = resolve; }));
   const { user } = await openWorkspace();
+  await user.click(screen.getByRole("button", { name: "Tools" }));
   await user.click(screen.getByRole("button", { name: "Read webpage" }));
   const dialog = screen.getByRole("dialog", { name: "Read webpage" });
   await user.type(within(dialog).getByRole("textbox", { name: "Webpage URL" }), "https://fixture.example/slow");
@@ -3141,6 +3145,37 @@ function projectNavigationFixture() {
   return {p,created};
 }
 
+test("project policy locks project chat delivery without overwriting the window choice", async () => {
+  const { p } = projectNavigationFixture();
+  const save = vi.spyOn(projectApi, "setProjectLocalOnly").mockImplementation(async (_, local) => {
+    vi.mocked(projectApi.getProject).mockResolvedValue({ ...p, local_only: local });
+    return { local };
+  });
+  const { user } = await openWorkspace();
+  await user.click(screen.getByRole("button", { name: "Projects" }));
+  await user.click(await screen.findByRole("button", { name: `Open project ${p.name}` }));
+  const projectPolicy = () => screen.getByRole("checkbox", { name: "Only on this Mac for this project" });
+  await user.click(await screen.findByRole("checkbox", { name: "Only on this Mac for this project" }));
+  await waitFor(() => expect(projectPolicy().getAttribute("aria-checked")).toBe("true"));
+  expect(save).toHaveBeenCalledWith(p.id, true);
+  await user.click(await screen.findByTitle(fixture.conversation.title));
+  const windowPolicy = () => screen.getByRole("checkbox", { name: "Only on this Mac" });
+  await waitFor(() => expect(windowPolicy().getAttribute("aria-checked")).toBe("true"));
+  expect(windowPolicy().hasAttribute("disabled")).toBe(true);
+  const draft = screen.getByRole("textbox", { name: "Send message" }) as HTMLTextAreaElement;
+  await user.type(draft, "Keep this text");
+  expect(screen.getByRole("button", { name: "Send message" }).hasAttribute("disabled")).toBe(true);
+  await user.click(projectPolicy());
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(save).toHaveBeenCalledTimes(1);
+  await user.click(projectPolicy());
+  await user.click(await screen.findByRole("button", { name: "Allow remote models" }));
+  await waitFor(() => expect(windowPolicy().getAttribute("aria-checked")).toBe("false"));
+  expect(windowPolicy().hasAttribute("disabled")).toBe(false);
+  expect(draft.value).toBe("Keep this text");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
 test("Projects is a separate page, preserves a draft, and global New chat stays ungrouped", async()=>{
   const {p}=projectNavigationFixture();
   const {composer,user}=await openWorkspace();
@@ -3207,7 +3242,7 @@ test("project cards expose deletion directly and cancel keeps the project", asyn
   await user.click(screen.getByRole("menuitem", {name: "Delete project"}));
   vi.mocked(projectApi.getProjects).mockResolvedValue([]);
   await user.click(screen.getByRole("button", {name: "Confirm deletion"}));
-  await waitFor(() => expect(remove).toHaveBeenCalledWith(p.id, p.revision, true, p.membership_token, p.library_token));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(p.id, p.revision, true, p.membership_token, p.library_token, false));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(localStorage.getItem(highlights)).toBeNull();
   await waitFor(() => expect(screen.queryByRole("button", {name: `Open project ${p.name}`})).toBeNull());
@@ -3372,7 +3407,9 @@ test("only-on-this-Mac mode blocks remote sending without losing the draft",asyn
  await user.type(composer,"Keep this question local");
  await user.click(screen.getByRole("checkbox",{name:"Only on this Mac"}));
  expect(screen.getByRole<HTMLButtonElement>("button",{name:"Send message"}).disabled).toBe(true);
+ await user.click(screen.getByRole("button",{name:"Tools"}));
  expect(screen.getByRole<HTMLButtonElement>("button",{name:"Read webpage"}).disabled).toBe(true);
+ await user.keyboard("{Escape}");
  expect(screen.getByRole<HTMLButtonElement>("button",{name:"Web search"}).disabled).toBe(true);
  expect((composer as HTMLTextAreaElement).value).toBe("Keep this question local");
  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
@@ -3897,11 +3934,24 @@ test("a selected reply is distinct from both recipients for the next prompt", as
   const chosen = batch.targets[0]!.generation;
   batch.selected_generation_id = chosen.id;
   vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
-  await openWorkspace();
+  vi.mocked(transport.updateSettings).mockImplementation(async settings => settings);
+  const { user, composer } = await openWorkspace();
   expect(await screen.findByText(/Next context includes your question/)).toBeTruthy();
   expect(screen.getByRole("button",{name:/Change answer models.*model-one, model-two/})).toBeTruthy();
   expect(screen.getByRole("button",{name:"Skip this turn"})).toBeTruthy();
   expect(transport.updateSettings).not.toHaveBeenCalled();
+  await user.type(composer, "Keep my draft");
+  const routing = within(screen.getByRole("group", { name: "Send to" }));
+  expect(routing.getByRole("button", { name: "Both", pressed: true })).toBeTruthy();
+  await user.click(routing.getByRole("button", { name: "model-two" }));
+  await routing.findByRole("button", { name: "model-two", pressed: true });
+  expect(screen.getByRole("button", { name: /Change answer models.*model-two/ }).textContent).not.toContain("model-one");
+  expect(document.querySelector('[data-next-context="selected"] strong')?.textContent).toContain("model-one");
+  await user.click(routing.getByRole("button", { name: "Both" }));
+  await routing.findByRole("button", { name: "Both", pressed: true });
+  expect((composer as HTMLTextAreaElement).value).toBe("Keep my draft");
+  expect(transport.selectGenerationAnswer).not.toHaveBeenCalled();
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
 test("the compare starter opens saved combinations without editing the draft", async () => {

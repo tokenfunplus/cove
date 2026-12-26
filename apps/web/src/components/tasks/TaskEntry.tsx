@@ -50,6 +50,7 @@ type Props = Scope & {
   host: HTMLElement | null;
   quick: boolean;
   menuAction?: Ref<() => void>;
+  compact?: boolean;
   dismissAction?: Ref<(() => void) | undefined>;
   refocus?: () => void;
   shortViewport?: boolean;
@@ -267,7 +268,7 @@ export function TaskEntry(props: Props) {
   );
   const bulb =
     !quick &&
-    !props.menuAction &&
+    !props.compact &&
     visible &&
     (props.inConversation || !!destination || suggestions.data.matches.some((m) => m.kind === "app"));
   useImperativeHandle(props.dismissAction, () => (visible ? suggestions.onDismiss : undefined), [
@@ -355,7 +356,7 @@ export function TaskEntry(props: Props) {
           </PopoverContent>
         </Popover>
       ) : (
-        !props.menuAction && (
+        (!props.menuAction || (!props.compact && quietTask)) && (
           <Button
             type="button"
             variant="ghost"
@@ -376,7 +377,7 @@ export function TaskEntry(props: Props) {
       )}
       {host &&
         !bulb &&
-        !props.menuAction &&
+        !props.compact &&
         (current || inline.data) &&
         createPortal(
           quick

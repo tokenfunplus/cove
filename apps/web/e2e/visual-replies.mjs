@@ -197,6 +197,11 @@ export async function runVisualReplies({
   const letterId = await newChat("A note for new readers");
   await send("Write a short welcome letter for the club. Make it feel like a note from a friend.",
     '[aria-label="Suggested follow-ups"]');
+  const answerSize = selector => evaluate(`parseFloat(getComputedStyle(document.querySelector('${selector}')).fontSize)`);
+  const answer = "[data-answer-source] .message__markdown";
+  assert.equal(await answerSize(answer), 15);
+  const heading = await answerSize(answer + " > h2:first-child");
+  assert(heading > 15 && heading < 20, "An opening subheading must retain its hierarchy");
   await snapshot("letter");
   await evaluate("(()=>{const p=document.querySelectorAll('[data-answer-source] p')[1]; const r=document.createRange(); r.selectNodeContents(p); const s=window.getSelection();s.removeAllRanges();s.addRange(r);p.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));})()");
   await button("Keep quote");
@@ -213,6 +218,7 @@ export async function runVisualReplies({
   await fill("#generation-input", "");
   await size(390);
   await click('button[aria-label="Chat highlights"]');
+  assert.equal(await answerSize(answer), 15);
   await snapshot("mobile-highlights");
   await audit('[role=dialog][aria-label="Chat highlights"]');
   await click('button[aria-label="Close highlights"]');
@@ -220,6 +226,11 @@ export async function runVisualReplies({
   await click('button[aria-label="Settings"]');
   await click('button[aria-label="Chat appearance"]');
   await click('[aria-label="Answer font"] [value="serif"]');
+  for (const [size, px] of [["large", 16], ["small", 14]]) {
+    await click(`[aria-label="Answer size"] [value="${size}"]`);
+    assert.equal(await answerSize(answer), px);
+    assert.equal(await answerSize('[aria-label="Chat preview"] p:last-child'), px);
+  }
   await click('[aria-label="My messages"] [value="mint"]');
   await click('[aria-label="Background"] [value="dots"]');
   await evaluate("document.querySelector('#followUpSuggestions').scrollIntoView({block:'center'})");
@@ -230,6 +241,7 @@ export async function runVisualReplies({
   await until("!!document.querySelector('[data-answer-source]')");
   assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Suggested follow-ups\"]')"), false);
   assert(await evaluate("document.documentElement.dataset.chatFont === 'serif' && document.documentElement.dataset.chatBackground === 'dots' && document.documentElement.dataset.chatBubble === 'mint'"));
+  assert.equal(await answerSize(answer), 14);
   await snapshot("custom");
   // Reproduce a deletion in another tab before this page receives a storage event.
   const key = "cove.chat.highlights." + letterId;

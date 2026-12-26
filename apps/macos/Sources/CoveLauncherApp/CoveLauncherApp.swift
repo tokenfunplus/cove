@@ -142,6 +142,13 @@ struct CoveLauncherApp: App {
                     ))
                 }
 
+                Menu(localized("Backups")) {
+                    Button(localized("Back Up Now…")) { desktop.manageBackups(restore: false) }
+                        .disabled(!isReady)
+                    Button(localized("Restore Backup…")) { desktop.manageBackups(restore: true) }
+                }
+                .disabled(isStarting || desktop.backupActivity != nil)
+
                 Menu(localized("Troubleshooting")) {
                     Button(localized("Restart Local Service")) { desktop.restart() }
                         .disabled(isStarting)
@@ -272,11 +279,12 @@ struct CoveLauncherApp: App {
     }
 
     private var statusText: String {
+        if let activity = desktop.backupActivity { return activity }
         switch launcher.state {
         case .stopped:
             return localized("Stopped")
         case .starting:
-            return localized("Starting…")
+            return localized(launcher.preparingUpgradeBackup ? "Backing up before upgrade…" : "Starting…")
         case .ready:
             var activity: [String] = []
             if desktop.modelWorkActive == true { activity.append(localized("Model task running")) }

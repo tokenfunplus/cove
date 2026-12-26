@@ -128,7 +128,7 @@ func (service *Service) SetProjectSourceUsage(ctx context.Context, project, sour
 	} else {
 		err = change()
 	}
-	return result, err
+	return service.projectWithPolicy(result, err)
 }
 
 // Source row identities and original snapshot identities are intentionally distinct.

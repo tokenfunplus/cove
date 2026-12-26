@@ -6,6 +6,18 @@ Cove is a local-first AI chat application for Apple Silicon Macs running macOS 1
 
 This guide covers [Beta 29](releases/0.1.0-beta.29.md). If you are staying on Beta 28, see the [previous guide](https://github.com/tokenfunplus/cove/blob/v0.1.0-beta.28/docs/user-guide.md).
 
+## In the development build
+
+- Choose **Try Cove without a model** to change a sample budget or **Explore Mini Apps** to open your library. The example creates no chat. On this Mac suggests a model for your device and lets you choose a task. Local server setup also supports llama.cpp.
+- **Studio → Recent work** reopens saved canvases, memories, recent chats, paused debates and the working draft in this window. Personal Recent work also shows Mini App tasks and summaries you chose to save.
+- **Settings → General** includes Dune and Lagoon in light and dark editions. Under **Chat appearance → Answer size**, preview Small, Medium (default) or Large for chat and comparison replies. The choice is saved in this browser.
+- In a project, **Local chat only** restricts new chat requests and retries to managed models. Review the [scope and exceptions](adr/0116-enforce-project-chat-policy-at-admission.md) before using web imports, Debates or external apps.
+- **Use as context** selects a reply. **Send to** chooses the next recipients independently. Use **Sync scroll** to follow long replies together or focus a column. At 5,000 turns, **Full text** opens saved message bodies in a searchable view.
+- In a blind comparison, set **Task for this vote** before picking. Open **Studio → Arena → Compare by task** for pick rates and available time and price estimates. Save a combination to reuse in Compare.
+- **Studio → Insights → Local quality study** lets you measure a trial in one browser. It starts off. You can also start before first setup. Stop recording or delete results there. See [what counts](adr/0119-resume-work-and-measure-local-outcomes.md).
+- Import a package to see **Preview sample data** when supplied. In **App actions**, run `library.resume` when available and choose **Show on My apps**. Remove the snapshot from the app menu. In a Chat panel, choose **Send to another app**, select a receiving copy, edit the text and choose **Share text and open**. Save changes before switching panels.
+- In the Mac menu, choose **Backups → Back Up Now…** or **Restore Backup…**. Save drafts first. [Backup and recovery](adr/0118-back-up-and-restore-local-work.md) explains automatic upgrade copies, what stays out and how to restore.
+
 ## Install and upgrade
 
 **Back up every data directory before opening Beta 29.** The upgrade from Beta 27 or 28 moves the database from schema 37 to 38 for shared memories and local tasks. Beta 28 and earlier cannot open the upgraded database.

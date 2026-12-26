@@ -4,7 +4,7 @@ For a first run, follow the [quick start](../README.md#quick-start). Manage ever
 
 ## Provider Profiles
 
-New Provider setup defaults to OpenAI-compatible with an empty Display name and Endpoint. The Connection type menu also offers NearAI, OpenRouter, OpenAI, MiniMax, TrustedRouter, Ollama, and LM Studio. Choosing a preset fills its name, endpoint, and authentication. Switching presets clears the draft API key, model catalog, selection, and test result. The blank OpenAI-compatible choice also clears the name and endpoint. Explicitly selected saved Provider Profiles retain their settings.
+New Provider setup defaults to OpenAI-compatible with an empty Display name and Endpoint. The Connection type menu also offers NearAI, OpenRouter, OpenAI, MiniMax, TrustedRouter, Ollama, LM Studio and, in this development build, llama.cpp. Choosing a preset fills its name, endpoint, and authentication. Switching presets clears the draft API key, model catalog, selection, and test result. The blank OpenAI-compatible choice also clears the name and endpoint. Explicitly selected saved Provider Profiles retain their settings.
 
 Open **Settings → Provider settings** to configure a connection. Enter a key, click **Test connection** to load the model catalog, choose a model target for initial setup, then click **Save Provider**. Testing alone does not save the key or profile. Enter a Key again when changing a custom connection's endpoint or authentication method. A custom Provider's saved Key is only used with its saved destination and authentication method. The NearAI preset uses a fixed production endpoint; custom Providers use OpenAI-compatible APIs.
 
@@ -26,7 +26,15 @@ If a saved TrustedRouter model becomes unavailable, click **Refresh model list**
 
 ![Saved TrustedRouter profile after refreshing the model list, with Test connection and Save Provider available](images/trustedrouter-refresh.png)
 
-Ollama defaults to `http://127.0.0.1:11434/v1` and LM Studio to `http://127.0.0.1:1234/v1`. Start the server and load a model in that application, then test and save the connection. None authentication requires no placeholder key and does not access Keychain. For a protected local server, select Bearer and enter its API token. These user-managed services remain separate from Cove's bundled models and Only on this Mac admission. See [ADR 0071](adr/0071-add-cloud-and-local-provider-setup-presets.md).
+| Local server | Default API base |
+| --- | --- |
+| Ollama | `http://127.0.0.1:11434/v1` |
+| LM Studio | `http://127.0.0.1:1234/v1` |
+| llama.cpp (development build) | `http://127.0.0.1:8080/v1` |
+
+Start your server and load a model. In Provider settings, choose the matching preset, select **Test connection**, choose the model ID returned by the server and save. None authentication requires no placeholder key and does not access Keychain. For a protected local server, select Bearer and enter its API token. These user-managed services are outside **Only on this Mac**. See [ADR 0071](adr/0071-add-cloud-and-local-provider-setup-presets.md).
+
+In this development build, use **Refresh model list** on saved local servers after loading a different model. Under **On this Mac**, eligible Explore-only GGUF cards offer **Connect a local server**. The shortcut guides setup without installing weights or contacting a server. See [ADR 0120](adr/0120-discover-models-on-local-chat-servers.md).
 
 Provider settings initially open the first Provider in the current Active Model Set, falling back to the first saved Provider when none is selected. Testing or saving another Provider does not switch the Active Model Set. Profiles with similar names retain separate destinations and keys; a successful test of a production connection does not validate a staging connection.
 
@@ -103,7 +111,9 @@ Browser preferences, manual rates, combinations, and bookmarks are not part of a
 | Source-build process state and logs | `.artifacts/` in the checkout; treat these files as sensitive. |
 | Skins, timeline bookmarks, favorite/recent models, saved model combinations, and manual cost rates | Browser storage for the Local Service address. |
 
-Quit Cove and confirm all Local Services have exited before [backing up or restoring each data directory](user-guide.md#install-and-upgrade). The default database and exported conversations are unencrypted. Optional [macOS data protection](development.md#encrypted-data-volume) covers the databases. A database backup does not include Keychain credentials or browser bookmarks.
+In this development build the Mac menu bar offers **Backups → Back Up Now…** and **Restore Backup…**. Save drafts and finish active work first. Cove stops its service during the operation. It also backs up existing data before the first startup with this feature and on a release or schema change. Restoring replaces saved work, project privacy settings and Mini App permissions. Cove keeps the previous data as a separate backup. See [scope and recovery](adr/0118-back-up-and-restore-local-work.md).
+
+Local copies stay under **Cove Backups** beside the database and survive history deletion. Keychain credentials, model downloads and browser bookmarks are excluded. The default database, local backups and exported conversations are unencrypted. Optional [macOS data protection](development.md#encrypted-data-volume) covers the databases and local copies. Keep an independent copy on another device. Quit Cove and confirm all Local Services have exited before [copying or restoring entire data directories](user-guide.md#install-and-upgrade).
 
 Beta 29 upgrades schema 37 from Beta 27 or 28 to schema 38 for local tasks and shared memories. [Back up each data directory before first launch](releases/0.1.0-beta.29.md#before-upgrading). Existing history is retained. Missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
 
@@ -114,6 +124,7 @@ These variables configure development commands or process startup, rather than t
 | Variable | Scope and default |
 | --- | --- |
 | `COVE_DATA_DIR` | Launcher/Local Service data directory override. Otherwise uses `~/Library/Application Support/cove/`. Changes the database and test file-store location; Keychain remains an operating-system store. |
+| `COVE_REPORT_UPGRADE` | Development build only. Set to `1` to allow a `preparing_backup` status record on stdout before readiness during an upgrade. The Launcher and `make start-local` enable this automatically. |
 | `COVE_INSECURE_FILE_SECRET_STORE` | `make start-local` and package fixtures accept `0` (default, Keychain) or `1` (explicit plaintext test store). With `1`, disposable Provider Keys are written to `insecure-test-provider-secrets.json` with owner-only permissions. Distributable release mode rejects it. |
 | `COVE_SIGNING_IDENTITY` | Local service signing and macOS packaging. Without an explicit value, the local-service build selects a single valid Developer ID identity, then a single Apple Development identity, or falls back to ad-hoc signing when no certificate is available. `-` explicitly requests ad-hoc fixture signing. Multiple candidates require an explicit identity. |
 | `COVE_GO_VERSION` | Used only by the `goenv` fallback in `scripts/go`; defaults to `1.26.5`. A working Go on `PATH`, then Homebrew Go, takes precedence. |

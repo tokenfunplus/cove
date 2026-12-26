@@ -3,8 +3,11 @@ package appruntime
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
@@ -37,7 +40,24 @@ func (a *libraryActivity) recordFailure(id string, generation uint64) {
 	a.failures[id] = generation
 }
 
+type LibraryNote struct {
+	Generation uint64 `json:"generation"`
+	Revision   uint64 `json:"revision"`
+	Text       string `json:"text"`
+}
+
+func (s *Service) SetLibraryNote(id string, note LibraryNote) error {
+	if utf8.RuneCountInString(note.Text) > 160 || strings.IndexFunc(note.Text, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
+	}) >= 0 {
+		return errors.New("use a single line of up to 160 characters")
+	}
+	return s.Store.SetLibraryNote(id, note.Generation, note.Revision, strings.TrimSpace(note.Text))
+}
+
 type LibraryStatus struct {
+	Note       string `json:"note,omitempty"`
+	Generation uint64 `json:"generation,omitempty"`
 	persistence.BrowserTaskCounts
 	Running        bool `json:"running"`
 	Approval       bool `json:"approval"`
@@ -107,7 +127,7 @@ func (s *Service) LibraryStatus(ctx context.Context) (map[string]LibraryStatus, 
 	result := make(map[string]LibraryStatus, len(rows))
 	generations := make(map[string]uint64, len(rows))
 	for _, row := range rows {
-		result[row.ID] = LibraryStatus{BrowserTaskCounts: counts[row.ID], PendingUpgrade: row.PendingUpgrade}
+		result[row.ID] = LibraryStatus{Generation: row.Generation, Note: row.LibraryNote, BrowserTaskCounts: counts[row.ID], PendingUpgrade: row.PendingUpgrade}
 		if row.Enabled {
 			generations[row.ID] = row.Generation
 		}

@@ -35,7 +35,7 @@ export const workspaceStyles = {
   mobileViews: "shrink-0 border-b border-border bg-card px-3 pb-2.5 pt-1.5",
   sourceChat: cn(String.raw`
     bg-sidebar [&_.message-list]:px-6 [&_.message-list]:pt-2 [&_.message\_\_bubble]:bg-accent
-    [&_.message\_\_markdown]:text-sm [&_.message\_\_bubble]:text-[13px]
+    [&_.message\_\_bubble]:text-[13px]
     [&_[data-letter-art]]:hidden
   `),
   sourceToolbar: "flex shrink-0 items-center justify-between gap-2 px-6 pt-4 pb-2 text-muted-foreground",

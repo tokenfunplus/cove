@@ -71,6 +71,29 @@ export function SkinIllustration({ skin }: { skin: Exclude<Skin, "grove"> }) {
       aria-hidden="true"
       className="pointer-events-none mx-auto h-28 w-auto text-primary"
     >
+      {skin === "dune" && (
+        <g fill="currentColor">
+          <circle cx="128" cy="61" r="31" fill="#e89358" />
+          <path d="M15 119Q50 69 104 85T208 89Q161 160 15 119" fill="var(--ambient)" />
+          <path d="M12 126Q43 103 97 106T206 86Q167 135 70 137Z" opacity=".45" />
+          <path d="M25 136Q93 111 184 121Q200 122 212 113Q144 171 25 136" />
+          <g stroke="currentColor" strokeWidth="2" strokeLinecap="round" fill="none">
+            <path d="M42 49q10-2 15 5 3-9 10-10m-4 19q6-2 11 4 2-6 8-7" />
+            <path d="M75 157q38 10 78-3" opacity=".5" />
+          </g>
+        </g>
+      )}
+      {skin === "lagoon" && (
+        <g stroke="currentColor" strokeLinecap="round" strokeWidth="2">
+          <circle cx="104" cy="86" r="65" fill="var(--accent)" stroke="none" />
+          <path d="M57 114Q91 85 96 44V114Z" fill="currentColor" />
+          <path d="M104 53L138 114H104Z" fill="var(--card)" />
+          <path d="M51 121H151L133 134H67Z" fill="currentColor" />
+          <path d="M125 51h44m-23 10h36M26 79h32m-43 9h31" opacity=".45" />
+          {[0, 1, 2].map(i => <path key={i} transform={`translate(${i * 9} ${i * 10})`}
+            d="M23 141q19-7 38 0t38 0 38 0 38 0" opacity={1 - i * .28} />)}
+        </g>
+      )}
       {skin === "blueprint" && (
         <g stroke="currentColor" strokeLinejoin="round">
           <path

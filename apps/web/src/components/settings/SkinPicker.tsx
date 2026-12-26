@@ -11,7 +11,7 @@ export function SkinPicker() {
   return (
     <fieldset className="border-b border-border pb-5">
       <legend className="mb-3 text-[13px] font-semibold">Workspace skin</legend>
-      <RadioGroup aria-label="Workspace skin" name="workspace-skin" value={current} onValueChange={value=>selectSkin(value as typeof current)} className="grid-cols-2 sm:grid-cols-4">
+      <RadioGroup aria-label="Workspace skin" name="workspace-skin" value={current} onValueChange={value=>selectSkin(value as typeof current)} className="grid-cols-2 sm:grid-cols-3">
         {skins.map((skin) => (
           <RadioCard key={skin.id} value={skin.id} aria-label={skin.name} aria-describedby={`skin-${skin.id}-detail`}
             className="flex min-w-0 flex-col rounded-xl p-2.5 hover:border-primary/50 data-[state=checked]:bg-accent/40 data-[state=checked]:ring-1 data-[state=checked]:ring-primary">

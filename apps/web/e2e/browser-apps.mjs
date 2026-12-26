@@ -833,7 +833,7 @@ export async function runBrowserAppsAcceptance({
       await click('[aria-label="Close app panel"]');
     }
     await evaluate(
-      "[...document.querySelectorAll('.answer-tools-main button')].find(button=>button.textContent==='Use for next turn')?.click()",
+      "[...document.querySelectorAll('.answer-tools-main button')].find(button=>button.textContent==='Use as context')?.click()",
     );
     await fillInput(
       "#generation-input",

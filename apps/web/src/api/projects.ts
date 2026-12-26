@@ -7,6 +7,13 @@ import type {
   Project,
 } from "@cove/api-contract";
 export const projectKeys = ["projects"] as const;
+export function setProjectLocalOnly(id: string, local: boolean) {
+  return request<{ local: boolean }>(`/api/privacy/projects/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ local }),
+  });
+}
 export function getProjects(): Promise<Project[]> {
   return request("/api/projects");
 }
@@ -72,6 +79,7 @@ export function deleteProject(
   deleteConversations: boolean,
   membershipToken: string,
   libraryToken?: string,
+  confirmLocalExit = false,
 ): Promise<void> {
   return request(`/api/projects/${encodeURIComponent(id)}`, {
     method: "DELETE",
@@ -80,6 +88,7 @@ export function deleteProject(
       delete_conversations: deleteConversations,
       membership_token: membershipToken,
       library_token: libraryToken,
+      ...(confirmLocalExit && { confirm_local_exit: true }),
     }),
     headers: { "Content-Type": "application/json" },
   });
@@ -88,6 +97,7 @@ export function moveProjectConversation(
   id: string,
   project: string,
   revision: number,
+  confirmLocalExit = false,
 ): Promise<ConversationView> {
   return request<ConversationWireView>(
     `/api/conversations/${encodeURIComponent(id)}/project`,
@@ -96,6 +106,7 @@ export function moveProjectConversation(
       body: JSON.stringify({
         project_id: project,
         membership_revision: revision,
+        ...(confirmLocalExit && { confirm_local_exit: true }),
       }),
       headers: { "Content-Type": "application/json" },
     },
