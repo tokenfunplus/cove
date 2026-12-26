@@ -582,7 +582,8 @@ export function ConversationPanel({
     // still explicitly share their own unmodified, visible question.
     const question = batch?.submitted_prompt;
     const savedSelection = message.role === "assistant" && batch ? selections.get(batch.id) : undefined;
-    const liveSelection = attachmentDraft?.attachments.find(item => item.selection?.messageId === message.id)?.selection;
+    const liveSelection = attachmentDraft?.attachments.find(item =>
+      item.snapshot && !item.error && item.selection?.messageId === message.id)?.selection;
     const canSuggest = canEnhance && followUpSuggestions &&
       showComposer && message.id === lastAnswer?.id && batch?.id === lastBatch?.id &&
       !batch?.context_skipped && !isSending && !generationActive && !liveTurn &&

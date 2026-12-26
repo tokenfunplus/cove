@@ -273,13 +273,16 @@ export function useBrowserAppSession(props: AppSessionProps) {
   async function invokeAction(
     name: string,
     values: Record<string, unknown>,
-    canDispatch?: () => boolean,
+    beginDispatch?: () => boolean,
   ): Promise<ActionResult> {
     if (surface === "inline")
       throw new Error("Saved App views cannot run actions");
     const version = actionRequests.documentVersion;
-    await browserApps.action(app, name, { input: values });
-    if (version !== actionRequests.documentVersion || !frame.current || (canDispatch && !canDispatch()))
+    // Reviewed chat edits must still have the grant and settings the user approved.
+    const review = beginDispatch ? { chatRevision: app.revision } : {};
+    await browserApps.action(app, name, { input: values, ...review });
+    if (version !== actionRequests.documentVersion || !frame.current ||
+      (beginDispatch && (latest.current.app.revision !== app.revision || !beginDispatch())))
       throw new Error("App closed before action dispatch");
     const id = crypto.randomUUID();
     const result = actionRequests.waitForResult(id);
@@ -287,7 +290,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
     const value = await result;
     if (version !== actionRequests.documentVersion)
       throw new Error("App changed before action completion");
-    return browserApps.action(app, name, { result: value });
+    return browserApps.action(app, name, { result: value, ...review });
   }
   return {
     frame, reload, setReload, approvalDialog, transferDialog, toolsView: hostTools.view,

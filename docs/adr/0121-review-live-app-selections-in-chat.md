@@ -18,3 +18,12 @@ Send invokes the registered meals.edit action on the visible copy. The App owns
 drafts, inventory, preparation and cooking state. A model can suggest a bounded
 command through the existing App model approval flow. Only an explicit Apply
 invokes that suggestion. Unrecognized responses leave the draft untouched.
+
+A meal edit is tied to the exact draft selection and installed copy reviewed
+by the user. Chat requests include the copy's revision. The service rechecks
+the revision and chat.attach before issuing the action. A newer selection,
+a removed attachment or a closed panel cancels an edit awaiting dispatch.
+
+Dispatch consumes the reviewed snapshot. An action receipt confirms only the
+action result. Chat blocks reuse of the old snapshot until a fresh publication
+is captured or the user removes the attachment.

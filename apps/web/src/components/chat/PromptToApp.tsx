@@ -101,6 +101,10 @@ function PromptTargets({
   const setEditor = useAppWorkspace()?.setMealEditor;
   const [editAction, setEditAction] = useState<EditAction>();
   const editing = useRef(false);
+  const editSequence = useRef(0);
+  const publicationId = useRef(0);
+  const latest = useRef<Awaited<ReturnType<ReplySlot["stage"]>> | undefined>(undefined);
+  const [sync, setSync] = useState<"waiting" | "ready" | "failed">();
   const [receipt, setReceipt] = useState<{ request: string; result?: string }>();
   const messageId = slot?.messageId;
   const editable = !!target?.sync && !!active?.grants.includes("chat.attach") &&
@@ -110,35 +114,49 @@ function PromptTargets({
     const session = attempt.current;
     let open = true;
     const current = () => open && !stopped.current && attempt.current === session;
+    latest.current = undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     function busy(value: boolean) {
       setEditor?.(entry => entry?.submit === submit ? { ...entry, busy: value } : entry);
     }
     function submit(text: string) {
-      if (!current() || editing.current || document.hidden || !box.current?.isConnected) return false;
+      const approved = latest.current;
+      if (!approved || !current() || editing.current || document.hidden || !box.current?.isConnected) return false;
+      const sequence = ++editSequence.current;
+      const valid = () => current() && editing.current && sequence === editSequence.current;
       editing.current = true;
+      setSync(undefined);
       busy(true);
       setReceipt({ request: text });
-      let sent = false;
+      let started = false;
+      let dispatched = false;
       function finish(result: string) {
-        if (!current() || !editing.current) return;
+        if (!valid()) return;
         clearTimeout(timeout);
         editing.current = false;
         busy(false);
         setEditAction(undefined);
         setReceipt({ request: text, result });
       }
-      const cancel = () => finish("Check the active card. This change could not be confirmed.");
-      // A frame that never registers its action must not hold the composer.
+      const cancel = () => finish(dispatched
+        ? "Check the card before retrying. The edit could not be confirmed."
+        : "Edit not sent. Review the current menu and permissions.");
+      // Expire stale approvals even while the host is checking the action.
       timeout = setTimeout(cancel, 10000);
       setEditAction({
         name: "meals.edit",
         cancel,
         start(invoke) {
-          if (sent || !current() || !editing.current) return;
-          clearTimeout(timeout);
-          sent = true;
-          void invoke({ text }, current).then(
+          if (started || !valid()) return;
+          started = true;
+          void invoke({ text }, () => {
+            if (!valid() || dispatched || latest.current !== approved || !approved.consume()) return false;
+            clearTimeout(timeout);
+            dispatched = true;
+            latest.current = undefined;
+            setSync("waiting");
+            return true;
+          }).then(
             (result) => finish(result.text?.slice(0, 512) || "Check the card."),
             cancel,
           );
@@ -150,11 +168,13 @@ function PromptTargets({
     setEditor(editor);
     return () => {
       open = false;
+      latest.current = undefined;
       clearTimeout(timeout);
       editing.current = false;
       setEditor((value) => (value?.submit === submit ? undefined : value));
       setEditAction(undefined);
       setReceipt(undefined);
+      setSync(undefined);
     };
   }, [editable, messageId, target, setEditor]);
   const unavailable = "App unavailable or changed. Check the app and try again.";
@@ -181,6 +201,11 @@ function PromptTargets({
   }, [target, expanded, receipt]);
 
   function cancel() {
+    if (receipt && sync !== "ready") {
+      setNotice(sync
+        ? "The menu may have changed. Reopen the app to check it before repeating the edit."
+        : "Edit not sent. Review the menu before trying again.");
+    }
     attempt.current++;
     setTarget(undefined);
     setExpanded(false);
@@ -199,6 +224,7 @@ function PromptTargets({
       !fresh ||
       fresh.releaseId !== app.releaseId ||
       fresh.generation !== app.generation ||
+      fresh.revision !== app.revision ||
       !accepts(fresh)
     ) {
       cancel();
@@ -227,11 +253,13 @@ function PromptTargets({
       target.sync && slot && !removed && share
         ? async (text: string, current: () => boolean, label?: string) => {
             if (stopped.current) throw new Error("Sharing stopped");
-            if (!editing.current) setReceipt(undefined);
+            latest.current = undefined;
             const session = attempt.current;
             const valid = () => session === attempt.current && !stopped.current && current();
-            await slot.stage(
-              { messageId: slot.messageId, name, text },
+            const selection = { messageId: slot.messageId, name, text };
+            const publication = ++publicationId.current;
+            const staged = slot.stage(
+              selection,
               async () => {
                 const reference = await browserApps.context(
                   active,
@@ -257,6 +285,17 @@ function PromptTargets({
                 stopSharing();
               },
             );
+            try {
+              const ready = await staged;
+              if (!valid() || publicationId.current !== publication) throw new Error("Selection changed.");
+              latest.current = ready;
+              setEditor?.(entry => entry?.messageId === slot.messageId && entry.app.id === active.id
+                ? { ...entry, selection: ready.selection } : entry);
+              setSync("ready");
+            } catch (error) {
+              if (valid() && publicationId.current === publication) setSync("failed");
+              throw error;
+            }
           }
         : undefined;
     return (
@@ -308,6 +347,9 @@ function PromptTargets({
               <div className="chat-edit-receipt" role="status">
                 <span>{receipt.request}</span>
                 <p>{receipt.result || "Updating the menu…"}</p>
+                {sync === "ready" && <p>Chat has the latest shared selection.</p>}
+                {(sync === "failed" || (sync === "waiting" && receipt.result)) &&
+                  <p>Chat has no confirmed update. Check the menu and share it again before sending.</p>}
               </div>
             )}
           </>

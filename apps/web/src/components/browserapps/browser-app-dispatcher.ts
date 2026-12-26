@@ -124,7 +124,7 @@ export function createAppRpcDispatcher(host: Host) {
         value = await host.handleTool(method, params);
       } else if (method === "chat.updateReply") {
         const current = () => isCurrent() && host.current().app.releaseId === app.releaseId &&
-          canUpdateReply(host.current()) && host.documentId() === documentId;
+          app.revision === host.current().app.revision && canUpdateReply(host.current()) && host.documentId() === documentId;
         if (!current() || !props.updateReply || document.hidden || typeof params.text !== "string" ||
             !params.text.trim() || params.text.length > 1024 || /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(params.text))
           throw new Error("A live reply requires a visible, authorized card and one short line of text.");

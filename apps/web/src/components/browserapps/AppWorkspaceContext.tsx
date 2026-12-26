@@ -1,3 +1,4 @@
+import type { LiveSelection } from "@/hooks/chat/use-attachment-draft";
 import type { BrowserApp } from "@/api/browser-apps";
 import type { SuggestedText } from "@/lib/chat/app-suggestions";
 import {
@@ -56,11 +57,12 @@ export type MealEditor = {
   busy: boolean;
   messageId: string;
   name: string;
+  selection?: LiveSelection;
   submit: (text: string) => boolean;
 };
 type Workspace = {
   mealEditor?: MealEditor;
-  setMealEditor: React.Dispatch<React.SetStateAction<MealEditor | undefined>>;
+  setMealEditor?: React.Dispatch<React.SetStateAction<MealEditor | undefined>>;
   panel?: Panel;
   expanded: boolean;
   expand: (value: boolean) => void;

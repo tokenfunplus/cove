@@ -170,6 +170,19 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
       if (!pendingHere()) throw new Error("The selection was removed or replaced.");
       if (!isCurrent()) throw new Error("Card closed before the selection was ready.");
       setAttachments(items => items.map(item => item.key === key ? { ...pending, input, snapshot } : item));
+      // A reviewed command consumes exactly this publication, even when a
+      // replacement happens to have the same text or comes from the same copy.
+      return {
+        selection,
+        consume() {
+          if (!pendingHere() || !isCurrent() || !attachmentsRef.current.some(item =>
+            item.key === key && item.snapshot === snapshot && !item.error)) return false;
+          setAttachments(items => items.map(item => item.key === key ? {
+            ...pending, error: "Menu may have changed. Update the card or remove this source before sending.",
+          } : item));
+          return true;
+        },
+      };
     } catch (error) {
       if (!pendingHere()) throw error;
       setAttachments(items => items.map(item => item.key === key ?

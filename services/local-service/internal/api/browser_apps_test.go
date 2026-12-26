@@ -32,6 +32,9 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	defer core.Close()
 	runtime := appruntime.New(store, nil, nil, nil)
 	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach", "camera.capture"}, Assistant: &appruntime.Assistant{Guide: "agent.md"}, Views: &appruntime.Views{Inline: "inline.html"}}
+	manifest.Actions = []appruntime.Action{{Name: "meals.edit", Description: "Apply the reviewed edit.", InputSchema: appruntime.InputSchema{
+		Type: "object", Properties: map[string]appruntime.InputProperty{"text": {Type: "string"}}, Required: []string{"text"},
+	}}}
 	raw, _ := json.Marshal(manifest)
 	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>"), "agent.md": []byte("A local notebook."), "inline.html": []byte("<title>Saved notes</title>"), "other.html": []byte("<title>Undeclared entry</title>"), "music/theme.mp3": []byte("test audio")})
 	if err != nil {
@@ -97,6 +100,16 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if contextDenied := call("POST", "/api/browser-apps/instances/"+app.ID+"/context", "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`); contextDenied.Code != 400 {
 		t.Fatal("context without chat.attach grant admitted")
 	}
+	edit := func(revision uint64) int {
+		data, _ := json.Marshal(map[string]any{"generation": app.Generation, "chatRevision": revision, "input": map[string]string{"text": "serve 3"}})
+		return call("POST", prefix+"/actions/meals.edit", host, string(data)).Code
+	}
+	if edit(app.Revision) != http.StatusBadRequest {
+		t.Fatal("reviewed edit without chat.attach was admitted")
+	}
+	if w := call("POST", prefix+"/actions/meals.edit", host, "{\"generation\":1,\"input\":{\"text\":\"serve 3\"}}"); w.Code != http.StatusOK {
+		t.Fatal("ordinary manual action incorrectly required chat.attach")
+	}
 	review, err := runtime.Preview(token, pkg)
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +117,12 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	updated, err := runtime.Configure(app.ID, app.Revision, "Notes", true, manifest.Capabilities, false, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if edit(app.Revision) != http.StatusConflict || edit(updated.Revision) != http.StatusOK {
+		t.Fatal("reviewed edit ignored settings revision")
+	}
+	if w := call("POST", prefix+"/context", host, "{\"generation\":1,\"revision\":0,\"result\":{\"text\":\"Menu\"}}"); w.Code != http.StatusConflict {
+		t.Fatal("stale Chat context accepted")
 	}
 	// Only admission crosses HTTP. The trusted browser retains options and photos.
 	admission := map[string]any{"method": "camera.capture", "generation": updated.Generation, "revision": updated.Revision}

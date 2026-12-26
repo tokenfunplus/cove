@@ -294,7 +294,7 @@ export const browserApps = {
   action: (
     app: BrowserApp,
     name: string,
-    values: { input: Record<string, unknown> } | { result: unknown },
+    values: { input: Record<string, unknown>; chatRevision?: number } | { result: unknown; chatRevision?: number },
   ) =>
     request<ActionResult>(
       base + "/instances/" + app.id + "/actions/" + encodeURIComponent(name),
@@ -306,7 +306,7 @@ export const browserApps = {
   context: (app: BrowserApp, result: ActionResult) =>
     request<AppReference>(base + "/instances/" + app.id + "/context", {
       method: "POST",
-      body: JSON.stringify({ generation: app.generation, result }),
+      body: JSON.stringify({ generation: app.generation, revision: app.revision, result }),
     }),
   task: <T>(app: BrowserApp, id: string) =>
     request<T>(

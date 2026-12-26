@@ -269,7 +269,8 @@ interface CoveSDK {
   ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; generateLocal(prompt: string): Promise<string>; cancel(): Promise<unknown> };
   chat: {
     addToDraft(text: string): Promise<{ok: boolean}>;
-    /** Check supports first. Replaces one removable summary on an approved live card. */
+    /** Check supports first. Resolves once Chat has staged the removable summary.
+     * Rejects if the user removes it or another update replaces it before staging finishes. */
     updateReply(text: string, label?: string): Promise<{ok: boolean}>;
   };
   actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number; maxPreviews?: number; maxPreviewBytes?: number; maxPreviewSide?: number; totalPreviewURLBytes?: number; totalPixels?: number}>; register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };

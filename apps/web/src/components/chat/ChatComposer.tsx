@@ -246,7 +246,7 @@ export function ChatComposer({
   const selection = source?.selection;
   const editor = appWorkspace?.mealEditor;
   const menu = mainComposer && !selectedApp && !webSearch?.enabled && activeModelSet.length === 1 &&
-    selection && editor?.messageId === selection.messageId && view.messages.at(-1)?.id === selection.messageId &&
+    selection && editor?.selection === selection && editor.messageId === selection.messageId && view.messages.at(-1)?.id === selection.messageId &&
     source.snapshot?.app_context?.instance === editor.app.id &&
     source.snapshot.app_context.release === editor.app.releaseId ? editor : undefined;
   const edit = menu && selection && mealCommand(draft, selection.text) ? menu : undefined;

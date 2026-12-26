@@ -337,14 +337,22 @@ func (s *Server) browserAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Generation uint64
-		Input      map[string]any
-		Result     json.RawMessage
+		Generation   uint64
+		ChatRevision *uint64
+		Input        map[string]any
+		Result       json.RawMessage
 	}
 	if !appInput(w, r, &in) {
 		return
 	}
-	app, err := s.browserAppsRuntime.Check(r.PathValue("copy"), in.Generation, "")
+	capability := ""
+	if in.ChatRevision != nil {
+		capability = "chat.attach"
+	}
+	app, err := s.browserAppsRuntime.Check(r.PathValue("copy"), in.Generation, capability)
+	if err == nil && in.ChatRevision != nil && *in.ChatRevision != app.Revision {
+		err = appruntime.ErrReviewChanged
+	}
 	if err != nil {
 		browserReply(w, nil, err)
 		return
@@ -558,12 +566,16 @@ func (s *Server) browserContext(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Generation uint64
+		Revision   *uint64
 		Result     apprefs.Result
 	}
 	if !appInput(w, r, &in) {
 		return
 	}
 	app, err := s.browserAppsRuntime.Check(r.PathValue("copy"), in.Generation, "chat.attach")
+	if err == nil && in.Revision != nil && *in.Revision != app.Revision {
+		err = appruntime.ErrReviewChanged
+	}
 	if err != nil {
 		browserReply(w, nil, err)
 		return

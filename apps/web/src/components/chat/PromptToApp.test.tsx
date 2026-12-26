@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
@@ -8,14 +8,21 @@ import {
   AppWorkspaceProvider,
   useAppWorkspace,
 } from "@/components/browserapps/AppWorkspaceContext";
+import type { ComponentProps } from "react";
+import type { BrowserAppFrame } from "@/components/browserapps/BrowserAppFrame";
+import type { MealEditor } from "@/components/browserapps/AppWorkspaceContext";
+import type { AppReference } from "@cove/api-contract";
 import { mealCommand } from "./meal-command";
 import { PromptToApp } from "./PromptToApp";
 import { setupControlTests } from "@/test/control-helpers";
 
+let frame: ComponentProps<typeof BrowserAppFrame>;
 vi.mock("@/components/browserapps/BrowserAppFrame", () => ({
-  BrowserAppFrame: ({ surface, suggestedText }: { surface: string; suggestedText: unknown }) => (
-    <div data-testid="live">{JSON.stringify({ surface, suggestedText })}</div>
-  ),
+  BrowserAppFrame: (props: typeof frame) => {
+    frame = props;
+    const { surface, suggestedText } = props;
+    return <div data-testid="live">{JSON.stringify({ surface, suggestedText })}</div>;
+  },
 }));
 setupControlTests();
 
@@ -174,4 +181,74 @@ test("cancelling a pending inventory check prevents late delivery", async () => 
   complete();
   await waitFor(() => expect(screen.getByText("Open Pantry in chat")).toBeTruthy());
   expect(bind).not.toHaveBeenCalled();
+});
+
+test("an edit is bound to the reviewed selection and its receipt cannot confirm a missing publication", async () => {
+  const copy = { ...app, revision: 3, grants: ["chat.attach"],
+    manifest: { ...app.manifest, actions: [{ name: "meals.edit", description: "Edit a meal", inputSchema: {
+      type: "object", properties: { text: { type: "string" } },
+    } }] },
+  } as BrowserApp;
+  const client = new QueryClient();
+  const data = { enabled: true, apps: [copy] };
+  client.setQueryData(["browser-apps"], data);
+  vi.spyOn(browserApps, "list").mockResolvedValue(data);
+  vi.spyOn(browserApps, "context").mockImplementation(async (_app, result) =>
+    ({ instance: copy.id, release: copy.releaseId, result }) as AppReference);
+  const consume = vi.fn().mockReturnValue(true);
+  let editor: MealEditor | undefined;
+  function Card() {
+    editor = useAppWorkspace()?.mealEditor;
+    return <PromptToApp text={text} slot={{ messageId: "m", stage: async (selection, capture) => {
+      await capture();
+      return { selection, consume };
+    } }} />;
+  }
+  render(<QueryClientProvider client={client}><AppWorkspaceProvider>
+    <AppDraftScope value={() => vi.fn()}><Card /></AppDraftScope>
+  </AppWorkspaceProvider></QueryClientProvider>);
+  fireEvent.click(screen.getByText("Open Pantry in chat"));
+  fireEvent.click(screen.getByText("Allow once in chat"));
+  await screen.findByTestId("live");
+  const publish = () => act(async () => { await frame.updateReply!("Rice, 2 servings", () => true); });
+  await publish();
+  act(() => { expect(editor!.submit("serve 3")).toBe(true); });
+  let dispatch!: () => boolean;
+  let reject!: () => void;
+  frame.reviewedAction!.start((_, admit) => new Promise((_resolve, fail) => {
+    dispatch = admit;
+    reject = () => fail(new Error("Changed"));
+  }));
+  // Even a republication of identical text must invalidate the prior approval.
+  await publish();
+  expect(dispatch()).toBe(false);
+  expect(consume).not.toHaveBeenCalled();
+  await act(async () => reject());
+  expect(screen.getByText(/Edit not sent/)).toBeTruthy();
+
+  act(() => { expect(editor!.submit("serve 3")).toBe(true); });
+  await act(async () => {
+    frame.reviewedAction!.start(async (_, admit) => {
+      expect(admit()).toBe(true);
+      expect(admit()).toBe(false);
+      return { text: "Menu changed." };
+    });
+  });
+  expect(consume).toHaveBeenCalledOnce();
+  expect(screen.getByText(/Chat has no confirmed update/)).toBeTruthy();
+  expect(editor!.submit("serve 3")).toBe(false);
+  await publish();
+  expect(screen.getByText(/latest shared selection/)).toBeTruthy();
+
+  act(() => { expect(editor!.submit("serve 4")).toBe(true); });
+  act(() => {
+    frame.reviewedAction!.start((_, admit) => new Promise((_resolve, fail) => {
+      expect(admit()).toBe(true);
+      reject = () => fail(new Error("Closed"));
+    }));
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Close live app" }));
+  await act(async () => reject());
+  expect(screen.getByText(/check it before repeating the edit/)).toBeTruthy();
+  expect(editor).toBeUndefined();
 });

@@ -182,10 +182,10 @@ test("a live selection reserves one slot and the latest edit wins across late pr
     { name: "Notes", messageId: "m", text },
     async () => ({ ...appReference, result: { text } }), () => true, vi.fn(),
   );
-  let pending!: Promise<void>;
+  let pending!: Promise<unknown>;
   await act(async () => { pending = select("old"); });
   expect(result.current.invalid).toBe(true);
-  await act(() => select("new"));
+  await act(async () => { await select("new"); });
   await act(async () => { finish(snapshot); await expect(pending).rejects.toThrow("removed or replaced"); });
   expect(result.current.invalid).toBe(false);
   expect(result.current.attachments).toHaveLength(1);
@@ -199,7 +199,7 @@ test("removal revokes a pending selection and stale callbacks cannot modify anot
   const stage = result.current.stageReply;
   const selection = {messageId:"m",name:"Notes",text:"My choice"};
   let resolve!: (reference: AppReference) => void;
-  let pending!: Promise<void>;
+  let pending!: Promise<unknown>;
   act(() => { pending = stage(selection, () => new Promise(done => {resolve=done;}), () => true, stop); });
   act(() => result.current.removeAttachment(result.current.attachments[0]!.key));
   await act(async () => { resolve(appReference); await expect(pending).rejects.toThrow("removed or replaced"); });
@@ -209,4 +209,25 @@ test("removal revokes a pending selection and stale callbacks cannot modify anot
   await expect(stage(selection, async () => appReference, () => true, stop)).rejects.toThrow("Card closed");
   expect(preview).not.toHaveBeenCalled();
   expect(result.current.attachments).toEqual([]);
+});
+
+test("a dispatched menu edit cannot leave a sendable stale attachment", async () => {
+  const { result } = renderHook(() => useAttachmentDraft("chat"));
+  preview.mockResolvedValue(snapshot);
+  const stage = () => result.current.stageReply(
+    { name: "Notes", messageId: "m", text: "Choice" },
+    async () => appReference, () => true, vi.fn(),
+  );
+  let first!: Awaited<ReturnType<typeof stage>>;
+  let next!: typeof first;
+  await act(async () => { first = await stage(); });
+  await act(async () => { next = await stage(); });
+  expect(first.consume()).toBe(false);
+  expect(result.current.invalid).toBe(false);
+  act(() => { expect(next.consume()).toBe(true); });
+  expect(next.consume()).toBe(false);
+  expect(result.current.invalid).toBe(true);
+  expect(result.current.attachments[0]?.input).toBeUndefined();
+  await act(async () => { await stage(); });
+  expect(result.current.invalid).toBe(false);
 });
