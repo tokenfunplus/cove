@@ -25,6 +25,14 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
             openDesktopFile(url)
             return
         }
+        if let link = ExtensionHandoffLink(url) {
+            guard urls.count == 1 else { return }
+            openedDesktopContent = true
+            if launcher?.openExtensionHandoff(link) != true {
+                miniAppNotice("Cove could not open this chat. Reopen Cove and try again in Chrome.")
+            }
+            return
+        }
         guard let link = MiniAppLink(url) else { return }
         if case let .window(id, view) = link {
             openedDesktopContent = true

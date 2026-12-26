@@ -145,6 +145,7 @@ func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	browserSession := server.security.RequireBrowserSession(server.writeSecurityError)
 	server.extensionSettingsRoutes(mux, browserSession)
+	mux.Handle("POST /api/chrome-extension/task", browserSession(http.HandlerFunc(server.claimExtensionTask)))
 	server.miniAppRoutes(mux, browserSession)
 	server.browserAppRoutes(mux, browserSession)
 	server.extensionAppDocuments(mux)
@@ -379,6 +380,18 @@ func (server *Server) launch(writer http.ResponseWriter, request *http.Request) 
 		destination = "/apps?" + (url.Values{"review": {review}}).Encode()
 	case "quick-panel":
 		destination = "/?surface=quick-panel"
+	case "extension-handoff":
+		kind, id, ok := server.extensionAccess.OpenHandoff(query.Get("handoff_id"), session.ID)
+		if !ok {
+			writeError(writer, http.StatusGone, "handoff_expired", "This link expired. Open it again from Ask Cove in Chrome.")
+			return
+		}
+		if kind == "task" {
+			fragment.Set("intent", "extension-task")
+		} else {
+			fragment.Set("intent", "conversation")
+		}
+		fragment.Set("conversation_id", id)
 	case "conversation":
 		if id, err := uuid.Parse(query.Get("conversation_id")); err == nil {
 			fragment.Set("intent", intent)

@@ -48,6 +48,7 @@ type ExtensionAccess struct {
 	cancel      context.CancelFunc
 	appViews    map[string]ExtensionAppView
 	threads     map[string]bool
+	handoffs    map[string]*pendingExtensionHandoff
 }
 
 func NewExtensionAccess(clock Clock) *ExtensionAccess {
@@ -241,5 +242,9 @@ func (access *ExtensionAccess) revoke() error {
 	access.cancel = nil
 	access.appViews = nil
 	access.threads = nil
+	for _, pending := range access.handoffs {
+		pending.timer.Stop()
+	}
+	access.handoffs = nil
 	return access.clearStorage()
 }

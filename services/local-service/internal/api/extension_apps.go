@@ -54,6 +54,7 @@ type extensionAppItem struct {
 	ID               string                       `json:"id"`
 	Name             string                       `json:"name"`
 	Description      string                       `json:"description,omitempty"`
+	SuggestFor       []string                     `json:"suggestFor,omitempty"`
 	IconPath         string                       `json:"iconPath,omitempty"`
 	BrowserClippings bool                         `json:"browserClippings,omitempty"`
 }
@@ -86,6 +87,9 @@ func (s *Server) extensionApps(w http.ResponseWriter, _ *http.Request, _ localse
 			Accepts:          rt.ExtensionInputs(row.ReleaseID, manifest),
 			Description:      manifest.Description,
 			BrowserClippings: browserClippingAction(manifest) != nil,
+		}
+		if manifest.Views != nil && slices.Contains(item.Accepts, appruntime.InputDeclaration{Type: appruntime.BrowserSelection}) {
+			item.SuggestFor = manifest.Views.SuggestFor
 		}
 		if manifest.Icon != "" {
 			item.IconPath = extensionAppAssets + row.ReleaseID + "/" + appruntime.EncodeResourcePath(manifest.Icon)

@@ -54,6 +54,18 @@ public enum ChatLaunchDestination: String {
     case providerSetup = "provider-setup"
 }
 
+/// The external link carries only a temporary reference. No supplied path,
+/// origin, session, conversation or task content enters the launch URL.
+public struct ExtensionHandoffLink {
+    let id: UUID
+
+    public init?(_ url: URL) {
+        guard let id = UUID(uuidString: url.lastPathComponent),
+              url.absoluteString == "cove://handoff/" + id.uuidString.lowercased() else { return nil }
+        self.id = id
+    }
+}
+
 @MainActor
 public final class LauncherStateMachine: ObservableObject {
     @Published public private(set) var state: LauncherState = .stopped
@@ -138,6 +150,13 @@ public final class LauncherStateMachine: ObservableObject {
 
     public func openConversationInBrowser(_ id: UUID) -> Bool {
         guard ensureReady(), let url = launchURL(intent: "conversation", conversationID: id) else { return false }
+        browser.open(url)
+        return true
+    }
+
+    public func openExtensionHandoff(_ link: ExtensionHandoffLink) -> Bool {
+        let item = URLQueryItem(name: "handoff_id", value: link.id.uuidString.lowercased())
+        guard ensureReady(), let url = launchURL(intent: "extension-handoff", additionalItems: [item]) else { return false }
         browser.open(url)
         return true
     }

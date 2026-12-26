@@ -28,14 +28,14 @@ type Props = {
   source: string;
   initialSteps?: TaskStep[];
   submittedAt?: string;
-  onReviewed: () => void;
+  onReviewed?: () => void;
   skill?: PersonalSkill;
   quick: boolean;
   suggestions?: () => void;
   selected: boolean;
   append: (value: string) => void;
   close: () => void;
-  refresh: (skills: PersonalSkill[]) => void;
+  refresh?: (skills: PersonalSkill[]) => void;
   attachments: AttachmentDraft;
   history: Map<string, number>;
 };
@@ -45,14 +45,16 @@ type Page = keyof typeof pages;
 export default function TaskDialog(props: Props) {
   const { scope, quick, attachments, selected, history } = props;
   const [source] = useState(props.source);
-  const [teaching] = useState(() => (!props.skill ? proposedRecipe(source) : undefined));
+  const [teaching] = useState(() =>
+    props.skill || props.initialSteps?.[0] === "draft" ? undefined : proposedRecipe(source),
+  );
   const capture = selected
     ? undefined
     : attachments.attachments.find((a) => a.input && a.snapshot?.media_type === "image/png")?.input;
   const [page, setPage] = useState<Page>(teaching ? "skills" : "task");
   const [plan, setPlan] = useState<PersonalSkill>(() => {
-    const suggested = suggestPlan(source, !!capture, selected || quick);
-    const steps = props.initialSteps ?? (suggested.length ? suggested : compile(source, !!capture));
+    const suggested = props.initialSteps ?? suggestPlan(source, !!capture, selected || quick);
+    const steps = suggested.length ? suggested : compile(source, !!capture);
     return props.skill ?? newSkill({ name: "", trigger: "", instruction: "", steps });
   });
   const [skills, setSkills] = useState<PersonalSkill[]>([]);
@@ -74,7 +76,7 @@ export default function TaskDialog(props: Props) {
       const rows = await localSuggestions.skills(scope.conversationId, scope.projectId, op.signal);
       if (!op.signal.aborted) {
         setSkills(rows);
-        props.refresh(rows);
+        props.refresh?.(rows);
         showError(false);
       }
     } catch {
@@ -190,7 +192,7 @@ export default function TaskDialog(props: Props) {
       onBusy={lock}
       onDone={() => {
         complete();
-        if (direct) props.onReviewed();
+        if (direct) props.onReviewed?.();
       }}
     />
   );

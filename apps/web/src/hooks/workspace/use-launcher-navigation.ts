@@ -9,6 +9,7 @@ type Dependencies = {
   onOpenSettings: (entry: "general" | "provider" | "local-models") => void;
   onDiscoverModels?: (purpose: "vision" | "image_generation") => void;
   onOpenConversation?: (id: string) => Promise<void>;
+  onOpenExtensionTask?: (id: string) => void;
 };
 
 export function useLauncherNavigation({
@@ -16,6 +17,7 @@ export function useLauncherNavigation({
   onNewChat,
   onOpenSettings,
   onOpenConversation,
+  onOpenExtensionTask,
   onDiscoverModels,
 }: Dependencies) {
   const active = useWorkspaceActive();
@@ -24,8 +26,9 @@ export function useLauncherNavigation({
     const navigate = () => {
       if (window.location.pathname !== "/") return;
       const destination = window.location.hash;
-      const conversationId = destination.startsWith("#conversation=")
-        ? destination.slice("#conversation=".length) : null;
+      const task = destination.startsWith("#extension-task=");
+      const conversationId = task ? destination.slice("#extension-task=".length)
+        : destination.startsWith("#conversation=") ? destination.slice("#conversation=".length) : null;
       const imagePurpose = destination === "#discover-vision" ? "vision" : destination === "#discover-image-generation" ? "image_generation" : undefined;
       if (!imagePurpose && destination !== "#new-chat" && destination !== "#settings" && destination !== "#provider-setup" && destination !== "#local-models" && !isConversationId(conversationId)) return;
       // Consume the presentation intent before dispatch so rerenders cannot repeat it.
@@ -39,6 +42,7 @@ export function useLauncherNavigation({
       else if (destination === "#provider-setup") onOpenSettings("provider");
       else if (destination === "#local-models") onOpenSettings("local-models");
       else if (destination === "#new-chat") void onNewChat();
+      else if (task && conversationId) onOpenExtensionTask?.(conversationId);
       else if (conversationId) void onOpenConversation?.(conversationId);
     };
     navigate();
@@ -48,5 +52,5 @@ export function useLauncherNavigation({
       window.removeEventListener("hashchange", navigate);
       window.removeEventListener("popstate", navigate);
     };
-  }, [active, connection, onNewChat, onOpenSettings, onOpenConversation, onDiscoverModels]);
+  }, [active, connection, onNewChat, onOpenSettings, onOpenConversation, onOpenExtensionTask, onDiscoverModels]);
 }

@@ -6,6 +6,7 @@ import { Studio } from "@/components/studio/Studio";
 import { ArenaContext } from "@/components/studio/ArenaState";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { TaskSelection } from "@/components/tasks/TaskSelection";
+import { ExtensionTaskReview } from "@/components/tasks/ExtensionTaskReview";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
 import { answerToolsStyles } from "@/styles/answer-tools";
@@ -251,6 +252,7 @@ function ChatWorkspacePage({
       }}
     >
       <Studio workspace={workspace} appendDraft={appendToDraft}>
+      {workspace.extensionTask && <ExtensionTaskReview workspace={workspace} append={appendToDraft} />}
       <main
         className={cn(
           focusMode ? workspaceStyles.focusSurface : workspaceStyles.surface,

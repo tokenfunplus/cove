@@ -52,9 +52,15 @@ export function ChromeExtensionSettings({ setup = false }: { setup?: boolean } =
       <h3 className={setup ? "sr-only" : "scroll-mt-5 text-base font-semibold"} id="chrome-extension-heading" data-setting="chrome" tabIndex={-1}>Chrome extension</h3>
       <p className="text-xs leading-relaxed text-muted-foreground">
         {setup
-          ? "Open a website in Chrome and choose Extensions → Ask Cove. If already connected, go straight to Apps. Otherwise, create a code and paste it into Ask Cove."
+          ? "Create a code and paste it into Ask Cove in Chrome. If already connected, open Apps in the side panel."
           : "Ask Cove uses a local model selected in Chrome. Changing it leaves your chat models here unchanged."}
         {" "}Pairing a new browser replaces the previous connection.
+      </p>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Pairing connects Chrome to this Mac. To enable selection tools on a webpage, click
+        {" "}<strong>Extensions → Ask Cove</strong> in that tab. Select text and click a color to highlight it,
+        or right-click the selection and choose <strong>Save to Reading Inbox</strong>.
+        {" "}Review or remove saved site permissions in <strong>Page access → Manage sites</strong> in the side panel.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" disabled={busy} onClick={createCode}>
