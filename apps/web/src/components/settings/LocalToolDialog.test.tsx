@@ -20,7 +20,7 @@ const image = "data:image/png;base64,AAAA";
 const run = vi.mocked(runLocalTool);
 const extraModels: string[] = [];
 setupControlTests();
-afterEach(() => { cleanup(); run.mockReset(); extraModels.length = 0; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); run.mockReset(); extraModels.length = 0; });
 
 function mockAudioPreview() {
   vi.stubGlobal("URL", class extends URL {
@@ -128,6 +128,51 @@ test("correcting adjacent Chinese words does not insert spaces or move timestamp
   await user.click(screen.getByRole("button",{name:"\u53f7"}));
   fireEvent.change(screen.getByRole("textbox",{name:"Selected word"}),{target:{value:"\u597d"}});
   expect(update).toHaveBeenCalledWith({segments:[segments[0],{text:"\u597d",start:0.5,end:1}]});
+});
+
+test("spacing on each side can be removed and restored independently after retyping", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  const share = vi.fn();
+  run.mockResolvedValueOnce({segments:[{text:"  Hello\n",start:0,end:1}]});
+  render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share}}/>);
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  const word = await screen.findByRole("textbox",{name:"Selected word"});
+  const before = screen.getByRole("checkbox",{name:"Keep spacing before"});
+  await user.click(before);
+  await user.click(screen.getByRole("checkbox",{name:"Keep spacing after"}));
+  await user.clear(word);
+  const send = screen.getByRole("button",{name:"Share result with Test App"});
+  expect(send.hasAttribute("disabled")).toBe(true);
+  await user.type(word,"Hi");
+  await user.click(before);
+  await user.click(send);
+  expect(share).toHaveBeenCalledExactlyOnceWith({segments:[{text:"  Hi",start:0,end:1}]});
+});
+
+test("reviewers can remove a space before Chinese punctuation without changing word timings", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const share = vi.fn();
+  const segments = [
+    {text:"\u597d",start:0,end:0.42},
+    {text:" \uff0c",start:0.42,end:0.84},
+    {text:"\u4eca",start:0.84,end:1.02},
+  ];
+  run.mockResolvedValueOnce({segments});
+  render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share}}/>);
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  await user.click(await screen.findByRole("button",{name:"\uff0c"}));
+  const before = screen.getByRole("checkbox",{name:"Keep spacing before"});
+  expect(before.getAttribute("aria-checked")).toBe("true");
+  await user.click(before);
+  await user.click(screen.getByRole("button",{name:"\u4eca"}));
+  expect(screen.queryByRole("checkbox",{name:"Keep spacing before"})).toBeNull();
+  await user.click(screen.getByRole("button",{name:"\uff0c"}));
+  expect(screen.getByRole("checkbox",{name:"Keep spacing before"}).getAttribute("aria-checked")).toBe("false");
+  await user.click(screen.getByRole("button",{name:"Share result with Test App"}));
+  expect(share).toHaveBeenCalledExactlyOnceWith({segments:[segments[0],{text:"\uff0c",start:0.42,end:0.84},segments[2]]});
 });
 
 test("time-aligned words support local playback, paging and corrections without moving boundaries", async () => {

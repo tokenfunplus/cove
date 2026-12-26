@@ -2,6 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import type { LocalToolResult } from "@cove/api-contract";
 import { AudioPlayer } from "@/components/ui/audio-player";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TextLink } from "@/components/ui/text-link";
@@ -94,18 +95,26 @@ function TimedWords({words, busy, seek, change}: {
   change: (words: Words) => void;
 }) {
   const [index, setIndex] = useState(0);
-  // Preserve the recognizer's separators even when a user clears the input
-  // and then retypes a word. Some languages have no spaces between words.
-  const [separators] = useState(() => words.map(({text = ""}) => ({
+  // Keep the exact separators so reviewers can restore them even after retyping a word.
+  const [separators, setSeparators] = useState(() => words.map(({text = ""}) => ({
     before: text.slice(0, text.length - text.trimStart().length),
     after: text.slice(text.trimEnd().length),
+    keepBefore: true,
+    keepAfter: true,
   })));
   const size = 72;
   const selected = Math.min(index,words.length-1);
   const word = words[selected];
   if (!word) return <p role="status">No words detected. Check the recording and language.</p>;
-  const {before, after} = separators[selected]!;
+  const spacing = separators[selected]!;
   const text = word.text ?? "";
+  const value = text.slice(spacing.keepBefore ? spacing.before.length : 0,
+    spacing.keepAfter ? text.length - spacing.after.length : text.length);
+  function edit(content: string, next = spacing) {
+    const text = (next.keepBefore ? next.before : "") + content + (next.keepAfter ? next.after : "");
+    change(words.map((word,i) => i === selected ? {...word,text} : word));
+    if (next !== spacing) setSeparators(separators.map((item,i) => i === selected ? next : item));
+  }
   const first = Math.floor(selected / size)*size;
   const end = Math.min(first+size,words.length);
   return <div className="grid min-w-0 gap-2">
@@ -125,8 +134,17 @@ function TimedWords({words, busy, seek, change}: {
     </div>
     <label className="flex items-center gap-3">
       <span className="shrink-0 tabular-nums">{word.start.toFixed(2)} – {word.end.toFixed(2)} s</span>
-      <Input aria-label="Selected word" value={text.slice(before.length, text.length - after.length)} disabled={busy}
-        onChange={event=>change(words.map((w,i)=>i===selected?{...w,text:before + event.target.value + after}:w))}/>
+      <Input aria-label="Selected word" value={value} disabled={busy} onChange={event=>edit(event.target.value)}/>
     </label>
+    {(spacing.before || spacing.after) && <div className="flex flex-wrap gap-x-4 gap-y-2">
+      {spacing.before && <label className="flex items-center gap-2">
+        <Checkbox disabled={busy} checked={spacing.keepBefore}
+          onCheckedChange={checked=>edit(value,{...spacing,keepBefore:checked===true})}/>Keep spacing before
+      </label>}
+      {spacing.after && <label className="flex items-center gap-2">
+        <Checkbox disabled={busy} checked={spacing.keepAfter}
+          onCheckedChange={checked=>edit(value,{...spacing,keepAfter:checked===true})}/>Keep spacing after
+      </label>}
+    </div>}
   </div>;
 }
