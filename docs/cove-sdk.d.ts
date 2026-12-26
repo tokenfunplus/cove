@@ -276,9 +276,10 @@ interface CoveSDK {
      * a single string input named text. Register it in the panel. On each
      * explicit edit publish the current selection again, even if unchanged.
      * Check supports first. Resolves once Chat has staged the removable summary.
-     * Rejects if the user removes it or another update replaces it before staging finishes. */
-    updateReply(text: string, label?: string): Promise<{ok: boolean}>;
+     * Rejects if the user removes it or another update replaces it before staging finishes.
+     * Keep selectionId with local state to compare against the reviewed edit. */
+    updateReply(text: string, label?: string): Promise<{ok: boolean; selectionId: string}>;
   };
-  actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number; maxPreviews?: number; maxPreviewBytes?: number; maxPreviewSide?: number; totalPreviewURLBytes?: number; totalPixels?: number}>; register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };
+  actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number; maxPreviews?: number; maxPreviewBytes?: number; maxPreviewSide?: number; totalPreviewURLBytes?: number; totalPixels?: number}>; register(name: string, handler: (input: Record<string, unknown>, reviewed?: Readonly<{ id: string; text: string; label?: string }>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };
 }
 declare const cove: CoveSDK;

@@ -253,6 +253,11 @@ export function useBrowserAppSession(props: AppSessionProps) {
           );
         return;
       }
+      if (data.type === "chat-dispatched" && typeof data.dispatchId === "string") {
+        void browserApps.finishChatDispatch(app, data.dispatchId).catch(() => undefined);
+        if (data.rejected) actionRequests.finish(data.id, undefined, "The reviewed selection expired.");
+        return;
+      }
       if (data.type === "action-result") {
         actionRequests.finish(data.id, data.value, data.error);
         return;
@@ -278,23 +283,34 @@ export function useBrowserAppSession(props: AppSessionProps) {
     values: Record<string, unknown>,
     beginDispatch?: () => boolean,
     chatRevision?: number,
+    selectionId?: string,
   ): Promise<ActionResult> {
     if (surface === "inline")
       throw new Error("Saved App views cannot run actions");
     const version = actionRequests.documentVersion;
     // Reviewed chat edits must still have the grant and settings the user approved.
     const review = chatRevision === undefined ? {} : { chatRevision };
-    await browserApps.action(app, name, { input: values, ...review });
-    if (version !== actionRequests.documentVersion || !frame.current ||
-      (beginDispatch && (latest.current.app.revision !== app.revision || !beginDispatch())))
-      throw new Error("App closed before action dispatch");
+    const started = Date.now();
+    const validated = await browserApps.action(app, name, { input: values, ...review });
+    const dispatchId = validated?.dispatchId;
+    // Start the deadline before the request so a delayed response cannot
+    // outlive the service's reservation. The container checks it again.
+    const expires = started + (validated?.windowMs ?? 0) - 100;
+    const documentId = hostDocument.current;
+    if (version !== actionRequests.documentVersion || !frame.current?.contentWindow ||
+      (chatRevision !== undefined && (!dispatchId || !documentId || !selectionId || Date.now() >= expires)) ||
+      (beginDispatch && (latest.current.app.revision !== app.revision || !beginDispatch()))) {
+      if (dispatchId) void browserApps.finishChatDispatch(app, dispatchId).catch(() => undefined);
+      throw new Error("App changed before action dispatch");
+    }
     const id = crypto.randomUUID();
     const result = actionRequests.waitForResult(id);
-    send({ type: "invoke", id, name, input: values });
+    send({ type: "invoke", id, name, input: values,
+      ...(dispatchId && { dispatchId, expires, documentId, selectionId }) });
     const value = await result;
     if (version !== actionRequests.documentVersion)
       throw new Error("App changed before action completion");
-    return browserApps.action(app, name, { result: value, ...review });
+    return browserApps.action(app, name, { result: value });
   }
   return {
     frame, reload, setReload, approvalDialog, transferDialog, toolsView: hostTools.view,

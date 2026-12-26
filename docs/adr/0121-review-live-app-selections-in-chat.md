@@ -38,3 +38,16 @@ a removed attachment or a closed panel cancels an edit awaiting dispatch.
 Dispatch consumes the reviewed snapshot. An action receipt confirms only the
 action result. Chat blocks reuse of the old snapshot until a fresh publication
 is captured or the user removes the attachment.
+
+The service orders changes to a copy's grants, installation and availability
+against the trusted container's handoff. It checks the copy again after input
+validation. A successful check reserves that copy until the container posts
+the command or rejects it. A two-second limit releases abandoned reservations.
+The host measures from before validation and the container drops late commands.
+Other copies stay available. Receipt validation checks the enabled generation
+and the result schema independently of later settings revisions.
+
+Each reply publication has an ephemeral ID. The SDK checks the receiving
+document and consumes the ID once, before calling the edit handler. The handler
+receives the reviewed selection separately from the declared action input and
+checks any local changes it has not yet published. No ID is saved in history.

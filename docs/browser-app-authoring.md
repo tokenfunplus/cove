@@ -187,6 +187,7 @@ This example keeps its selection in the current document only.
   const status = document.querySelector("#status");
   document.querySelector("#request").textContent = source?.text ?? "";
   let chapters = 2;
+  let published;
   async function publish() {
     const label = chapters + (chapters === 1 ? " chapter" : " chapters");
     const summary = "Reading target: " + label;
@@ -196,7 +197,8 @@ This example keeps its selection in the current document only.
       return false;
     }
     try {
-      await cove.chat.updateReply(summary, label);
+      const { selectionId } = await cove.chat.updateReply(summary, label);
+      published = { selectionId, chapters };
       status.textContent = "Review the target in Chat.";
       return true;
     } catch {
@@ -205,7 +207,11 @@ This example keeps its selection in the current document only.
     }
   }
   if (source?.placement === "chat" && cove.supports?.("chat.updateReply")) {
-    cove.actions.register("chat.edit", async ({ text }) => {
+    cove.actions.register("chat.edit", async ({ text }, reviewed) => {
+      if (!reviewed || reviewed.id !== published?.selectionId || chapters !== published.chapters) {
+        await publish();
+        return { text: "The target changed. Review it again." };
+      }
       const match = /^(?:set )?([1-9]|[1-4][0-9]|50)(?: chapters?)?$/i.exec(text.trim());
       if (match) chapters = Number(match[1]);
       if (!await publish()) return { text: "Check the target in the panel." };
@@ -216,6 +222,14 @@ This example keeps its selection in the current document only.
 </script>
 </html>
 ```
+
+Each successful `updateReply` returns a document-scoped `selectionId`.
+The SDK rejects a superseded edit before invoking its handler, including
+when two publications have identical text. For a live `chat.edit`, the
+second argument identifies the reviewed publication and includes its text
+and optional label. Compare the ID and your own current state immediately
+before mutation, including after any asynchronous work. Ordinary manual
+actions have no reviewed selection. Keep these IDs in memory only.
 
 1. With App suggestions enabled, submit `Open Reading Plan` in a normal
    single-model chat. Named launch works without a semantic match. An eligible

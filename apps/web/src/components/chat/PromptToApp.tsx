@@ -98,7 +98,7 @@ function PromptTargets({
   const editing = useRef(false);
   const editSequence = useRef(0);
   const publicationId = useRef(0);
-  const latest = useRef<Awaited<ReturnType<ReplySlot["stage"]>> | undefined>(undefined);
+  const latest = useRef<(Awaited<ReturnType<ReplySlot["stage"]>> & { selectionId?: string }) | undefined>(undefined);
   const [sync, setSync] = useState<"waiting" | "ready" | "failed">();
   const [receipt, setReceipt] = useState<{ request: string; result?: string }>();
   const messageId = slot?.messageId;
@@ -142,6 +142,7 @@ function PromptTargets({
       setEditAction({
         name: "chat.edit",
         chatRevision,
+        selectionId: approved.selectionId,
         cancel,
         start(invoke) {
           if (started || !valid()) return;
@@ -254,7 +255,7 @@ function PromptTargets({
   }
   const updateReply =
     target.sync && slot && !removed && share
-      ? async (text: string, current: () => boolean, label?: string) => {
+      ? async (text: string, current: () => boolean, label?: string, selectionId?: string) => {
           if (stopped.current) throw new Error("Sharing stopped");
           latest.current = undefined;
           const session = attempt.current;
@@ -291,7 +292,7 @@ function PromptTargets({
           try {
             const ready = await staged;
             if (!valid() || publicationId.current !== publication) throw new Error("Selection changed.");
-            latest.current = ready;
+            latest.current = { ...ready, selectionId };
             setEditor?.(entry => entry?.messageId === slot.messageId && entry.app.id === active.id
               ? { ...entry, selection: ready.selection } : entry);
             setSync("ready");

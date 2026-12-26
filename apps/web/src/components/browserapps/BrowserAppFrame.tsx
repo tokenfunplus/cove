@@ -35,6 +35,7 @@ export function BrowserAppFrame({
   reviewedAction?: {
     name: string;
     chatRevision?: number;
+    selectionId?: string;
     start: (invoke: (values: Record<string, string>, current: () => boolean) => Promise<ActionResult>) => void;
     cancel: () => void;
   };
@@ -64,7 +65,7 @@ export function BrowserAppFrame({
   // visible SDK document, never to a reloaded or navigated App.
   useEffect(() => {
     if (!reviewedAction) return;
-    const { name, start, cancel, chatRevision } = reviewedAction;
+    const { name, start, cancel, chatRevision, selectionId } = reviewedAction;
     if (surface !== "panel" || reload || runtimeIssue || startup === "failed" || document.hidden) {
       cancel();
       return;
@@ -75,7 +76,7 @@ export function BrowserAppFrame({
       cancel();
       return;
     }
-    start((values, current) => invokeAction(name, values, () => visible() && current(), chatRevision));
+    start((values, current) => invokeAction(name, values, () => visible() && current(), chatRevision, selectionId));
   }, [reviewedAction, surface, reload, runtimeIssue, startup, registered, canSendPanelContext, frame, invokeAction]);
   const submitted = useRef(false);
   async function confirmTask() {

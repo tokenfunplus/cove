@@ -114,11 +114,11 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if contextDenied := call("POST", "/api/browser-apps/instances/"+app.ID+"/context", "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`); contextDenied.Code != 400 {
 		t.Fatal("context without chat.attach grant admitted")
 	}
-	edit := func(revision uint64) int {
+	edit := func(revision uint64) *httptest.ResponseRecorder {
 		data, _ := json.Marshal(map[string]any{"generation": app.Generation, "chatRevision": revision, "input": map[string]string{"text": "add a chapter"}})
-		return call("POST", prefix+"/actions/chat.edit", host, string(data)).Code
+		return call("POST", prefix+"/actions/chat.edit", host, string(data))
 	}
-	if edit(app.Revision) != http.StatusBadRequest {
+	if edit(app.Revision).Code != http.StatusBadRequest {
 		t.Fatal("reviewed edit without chat.attach was admitted")
 	}
 	if w := call("POST", prefix+"/actions/chat.edit", host, "{\"generation\":1,\"input\":{\"text\":\"add a chapter\"}}"); w.Code != http.StatusOK {
@@ -132,8 +132,29 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if edit(app.Revision) != http.StatusConflict || edit(updated.Revision) != http.StatusOK {
+	if edit(app.Revision).Code != http.StatusConflict {
 		t.Fatal("reviewed edit ignored settings revision")
+	}
+	accepted := edit(updated.Revision)
+	var dispatch struct {
+		DispatchID string
+		WindowMS   int64
+	}
+	if accepted.Code != http.StatusOK || json.Unmarshal(accepted.Body.Bytes(), &dispatch) != nil || dispatch.DispatchID == "" || dispatch.WindowMS <= 0 {
+		t.Fatal("reviewed edit did not reserve delivery")
+	}
+	ack, _ := json.Marshal(map[string]string{"posted": dispatch.DispatchID})
+	if call("POST", prefix+"/actions/chat.edit", host, string(ack)).Code != http.StatusNoContent {
+		t.Fatal("delivery acknowledgement failed")
+	}
+	before := updated.Revision
+	updated, err = runtime.Configure(app.ID, before, "Notebook", true, manifest.Capabilities, false, "", "", nil)
+	if err != nil || updated.Revision == before {
+		t.Fatalf("settings change after delivery failed: %v", err)
+	}
+	receipt, _ := json.Marshal(map[string]any{"generation": app.Generation, "chatRevision": before, "result": map[string]string{"text": "Saved"}})
+	if call("POST", prefix+"/actions/chat.edit", host, string(receipt)).Code != http.StatusOK {
+		t.Fatal("settings changed after delivery prevented the receipt")
 	}
 	if w := call("POST", prefix+"/context", host, "{\"generation\":1,\"revision\":0,\"result\":{\"text\":\"List\"}}"); w.Code != http.StatusConflict {
 		t.Fatal("stale Chat context accepted")

@@ -130,8 +130,8 @@ export function createAppRpcDispatcher(host: Host) {
           throw new Error("A live reply requires a visible, authorized card and one short line of text.");
         const label = typeof params.label === "string" ? params.label.trim() : "";
         const validLabel = label && params.text.includes(label) && new TextEncoder().encode(label).length <= 480;
-        await props.updateReply(params.text.trim(), current, validLabel ? label : undefined);
-        value = { ok: true };
+        await props.updateReply(params.text.trim(), current, validLabel ? label : undefined, id);
+        value = { ok: true, selectionId: id };
       } else if (routesTo(method, "draft")) {
         if (!app.grants.includes("chat.attach")) throw new Error("Allow chat.attach in this app's settings");
         await attachAppReference(app, attach, params.text, isCurrent);

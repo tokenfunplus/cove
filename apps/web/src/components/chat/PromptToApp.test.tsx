@@ -177,10 +177,11 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   </AppWorkspaceProvider></QueryClientProvider>);
   fireEvent.click(screen.getByText("Allow once in chat"));
   await screen.findByTestId("live");
-  const publish = () => act(async () => { await frame.updateReply!("Two chapters", () => true); });
+  const publish = () => act(async () => { await frame.updateReply!("Two chapters", () => true, undefined, "first-selection"); });
   await publish();
   act(() => { expect(editor!.submit("Add a chapter")).toBe(true); });
   expect(frame.reviewedAction!.chatRevision).toBe(copy.revision);
+  expect(frame.reviewedAction!.selectionId).toBe("first-selection");
   let dispatch!: () => boolean;
   let reject!: () => void;
   frame.reviewedAction!.start((_, admit) => new Promise((_resolve, fail) => {

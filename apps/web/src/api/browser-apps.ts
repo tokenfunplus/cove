@@ -301,15 +301,19 @@ export const browserApps = {
   action: (
     app: BrowserApp,
     name: string,
-    values: { input: Record<string, unknown>; chatRevision?: number } | { result: unknown; chatRevision?: number },
+    values: { input: Record<string, unknown>; chatRevision?: number } | { result: unknown },
   ) =>
-    request<ActionResult>(
+    request<ActionResult & { dispatchId?: string; windowMs?: number }>(
       base + "/instances/" + app.id + "/actions/" + encodeURIComponent(name),
       {
         method: "POST",
         body: JSON.stringify({ generation: app.generation, ...values }),
       },
     ),
+  finishChatDispatch: (app: BrowserApp, posted: string) =>
+    request<void>(base + "/instances/" + app.id + "/actions/chat.edit", {
+      method: "POST", keepalive: true, body: JSON.stringify({ posted }),
+    }),
   context: (app: BrowserApp, result: ActionResult) =>
     request<AppReference>(base + "/instances/" + app.id + "/context", {
       method: "POST",
