@@ -86,6 +86,11 @@ func (store *SQLiteStore) readConversations(ctx context.Context, query string, a
 	return conversations, nil
 }
 
+// LoadConversationSummary checks one destination without reading messages or generations.
+func (store *SQLiteStore) LoadConversationSummary(ctx context.Context, id string) (Conversation, error) {
+	return scanConversation(store.db.QueryRowContext(ctx, conversationSelect+` WHERE id = ?`, id))
+}
+
 func (store *SQLiteStore) LoadConversation(ctx context.Context, id string) (ConversationView, error) {
 	return store.loadConversation(ctx, id, nil)
 }

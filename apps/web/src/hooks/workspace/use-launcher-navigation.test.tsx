@@ -100,6 +100,45 @@ test("a continued conversation opens once after authorization", () => {
   expect(onOpenSettings).not.toHaveBeenCalled();
 });
 
+test("a Chrome task opens once after authorization and requires a valid destination", () => {
+  const id = "12345678-1234-4234-9234-123456789abc";
+  window.history.replaceState(null, "", "/#extension-task=" + id);
+  const onOpenExtensionTask = vi.fn();
+  const onOpenConversation = vi.fn();
+  const { rerender } = renderHook(
+    ({ ready }) => useLauncherNavigation({
+      connection: ready ? "ready" : "loading", onNewChat: vi.fn(), onOpenSettings: vi.fn(),
+      onOpenConversation, onOpenExtensionTask,
+    }),
+    { initialProps: { ready: false }, wrapper: StrictMode },
+  );
+  expect(onOpenExtensionTask).not.toHaveBeenCalled();
+  rerender({ ready: true });
+  expect(window.location.hash).toBe("");
+  window.history.replaceState(null, "", "/#extension-task=" + id + "&text=untrusted");
+  rerender({ ready: true });
+  expect(onOpenExtensionTask).toHaveBeenCalledExactlyOnceWith(id);
+  expect(onOpenConversation).not.toHaveBeenCalled();
+});
+
+test("a busy navigation preserves the Chrome task until the workspace can select its chat", () => {
+  const id = "12345678-1234-4234-9234-123456789abc";
+  window.history.replaceState(null, "", "/#extension-task=" + id);
+  const onOpenExtensionTask = vi.fn();
+  const { rerender } = renderHook(
+    ({ isNavigating }) => useLauncherNavigation({
+      connection: "ready", isNavigating, onNewChat: vi.fn(), onOpenSettings: vi.fn(), onOpenExtensionTask,
+    }),
+    { initialProps: { isNavigating: true }, wrapper: StrictMode },
+  );
+  expect(onOpenExtensionTask).not.toHaveBeenCalled();
+  expect(window.location.hash).toBe("#extension-task=" + id);
+  rerender({ isNavigating: false });
+  rerender({ isNavigating: false });
+  expect(onOpenExtensionTask).toHaveBeenCalledExactlyOnceWith(id);
+  expect(window.location.hash).toBe("");
+});
+
 test.each([["vision", "vision"], ["image-generation", "image_generation"]])("opens the filtered %s model catalog once", (hash, purpose) => {
   window.history.replaceState(null, "", "/#discover-" + hash);
   const onDiscoverModels = vi.fn();

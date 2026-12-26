@@ -46,6 +46,11 @@ const PrivateConnectionProgress = lazyPanel(
   "connection progress",
   async () => (await import("@/components/verification/PrivateConnectionProgress")).PrivateConnectionProgress,
 );
+const ExtensionTaskReview = lazyPanel(
+  "Local tasks",
+  async () => (await import("@/components/tasks/ExtensionTaskReview")).ExtensionTaskReview,
+  ({ workspace }) => workspace.closeExtensionTask(),
+);
 const ProjectControls = lazyPanel(
   "project controls",
   async () => (await import("@/components/projects/ProjectControls")).ProjectControls,
@@ -251,6 +256,7 @@ function ChatWorkspacePage({
       }}
     >
       <Studio workspace={workspace} appendDraft={appendToDraft}>
+      {workspace.extensionTask && <ExtensionTaskReview workspace={workspace} append={appendToDraft} />}
       <main
         className={cn(
           focusMode ? workspaceStyles.focusSurface : workspaceStyles.surface,

@@ -5,6 +5,7 @@ import { useChatAppearance } from "@/theme/chat-appearance";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useCreateConversation } from "@/api/hooks/useConversations";
+import { useExtensionTask } from "@/hooks/workspace/use-extension-task";
 import { type AppDraftTarget } from "@/lib/app-draft-bridge";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { privacyStatusFromConversation } from "@/lib/verification/privacy-status";
@@ -298,8 +299,13 @@ export function useChatWorkspace({
     onChatDataCleared: answerTools.clear,
   });
 
+  const { extensionTask, openExtensionTask, closeExtensionTask } = useExtensionTask(
+    workspaceUi.projectPage || workspaceUi.isClearingChatData ? undefined : selectedId,
+    setFeedback,
+  );
   useLauncherNavigation({
     connection: quickPanel ? "loading" : workspaceState.connection,
+    isNavigating: workspaceUi.isNavigating || workspaceUi.isClearingChatData,
     onNewChat: conversationLifecycle.handleCreateConversation,
     onOpenSettings: workspaceUi.setSettingsEntry,
     onDiscoverModels: purpose => {
@@ -307,6 +313,9 @@ export function useChatWorkspace({
       workspaceUi.setSettingsEntry("local-models");
     },
     onOpenConversation: conversationLifecycle.handleSelectConversation,
+    onOpenExtensionTask: id => {
+      void conversationLifecycle.handleSelectConversation(id, undefined, () => openExtensionTask(id));
+    },
   });
 
   const providerActions = useProviderActions({
@@ -528,6 +537,8 @@ export function useChatWorkspace({
   }
   return {
     bindStandaloneAppDraft,
+    extensionTask,
+    closeExtensionTask,
     privacySummary,
     appDraftReady:
       workspaceState.initialSelectionReady &&

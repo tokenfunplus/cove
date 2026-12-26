@@ -44,13 +44,14 @@ func (s *Server) extensionClippingProjects(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	type choice struct {
-		ID       string `json:"id"`
-		Name     string `json:"name"`
-		Revision int64  `json:"revision"`
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		Revision  int64  `json:"revision"`
+		LocalOnly bool   `json:"local_only"`
 	}
 	choices := make([]choice, 0, len(projects))
 	for _, project := range projects {
-		choices = append(choices, choice{project.ID, project.Name, project.Revision})
+		choices = append(choices, choice{project.ID, project.Name, project.Revision, project.LocalOnly})
 	}
 	writeJSON(w, http.StatusOK, choices)
 }
@@ -62,8 +63,9 @@ func (s *Server) extensionAddClippingProjectSource(w http.ResponseWriter, r *htt
 		return
 	}
 	var input struct {
-		Revision int64  `json:"revision"`
-		Markdown string `json:"markdown"`
+		Revision  int64  `json:"revision"`
+		Markdown  string `json:"markdown"`
+		LocalOnly *bool  `json:"local_only"`
 	}
 	// JSON escapes can use six bytes per character. The document parser and
 	// project store apply the same text and source limits as Cove.
@@ -73,7 +75,12 @@ func (s *Server) extensionAddClippingProjectSource(w http.ResponseWriter, r *htt
 		return
 	}
 	file := documents.Input{Name: "Reading Inbox clippings.md", Data: []byte(input.Markdown)}
-	_, err := service.AddProjectSource(r.Context(), r.PathValue("project"), input.Revision, file, "", "")
+	// Earlier extension builds did not display or send a privacy setting.
+	var reviewedPolicy []bool
+	if input.LocalOnly != nil {
+		reviewedPolicy = []bool{*input.LocalOnly}
+	}
+	_, err := service.AddProjectSource(r.Context(), r.PathValue("project"), input.Revision, file, "", "", reviewedPolicy...)
 	if err != nil {
 		writeProjectError(w, err)
 		return
