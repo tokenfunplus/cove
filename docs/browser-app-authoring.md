@@ -1724,9 +1724,10 @@ window and consumes the approval once. On a stale selection, ask the user to
 refresh. Keep tokens and approvals in memory and never log them.
 
 On `pagehide`, discard your selection and any unused approval. The SDK clears
-tab methods and the previous return notification. After a cached page is
-restored, check `canManageTabs()` again in `cove.ui.onContextChange` and let
-the user request a fresh list.
+tab methods and the previous return notification. A restored panel starts a
+new host session, even if its first context was still in transit. Check
+`canManageTabs()` again in `cove.ui.onContextChange` and let the user request
+a fresh list.
 
 If the document closes or the SDK times out while waiting for a `commit`
 reply, the promise rejects with `error.code === "tab_commit_unknown"`.

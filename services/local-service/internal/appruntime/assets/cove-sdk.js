@@ -14,7 +14,7 @@
   for (const method of tabMethods) interactive.add(method);
   const hasTabContext = value => Object.hasOwn(value, "endedTabReturn") ||
     (Array.isArray(value.methods) && value.methods.some(method => tabMethods.includes(method)));
-  let pageHidden = false, tabPanel = false;
+  let pageHidden = false;
   const hostTools = new Set([...interactive, "chat.updateReply", "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -76,9 +76,9 @@
   });
   addEventListener("pageshow", event => {
     if (!event.persisted) return;
-    // Messages queued before pagehide can arrive after pageshow. The panel
-    // retired the previous session, so only its new handshake can restore tabs.
-    if (tabPanel) documentId = crypto.randomUUID();
+    // Even the first context can be queued across pagehide. Only a phone
+    // keeps its private port and host session while the document is cached.
+    if (!port) documentId = crypto.randomUUID();
     pageHidden = false;
     announce();
   });
@@ -166,7 +166,6 @@
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
         Object.hasOwn(data.value, "handoff");
       if (needsDocument && data.documentId !== documentId) return;
-      if (tabContext && !port) tabPanel = true;
       // Speech updates may precede the first capability announcement. Upgrade each
       // outstanding save once, without restarting its clock or replaying the request.
       if (!port && data.value.nativeFileDialogs === true && hostContext.nativeFileDialogs !== true) {

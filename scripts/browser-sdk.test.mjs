@@ -464,17 +464,17 @@ test("desktop and phone review matching MP4 and WebM containers only as single f
   assert.equal((await result).downloaded,false);
 });
 
-test("SDK cancels pending host tools on pagehide and reannounces the document after cache restoration", async () => {
+test("SDK cancels pending host tools on pagehide and starts a new host session after cache restoration", async () => {
  const f = await fixture();
  const documentId = f.sent[0].documentId;
  const pending = f.cove.files.save({name: "notes.txt", text: "Unsaved text"});
- f.listeners.get("pagehide")();
+ f.listeners.get("pagehide")({persisted: true});
  await assert.rejects(pending, /cancelled/);
  assert.equal(f.sent.at(-1).type, "sdk-pagehide");
  assert.equal(f.sent.at(-1).documentId, documentId);
  f.listeners.get("pageshow")({persisted: true});
  assert.equal(f.sent.at(-1).type, "sdk-ready");
- assert.equal(f.sent.at(-1).documentId, documentId);
+ assert.notEqual(f.sent.at(-1).documentId, documentId);
  assert.equal(f.sent.filter(message => message.type === "request").length, 1);
 });
 
@@ -1059,6 +1059,26 @@ test("tab return notifications require the current document even without a metho
   assert.equal(f.cove.ui.getContext().endedTabReturn, "return-1");
 });
 
+test("a panel cached before its first tab announcement rejects the delayed announcement on restore", async () => {
+  for (const partial of [false, true]) {
+    const f = await fixture();
+    const {documentId} = f.sent[0];
+    if (partial) await f.emit({type:"host-context", documentId, value:{width:320}});
+    f.listeners.get("pagehide")({persisted:true});
+    f.tick();
+    assert.equal(f.sent.at(-1).type, "sdk-pagehide");
+    f.listeners.get("pageshow")({persisted:true});
+    const restored = f.sent.at(-1);
+    const value = {surface:"panel", methods:["browser.tabs.list"]};
+    await f.emit({type:"host-context", documentId, value:{...value, endedTabReturn:"old"}});
+    assert.equal(f.cove.supports("browser.tabs.list"), false);
+    assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+    await assert.rejects(f.cove.browser.tabs.list(), /Ask Cove/);
+    await f.emit({type:"host-context", documentId:restored.documentId, value});
+    assert.equal(f.cove.supports("browser.tabs.list"), true);
+  }
+});
+
 test("a cached panel drops tab state and waits for a fresh host announcement", async () => {
   const f = await fixture();
   const {documentId} = f.sent[0];
@@ -1136,6 +1156,7 @@ test("phone SDK preserves the same port and pending host request across cache re
  await f.window.covePhonePort.onmessage({data:{namespace:"cove-spike",type:"response",id:request.id,value:true}});
  assert.equal(await pending,true);
  assert.deepEqual(f.sent.map(x=>x.type),["sdk-ready","request","sdk-ready"]);
+ assert.equal(f.sent.at(-1).documentId, f.sent[0].documentId);
 });
 
 test("the host container limits requests and suspends only the noisy document", async () => {
