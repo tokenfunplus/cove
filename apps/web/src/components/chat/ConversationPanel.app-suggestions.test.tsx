@@ -15,7 +15,7 @@ vi.mock("./SuggestedAppAction", () => ({
   SuggestedAppAction: ({ input }: { input: AppSuggestionInput }) => <button>{input.instruction}</button>,
 }));
 
-test("a suggestion uses the submitted batch prompt and the search policy for that turn", () => {
+test("a suggestion uses the submitted batch prompt and the search policy for that turn", async () => {
   const { completedView, completedBatch } = createWorkspaceFixture();
   const cache = new QueryClient();
   const submitted = "Make a shopping list.";
@@ -30,7 +30,7 @@ test("a suggestion uses the submitted batch prompt and the search policy for tha
     </QueryClientProvider>
   );
   const { rerender } = render(panel(batch));
-  expect(screen.getByRole("button", { name: submitted })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: submitted })).toBeTruthy();
   rerender(panel({ ...batch, submitted_prompt: undefined }));
   expect(screen.queryByRole("button", { name: submitted })).toBeNull();
   rerender(
@@ -48,6 +48,26 @@ test("a suggestion uses the submitted batch prompt and the search policy for tha
     }),
   );
   expect(screen.queryByRole("button", { name: submitted })).toBeNull();
+});
+
+test("an interactive answer does not hide a standalone request", async () => {
+  const { completedView, completedBatch } = createWorkspaceFixture();
+  const submitted = "Plan 3 reading sessions.";
+  const view = {
+    ...completedView,
+    messages: completedView.messages.map(message => message.role === "assistant"
+      ? { ...message, body: 'Answer\n```cove-ui\n{"title":"Generated UI"}\n```' }
+      : message),
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ConversationPanel
+        view={view}
+        generationBatches={[{ ...completedBatch, interactive: true, submitted_prompt: submitted }]}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("button", { name: submitted })).toBeTruthy();
 });
 
 function renderFollowUp(prompt = "Compare trains and buses.") {

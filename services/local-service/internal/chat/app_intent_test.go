@@ -135,3 +135,38 @@ func TestPanelEvidenceNeedsDistinctCompoundsAndARequest(t *testing.T) {
 		t.Fatal("weak semantic paraphrase or mismatched question")
 	}
 }
+
+func TestPanelInstructionAfterContext(t *testing.T) {
+	panels := [][]string{
+		{"Create a weekly schedule. Plan 2 reading sessions."},
+		{"\u5e2e\u6211\u5236\u5b9a\u5b66\u4e60\u8ba1\u5212\uff0c\u6309\u6211\u7684\u8fdb\u5ea6\u5b89\u6392\u4e24\u8282\u8bfe\u3002"},
+		{"Make flashcards for my course."},
+	}
+	for _, tc := range []struct {
+		query string
+		panel int
+	}{
+		{"I have 3 books and 40 minutes. Plan 4 reading sessions, starting tomorrow.", 0},
+		{"\u4e0a\u5468\u5b8c\u6210\u4e863\u7ae0\u3002\u4eca\u5929\u6709\u7a7a\uff0c\u6309\u6211\u7684\u8fdb\u5ea6\u5b89\u63923\u8282\u8bfe\uff0c60\u5206\u949f\u3002", 1},
+		{"I have 3 books and 40 minutes.", -1},
+		{"I have 3 books. Plan 4 reading sessions without using any apps.", -1},
+		{"I have 3 books. Explain how I could plan 4 reading sessions.", -1},
+		{"Do not plan 2 reading sessions.", -1},
+	} {
+		matches := SuggestApps(tc.query, panels)
+		if tc.panel < 0 && len(matches) != 0 || tc.panel >= 0 && (len(matches) != 1 || matches[0].Panel != tc.panel) {
+			t.Errorf("request %q got %v, want panel %d", tc.query, matches, tc.panel)
+		}
+	}
+}
+
+func TestPanelQuestionRequiresMatchingInputs(t *testing.T) {
+	panels := [][]string{{"\u5b66\u4e60\u7269\u7406\u548c\u6570\u5b66\uff0c\u600e\u4e48\u5b89\u6392\uff1f"}}
+	matches := SuggestApps("\u7269\u74062\u5c0f\u65f6\u3001\u6570\u5b663\u5c0f\u65f6\uff0c\u600e\u4e48\u5b89\u6392\uff1f", panels)
+	if len(matches) != 1 || matches[0].Distance > 0.06 {
+		t.Errorf("missed precise subject and question: %v", matches)
+	}
+	if got := SuggestApps("\u6e38\u6cf3\u548c\u8dd1\u6b65\uff0c\u600e\u4e48\u5b89\u6392\uff1f", panels); len(got) != 0 {
+		t.Fatal("a matching question must not overshadow unrelated subjects")
+	}
+}

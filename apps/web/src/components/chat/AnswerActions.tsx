@@ -1,7 +1,6 @@
 import { isReplyReference, replyFilename } from "@/hooks/chat/use-attachment-draft";
 import { LoadingStatus } from "@/components/ui/loading-status";
 import { useStudio } from "../studio/StudioContext";
-import { SuggestedAppAction } from "./SuggestedAppAction";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import { englishConversationCopy as copy } from "@/messages";
@@ -31,6 +30,9 @@ import { highlightKey, quoteReference, type HighlightRef } from "@/lib/chat/answ
 import { ReadAloudButton, useLocalSpeech } from "./LocalSpeech";
 
 import { useSourceNavigation } from "./SourceDocuments";
+const SuggestedAppAction = lazy(async () => ({
+  default: (await import("./SuggestedAppAction")).SuggestedAppAction,
+}));
 const Reader = lazy(() => import("../studio/Reader"));
 const BrowserAppReplyViews=lazy(()=>import("@/components/browserapps/BrowserAppReplyViews").then(module=>({default:module.BrowserAppReplyViews})));
 
@@ -200,7 +202,11 @@ export function AnswerActions({
               </Button>
             </>
           )}
-          {suggestion && !tools?.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} onOpenLive={onOpenLive} />}
+          {suggestion && !tools?.busy && (
+            <Suspense fallback={null}>
+              <SuggestedAppAction messageId={source.messageId} input={suggestion} onOpenLive={onOpenLive} />
+            </Suspense>
+          )}
           {actions}
         </div>
       )}

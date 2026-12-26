@@ -195,13 +195,20 @@ function PromptTargets({
       setNotice(unavailable);
     }
   }, [target, active, inventory.isError]);
+  // The republished selection can resize both the receipt and the composer
+  // after the action finishes. Let the conversation restore its anchor first.
+  const receiptState = receipt && sync;
   useEffect(() => {
-    const animation = requestAnimationFrame(() => {
+    const reveal = () => {
       const boxToShow = receipt ? box.current?.querySelector(".chat-edit-receipt") : box.current;
       boxToShow?.scrollIntoView?.({ block: "nearest" });
+    };
+    let animation = requestAnimationFrame(() => {
+      if (receipt) animation = requestAnimationFrame(reveal);
+      else reveal();
     });
     return () => cancelAnimationFrame(animation);
-  }, [target, expanded, receipt]);
+  }, [target, expanded, receipt, receiptState]);
 
   function cancel() {
     if (receipt && sync !== "ready" && !notice) {

@@ -27,6 +27,10 @@ func corroboratesPanel(text string, terms []appTerm, sample string, action bool)
 			return false
 		}
 	}
+	return sharesPanelTerms(terms, sample)
+}
+
+func sharesPanelTerms(terms []appTerm, sample string) bool {
 	first := ""
 	for _, term := range terms {
 		word := term[0]
@@ -51,6 +55,60 @@ func quietPanelRequest(text string) bool {
 		return conversational.MatchString(request) || conversational.MatchString(appOutput(text[len(request):], request))
 	}
 	return conversational.MatchString(text)
+}
+
+// Compare full request clauses, so a long description of the inputs does not
+// drown out a specific instruction from an installed panel's examples.
+var panelClause = regexp.MustCompile(`[,;.!?\n\x{ff0c}\x{3002}\x{ff1b}\x{ff01}\x{ff1f}]+`)
+var panelCount = regexp.MustCompile(`[0-9\x{4e00}\x{4e8c}\x{4e24}\x{5169}\x{4e09}\x{56db}\x{4e94}\x{516d}\x{4e03}\x{516b}\x{4e5d}\x{5341}]+`)
+
+func panelInstructions(text string) []string {
+	var result []string
+	for _, part := range panelClause.Split(strings.ToLower(text), -1) {
+		part = strings.TrimSpace(part)
+		if !appActionRequest.MatchString(part) && !strings.HasPrefix(part, "\u6309") {
+			continue
+		}
+		// Only allow number variation inside a substantial, otherwise
+		// identical request. Never rank panels on a shared quantity alone.
+		key := panelCount.ReplaceAllString(part, "#")
+		if utf8.RuneCountInString(strings.ReplaceAll(key, "#", "")) >= 6 {
+			result = append(result, key)
+		}
+	}
+	return result
+}
+
+// An identical final question also works on devices without an embedding
+// model. Require two shared subject terms outside the question itself.
+func panelQuestion(text string) (string, []appTerm) {
+	if !strings.HasSuffix(text, "?") && !strings.HasSuffix(text, "\uff1f") {
+		return "", nil
+	}
+	end := strings.LastIndexAny(text, ",\uff0c")
+	if end < 0 {
+		return "", nil
+	}
+	return text[end:], appOutputTerms(text[:end])
+}
+
+func matchesPanelInstruction(instructions []string, question string, subjects []appTerm, examples []string) bool {
+	if len(instructions) == 0 && question == "" {
+		return false
+	}
+	for _, sample := range examples {
+		if question != "" {
+			if prefix, ok := strings.CutSuffix(sample, question); ok && sharesPanelTerms(subjects, prefix) {
+				return true
+			}
+		}
+		for _, clause := range panelInstructions(sample) {
+			if slices.Contains(instructions, clause) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // SuggestApps ranks panel descriptions and examples on the device.
@@ -94,10 +152,14 @@ func SuggestApps(instruction string, panels [][]string) []AppMatch {
 		native = panelDistances(text, panels)
 	}
 	terms := requestedAppTerms(text)
+	instructions := panelInstructions(text)
+	question, subjects := panelQuestion(text)
 	for index, examples := range panels {
 		distance := appOutputDistance(terms, examples)
 		if slices.ContainsFunc(examples, func(sample string) bool { return strings.EqualFold(strings.TrimSpace(sample), text) }) {
 			distance = 0
+		} else if (distance < 0 || distance > 0.06) && matchesPanelInstruction(instructions, question, subjects, examples) {
+			distance = 0.06
 		} else if index < len(native) && native[index] >= 0 && native[index] <= limit && (distance < 0 || native[index] < distance) {
 			if len(compounds) == 0 || slices.ContainsFunc(examples, func(example string) bool {
 				return corroboratesPanel(text, compounds, example, action)

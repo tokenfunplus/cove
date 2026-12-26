@@ -35,6 +35,7 @@ export function appSuggestionInput(
   answer: string,
   attachments: AttachmentSnapshot[],
   batchId?: string,
+  interactive = false,
 ): AppSuggestionInput | undefined {
   if (attachments.some((doc) => doc.app_context)) return;
   const body = userBody.trim();
@@ -61,6 +62,10 @@ export function appSuggestionInput(
   )
     return;
   const input: AppSuggestionInput = { instruction };
+  // A generated UI block is never a shareable answer or a reason to
+  // suppress a suggestion based solely on an intact user instruction.
+  if (interactive && cardBlock(answer))
+    return !attachments.length && pasted === undefined ? input : undefined;
   let passage = answer;
   let origin: SuggestedText["origin"] = "answer";
   if (attachments.length) {
@@ -99,8 +104,7 @@ export function completedPrompt(
     batch.state !== "completed" ||
     batch.context_skipped ||
     batch.web_search ||
-    answer.role !== "assistant" ||
-    (batch.interactive && cardBlock(answer.body))
+    answer.role !== "assistant"
   )
     return;
   const generation = batch.targets[0]!.generation;
