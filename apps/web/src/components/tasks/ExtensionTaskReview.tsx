@@ -1,13 +1,7 @@
 import { useEffect, useState } from "react";
-import { lazyPanel } from "@/components/ui/lazy-panel";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
 import { useWorkspaceActive } from "@/lib/workspace-active";
-
-const TaskDialog = lazyPanel(
-  "Local tasks",
-  async () => (await import("./TaskDialog")).default,
-  props => props.close(),
-);
+import TaskDialog from "./TaskDialog";
 
 type Props = {
   workspace: Pick<

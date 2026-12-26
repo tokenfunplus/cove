@@ -6,7 +6,6 @@ import { Studio } from "@/components/studio/Studio";
 import { ArenaContext } from "@/components/studio/ArenaState";
 import { useNarrowLayout } from "@/hooks/use-media-query";
 import { TaskSelection } from "@/components/tasks/TaskSelection";
-import { ExtensionTaskReview } from "@/components/tasks/ExtensionTaskReview";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
 import { answerToolsStyles } from "@/styles/answer-tools";
@@ -46,6 +45,11 @@ const AppSidePanel = lazy(() =>
 const PrivateConnectionProgress = lazyPanel(
   "connection progress",
   async () => (await import("@/components/verification/PrivateConnectionProgress")).PrivateConnectionProgress,
+);
+const ExtensionTaskReview = lazyPanel(
+  "Local tasks",
+  async () => (await import("@/components/tasks/ExtensionTaskReview")).ExtensionTaskReview,
+  ({ workspace }) => workspace.setExtensionTask(undefined),
 );
 const ProjectControls = lazyPanel(
   "project controls",
