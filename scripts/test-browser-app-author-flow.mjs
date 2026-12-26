@@ -130,6 +130,17 @@ async function upload(file) {
   });
   await cdp("DOM.setFileInputFiles", { nodeId: node.nodeId, files: [file] });
 }
+async function allowAllForNewCopy() {
+  const all = ".browser-import-dialog .browser-grant-all [role=checkbox]";
+  const options = ".browser-import-dialog .browser-grant:not(.browser-grant-all) [role=checkbox]";
+  const states = () => call(selector =>
+    [...document.querySelectorAll(selector)].map(box => box.getAttribute("aria-checked")), options);
+  const initial = await states();
+  assert.ok(initial.length > 0 && initial.every(state => state === "false"), "New optional permissions should start off");
+  await call(selector => document.querySelector(selector).click(), all);
+  const selected = await states();
+  assert.ok(selected.length >= initial.length && selected.every(state => state === "true"), "Allow all should select each available permission");
+}
 const model = http.createServer((req, res) => {
   res.setHeader("Content-Type", "application/json");
   if (req.url === "/v1/models") {
@@ -277,12 +288,9 @@ try {
     () => evaluate(`document.body.textContent.includes('Optional access')`),
     "install review",
   );
-  assert.equal(
-    await evaluate(`document.querySelector('.browser-import-dialog [role=checkbox]')?.getAttribute("aria-checked")`),
-    "true",
-  );
+  await allowAllForNewCopy();
   await screenshot("02-review-install");
-  pass("Package import and preselected optional permissions");
+  pass("Package import and explicit selection of optional permissions");
   await click("Install app");
   await until(
     () => app(`document.getElementById('title')?.disabled===false`),
@@ -378,7 +386,7 @@ try {
   );
   assert.match(
     await evaluate(
-      `document.querySelector('.browser-import-dialog select').selectedOptions[0].textContent`,
+      `document.querySelector('.browser-import-dialog [role=combobox]').textContent`,
     ),
     /1.0.0.*1.1.0/,
   );
@@ -534,9 +542,12 @@ try {
     () => evaluate(`document.body.textContent.includes('Optional access')`),
     "folder import preview",
   );
-  await evaluate(
-    `(()=>{const select=document.querySelector('.browser-import-dialog select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'');select.dispatchEvent(new Event('change',{bubbles:true}))})()`,
+  await call(() => document.querySelector('.browser-import-dialog [role=combobox]').click());
+  await until(
+    () => call(() => [...document.querySelectorAll('[role=option]')].some(option => option.textContent === "Create another copy")),
+    "new copy option",
   );
+  await call(() => [...document.querySelectorAll('[role=option]')].find(option => option.textContent === "Create another copy").click());
   await until(
     () =>
       evaluate(
@@ -605,6 +616,7 @@ try {
       () => evaluate("document.body.textContent.includes('Optional access')"),
       "book install review",
     );
+    await allowAllForNewCopy();
     await click("Install app");
     await until(
       () =>
@@ -869,6 +881,7 @@ try {
       () => evaluate("!!document.querySelector('.browser-import-dialog')"),
       "Tarot review",
     );
+    await allowAllForNewCopy();
     await screenshot("14-tarot-install-review");
     await click("Install app");
     await until(

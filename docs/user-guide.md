@@ -93,7 +93,7 @@ In browser Chat, type `@` and choose an installed copy to open it beside your co
 
 A compatible installed Mini App can ask to take up to four photos on your Mac. Review the recipient, timer and photo count. **Start** takes the sequence and sends all the original stills to that copy automatically. If offered, **Adjust first** opens a preview and shares your chosen portrait levels when you start. The App receives the real background even if the preview replaces it. **Cancel** or switch windows to discard the whole sequence before delivery. Spoken cues need a separate speech grant.
 
-To update, import the newer package, select the existing copy and choose **Back up & update**. If the installed copy is signed, its update must use the same signing key. The app's settings let you export its package and database, restore a matching database backup or recover the previous version with its data. Deleting a copy removes its local database and backups.
+To update, import the newer package, select the existing copy and choose **Back up & update**. Reopening the same package keeps the existing permissions. To change them, use **App settings**. If the installed copy is signed, its update must use the same signing key. The app's settings let you export its package and database, restore a matching database backup or recover the previous version with its data. Deleting a copy removes its local database and backups.
 
 To try a working example, import the Tiny Notes starter folder from `/Applications/Cove.app/Contents/Resources/mini-apps/examples/starter`. See the [browser App author guide](browser-app-authoring.md) to build your own.
 

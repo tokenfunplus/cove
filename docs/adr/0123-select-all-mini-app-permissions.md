@@ -18,13 +18,18 @@ bulk selection rules in [ADR 0095](0095-scope-phone-access-to-one-channel.md),
 
 In the browser installation and update dialog, **Allow all** selects only
 the package's declared capabilities and the external AI option when text
-generation is offered. Turning off text generation clears external AI.
+generation is offered. Turning off text generation clears external AI
+both during review and in App settings. Re-enabling text generation
+requires an explicit choice to enable external AI again.
 Sending an external prompt still requires review each time.
 
 This records the current installation defaults in place of the preselection
 rules in [ADR 0084](0084-follow-chat-models-in-mini-apps.md). New optional
 permissions start off. An update retains the chosen copy's existing grants
 that are still declared. Switching copies reloads that copy's choices.
+For a same-version target, the service verifies the package and returns the
+existing copy unchanged. The dialog directs users to App settings for
+permission changes and offers **Allow all** again for a new copy.
 
 Both controls show partial selections and allow individual changes before
 approval. Clearing a fully checked control clears all its options.

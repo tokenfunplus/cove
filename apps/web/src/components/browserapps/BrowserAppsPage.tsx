@@ -118,7 +118,11 @@ export function BrowserAppsPage({
   );
   const reviewDialog = useImportReview(path);
   const { preview } = reviewDialog;
-  const capabilities = preview?.manifest.capabilities ?? [];
+  // The service verifies same-version imports and returns the existing copy unchanged.
+  const sameVersion = preview?.matches.some(copy =>
+    copy.id === target && copy.manifest.version === preview.manifest.version);
+  const capabilities = sameVersion ? [] : preview?.manifest.capabilities ?? [];
+  const installAction = sameVersion ? "Open app" : target ? "Back up & update" : "Install app";
   const offersAI = capabilities.includes("ai.generate");
   const allGranted = capabilities.every(grant => grants.includes(grant)) && (!offersAI || cloudEnabled);
   const route = readAppRoute(path);
@@ -163,6 +167,7 @@ export function BrowserAppsPage({
     await client.invalidateQueries({ queryKey: ["browser-apps"] });
   };
   function chooseInstallTarget(preview: ImportPreview, copy?: BrowserApp) {
+    setError("");
     setTarget(copy?.id ?? "");
     const initial = installGrants(preview.manifest.capabilities, copy && {
       declared: copy.manifest.capabilities, grants: copy.grants,
@@ -453,7 +458,7 @@ export function BrowserAppsPage({
           <DialogOverlay />
           <DialogContent className="browser-import-dialog">
             <DialogTitle>
-              {preview.matches.length ? "Update your app" : "Install app"}
+              {sameVersion ? "Open installed app" : target ? "Update your app" : "Install app"}
             </DialogTitle>
             <h2>{preview.manifest.name}</h2>
             <p>{preview.manifest.description}</p>
@@ -472,9 +477,15 @@ export function BrowserAppsPage({
               <FrontSelect
                 label="Where to install"
                 value={target}
+                disabled={busy}
                 onValueChange={next => chooseInstallTarget(preview, preview.matches.find(copy => copy.id === next))}
                 options={[
-                  ...preview.matches.map(row => ({ value: row.id, label: `Update ${row.name}: ${row.manifest.version} → ${preview.manifest.version}` })),
+                  ...preview.matches.map(row => ({
+                    value: row.id,
+                    label: row.manifest.version === preview.manifest.version
+                      ? `Open ${row.name} (v${row.manifest.version})`
+                      : `Update ${row.name}: ${row.manifest.version} → ${preview.manifest.version}`,
+                  })),
                   { value: "", label: "Create another copy" },
                 ]}
               />
@@ -483,6 +494,7 @@ export function BrowserAppsPage({
               <label>
                 App copy name
                 <Input
+                  disabled={busy}
                   maxLength={120}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -506,11 +518,15 @@ export function BrowserAppsPage({
                 </label>
               )}
             </div>
-            <p id="install-access-description">
-              New permissions start off. {offersAI
-                ? "Allow all includes external AI. You still review each prompt before sending."
-                : "Turn on only the features this copy needs."} You can revoke access in App settings.
-            </p>
+            {sameVersion ? (
+              <p>This version is already installed. Opening it keeps this copy’s permissions. You can change them in App settings.</p>
+            ) : (
+              <p id="install-access-description">
+                New permissions start off. {offersAI
+                  ? "Allow all includes external AI. You still review each prompt before sending."
+                  : "Turn on only the features this copy needs."} You can revoke access in App settings.
+              </p>
+            )}
             {capabilities.map((grant) => (
               <label key={grant} className="browser-grant">
                 <Checkbox
@@ -528,7 +544,7 @@ export function BrowserAppsPage({
                 {capabilityLabels[grant] ?? grant}
               </label>
             ))}
-            {grants.includes("ai.generate") && (
+            {offersAI && grants.includes("ai.generate") && (
               <label className="browser-grant">
                 <Checkbox checked={cloudEnabled} disabled={busy} onCheckedChange={state => setCloudEnabled(state === true)} />
                 Allow external AI after reviewing each prompt
@@ -543,11 +559,7 @@ export function BrowserAppsPage({
                 Cancel
               </Button>
               <Button disabled={busy} onClick={() => void install()}>
-                {busy
-                  ? "Installing…"
-                  : target
-                    ? "Back up & update"
-                    : "Install app"}
+                {busy ? (sameVersion ? "Opening…" : "Installing…") : installAction}
               </Button>
             </div>
             {error && <p role="alert" className="text-destructive">{error}</p>}
@@ -572,7 +584,10 @@ function AppSettings({
 }) {
   const { ask, dialog } = useConfirmation();
   const storage = useAppStorageActions(app, restored, busy);
-  const [value, setValue] = useState(app);
+  const [value, setValue] = useState(() => ({
+    ...app,
+    cloudEnabled: app.grants.includes("ai.generate") && app.cloudEnabled,
+  }));
   const profiles = useProviders();
   const allowAI = value.grants.includes("ai.generate");
   const models = useQuery(providerCatalogQueryOptions(allowAI ? value.providerId ?? "" : ""));
@@ -629,6 +644,7 @@ function AppSettings({
             onCheckedChange={(state) =>
               setValue({
                 ...value,
+                cloudEnabled: grant === "ai.generate" ? false : value.cloudEnabled,
                 grants: state === true
                   ? [...value.grants, grant]
                   : value.grants.filter((item) => item !== grant),

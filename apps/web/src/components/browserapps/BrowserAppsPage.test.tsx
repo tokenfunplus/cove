@@ -114,7 +114,7 @@ test("Allow all keeps prior update grants until clicked and only submits declare
   const previous = ["chat.attach", "ai.generate"];
   const copy = {
     ...escapedApp, grants: previous, cloudEnabled: true,
-    manifest: { ...escapedApp.manifest, capabilities: previous },
+    manifest: { ...escapedApp.manifest, version: "0.9.0", capabilities: previous },
   };
   const capabilities = ["files.save", "chat.attach"];
   const { id, install } = reviewPermissions(capabilities, [copy]);
@@ -125,6 +125,20 @@ test("Allow all keeps prior update grants until clicked and only submits declare
   fireEvent.click(all);
   fireEvent.click(screen.getByRole("button", { name: "Back up & update" }));
   expect(install).toHaveBeenCalledExactlyOnceWith(id, copy.id, escapedApp.name, capabilities, false);
+});
+
+test("reopening the same version verifies the package without offering ineffective permission changes", async () => {
+  const capabilities = ["chat.attach", "ai.generate"];
+  const copy = {
+    ...escapedApp, grants: ["ai.generate"], cloudEnabled: true,
+    manifest: { ...escapedApp.manifest, capabilities },
+  };
+  const { id, install } = reviewPermissions(capabilities, [copy]);
+  const dialog = within(await screen.findByRole("dialog", { name: "Open installed app" }));
+  expect(dialog.getByText(/App settings/)).toBeTruthy();
+  expect(dialog.queryByRole("checkbox")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Open app" }));
+  expect(install).toHaveBeenCalledExactlyOnceWith(id, copy.id, escapedApp.name, copy.grants, true);
 });
 
 test("closing a native launch during review loading releases the slot and ignores a late response", async () => {
@@ -654,6 +668,27 @@ test("the camera grant identifies Mac and phone photo limits and can be revoked 
   fireEvent.click(access);
   fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
   await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: app.id, grants: [] })));
+});
+
+test("disabling AI in App settings clears external access and keeps other grants", async () => {
+  const grants = ["chat.attach", "ai.generate"];
+  const app = { ...ledger, grants, cloudEnabled: true, manifest: { ...ledger.manifest, capabilities: grants } };
+  const save = vi.spyOn(browserApps, "configure").mockResolvedValue({ ...app, grants: ["chat.attach"], cloudEnabled: false });
+  renderLibrary([app]);
+  await cardAction("Manage");
+  const ai = await screen.findByRole("checkbox", { name: /Use Cove's selected AI model/ });
+  const cloud = { name: /Allow external\/compatible AI/ };
+  expect(screen.getByRole("checkbox", cloud).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(ai);
+  expect(screen.queryByRole("checkbox", cloud)).toBeNull();
+  fireEvent.click(ai);
+  expect(screen.getByRole("checkbox", cloud).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(screen.getByRole("checkbox", cloud));
+  fireEvent.click(ai);
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id: app.id, grants: ["chat.attach"], cloudEnabled: false,
+  })));
 });
 
 test("App settings skip disabled AI and retry a denied catalog only on request", async () => {
