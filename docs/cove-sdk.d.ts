@@ -84,6 +84,8 @@ interface CoveContext {
   speechOutputLevelAvailable?: boolean;
   /** Managed speech supports named language, calm processing and passage queues. */
   speechNarrationAvailable?: boolean;
+  /** The host can apply a bitcrusher to managed speech playback. */
+  speechBitcrusherAvailable?: boolean;
   speechOutputLevel?: number;
   speechAutoplay?: boolean;
   speechRecording?: "idle" | "opening" | "recording" | "transcribing";
@@ -257,7 +259,12 @@ interface CoveSDK {
     /** Uses a local device voice; resolves when started. Autoplay requires the host's current view approval. */
     speak(options: {text: string; language: string; rate?: number; controls?: "app"; autoplay?: boolean}): Promise<{started: boolean}>;
     /** Uses the configured role voice or Supertonic 3 Japanese when omitted. Resolves before synthesis finishes. */
-    read(options: {text: string; role?: string; rate?: number; controls?: "app"; autoplay?: boolean; visualize?: boolean; language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[]}): Promise<{accepted: boolean}>;
+    read(options: {
+      text: string; role?: string; rate?: number; controls?: "app"; autoplay?: boolean; visualize?: boolean;
+      language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[];
+      /** A finite strength from 0 (off) to 1. Only send when speechBitcrusherAvailable is true. */
+      bitcrusher?: number;
+    }): Promise<{accepted: boolean}>;
     /** Enables or revokes reviewed automatic reading for this installed App copy. */
     setAutoplay(options: {enabled: boolean}): Promise<{enabled: boolean}>;
     /** Records in the host and resolves with local transcription after stopRecording. */

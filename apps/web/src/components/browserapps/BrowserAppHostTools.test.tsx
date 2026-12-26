@@ -315,6 +315,21 @@ function mockDeviceSpeech() {
   return synth;
 }
 
+test.each([
+  ["page", true], ["panel", true], ["inline", true], ["page", false],
+] as const)("the %s surface advertises the bitcrusher only with managed speech (AudioContext %s)", (surface, audio) => {
+  vi.stubGlobal("AudioContext", audio ? class {} : undefined);
+  const view = render(<BrowserAppFrame app={app} surface={surface} attach={vi.fn()} />);
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const send = vi.spyOn(source, "postMessage");
+  act(() => window.dispatchEvent(new MessageEvent("message", {
+    source, origin: window.location.origin, data: {namespace: "cove-spike", type: "sdk-ready"},
+  })));
+  const context = send.mock.calls.find(([event]) => event.type === "host-context")![0].value;
+  expect(context.methods.includes("speech.read")).toBe(audio && surface !== "inline");
+  expect(context.speechBitcrusherAvailable).toBe(context.methods.includes("speech.read") ? true : undefined);
+});
+
 test("managed reading requires approval and stops pending synthesis from the App button", async () => {
   vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
   const resume = vi.fn().mockResolvedValue(undefined);
@@ -326,7 +341,7 @@ test("managed reading requires approval and stops pending synthesis from the App
     return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
   });
   const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
-  const response = request(view, "speech.read", {text:"\u6771\u4eac", rate:0.8, controls:"app"});
+  const response = request(view, "speech.read", {text:"\u6771\u4eac", rate:0.8, controls:"app", bitcrusher: .6});
   const start = await view.findByRole("button", {name:"Start reading"});
   expect(load).not.toHaveBeenCalled();
   fireEvent.click(start);
@@ -492,6 +507,47 @@ test("revoking during an in-flight approval leaves automatic reading disabled", 
   await act(async () => { approval.resolve({enabled: true}); });
   await expect(disabled).resolves.toEqual({enabled: false});
   expect(save.mock.calls.map(([, enable]) => enable)).toEqual([true, false]);
+});
+
+test.each([undefined, 0, .64])("managed playback processes every passage locally at bitcrusher strength %s", async bitcrusher => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const load = vi.spyOn(browserApps, "readSpeech").mockResolvedValue({
+    bytes: new ArrayBuffer(8), volume: .8, playbackRate: 1, speechVoice: undefined,
+  });
+  const source = new Float32Array([.02, 0, 0, 0, 0, 0]);
+  const played: Float32Array[] = [];
+  vi.stubGlobal("AudioContext", class {
+    resume = async () => {};
+    close = async () => {};
+    decodeAudioData = async () => {
+      const samples = source.slice();
+      return {sampleRate: 48000, numberOfChannels: 1, getChannelData: () => samples};
+    };
+    createGain = () => ({gain: {value: 0}, connect: vi.fn(), disconnect: vi.fn()});
+    createBufferSource = () => ({
+      buffer: null as AudioBuffer | null, onended: null as (() => void) | null,
+      connect: (node: AudioNode) => node, disconnect: vi.fn(),
+      start() {
+        played.push(this.buffer!.getChannelData(0));
+        queueMicrotask(() => this.onended?.());
+      },
+    });
+  });
+  const playback = vi.fn();
+  render(<HostTools app={{...app, speechAutoplay: true}} onPlayback={playback} />);
+  await act(async () => {
+    await expect(handle("speech.read", {text: "First", continuation: ["Second"], language: "en", autoplay: true, bitcrusher}))
+      .resolves.toEqual({accepted: true});
+  });
+  await waitFor(() => expect(playback).toHaveBeenLastCalledWith("idle", undefined));
+  expect(load.mock.calls.map(args => args.slice(1))).toEqual(["First", "Second"].map(text =>
+    [text, 1, expect.any(AbortSignal), undefined, true, "en", false]));
+  expect(played).toHaveLength(2);
+  for (const samples of played) {
+    expect(samples).toHaveLength(source.length);
+    if (bitcrusher) expect(samples[1]).toBeGreaterThan(0);
+    else expect(samples).toEqual(source);
+  }
 });
 
 test("automatic managed audio that cannot resume reports failure and releases playback", async () => {
