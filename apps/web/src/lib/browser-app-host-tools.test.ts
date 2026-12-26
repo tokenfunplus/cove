@@ -16,6 +16,23 @@ test("host tools reject authority fields, active downloads and oversized or bina
   await expect(readTextFile(file([0]))).rejects.toThrow("Binary");
 });
 
+test("camera references are copied from a bounded local RGBA buffer only", () => {
+  const input = {width: 2, height: 1, opacity: 30, pixels: new Uint8ClampedArray(8)};
+  const parse = (reference: unknown) => parseHostTool("camera.capture", {reference});
+  const request = parse(input);
+  if (request.method !== "camera.capture") throw Error();
+  expect(request.reference).toEqual(input);
+  input.pixels[0] = 255;
+  expect(request.reference?.pixels[0]).toBe(0);
+  for (const extra of [
+    {opacity: 0}, {opacity: 91}, {opacity: 2.3}, {height: 0}, {height: 1.5}, {width: "2"},
+    {width: 641, pixels: new Uint8ClampedArray(4*641)}, {pixels: new Uint8Array(8)},
+    {pixels: new Uint8ClampedArray(9).subarray(1)}, {pixels: new Uint8ClampedArray(7)},
+    {url: "https://example.org/frame.jpg"}, {pixels: "data:image/png;base64,/9j/"},
+  ]) expect(() => parse({...input, ...extra})).toThrow("RGBA reference");
+  expect(() => parseHostTool("camera.capture", {reference: input, effect: "film"})).toThrow("separately");
+});
+
 test("camera capture defaults and bounds apply to the entire set of stills", () => {
   const method = "camera.capture";
   expect(parseHostTool(method, {})).toStrictEqual({method, count: 1, intervalMs: 3000, mirror: false});

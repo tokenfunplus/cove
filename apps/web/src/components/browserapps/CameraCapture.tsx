@@ -1,5 +1,5 @@
 import { Camera, CameraOff, Check, LoaderCircle, ScanLine } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
@@ -28,6 +28,43 @@ type Props = {
 };
 
 const foreground = () => document.visibilityState === "visible" && document.hasFocus();
+
+// The App supplies only the previous exposure. Its canvas never contains live
+// pixels and cannot enter snapshot(), which always draws straight from video.
+function ReferenceLayer({video, reference}: {
+  video: RefObject<HTMLVideoElement | null>;
+  reference: NonNullable<CameraCaptureRequest["reference"]>;
+}) {
+  const layer = useRef<HTMLCanvasElement>(null);
+  const {width, height, opacity, pixels} = reference;
+  useLayoutEffect(() => {
+    const canvas = layer.current, source = video.current;
+    const context = canvas?.getContext("2d");
+    if (!source || !canvas || !context) return;
+    const image = context.createImageData(width, height);
+    image.data.set(pixels);
+    context.putImageData(image, 0, 0);
+    // Fit to the visible part of the camera, excluding any letterboxing.
+    const fit = () => {
+      const w = source.videoWidth, h = source.videoHeight;
+      if (!w || !h) return;
+      const scale = Math.min(source.clientWidth / w, source.clientHeight / h) * Math.min(w / width, h / height);
+      canvas.style.width = width * scale + "px";
+      canvas.style.height = height * scale + "px";
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(source);
+    source.addEventListener("resize", fit);
+    fit();
+    return () => {
+      observer.disconnect();
+      source.removeEventListener("resize", fit);
+      context.clearRect(0, 0, width, height);
+    };
+  }, [video, width, height, pixels]);
+  return <canvas ref={layer} width={width} height={height} aria-label="App reference frame"
+    className="pointer-events-none absolute inset-0 m-auto outline outline-white/70" style={{opacity: opacity / 100}} />;
+}
 
 function wait(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -113,6 +150,7 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
   const [look,setLook] = useState(request.look);
   const finalLook = useRef(request.look);
   const [original,setOriginal] = useState(false);
+  const [showReference, setShowReference] = useState(true);
   const [progress, setProgress] = useState({shot: 0, seconds: 0});
   const [readCues, setReadCues] = useState(true);
   const [voiceNotice, setVoiceNotice] = useState("");
@@ -316,6 +354,7 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
             " On-device effects follow up to two faces in the preview."}
           {request.backdrop && " The app receives original photos including your real background."}
           {request.beauty && " Adjust first opens a live preview without taking photos."}
+          {request.reference && " Open camera lets you line up this app’s reference frame before Start. The reference stays out of your photos."}
         </p>}
         <div className={`relative isolate grid min-h-28 place-items-center overflow-hidden rounded-xl ${review
           ? "h-[min(28dvh,14rem)] bg-muted" : phase === "tuning"
@@ -323,6 +362,8 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
           <VideoPreview ref={video} mirror={mirror} label="Camera preview" className="absolute inset-0" />
           {look && (phase === "shooting" || (phase === "tuning" && !original)) && completed < count &&
             <LiveLook video={video} look={look} mirror={mirror} />}
+          {request.reference && showReference && !original && (phase === "tuning" || phase === "shooting") && completed < count &&
+            <ReferenceLayer video={video} reference={request.reference} />}
           {(phase === "shooting" || phase === "tuning") && completed < count &&
             (request.faceMasks?.some(Boolean) || request.backdrop || levels?.some(row => row.some(Boolean)) || (phase === "tuning" && levels)) &&
             <CameraFaces faceMasks={request.faceMasks} mirror={mirror} beauty={levels}
@@ -377,6 +418,12 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
         {voiceLanguage && (!authorizeSpeech || voiceNotice) && <p role="status" className="mt-2 text-xs text-muted-foreground">
           {voiceNotice || "Voice off. Speech access is unavailable."}
         </p>}
+        {request.reference && phase === "tuning" && <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm text-muted-foreground">App reference · Preview only</span>
+          <Button variant="outline" aria-pressed={showReference} onClick={() => setShowReference(on => !on)}>
+            {showReference ? "Hide reference" : "Show reference"} · {request.reference.opacity}%
+          </Button>
+        </div>}
         {phase === "tuning" && look && <CameraLookControls look={look} video={video} onOriginal={setOriginal}
           onChange={next => { finalLook.current = next; setLook(next); }} />}
         {phase === "tuning" && levels && <CameraPortraitControls levels={levels} onChange={value => {
@@ -399,7 +446,7 @@ export function CameraCapture({appName, request, signal, speechApp, authorizeSpe
         <Button ref={cancelButton} variant="outline" onClick={() => cancel()}>Cancel</Button>
         {review && request.beauty && <Button variant="outline" onClick={() => void start(true)}>Adjust first</Button>}
         {phase === "tuning" && <Button onClick={() => beginSequence.current?.()}><Camera />Start</Button>}
-        {review && <Button onClick={() => void start(!!request.look)}><Camera />{request.look ? "Open camera" : "Start"}</Button>}
+        {review && <Button onClick={() => void start(!!(request.look || request.reference))}><Camera />{request.look || request.reference ? "Open camera" : "Start"}</Button>}
       </div>
     </DialogContent>
   </Dialog>;

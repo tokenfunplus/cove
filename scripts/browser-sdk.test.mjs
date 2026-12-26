@@ -332,6 +332,23 @@ test("phone camera looks require explicit capability negotiation and return on t
   assert.equal(await pending,value);
 });
 
+test("reference frames require an advertised host feature on Mac and paired phone", async () => {
+  for (const phone of [true,false]) {
+    const f = await fixture(phone), documentId = f.sent[0].documentId;
+    const context = {surface:"page",phone,connected:true,camera:true,cameraLooks:true,methods:["camera.capture"]};
+    const params = {reference:{width:1,height:1,pixels:new Uint8ClampedArray(4),opacity:40}};
+    await f.emit({type:"host-context",documentId,value:context});
+    await assert.rejects(f.cove.camera.capture(params),/reference frames/);
+    await f.emit({type:"host-context",documentId,value:{...context,cameraReference:true}});
+    const pending = f.cove.camera.capture(params);
+    const request = f.sent.at(-1);
+    assert.deepEqual(request.params,params);
+    assert.equal(request.documentId,documentId);
+    await f.emit({type:"response",documentId,id:request.id,value:null});
+    assert.equal(await pending,null);
+  }
+});
+
 test("camera capture binds a single foreground burst to the requesting document for two minutes", async () => {
   let timer;
   const f = await fixture(false, (expire, ms) => { timer = {expire, ms}; });

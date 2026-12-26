@@ -547,10 +547,30 @@ const phoneApps = (() => {
     }
     return look;
   }
+  // Accept a bounded RGBA exposure over the private document port only.
+  // The full-size camera still is encoded on a different canvas.
+  function cameraReference(input) {
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype ||
+        Object.keys(input).some(key => !["width","height","pixels","opacity"].includes(key))) return;
+    const {width,height,pixels,opacity} = input;
+    const within = (n,max) => Number.isInteger(n) && n >= 1 && n <= max;
+    if (!within(width,640) || !within(height,640) || !within(opacity,90) ||
+        !(pixels instanceof Uint8ClampedArray) || !(pixels.buffer instanceof ArrayBuffer) ||
+        pixels.byteLength !== width*height*4 || pixels.buffer.byteLength !== pixels.byteLength) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const image = ctx.createImageData(width,height);
+    image.data.set(pixels);
+    ctx.putImageData(image,0,0);
+    return {canvas,opacity};
+  }
   function renderCameraLook(video,canvas,look) {
     const w = video.videoWidth, h = video.videoHeight;
     if (!w || !h || video.readyState < 2) return;
-    const { saturation, contrast, warmth, exposure, fade, zoom, grain, vignette } = look;
+    const zoom = look?.zoom || 1;
     const scale = Math.min(1, 680 / Math.max(w,h));
     const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale));
     if (canvas.width !== width || canvas.height !== height) {
@@ -560,6 +580,8 @@ const phoneApps = (() => {
     const ctx = canvas.getContext("2d", {willReadFrequently:true,alpha:false});
     if (!ctx) return;
     ctx.drawImage(video,(w-w/zoom)/2,(h-h/zoom)/2,w/zoom,h/zoom,0,0,width,height);
+    if (!look) return;
+    const { saturation, contrast, warmth, exposure, fade, grain, vignette } = look;
     const pixels = ctx.getImageData(0,0,width,height), data = pixels.data;
     const table = Float32Array.from({length:256},(_,i) => {
       const linear = (i <= 10 ? i / 3294.6 : ((i / 255 + .055) / 1.055) ** 2.4) * 2 ** exposure;
@@ -593,6 +615,7 @@ const phoneApps = (() => {
       view.frame.clientHeight > 0 && !document.hidden && document.hasFocus();
     const enhanced = view.grants.cameraLooks === true;
     const allowed = enhanced ? ["count","look","timerSeconds","highResolution"] : ["count"];
+    if (view.grants.cameraReference === true) allowed.push("reference");
     if (!params || Object.getPrototypeOf(params) !== Object.prototype ||
         Object.keys(params).some(k => !allowed.includes(k))) return respond(null,"Unsupported phone camera options.");
     const {count = 1, timerSeconds = 0, highResolution = false} = params;
@@ -604,6 +627,8 @@ const phoneApps = (() => {
         performance.now()-view.pressed > 3000 || view.camera || view.exporting || document.querySelector("dialog[open]"))
       return respond(null,"Request a photo from a tap in the active Mini App.");
     view.pressed = undefined;
+    const reference = params.reference === undefined ? undefined : cameraReference(params.reference);
+    if (params.reference !== undefined && !reference) return respond(null,"Choose a valid local reference frame.");
 
     const node = name => document.getElementById("camera" + name);
     const layer = node("Layer"), dialog = node("Review"), video = node("Live"), canvas = node("Still");
@@ -618,14 +643,37 @@ const phoneApps = (() => {
     const maxEdge = highResolution ? 4096 : 1600;
     const maxBytes = highResolution ? 4*1024*1024 : 1024*1024;
     overlay(view,layer,signal,cancel);
-    dialog.toggleAttribute("data-film",!!look);
+    const livePreview = !!(look || reference);
+    dialog.toggleAttribute("data-film",livePreview);
+    film.setAttribute("aria-label",reference ? "Live preview with optional app reference" : "Live preview with the requested look");
     const disclose = "This Mini App can use shared photos and send them to your Mac with its granted permissions.";
     node("Notice").textContent = "Review " + (count === 3 ? "three photos" : "one photo") +
       " before sharing. " + (look ? "The app receives uncropped originals and preview settings. " : "") +
+      (reference ? "The app’s reference frame appears only in live preview. " : "") +
       (highResolution ? "Up to 4096 px each. " : "") + disclose;
     node("Take").textContent = (count === 3 ? "Take 3 photos" : "Take photo")+(timerSeconds ? " · "+timerSeconds+"s" : "");
     node("Share").textContent = count === 3 ? "Share all 3" : "Share photo";
     node("Choose").hidden = count !== 1;
+    let showReference = !!reference;
+    if (reference) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      const update = () => {
+        toggle.setAttribute("aria-pressed",String(showReference));
+        toggle.textContent = (showReference ? "Hide reference" : "Show reference") + " · " + reference.opacity + "%";
+      };
+      toggle.addEventListener("click",e => {
+        if (!e.isTrusted || phase !== "live" || !active()) return;
+        showReference = !showReference;
+        update();
+      },{signal});
+      update();
+      node("Take").before(toggle);
+      signal.addEventListener("abort",() => {
+        toggle.remove();
+        reference.canvas.width = reference.canvas.height = 0;
+      },{once:true});
+    }
     if (look) {
       const adjust = node("Adjust");
       for (const [key,title,step] of [["exposure","EV",.3],["warmth","WB",5],["zoom","Zoom",.25]]) {
@@ -666,8 +714,19 @@ const phoneApps = (() => {
         hold.addEventListener(type,() => reveal(false),{signal});
     }
     function paint() {
-      if (!active() || !stream || !look) return;
-      try { renderCameraLook(video,film,original ? cameraLook({}) : look); }
+      if (!active() || !stream || !livePreview) return;
+      try {
+        renderCameraLook(video,film,original ? undefined : look);
+        if (reference && showReference && !original && film.width && film.height && video.readyState >= 2) {
+          const ctx = film.getContext("2d"), {canvas,opacity} = reference;
+          const scale = Math.min(film.width/canvas.width,film.height/canvas.height);
+          const w = canvas.width*scale, h = canvas.height*scale;
+          ctx.save();
+          ctx.globalAlpha = opacity/100;
+          ctx.drawImage(canvas,(film.width-w)/2,(film.height-h)/2,w,h);
+          ctx.restore();
+        }
+      }
       catch { return failed(); }
       frameTimer = setTimeout(paint, 45);
     }
@@ -723,7 +782,7 @@ const phoneApps = (() => {
       node("Actions").hidden = canvas.hidden = step !== "review";
       strip.hidden = count < 2 || step !== "review";
       video.hidden = !["live","opening","shooting"].includes(step);
-      film.hidden = !look || !["live","shooting"].includes(step);
+      film.hidden = !livePreview || !["live","shooting"].includes(step);
       video.classList.toggle("preview-source",!film.hidden);
       node("Cancel").focus({preventScroll:true});
       dialog.scrollTop = 0;
@@ -749,7 +808,7 @@ const phoneApps = (() => {
         light.hidden = !look || track.getCapabilities?.().torch !== true;
         show("live",actual && actual !== facing ? "Showing the available camera." : "");
         facing = actual || facing;
-        if (look) paint();
+        if (livePreview) paint();
       } catch {
         if (!active()) return;
         stopCamera();
@@ -942,6 +1001,7 @@ const phoneApps = (() => {
         phoneCanEdit:view.grants.edit === true,
         ...(view.grants.camera === true && {camera:true}),
         ...(view.grants.cameraLooks === true && {cameraLooks:true}),
+        ...(view.grants.cameraReference === true && {cameraReference:true}),
         ...view.tools.context([...methods,
           ...(view.grants.photoStore === true ? ["media.get","media.usage",...(view.grants.edit === true ? ["media.put"] : [])] : []),
           ...(view.grants.photoExport === true ? ["media.export"] : []),

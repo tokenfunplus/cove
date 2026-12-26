@@ -209,11 +209,14 @@ adjust portrait strengths before starting a sequence. Spoken cues can use a devi
 voice or an installed local model with a separate speech grant.
 On a paired phone, the user approves the copy for the current channel
 and reviews one or three stills before sharing with the App. Both hosts
-can preview a look while preserving the unfiltered frame. Saving to the Mac
+can preview a look while preserving the unfiltered frame. An optional
+alignment reference overlays a previous exposure in the trusted live
+preview. The host captures clean stills. Saving to the Mac
 requires separate record editing permission.
 See [Mac camera sessions](docs/adr/0109-capture-foreground-mini-app-photos.md),
-[paired phone photos](docs/adr/0111-review-one-photo-on-a-paired-phone.md)
-and [camera looks](docs/adr/0112-preview-and-review-camera-looks.md).
+[paired phone photos](docs/adr/0111-review-one-photo-on-a-paired-phone.md),
+[camera looks](docs/adr/0112-preview-and-review-camera-looks.md),
+and [camera alignment](docs/adr/0115-preview-a-camera-reference.md).
 
 **Mini App photo library**:
 JPEG and PNG originals held by one installed copy on the Mac. The App

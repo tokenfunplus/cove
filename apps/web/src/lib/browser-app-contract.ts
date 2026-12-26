@@ -40,7 +40,7 @@ export const sdkMethods = {
   "chat.addToDraft": { route: "draft", preview: true },
   "actions.register": { route: "action", preview: true },
   "web.readPage": { route: "tool", params: ["url"], service: review, grant: "web.readPage" },
-  "camera.capture": { route: "tool", params: ["count", "intervalMs", "mirror", "cues", "voiceLanguage", "sound", "effect", "voiceEngine", "faceMasks", "beauty", "backdrop", "widePortrait", "look", "timerSeconds", "highResolution"],
+  "camera.capture": { route: "tool", params: ["count", "intervalMs", "mirror", "cues", "voiceLanguage", "sound", "effect", "voiceEngine", "faceMasks", "beauty", "backdrop", "widePortrait", "look", "timerSeconds", "highResolution", "reference"],
     requires: "camera", service: review, grant: "camera.capture" },
   "ui.confirm": { route: "tool", params: ["title", "message"], service: admission, grant: null, preview: true },
   "ui.toast": { route: "tool", params: ["message"], service: admission, grant: null, preview: true },

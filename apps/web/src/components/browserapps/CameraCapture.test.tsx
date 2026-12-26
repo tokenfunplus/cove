@@ -42,8 +42,10 @@ function booth(options: Partial<CameraCaptureRequest> = {}, authorizeSpeech?: ()
   const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   const drawImage = vi.fn();
   const setTransform = vi.fn();
+  const putImageData = vi.fn(), clearRect = vi.fn();
+  const createImageData = (w: number, h: number) => ({data: new Uint8ClampedArray(w*h*4)});
   vi.spyOn(HTMLCanvasElement.prototype, "getContext")
-    .mockReturnValue({drawImage, setTransform} as unknown as CanvasRenderingContext2D);
+    .mockReturnValue({drawImage, setTransform, createImageData, putImageData, clearRect} as unknown as CanvasRenderingContext2D);
   const encode = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(callback =>
     callback(new Blob(["jpeg"], {type: "image/jpeg"})));
   const read = vi.spyOn(reader, "readFileBase64").mockResolvedValue("anBlZw==");
@@ -56,7 +58,7 @@ function booth(options: Partial<CameraCaptureRequest> = {}, authorizeSpeech?: ()
     videoWidth: {value: 2400, configurable:true}, videoHeight: {value: 1800, configurable:true},
     readyState: {value: 4, configurable:true},
   });
-  return {controller, track, stream, getUserMedia, activation, play, drawImage, setTransform, encode, read, finish, error, video, view, request};
+  return {controller, track, stream, getUserMedia, activation, play, drawImage, setTransform, putImageData, clearRect, encode, read, finish, error, video, view, request};
 }
 
 async function advance(ms: number) {
@@ -216,6 +218,30 @@ test("revoking only the speech grant stops the current cue and all later cues", 
   await advance(2000);
   expect(speech.speak).toHaveBeenCalledOnce();
   expect(b.finish).toHaveBeenCalledOnce();
+});
+
+test("an alignment frame stays inside the live image and out of the reviewed exposure", async () => {
+  const reference = {width: 16, height: 9, pixels: new Uint8ClampedArray(16*9*4).fill(255), opacity: 32};
+  const b = booth({reference, timerSeconds: 0});
+  Object.defineProperties(b.video, {clientWidth:{value:600}, clientHeight:{value:300}});
+  expect(b.getUserMedia).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Open camera"})); });
+  await advance(3000);
+  expect(b.encode).not.toHaveBeenCalled();
+  const layer = screen.getByLabelText("App reference frame");
+  expect(layer.style.opacity).toBe("0.32");
+  expect(layer.style.width).toBe("400px");
+  expect(layer.style.height).toBe("225px");
+  expect(b.putImageData).toHaveBeenCalledWith({data:reference.pixels},0,0);
+  fireEvent.click(screen.getByRole("button",{name:/Hide reference/}));
+  expect(screen.queryByLabelText("App reference frame")).toBeNull();
+  expect(b.clearRect).toHaveBeenCalledWith(0,0,16,9);
+  fireEvent.click(screen.getByRole("button",{name:/Show reference/}));
+  await start();
+  await advance(130);
+  expect(b.drawImage).toHaveBeenCalledExactlyOnceWith(b.video,0,0,1600,1200);
+  expect(b.finish).toHaveBeenCalledExactlyOnceWith({photos:[expect.objectContaining({width:1600,height:1200})]});
+  expect(b.track.stop).toHaveBeenCalledOnce();
 });
 
 test("a live look waits for Start and returns clean full-size stills and the chosen settings", async () => {

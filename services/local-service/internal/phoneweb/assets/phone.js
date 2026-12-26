@@ -446,6 +446,7 @@ function collectApps(items) {
       ...(app.protocol === 2 && {protocol:2, health:app.health === true,stepsShortcut:app.health === true && app.stepsShortcut === true}),
       ...(app.protocol === 2 && app.camera === true && {camera:true}),
       ...(app.protocol === 2 && app.camera === true && app.cameraLooks === true && {cameraLooks:true}),
+      ...(app.protocol === 2 && app.camera === true && app.cameraReference === true && {cameraReference:true}),
       ...(app.protocol === 2 && app.photoStore === true && {photoStore:true}),
       ...(app.protocol === 2 && app.photoExport === true && {photoExport:true}),
       ...(app.protocol === 2 && typeof app.edit === "boolean" && {edit:app.edit}),

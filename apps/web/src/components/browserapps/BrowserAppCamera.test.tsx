@@ -97,13 +97,16 @@ test.each(["inline", "hidden", "unfocused", "inactive", "unsupported", "ungrante
   },
 );
 
-test("camera admission and final approval check only the installed copy, with no cues or JPEGs", async () => {
+test("camera admission and final approval check only the installed copy, with no cues, references or JPEGs", async () => {
   const host = setup("panel");
   await host.send({type: "sdk-ready"});
-  await host.capture();
+  const context = host.reply.mock.calls.find(([msg]) => msg.type === "host-context")?.[0];
+  expect(context.value.cameraReference).toBe(true);
+  const reference = {width: 1, height: 1, opacity: 35, pixels: new Uint8ClampedArray([255,0,0,255])};
+  await host.capture("capture", {cues:["Smile"], reference});
   const sheet = host.sheet();
   expect(sheet.appName).toBe(app.name);
-  expect(sheet.request).toEqual({method, count: 1, intervalMs: 3000, mirror: false, cues: ["Smile"]});
+  expect(sheet.request).toEqual({method, count: 1, intervalMs: 3000, mirror: false, cues: ["Smile"], reference});
   expect(host.rpc).toHaveBeenCalledExactlyOnceWith(app, method, {}, sheet.signal);
   expect(host.responses()).toHaveLength(0);
   await host.capture("duplicate");
