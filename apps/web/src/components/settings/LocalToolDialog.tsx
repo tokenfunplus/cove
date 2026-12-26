@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LocalToolInput, LocalToolPoint, LocalToolResult } from "@cove/api-contract";
 import type { BrowserApp } from "@/api/browser-apps";
-import { useLocalModels } from "@/api/hooks/useLocalModels";
+import { useLocalModels, useWordTimingLocales } from "@/api/hooks/useLocalModels";
 import { runLocalTool } from "@/api/local-models";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,6 +25,14 @@ type Props = {
 
 const isAudio = (method: LocalToolMethod) => method === "local.segments" || method === "local.denoise";
 const choices = methods.map(value => ({value, label: localTools[value].title}));
+function timingChoices(locales: string[]) {
+  if (!locales.length) return [];
+  const names = new Intl.DisplayNames("en", {type: "language"});
+  return locales.map(tag => {
+    const language = tag.replaceAll("_", "-");
+    return {value: "word-timing-" + tag, language, label: (names.of(language) ?? language) + " · Word timing on this Mac"};
+  });
+}
 // Only host-defined MIME types can appear in a picked file's preview URL.
 const previewTypes = new Map([
   ["png", "image/png"], ["jpg", "image/jpeg"], ["jpeg", "image/jpeg"],
@@ -98,10 +106,20 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
   }, [pdf, file, page, validPage, method, app?.copy]);
   const passages = request?.passages ?? text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   const asrs = models.data?.filter(m => m.role === "transcription") ?? [];
-  const transcriber = asr || asrs.find(m => installed(m.id))?.id || localFileTools.transcription.defaultModel;
-  const companion = readText ? localFileTools.ocr.defaultModel : transcribe ? transcriber : "";
+  const mayTranscribe = method === "local.segments" && (!app || !!request?.transcribe);
+  const locales = useWordTimingLocales(mayTranscribe);
+  const timing = timingChoices(mayTranscribe ? locales.data ?? [] : []);
+  const preferred = timing.find(item => item.language === navigator.language) ??
+    timing.find(item => item.language.split("-")[0] === navigator.language.split("-")[0]);
+  const managed = asrs.find(m => installed(m.id))?.id;
+  const transcriber = asr || (installed(config.id) && managed) || preferred?.value || timing[0]?.value ||
+    managed || localFileTools.transcription.defaultModel;
+  const timed = transcribe && timing.some(item=>item.value===transcriber);
+  const companion = timed ? "" : readText ? localFileTools.ocr.defaultModel : transcribe ? transcriber : "";
   const hasInput = rank ? !!(query.trim() && passages.length) : (!!file || !!preview || (embed && !!query.trim()));
-  const ready = hasInput && (!pdf || (validPage && pageReady)) && (!select || points.length > 0) && (!companion || installed(companion));
+  const checking = mayTranscribe && locales.isLoading;
+  const ready = hasInput && !checking && (timed || installed(config.id)) && (!pdf || (validPage && pageReady)) &&
+    (!select || points.length > 0) && (!companion || installed(companion));
 
   function clear() {
     setResult(undefined);
@@ -160,7 +178,11 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
         }
         if (select) input.points = points;
         if (readText) input.readText = true;
-        if (transcribe) input.transcriber = transcriber;
+        if (transcribe) {
+          // Keep this result bound to the selected recognizer if model inventory changes.
+          setAsr(transcriber);
+          input.transcriber = transcriber;
+        }
       }
       const value = await runLocalTool(method,input,signal,app?.copy);
       if (signal.aborted) return;
@@ -189,7 +211,8 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
 
   const draft = result?.cells ? tableCSV(result.cells) :
     result?.ranking?.map(item => passages[item.index]).join("\n\n") ??
-    (result?.segments ?? result?.regions)?.map(item => item.text).filter(Boolean).join("\n");
+    (result?.segments ?? result?.regions)?.map(item => item.text).filter(Boolean).join(timed ? "" : "\n").trim();
+  const missingWords = timed && !result?.segments?.every(segment => segment.text?.trim());
   const nextSteps = methods.filter(m => m !== method && m !== "local.rerank" && isAudio(m) === audio);
   return <>
     <header className="flex items-start justify-between gap-3">
@@ -200,8 +223,9 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
       <Button variant="ghost" onClick={onClose}>Close</Button>
     </header>
     {!app && <FrontSelect ariaLabel="Local tool" value={method} options={choices} disabled={busy} onValueChange={m => next(m as LocalToolMethod)}/>}
-    <p className="text-muted-foreground">{model?.name ?? config.id} · {config.hint}</p>
-    {!installed(config.id) ? <LocalModelControl id={config.id} compact/> : <>
+    <p className="text-muted-foreground">{timed ? "macOS Speech" : model?.name ?? config.id} · {config.hint}</p>
+    {checking ? <p role="status">Checking languages on this Mac…</p> :
+      !timing.length && !installed(config.id) ? <LocalModelControl id={config.id} compact/> : <>
       {!rank && !request?.query && <>
         {!supplied && <>
           <div className="flex flex-wrap items-center gap-2">
@@ -256,23 +280,26 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
         <Textarea value={text} disabled={busy} rows={6} onChange={e => {setText(e.target.value);clear();}}/></label>)}
       {(method === "local.table" || method === "local.layout") && (!app || request?.readText) &&
         <label className="flex items-center gap-2"><Checkbox checked={readText} disabled={busy} onCheckedChange={v => {setReadText(v===true);clear();}}/>Include recognized text with PP-OCRv6 Small</label>}
-      {method === "local.segments" && (!app || request?.transcribe) && <>
+      {mayTranscribe && <>
         <label className="flex items-center gap-2"><Checkbox checked={transcribe} disabled={busy} onCheckedChange={v => {setTranscribe(v===true);clear();}}/>Include a transcript for each segment</label>
         {transcribe && <FrontSelect label="Transcription model" value={transcriber} disabled={busy}
-          options={asrs.map(m => ({value:m.id,label:m.name}))} onValueChange={v => {setAsr(v); clear();}}/>}
+          options={[...timing,...asrs.map(m => ({value:m.id,label:m.name}))]} onValueChange={v => {setAsr(v); clear();}}/>}
       </>}
+      {!timed && timing.length>0 && !installed(config.id) && <LocalModelControl id={config.id} compact/>}
       {companion && !installed(companion) && <LocalModelControl id={companion} compact/>}
       {running ? <Button variant="outline" onClick={() => active.current?.abort()}>Stop processing</Button> :
         <Button onClick={run} disabled={!ready || busy}>{result ? "Run again" : "Run locally"}</Button>}
       {result && <>
-        <LocalToolResults result={result} update={setResult} passages={passages} match={match} busy={busy}
+        <LocalToolResults result={result} update={setResult} passages={passages} match={match} busy={busy} timed={timed}
           seek={time => {
             if (player.current) {
               player.current.currentTime = time;
               void player.current.play().catch(() => setError("Could not play this audio."));
             }
           }}/>
-        {app ? <Button disabled={busy} onClick={share}>Share result with {app.copy.name}</Button> : <>
+        {missingWords && !!result.segments?.length &&
+          <p role="alert">Fill in the missing word before sharing the transcript.</p>}
+        {app ? <Button disabled={busy || (timed && (!result.segments?.length || missingWords))} onClick={share}>Share result with {app.copy.name}</Button> : <>
           {result.dataUrl && <FrontSelect label="Use result in" placeholder="Choose the next step" value=""
             options={nextSteps.map(value => ({value,label:localTools[value].title}))}
             onValueChange={m => next(m as LocalToolMethod,result.dataUrl)} />}

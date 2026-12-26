@@ -23,13 +23,14 @@ function Download({ name, url, children }: { name: string; url: string; children
   return <TextLink className="w-fit text-sm font-medium text-primary underline" download={name} href={url}>{children}</TextLink>;
 }
 
-export function LocalToolResults({ result, update, seek, passages, match, busy }: {
+export function LocalToolResults({ result, update, seek, passages, match, busy, timed }: {
   result: LocalToolResult;
   update: (result: LocalToolResult) => void;
   seek: (seconds: number) => void;
   passages: string[];
   match?: number;
   busy: boolean;
+  timed?: boolean;
 }) {
   const { cells, regions, vector, segments, dataUrl, ranking, angle } = result;
   const audio = dataUrl?.startsWith("data:audio/");
@@ -66,7 +67,8 @@ export function LocalToolResults({ result, update, seek, passages, match, busy }
           onChange={event => update({...result, regions: regions.map((r,i) => i === index ? {...r,text:event.target.value} : r)})} />}
       </div>)}
     </div>}
-    {segments && <div className="grid max-h-80 gap-2 overflow-y-auto">
+    {segments && timed && <TimedWords words={segments} busy={busy} seek={seek} change={words=>update({...result,segments:words})}/>}
+    {segments && !timed && <div className="grid max-h-80 gap-2 overflow-y-auto">
       <p>{segments.length} speech segments</p>
       {segments.map((segment,index) => <div key={index} className="flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={() => seek(segment.start)}>{segment.start.toFixed(2)} – {segment.end.toFixed(2)} s</Button>
@@ -81,4 +83,42 @@ export function LocalToolResults({ result, update, seek, passages, match, busy }
     </ol>}
     {!dataUrl && <Download name="result.json" url={"data:application/json," + encodeURIComponent(JSON.stringify(result))}>Save JSON</Download>}
   </section>;
+}
+
+type Words = NonNullable<LocalToolResult["segments"]>;
+
+function TimedWords({words, busy, seek, change}: {
+  words: Words;
+  busy: boolean;
+  seek: (seconds: number) => void;
+  change: (words: Words) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const size = 72;
+  const selected = Math.min(index,words.length-1);
+  const word = words[selected];
+  if (!word) return <p>No words detected. Check the recording and language.</p>;
+  const first = Math.floor(selected / size)*size;
+  const end = Math.min(first+size,words.length);
+  return <div className="grid min-w-0 gap-2">
+    <p>Select a word to listen from there or correct its text. Times are approximate.</p>
+    {words.length>size && <div className="flex items-center justify-between gap-2">
+      <Button variant="ghost" size="sm" disabled={busy||!first} onClick={()=>setIndex(first-size)}>Previous</Button>
+      <span>{first+1}–{end} of {words.length}</span>
+      <Button variant="ghost" size="sm" disabled={busy||end===words.length} onClick={()=>setIndex(end)}>Next</Button>
+    </div>}
+    <div className="flex max-h-48 flex-wrap gap-y-1 overflow-y-auto p-1">
+      {words.slice(first,end).map(({start,text},offset)=>{
+        const i=first+offset;
+        return <Button key={i} variant="ghost" size="none" aria-pressed={i===selected} disabled={busy}
+          className="min-h-8 min-w-6 max-w-full px-1 font-normal break-all whitespace-normal aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+          onClick={()=>{setIndex(i);seek(start)}}>{text?.trim()||"…"}</Button>;
+      })}
+    </div>
+    <label className="flex items-center gap-3">
+      <span className="shrink-0 tabular-nums">{word.start.toFixed(2)} – {word.end.toFixed(2)} s</span>
+      <Input aria-label="Selected word" value={word.text ?? ""} disabled={busy}
+        onChange={event=>change(words.map((w,i)=>i===selected?{...w,text:event.target.value}:w))}/>
+    </label>
+  </div>;
 }

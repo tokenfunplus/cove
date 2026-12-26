@@ -35,3 +35,10 @@ func (service *Service) RunLocalTool(ctx context.Context, method string, input l
 	}
 	return service.localModels.RunTool(ctx, method, input)
 }
+
+func (service *Service) WordTimingLocales(ctx context.Context) []string {
+	if service.localModels == nil {
+		return nil
+	}
+	return service.localModels.WordTimingLocales(ctx)
+}

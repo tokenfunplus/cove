@@ -4,6 +4,13 @@ import { localDocumentsKey, localModelKey, providerKeys, speechKey } from "@/api
 import { useEffect } from "react";
 
 export { localDocumentsKey, localModelKey } from "@/api/queryKeys";
+// Keep system language discovery out of model inventory polling and Chat startup.
+export function useWordTimingLocales(enabled: boolean) {
+  return useQuery({
+    queryKey: ["word-timing-locales"], enabled, retry: false, refetchOnWindowFocus: false,
+    queryFn: ({signal}) => api.getWordTimingLocales(signal), gcTime: 0,
+  });
+}
 export function useLocalModels() {
   const cache=useQueryClient();
   const result=useQuery({queryKey:localModelKey,queryFn:({signal})=>api.getLocalModels(signal),retry:false,refetchOnWindowFocus:false,

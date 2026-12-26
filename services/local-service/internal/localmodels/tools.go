@@ -79,7 +79,7 @@ func (in ToolInput) validate(id string) (string, error) {
 		in.Page < 0 || in.Page > documents.MaxPDFPages || (in.Page > 0 && !strings.EqualFold(filepath.Ext(in.File.Name), ".pdf")) {
 		return "", invalid
 	}
-	if in.Transcriber != "" {
+	if in.Transcriber != "" && wordLocale(in.Transcriber) == "" {
 		asr, e := Lookup(in.Transcriber)
 		if e != nil || asr.Role != "transcription" {
 			return "", invalid
@@ -142,7 +142,12 @@ func (m *Manager) RunTool(ctx context.Context, method string, in ToolInput) (Too
 	if err != nil {
 		return out, err
 	}
-	if ready, _ := m.runtimeFor(model); !ready {
+	locale := wordLocale(in.Transcriber)
+	if locale != "" {
+		if !m.hasWordTiming() {
+			return out, errors.New("Word timing is unavailable on this Mac.")
+		}
+	} else if ready, _ := m.runtimeFor(model); !ready {
 		return out, errors.New("This local tool requires Cove on Apple Silicon with macOS 13.3 or later.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -168,9 +173,11 @@ func (m *Manager) RunTool(ctx context.Context, method string, in ToolInput) (Too
 		for key := range m.workers {
 			m.stopWorker(key)
 		}
-		root, err = verify(model)
-		if err != nil {
-			return out, err
+		if locale == "" {
+			root, err = verify(model)
+			if err != nil {
+				return out, err
+			}
 		}
 	}
 	tmp, err := os.MkdirTemp("", "cove-tool-")
@@ -185,6 +192,9 @@ func (m *Manager) RunTool(ctx context.Context, method string, in ToolInput) (Too
 	}
 	if err = os.WriteFile(source, data, 0600); err != nil {
 		return out, errors.New("Failed to prepare local tool input.")
+	}
+	if locale != "" {
+		return m.runWordTiming(ctx, locale, source)
 	}
 	// Options and source data never enter command-line arguments.
 	options := filepath.Join(tmp, "options.json")
