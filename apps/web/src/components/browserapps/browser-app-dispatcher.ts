@@ -142,11 +142,11 @@ export function createAppRpcDispatcher(host: Host) {
         await attachAppReference(app, attach, params.text, isCurrent);
         value = { ok: true };
       } else if (routesTo(method, "model")) {
-        const modelMethod = props.localOnly ? "ai.generateLocal" : method;
+        const localOnly = props.localOnly || method === "ai.generateLocal";
         value = await generateForApp({
-          app, method: modelMethod, params, signal, ask: host.ask, reportError: host.reportError,
+          app, method, localOnly, params, signal, ask: host.ask, reportError: host.reportError,
           isCurrent: () => isCurrent() && app.revision === host.current().app.revision &&
-            (modelMethod === "ai.generateLocal" || !host.current().localOnly),
+            (localOnly || !host.current().localOnly),
         });
       } else if (routesTo(method, "service")) {
         value = await browserApps.rpc(app, method, params);

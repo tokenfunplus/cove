@@ -97,16 +97,20 @@ test("only the container acknowledges delivery of a reviewed edit to its intende
   events.length = 0;
   message(contentWindow, {type: "chat-dispatched", id: "forged"});
   assert.equal(events.length, 0);
-  const edit = {type: "invoke", name: "chat.edit", id: "edit", documentId: "active", dispatchId: "hold", selectionId: "publication", expires: Date.now() + 2000};
+  const edit = {type: "invoke", name: "chat.edit", id: "edit", documentId: "active", dispatchId: "hold", selectionId: "publication", expires: Date.now() + 2000, monotonicExpires: performance.timeOrigin + performance.now() + 2000};
   message(parent, {...edit, documentId: "replaced"});
   message(parent, {...edit, expires: Date.now() - 1});
-  assert.deepEqual(events.map(x => x.rejected), [true, true]);
+  // Wall time still allows delivery after a rollback, elapsed time does not.
+  message(parent, {...edit, expires: Date.now() + 60000, monotonicExpires: performance.timeOrigin + performance.now() - 1});
+  message(parent, {...edit, monotonicExpires: undefined});
+  assert.deepEqual(events.map(x => x.rejected), [true, true, true, true]);
+  events.length = 0;
   message(parent, edit);
-  assert.deepEqual(events.slice(2).map(x => x.type), ["invoke", "chat-dispatched"]);
-  assert.equal(events[2].selectionId, edit.selectionId);
-  assert.equal("dispatchId" in events[2] || "expires" in events[2], false);
-  assert.equal(events[3].dispatchId, edit.dispatchId);
-  assert.equal(events[3].rejected, false);
+  assert.deepEqual(events.map(x => x.type), ["invoke", "chat-dispatched"]);
+  assert.equal(events[0].selectionId, edit.selectionId);
+  assert.equal("dispatchId" in events[0] || "expires" in events[0] || "monotonicExpires" in events[0], false);
+  assert.equal(events[1].dispatchId, edit.dispatchId);
+  assert.equal(events[1].rejected, false);
 });
 
 test("SDK ignores foreign messages and reports no user content from uncaught errors",async()=>{

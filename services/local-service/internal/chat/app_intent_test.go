@@ -170,3 +170,32 @@ func TestPanelQuestionRequiresMatchingInputs(t *testing.T) {
 		t.Fatal("a matching question must not overshadow unrelated subjects")
 	}
 }
+
+func TestPanelOperationAfterIntentLead(t *testing.T) {
+	panels := [][]string{{"Translate text into English."}, {"Create flashcards from study notes."}, {"I want to just chat."}}
+	for _, query := range []string{
+		"I want to just chat.",
+		"I'd like you to please just chat.",
+		"I want you to translate this sentence into English.",
+		"I need to translate this into English.",
+		"I'd like you to please translate this into English.",
+		"I want you to just translate the study notes into English.",
+		"I want you to explain how to turn notes into flashcards.",
+	} {
+		if !quietPanelRequest(query) || len(SuggestApps(query, panels)) != 0 {
+			t.Errorf("expected a conversational request: %q", query)
+		}
+	}
+	for _, query := range []string{
+		"Create flashcards from the text I asked you to translate.",
+		"I need you to turn the text I asked you to translate into flashcards.",
+		"I need you to turn notes from my study group into flashcards.",
+	} {
+		if terms := requestedAppTerms(query); len(terms) != 1 || terms[0][0] != "flashcard" {
+			t.Errorf("expected the output to drive ranking for %q, got %v", query, terms)
+		}
+		if got := SuggestApps(query, panels); len(got) != 1 || got[0].Panel != 1 {
+			t.Errorf("lost the requested conversion for %q: %v", query, got)
+		}
+	}
+}

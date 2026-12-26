@@ -19,6 +19,7 @@ export type ModelApproval = (prompt: {
 type ModelRequest = {
   app: BrowserApp;
   method: "ai.generate" | "ai.generateLocal";
+  localOnly?: boolean;
   params: Record<string, unknown>;
   isCurrent: () => boolean;
   ask: ModelApproval;
@@ -27,15 +28,16 @@ type ModelRequest = {
 };
 
 export async function generateForApp({
-  app, method, params, isCurrent, ask, reportError, signal,
+  app, method, localOnly, params, isCurrent, ask, reportError, signal,
 }: ModelRequest) {
   if (!app.manifest.capabilities.includes("ai.generate"))
     throw new Error("This app must declare ai.generate in its manifest");
   if (!app.grants.includes("ai.generate"))
     throw new Error("Allow ai.generate in App settings");
 
-  const local = method === "ai.generateLocal";
-  const role = local ? undefined : resolveModelRole(app, params.role);
+  // Keep the requested role when Chat restricts an ordinary call to this Mac.
+  const role = method === "ai.generate" ? resolveModelRole(app, params.role) : undefined;
+  const local = localOnly || method === "ai.generateLocal";
   const selection = role?.providerId ? role : app;
   const target = selection.providerId || selection.modelId
     ? { provider_id: selection.providerId, model_id: selection.modelId }
@@ -64,9 +66,9 @@ export async function generateForApp({
   }
   if (!isCurrent()) throw new Error("App changed before model execution");
   const id = crypto.randomUUID();
-  const task = await browserApps.rpc<Task>(app, method, {
+  const task = await browserApps.rpc<Task>(app, local ? "ai.generateLocal" : method, {
     prompt: params.prompt, id, expectedTarget: target,
-    ...(!local && { approved, destination, ...(role && { role: role.id }) }),
+    ...(!local && { approved, destination }), ...(role && { role: role.id }),
   });
   if (task.browser) {
     void startVerifiedAppTask("browser:" + app.id, id).catch(error => {

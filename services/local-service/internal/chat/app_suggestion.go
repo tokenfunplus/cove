@@ -45,13 +45,37 @@ func sharesPanelTerms(terms []appTerm, sample string) bool {
 	return false
 }
 
+var intentLead = regexp.MustCompile(`(?i)^(?:i (?:want|need|could use)|i['’]d like)\s+(?:(?:you\s+)?to\s+)?`)
+var intentModifier = regexp.MustCompile(`(?i)^(?:please|just)\s+`)
+
+// Keep the same operation for suppression and ranking. A prefix like "I want
+// you to" must not hide a conversion verb when its source contains "from".
+func appRequestPrefix(text string) string {
+	lead := intentLead.FindString(text)
+	if lead == "" {
+		return appActionRequest.FindString(text)
+	}
+	rest := text[len(lead):]
+	for {
+		// Match a whole phrase such as "just chat" before skipping "just".
+		if at := conversational.FindStringIndex(rest); at != nil && at[0] == 0 {
+			return text[:len(text)-len(rest)+at[1]]
+		}
+		modifier := intentModifier.FindString(rest)
+		if modifier == "" {
+			return text[:len(text)-len(rest)] + appActionRequest.FindString(rest)
+		}
+		rest = rest[len(modifier):]
+	}
+}
+
 func quietPanelRequest(text string) bool {
 	if quietAppRequest.MatchString(text) {
 		return true
 	}
 	// A conversion may mention a conversation or translation in the source.
 	// Keep the leading operation, so "translate X into Y" still stays quiet.
-	if request := appActionRequest.FindString(text); request != "" {
+	if request := appRequestPrefix(text); request != "" {
 		return conversational.MatchString(request) || conversational.MatchString(appOutput(text[len(request):], request))
 	}
 	return conversational.MatchString(text)

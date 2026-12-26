@@ -290,15 +290,21 @@ export function useBrowserAppSession(props: AppSessionProps) {
     const version = actionRequests.documentVersion;
     // Reviewed chat edits must still have the grant and settings the user approved.
     const review = chatRevision === undefined ? {} : { chatRevision };
+    // Time origins differ across frames. Compare monotonic timestamps on
+    // the same timeline, retaining wall time for clocks paused during sleep.
     const started = Date.now();
+    const startedAt = performance.timeOrigin + performance.now();
     const validated = await browserApps.action(app, name, { input: values, ...review });
     const dispatchId = validated?.dispatchId;
     // Start the deadline before the request so a delayed response cannot
     // outlive the service's reservation. The container checks it again.
-    const expires = started + (validated?.windowMs ?? 0) - 100;
+    const budget = (validated?.windowMs ?? 0) - 100;
+    const expires = started + budget;
+    const monotonicExpires = startedAt + budget;
     const documentId = hostDocument.current;
     if (version !== actionRequests.documentVersion || !frame.current?.contentWindow ||
-      (chatRevision !== undefined && (!dispatchId || !documentId || !selectionId || Date.now() >= expires)) ||
+      (chatRevision !== undefined && (!dispatchId || !documentId || !selectionId ||
+        !(Date.now() < expires && performance.timeOrigin + performance.now() < monotonicExpires))) ||
       (beginDispatch && (latest.current.app.revision !== app.revision || !beginDispatch()))) {
       if (dispatchId) void browserApps.finishChatDispatch(app, dispatchId).catch(() => undefined);
       throw new Error("App changed before action dispatch");
@@ -306,10 +312,12 @@ export function useBrowserAppSession(props: AppSessionProps) {
     const id = crypto.randomUUID();
     const result = actionRequests.waitForResult(id);
     send({ type: "invoke", id, name, input: values,
-      ...(dispatchId && { dispatchId, expires, documentId, selectionId }) });
+      ...(dispatchId && { dispatchId, expires, monotonicExpires, documentId, selectionId }) });
     const value = await result;
     if (version !== actionRequests.documentVersion)
       throw new Error("App changed before action completion");
+    if (chatRevision !== undefined)
+      return browserApps.action(app, name, { result: value }, AbortSignal.timeout(10_000));
     return browserApps.action(app, name, { result: value });
   }
   return {

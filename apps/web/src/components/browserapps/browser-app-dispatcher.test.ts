@@ -224,3 +224,31 @@ test("only the authorized foreground card may replace its own visible selection"
   expect(attach).not.toHaveBeenCalled();
   expect(rpc).not.toHaveBeenCalled();
 });
+
+test("Only on this Mac admits an explicitly local role over a cloud default", async () => {
+  const { dispatcher, props, app, rpc, ask, send } = setup();
+  props.localOnly = true;
+  app.providerId = "external";
+  app.modelRoles = [{ id: "guide", providerId: "cove-local", modelId: "on-device" }];
+  rpc.mockResolvedValue({ state: "completed", result: "Done" });
+  await dispatcher.dispatch({ id: "local", method: "ai.generate", params: { prompt: "Test", role: "guide" } });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith(app, "ai.generateLocal", {
+    id: expect.any(String), prompt: "Test", role: "guide",
+    expectedTarget: { provider_id: "cove-local", model_id: "on-device" },
+  });
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ value: "Done" }));
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test.each(["external", "unknown"])("Only on this Mac never falls back for an %s role", async role => {
+  const { dispatcher, props, app, rpc, ask, send } = setup();
+  props.localOnly = true;
+  app.cloudEnabled = true;
+  app.modelRoles = [{ id: "external", providerId: "external", modelId: "remote" }];
+  const lookup = vi.spyOn(client, "request");
+  await dispatcher.dispatch({ id: "request", method: "ai.generate", params: { prompt: "Test", role } });
+  expect(lookup).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringMatching(/role|on-device/) }));
+});
