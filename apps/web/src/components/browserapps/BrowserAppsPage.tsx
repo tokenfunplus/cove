@@ -143,9 +143,9 @@ export function BrowserAppsPage({
   });
   const current = apps.data?.apps.find((app) => app.id === route.id);
   const [setupFor, setSetupFor] = useState<string>();
-  const canPair = current?.enabled && current.manifest.accepts?.some(input =>
+  const canPair = current?.enabled && (current.chromeSetupAvailable ?? current.manifest.accepts?.some(input =>
     input.type === "cove.browser-selection/1" || input.type === "cove.browser-table/1"
-  );
+  ));
   useEffect(() => setSetupFor(undefined), [current?.id, current?.generation]);
   function setCurrent(app?: BrowserApp, manage = false) {
     // Async completions retain the route of their originating render.

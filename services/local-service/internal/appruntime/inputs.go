@@ -11,6 +11,10 @@ const BrowserSelection = "cove.browser-selection/1"
 
 const BrowserTable = "cove.browser-table/1"
 
+// BrowserTabs is only an optional extension input. Never add it to the
+// manifest decoder or persist it in the registry read by older hosts.
+const BrowserTabs = "cove.browser-tabs/1"
+
 const optionalInputsFile = "cove-optional-inputs.json"
 
 // A package can offer a newer input without making it a requirement for older
@@ -26,7 +30,7 @@ func optionalInputs(raw []byte) (InputDeclarations, error) {
 		if id == "" || strings.TrimSpace(id) != id || slices.Contains(ids[:i], id) {
 			return nil, fmt.Errorf("%s: invalid or duplicate input ID at index %d", optionalInputsFile, i)
 		}
-		if id == BrowserTable {
+		if id == BrowserTable || id == BrowserTabs {
 			inputs = append(inputs, InputDeclaration{Type: id})
 		}
 	}
@@ -35,7 +39,7 @@ func optionalInputs(raw []byte) (InputDeclarations, error) {
 
 func registryInputs(inputs InputDeclarations) InputDeclarations {
 	return slices.DeleteFunc(slices.Clone(inputs), func(input InputDeclaration) bool {
-		return input.Type == BrowserTable
+		return input.Type == BrowserTable || input.Type == BrowserTabs
 	})
 }
 
@@ -83,6 +87,12 @@ func (s *Service) ExtensionInputs(releaseID string, manifest Manifest) InputDecl
 		}
 	}
 	return inputs
+}
+
+// SupportedExtensionInputTypes also includes inputs available only to the
+// paired extension. Older hosts must still be able to read the registry.
+func SupportedExtensionInputTypes() []string {
+	return append(SupportedInputTypes(), BrowserTabs)
 }
 
 func SupportedInputTypes() []string { return []string{BrowserSelection, BrowserTable} }

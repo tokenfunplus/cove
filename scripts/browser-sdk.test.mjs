@@ -994,6 +994,48 @@ test("browser tools require a live document and bind replies to the requesting f
   await assert.rejects(pick, /cancelled/);
 });
 
+test("tab tools require explicit support in the paired panel document", async () => {
+  const methods = ["browser.tabs.list", "browser.tabs.prepare", "browser.tabs.commit"];
+  for (const [surface, phone, readOnly] of [["page", false], ["inline", false], ["panel", true], ["panel", false, true]]) {
+    const f = await fixture(phone);
+    await f.emit({type:"host-context", documentId:f.sent[0].documentId, value:{surface, methods, readOnly}});
+    for (const method of methods) assert.equal(f.cove.supports(method), false);
+    await assert.rejects(f.cove.browser.tabs.list(), /side panel/);
+    assert.equal(f.sent.length, 1);
+  }
+  const f = await fixture();
+  const {documentId} = f.sent[0];
+  const value = {surface:"panel", methods};
+  for (const id of [undefined, "other"]) {
+    await f.emit({type:"host-context", documentId:id, value});
+    await assert.rejects(f.cove.browser.tabs.list(), /side panel/);
+  }
+  await f.emit({type:"host-context", documentId, value:{...value, methods:methods.slice(0,1)}});
+  await assert.rejects(f.cove.browser.tabs.commit({approval:"unused"}), /side panel/);
+  await f.emit({type:"host-context", documentId, value});
+  for (const [name, params] of [
+    ["list", {}],
+    ["prepare", {action:"pull", token:"snapshot", ids:["a","b"]}],
+    ["commit", {approval:"once"}],
+  ]) {
+    const method = "browser.tabs." + name;
+    assert.equal(f.cove.supports(method), true);
+    const result = f.cove.browser.tabs[name](name === "list" ? {ignored:true} : params);
+    const request = f.sent.at(-1);
+    assert.equal(request.method, method);
+    assert.equal(request.documentId, documentId);
+    assert.deepEqual({...request.params}, params);
+    await f.emit({type:"response", id:request.id, value:"missing"});
+    await f.emit({type:"response", id:request.id, documentId:"other", value:"stale"});
+    await f.emit({type:"response", id:request.id, documentId, value:"ok"});
+    assert.equal(await result, "ok");
+  }
+  const pending = f.cove.browser.tabs.prepare({action:"restore"});
+  f.listeners.get("pagehide")({});
+  await assert.rejects(pending, /cancelled/);
+  await assert.rejects(f.cove.browser.tabs.list(), /side panel/);
+});
+
 test("database change tokens are read without parameters or a copy identifier", async()=>{
  const f=await fixture();
  const version=f.cove.sql.dataVersion();

@@ -154,7 +154,20 @@ func (s *Server) browserApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.browserAppsRuntime.List()
-	browserReply(w, map[string]any{"enabled": true, "apps": rows}, err)
+	// Project the paired extension's input check onto the local inventory.
+	// Optional inputs never become manifest declarations or grants.
+	type inventoryItem struct {
+		appruntime.Installed
+		ChromeSetupAvailable bool `json:"chromeSetupAvailable,omitempty"`
+	}
+	items := make([]inventoryItem, 0, len(rows))
+	for _, app := range rows {
+		items = append(items, inventoryItem{
+			Installed:            app,
+			ChromeSetupAvailable: app.Enabled && len(s.browserAppsRuntime.ExtensionInputs(app.ReleaseID, app.Manifest)) > 0,
+		})
+	}
+	browserReply(w, map[string]any{"enabled": true, "apps": items}, err)
 }
 func (s *Server) browserImport(w http.ResponseWriter, r *http.Request) {
 	if s.browserAppsRuntime == nil {

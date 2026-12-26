@@ -10,7 +10,12 @@ import (
 )
 
 func TestOptionalInputs(t *testing.T) {
+	tabs, err := optionalInputs([]byte(`["cove.browser-tabs/1","future.input/1","cove.browser-table/1"]`))
+	if err != nil || !reflect.DeepEqual(tabs, InputDeclarations{{BrowserTabs}, {BrowserTable}}) || len(registryInputs(tabs)) != 0 {
+		t.Fatalf("unexpected optional inputs: %v, %v", tabs, err)
+	}
 	for _, raw := range []string{
+		`["cove.browser-tabs/1","cove.browser-tabs/1"]`, `["cove.browser-tabs/1",null]`,
 		"", "null", "{}", `["cove.browser-table/1",null]`, `["cove.browser-table/1",3]`,
 		`["cove.browser-table/1","cove.browser-table/1"]`, `["cove.browser-table/1"][]`,
 		`[{"type":"cove.browser-table/1"}]`, `["cove.browser-table/1"," "]`,
@@ -50,6 +55,7 @@ func TestBrowserSelectionDeclaration(t *testing.T) {
 		{"null", "accepts must be an array"},
 		{"[]", ""},
 		{`[{"type":"cove.browser-table/1"},{"type":"cove.browser-selection/1"}]`, ""},
+		{`[{"type":"cove.browser-tabs/1"}]`, "accepts[0].type"},
 		{`[{"type":"cove.browser-table/1","script":"ignored"}]`, "accepts[0].script"},
 		{`[{"type":"cove.browser-table/1"},{"type":"cove.browser-table/1"}]`, "duplicate"},
 		{`["cove.browser-selection/1"]`, "accepts[0]"},

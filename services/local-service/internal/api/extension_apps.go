@@ -29,7 +29,8 @@ func (s *Server) extensionAppRoutes(mux *http.ServeMux) {
 		s.extensionAccess.CloseApp(grant, r.Header.Get(extensionAppHeader), r.PathValue("copy"))
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/browser-session", s.requireExtension(s.checkBrowserSession))
+	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/browser-session", s.checkBrowserSession(appruntime.BrowserTable))
+	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/tab-session", s.checkBrowserSession(appruntime.BrowserTabs))
 	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/rpc", s.requireExtension(s.extensionAppRPC))
 	mux.HandleFunc("POST "+extensionPrefix+"apps/{copy}/actions/{action}", s.requireExtension(s.extensionAppAction))
 	mux.HandleFunc("GET "+extensionPrefix+"apps/{copy}/tasks/{task}", s.requireExtension(s.extensionAppTask))
@@ -49,14 +50,14 @@ func (s *Server) extensionAppDocuments(mux *http.ServeMux) {
 }
 
 type extensionAppItem struct {
-	Accepts          appruntime.InputDeclarations `json:"accepts"`
-	ReleaseID        string                       `json:"releaseId"`
-	ID               string                       `json:"id"`
-	Name             string                       `json:"name"`
-	Description      string                       `json:"description,omitempty"`
-	SuggestFor       []string                     `json:"suggestFor,omitempty"`
-	IconPath         string                       `json:"iconPath,omitempty"`
-	BrowserClippings bool                         `json:"browserClippings,omitempty"`
+	Accepts          []appruntime.InputDeclaration `json:"accepts"`
+	ReleaseID        string                        `json:"releaseId"`
+	ID               string                        `json:"id"`
+	Name             string                        `json:"name"`
+	Description      string                        `json:"description,omitempty"`
+	SuggestFor       []string                      `json:"suggestFor,omitempty"`
+	IconPath         string                        `json:"iconPath,omitempty"`
+	BrowserClippings bool                          `json:"browserClippings,omitempty"`
 }
 
 func (s *Server) extensionAppRuntime(w http.ResponseWriter) *appruntime.Service {
@@ -99,7 +100,7 @@ func (s *Server) extensionApps(w http.ResponseWriter, _ *http.Request, _ localse
 	// Report host capabilities even when no apps are enabled.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"supportsBrowserClippings": true,
-		"supportedInputTypes":      appruntime.SupportedInputTypes(),
+		"supportedInputTypes":      appruntime.SupportedExtensionInputTypes(),
 		"apps":                     items,
 	})
 }
@@ -217,22 +218,32 @@ func (s *Server) requireExtensionAppView(w http.ResponseWriter, r *http.Request,
 }
 
 // checkBrowserSession validates a view without opening its SQL database.
-// The extension owns the tab grant, review and ephemeral row handles.
-func (s *Server) checkBrowserSession(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
-	rt, view := s.requireExtensionAppView(w, r, grant)
-	if rt == nil {
-		return
-	}
-	app, err := rt.Check(view.CopyID, view.Generation, "")
-	if err != nil {
-		browserReply(w, nil, err)
-		return
-	}
-	if !slices.Contains(rt.ExtensionInputs(app.ReleaseID, app.Manifest), appruntime.InputDeclaration{Type: appruntime.BrowserTable}) {
-		writeError(w, http.StatusForbidden, "app_operation_unavailable", "This Mini App does not accept page tables.")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+// The extension owns foreground review, tab data and ephemeral handles.
+func (s *Server) checkBrowserSession(input string) http.HandlerFunc {
+	return s.requireExtension(func(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
+		rt, view := s.requireExtensionAppView(w, r, grant)
+		if rt == nil {
+			return
+		}
+		if input == appruntime.BrowserTabs && (r.ContentLength != 0 || r.URL.RawQuery != "") {
+			writeError(w, http.StatusBadRequest, "invalid_tab_session", "Send a tab session check without a body or query.")
+			return
+		}
+		app, err := rt.Check(view.CopyID, view.Generation, "")
+		if err != nil {
+			browserReply(w, nil, err)
+			return
+		}
+		if app.Revision != view.Revision || view.Context.Err() != nil {
+			writeError(w, http.StatusConflict, "refresh_required", "Reopen this Mini App to continue.")
+			return
+		}
+		if !slices.Contains(rt.ExtensionInputs(app.ReleaseID, app.Manifest), appruntime.InputDeclaration{Type: input}) {
+			writeError(w, http.StatusForbidden, "app_operation_unavailable", "This Mini App does not accept this browser input.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
 }
 
 func (s *Server) extensionAppRPC(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {

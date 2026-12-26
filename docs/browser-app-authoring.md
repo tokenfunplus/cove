@@ -1675,9 +1675,43 @@ download limit, and a leading excerpt of up to 60,000 characters and 4,000 lines
 It supports static HTML and
 plain text. The website receives a credential-free request from the Mac.
 
+## Review and move tabs in Ask Cove
+
+Include `"cove.browser-tabs/1"` in the array in `cove-optional-inputs.json`
+at the package root. Entries for other optional inputs can coexist. Keep tabs
+out of the manifest's `accepts` list so older versions can import the package.
+The declaration adds no persistent grant. Check all three methods after
+`cove.ready` in the paired Chrome panel and keep other features usable when
+any method is unavailable.
+
+```js
+const canManageTabs = ["list", "prepare", "commit"].every(method =>
+  cove.supports("browser.tabs." + method)
+);
+
+// Call from a user action. Render the reviewed titles and let the user edit
+// the selection before calling move with IDs from this exact list.
+async function move(list, ids) {
+  const action = list.mode === "pick" ? "pull" : "restore";
+  const review = await cove.browser.tabs.prepare({token: list.token, action, ids});
+  if (review.ok) return cove.browser.tabs.commit({approval: review.approval});
+  return review;
+}
+```
+
+Call `await cove.browser.tabs.list()` from a separate share button. Ask Cove
+asks before sharing and requests Chrome's optional tabs permission on first
+use. On cancellation or refusal, handle `!result.ok` and let the user retry.
+A successful list includes `tabs` with temporary IDs, titles, hosts and reasons,
+plus `selected` IDs. Use only the current view's handles. A pending return
+belongs to this installed copy. Check `canRestore` before offering to return
+all of its selected IDs. Ask Cove reviews each move or return, rechecks the
+window and consumes the approval once. On a stale selection, ask the user to
+refresh. Keep tokens and approvals in memory and never log them.
+
 ## Pick or receive a reviewed browser table (SDK 1.22)
 
-On a standalone App page with browser input declared in the manifest, check
+On a standalone App page with a recognized direct or optional browser input, check
 `cove.supports("ui.openChromeSetup")` and call `cove.ui.openChromeSetup()` from
 a user click to open Cove's pairing dialog. This does not create a code or grant
 access. The App receives only an acknowledgement. On older hosts, point users
@@ -1692,8 +1726,8 @@ Include this optional resource at the package root as `cove-optional-inputs.json
 ```
 
 Beta 26 treats it as a local resource. Beta 27 resolves it for the
-paired extension, including for an existing installation. Only the table ID is
-recognized here. Other IDs are ignored. Use at most 16 distinct nonempty strings
+paired extension, including for an existing installation. Beta 27 recognizes only the table
+ID. Hosts ignore unknown IDs. Use at most 16 distinct nonempty strings
 and 4 KiB. A malformed list adds no inputs and produces a validation warning.
 This declares a receiver. It grants no website access. A text delivery remains
 a snapshot without page handles.

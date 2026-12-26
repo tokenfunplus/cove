@@ -76,6 +76,7 @@ export interface BrowserApp {
   generation: number;
   revision: number;
   enabled: boolean;
+  chromeSetupAvailable?: boolean;
   grants: string[];
   cloudEnabled: boolean;
   speechAutoplay?: boolean;

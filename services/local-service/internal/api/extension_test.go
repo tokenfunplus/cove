@@ -67,6 +67,9 @@ func extensionAppTest(t *testing.T) (*appruntime.Service, func(string, string, s
 		if !slices.Contains(result.SupportedInputTypes, appruntime.BrowserSelection) {
 			t.Fatal("Host selection support must be discoverable independently of installed copies")
 		}
+		if !slices.Contains(result.SupportedInputTypes, appruntime.BrowserTabs) {
+			t.Fatal("Host tab support must be discoverable independently of installed copies")
+		}
 		return result.Apps
 	}
 	return runtime, call, catalog
@@ -138,12 +141,144 @@ func TestChromeBrowserTableInputs(t *testing.T) {
 			}
 			call("POST", prefix+"browser-session", "", "", http.StatusForbidden)
 			call("POST", prefix+"browser-session", opened.View, "", status)
+			call("POST", prefix+"tab-session", opened.View, "", http.StatusForbidden)
 			if _, err := rt.Configure(app.ID, app.Revision, app.Name, false, nil, false, "", "", nil); err != nil {
 				t.Fatal(err)
 			}
 			call("POST", prefix+"browser-session", opened.View, "", http.StatusConflict)
 		})
 	}
+}
+
+func TestChromeTabSession(t *testing.T) {
+	rt, call, catalog := extensionAppTest(t)
+	pkg, err := appruntime.FromFiles(map[string][]byte{
+		"manifest.json": []byte(`{
+			"format":"cove.browser-app/1","publisher":"example","app":"tabs",
+			"name":"Tabs","version":"1.0.0","entry":"index.html"
+		}`),
+		"index.html":                []byte("<title>Tabs</title>"),
+		"cove-optional-inputs.json": []byte(`["cove.browser-tabs/1"]`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := rt.Preview("owner", pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := rt.Install(t.Context(), "owner", preview.ID, "", "My tabs", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := rt.Store.Release(app.ReleaseID)
+	if err != nil || strings.Contains(string(release.Manifest), appruntime.BrowserTabs) || len(app.Manifest.Accepts) != 0 || len(app.Grants) != 0 {
+		t.Fatal("optional tab support must not change the stored manifest or grants")
+	}
+	items := catalog()
+	want := []appruntime.InputDeclaration{{Type: appruntime.BrowserTabs}}
+	if len(items) != 1 || !slices.Equal(items[0].Accepts, want) {
+		t.Fatal("missing tab input in catalog")
+	}
+	prefix := "apps/" + app.ID + "/"
+	open := func() string {
+		t.Helper()
+		var opened struct {
+			View    string
+			Accepts []appruntime.InputDeclaration
+		}
+		if err := json.Unmarshal(call("POST", prefix+"open", "", "", http.StatusCreated), &opened); err != nil || !slices.Equal(opened.Accepts, want) {
+			t.Fatal("opened tab input must match the catalog")
+		}
+		return opened.View
+	}
+	view := open()
+	path := prefix + "tab-session"
+	call("POST", path, "", "", http.StatusForbidden)
+	call("POST", "apps/other/tab-session", view, "", http.StatusForbidden)
+	call("POST", path, view, `{"tabs":[]}`, http.StatusBadRequest)
+	call("POST", path+"?tabs=1", view, "", http.StatusBadRequest)
+	call("POST", prefix+"browser-session", view, "", http.StatusForbidden)
+	for range 2 {
+		if strings.TrimSpace(string(call("POST", path, view, "", http.StatusOK))) != `{"ok":true}` {
+			t.Fatal("expected only a session acknowledgement")
+		}
+	}
+	call("DELETE", prefix+"view", view, "", http.StatusNoContent)
+	call("POST", path, view, "", http.StatusForbidden)
+	view = open()
+	app, err = rt.Configure(app.ID, app.Revision, "Other name", true, nil, false, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("POST", path, view, "", http.StatusConflict)
+	view = open()
+	if _, err := rt.Configure(app.ID, app.Revision, app.Name, false, nil, false, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", path, view, "", http.StatusConflict)
+	call("DELETE", "connection", "", "", http.StatusNoContent)
+	call("POST", path, view, "", http.StatusUnauthorized)
+}
+
+func TestChromeTabSessionIsolation(t *testing.T) {
+	rt, call, catalog := extensionAppTest(t)
+	type panel struct {
+		prefix, view string
+	}
+	open := func(publisher string, tabs bool) panel {
+		t.Helper()
+		files := map[string][]byte{
+			"manifest.json": []byte(`{
+				"format":"cove.browser-app/1","publisher":"` + publisher + `","app":"workspace",
+				"name":"Workspace","version":"1.0.0","entry":"index.html",
+				"accepts":[{"type":"cove.browser-selection/1"}]
+			}`),
+			"index.html": []byte("<title>Workspace</title>"),
+		}
+		want := []appruntime.InputDeclaration{{Type: appruntime.BrowserSelection}}
+		if tabs {
+			files["cove-optional-inputs.json"] = []byte(`["cove.browser-table/1","cove.browser-tabs/1"]`)
+			want = append(want, appruntime.InputDeclaration{Type: appruntime.BrowserTable}, appruntime.InputDeclaration{Type: appruntime.BrowserTabs})
+		}
+		pkg, err := appruntime.FromFiles(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview, err := rt.Preview("owner", pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		app, err := rt.Install(t.Context(), "owner", preview.ID, "", publisher, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(app.Manifest.Accepts) != 1 || len(app.Grants) != 0 {
+			t.Fatal("unexpected persistent inputs or grants")
+		}
+		prefix := "apps/" + app.ID + "/"
+		var opened struct {
+			View    string
+			Accepts []appruntime.InputDeclaration
+		}
+		if err := json.Unmarshal(call("POST", prefix+"open", "", "", http.StatusCreated), &opened); err != nil || !slices.Equal(opened.Accepts, want) {
+			t.Fatal("the panel must offer only its own inputs")
+		}
+		return panel{prefix, opened.View}
+	}
+	first, second, textOnly := open("first", true), open("second", true), open("third", false)
+	if len(catalog()) != 3 {
+		t.Fatal("expected three installed copies")
+	}
+	for _, p := range []panel{first, second} {
+		call("POST", p.prefix+"tab-session", p.view, "", http.StatusOK)
+		call("POST", p.prefix+"browser-session", p.view, "", http.StatusOK)
+	}
+	call("POST", second.prefix+"tab-session", first.view, "", http.StatusForbidden)
+	call("POST", first.prefix+"tab-session", second.view, "", http.StatusForbidden)
+	call("POST", textOnly.prefix+"tab-session", textOnly.view, "", http.StatusForbidden)
+	call("DELETE", first.prefix+"view", first.view, "", http.StatusNoContent)
+	call("POST", second.prefix+"tab-session", second.view, "", http.StatusOK)
 }
 
 func TestChromeReadingInboxClippings(t *testing.T) {

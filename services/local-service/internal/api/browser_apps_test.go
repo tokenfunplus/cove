@@ -19,6 +19,68 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
+func TestBrowserAppChromeSetupInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name, optional string
+		disabled, want bool
+	}{
+		{"tabs", `["cove.browser-tabs/1"]`, false, true},
+		{"table", `["future.input/1","cove.browser-table/1"]`, false, true},
+		{"disabled", `["cove.browser-tabs/1"]`, true, false},
+		{"unknown", `["cove.browser-tabs/2"]`, false, false},
+		{"malformed", `["cove.browser-tabs/1",null]`, false, false},
+		{"absent", "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := persistence.OpenBrowserApps(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			rt := appruntime.New(store, nil, nil, nil)
+			files := map[string][]byte{
+				"manifest.json": []byte(`{"format":"cove.browser-app/1","publisher":"example","app":"receiver","name":"Receiver","version":"1.0.0","entry":"index.html"}`),
+				"index.html":    []byte("<title>Receiver</title>"),
+			}
+			if tc.optional != "" {
+				files["cove-optional-inputs.json"] = []byte(tc.optional)
+			}
+			pkg, err := appruntime.FromFiles(files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview, err := rt.Preview("owner", pkg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app, err := rt.Install(t.Context(), "owner", preview.ID, "", "Receiver", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.disabled {
+				if _, err := rt.Configure(app.ID, app.Revision, app.Name, false, nil, false, "", "", nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w := httptest.NewRecorder()
+			NewServer(Config{BrowserApps: rt}).browserApps(w, httptest.NewRequest("GET", "/api/browser-apps", nil))
+			var result struct {
+				Apps []struct {
+					appruntime.Installed
+					ChromeSetupAvailable bool `json:"chromeSetupAvailable"`
+				}
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Apps) != 1 {
+				t.Fatalf("missing installed copy: %v", err)
+			}
+			item := result.Apps[0]
+			if item.ID != app.ID || item.ChromeSetupAvailable != tc.want || len(item.Manifest.Accepts) != 0 || len(item.Grants) != 0 {
+				t.Fatalf("unexpected Chrome setup eligibility or changed declarations for %s", tc.name)
+			}
+		})
+	}
+}
+
 func TestBrowserAppProductionBoundaries(t *testing.T) {
 	store, err := persistence.OpenBrowserApps(t.TempDir())
 	if err != nil {

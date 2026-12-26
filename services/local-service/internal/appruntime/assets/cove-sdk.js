@@ -10,6 +10,8 @@
   interactive.add("media.export");
   interactive.add("audio.open");
   interactive.add("audio.save");
+  const tabMethods = ["browser.tabs.list", "browser.tabs.prepare", "browser.tabs.commit"];
+  for (const method of tabMethods) interactive.add(method);
   const hostTools = new Set([...interactive, "chat.updateReply", "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -28,6 +30,8 @@
     if (method.startsWith("audio."))
       return !port && !hostContext.phone && !hostContext.readOnly &&
         (hostContext.surface === "page" || hostContext.surface === "panel");
+    if (tabMethods.includes(method))
+      return !port && !hostContext.phone && !hostContext.readOnly && hostContext.surface === "panel";
     if (port && method === "camera.capture") {
       // Older pairing pages have no foreground camera review.
       return hostContext.surface === "page" && hostContext.phone === true &&
@@ -47,6 +51,9 @@
     // A cached phone document retains the same private port and host dialog.
     if (port && event.persisted) return;
     send({type: "sdk-pagehide", documentId});
+    if (tabMethods.some(supports)) {
+      hostContext = Object.freeze({...hostContext, methods: hostContext.methods.filter(method => !tabMethods.includes(method))});
+    }
     for (const [id, request] of pending) {
       if (!request.hostTool) continue;
       pending.delete(id);
@@ -65,7 +72,7 @@
     return timer;
   }
   function rpc(method, params = {}) {
-    if ((method.startsWith("browser.") || method === "ui.acceptBrowserTable") && !hostContext.methods?.includes(method))
+    if ((method.startsWith("browser.") || method === "ui.acceptBrowserTable") && !supports(method))
       return Promise.reject(new Error("Open a compatible Mini App in the Ask Cove side panel."));
     if ((method === "ai.generate" || method === "speech.read") && params?.role !== undefined && !hostContext.modelRoles?.includes(params.role))
       return Promise.reject(new Error("Unknown model role. Review the roles in App settings."));
@@ -119,7 +126,7 @@
       const startedAt = save ? Date.now() : undefined;
       const nativeSave = save && hostContext.nativeFileDialogs === true;
       const timer = requestTimer(id, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? longRequestTimeoutMs : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
-      pending.set(id, { resolve, reject, timer, hostTool, requireDocument: phoneCamera || audio,
+      pending.set(id, { resolve, reject, timer, hostTool, requireDocument: phoneCamera || audio || tabMethods.includes(method),
         ...(save && !nativeSave && {nativeReplyBy: elapsedNow() + longRequestTimeoutMs}) });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}),
         ...(save && {saveExpiresAt: startedAt + saveTimeoutMs}) });
@@ -131,6 +138,7 @@
     if (data.type === "host-context") {
       if (!data.value || typeof data.value !== "object") return;
       const needsDocument = data.documentId !== undefined ||
+        (Array.isArray(data.value.methods) && data.value.methods.some(method => tabMethods.includes(method))) ||
         (port && data.value.camera === true) ||
         Object.hasOwn(data.value, "browserTable") || Object.hasOwn(data.value, "browserSession") ||
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
@@ -320,6 +328,11 @@
     health: Object.freeze({receive: () => hostContext.methods?.includes("health.receive")
       ? rpc("health.receive") : Promise.reject(new Error("Open this App on a Mac with phone transfers."))}),
     browser: Object.freeze({
+      tabs: Object.freeze({
+        list: () => rpc("browser.tabs.list", {}),
+        prepare: options => rpc("browser.tabs.prepare", options),
+        commit: options => rpc("browser.tabs.commit", options),
+      }),
       async requestSession(options) {
         const session = await rpc("browser.requestSession", options);
         if (!session) return null;
