@@ -4,6 +4,7 @@
   const documentId = crypto.randomUUID();
   const saveTimeoutMs = 600000;
   const longRequestTimeoutMs = 630000;
+  const elapsedNow = () => globalThis.performance?.now() ?? Date.now();
   let latestSelection;
   const interactive = new Set(["local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank", "browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
   interactive.add("media.export");
@@ -107,7 +108,7 @@
       const nativeSave = save && hostContext.nativeFileDialogs === true;
       const timer = requestTimer(id, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? longRequestTimeoutMs : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
       pending.set(id, { resolve, reject, timer, hostTool, phoneCamera,
-        ...(save && !nativeSave && {nativeReplyBy: startedAt + longRequestTimeoutMs}) });
+        ...(save && !nativeSave && {nativeReplyBy: elapsedNow() + longRequestTimeoutMs}) });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}),
         ...(save && {saveExpiresAt: startedAt + saveTimeoutMs}) });
     });
@@ -129,7 +130,7 @@
         for (const [id, request] of pending) {
           if (request.nativeReplyBy === undefined) continue;
           clearTimeout(request.timer);
-          request.timer = requestTimer(id, Math.max(0, request.nativeReplyBy - Date.now()));
+          request.timer = requestTimer(id, Math.max(0, request.nativeReplyBy - elapsedNow()));
           delete request.nativeReplyBy;
         }
       }
@@ -181,7 +182,7 @@
   let photoSchedule = 0;
   function photoDelay() {
     if (port) return 0;
-    const now = globalThis.performance?.now() ?? Date.now();
+    const now = elapsedNow();
     photoSchedule = Math.max(photoSchedule, now - 200) + 25;
     return photoSchedule - now;
   }

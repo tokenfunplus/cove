@@ -6,7 +6,7 @@ import {createRequire} from "node:module";
 import vm from "node:vm";
 import {parseMediaExport} from "../apps/web/src/lib/browser-app-export.ts";
 
-async function fixture(phone = false, schedule = setTimeout, clock = undefined) {
+async function fixture(phone = false, schedule = setTimeout, clock = undefined, wallClock = clock ?? Date) {
  const source=await readFile(new URL("../services/local-service/internal/appruntime/assets/cove-sdk.js",import.meta.url),"utf8");
  const listeners=new Map(), listenerOptions=new Map(), sent=[]; let tick;
  const parent={postMessage:message=>sent.push(message)};
@@ -19,7 +19,7 @@ async function fixture(phone = false, schedule = setTimeout, clock = undefined) 
      this.onload();
    }
  }
- vm.runInNewContext(source,{window,parent,document,MessagePort,Blob,FileReader,TextEncoder,atob,performance:clock,Date:clock ?? Date,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
+ vm.runInNewContext(source,{window,parent,document,MessagePort,Blob,FileReader,TextEncoder,atob,performance:clock,Date:wallClock,crypto:{randomUUID},setTimeout:schedule,clearTimeout,setInterval:fn=>(tick=fn,1),clearInterval(){},addEventListener:(name,fn,options)=>{listeners.set(name,fn);listenerOptions.set(name,options)}});
  const receive = phone ? window.covePhonePort.onmessage : listeners.get("message");
  return {cove:window.cove,sent,tick:()=>tick(),emit:(data,source=parent)=>receive({source,data:{namespace:"cove-spike",...data}}),listeners,listenerOptions,document,window};
 }
@@ -241,6 +241,20 @@ test("partial context updates cannot shorten or restart an early native save", a
   await f.emit({type:"response", id:request.id, documentId:request.documentId, value:{downloaded:true}});
   assert.deepEqual(await save, {downloaded:true});
   assert.equal(f.sent.filter(message => message.type === "request").length, 1);
+});
+
+test("clock rollback before the Mac context arrives cannot extend the SDK reply timeout", async () => {
+  let elapsed = 0, wall = 100000;
+  const timers = [];
+  const f = await fixture(false, (expire, ms) => timers.push({expire, ms}), {now:()=>elapsed}, {now:()=>wall});
+  const save = f.cove.files.save({name:"report.txt", text:"notes"});
+  assert.equal(f.sent.at(-1).saveExpiresAt, wall + 600000);
+  elapsed += 35000;
+  wall -= 60000;
+  await f.emit({type:"host-context", value:{surface:"page", nativeFileDialogs:true}});
+  assert.deepEqual(timers.map(timer => timer.ms), [120000, 595000]);
+  timers[1].expire();
+  await assert.rejects(save, /interrupted/);
 });
 
 test("a browser context keeps the original deadline of an early text save", async () => {

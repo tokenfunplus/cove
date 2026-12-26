@@ -82,6 +82,46 @@ final class MiniAppFileSaveTests: XCTestCase {
     }
 
     @MainActor
+    func testDestinationChangesDuringDownloadRequireAnotherConfirmation() async throws {
+        for change in ["created", "replaced", "edited", "removed"] {
+            let destination = try temporaryDestination()
+            let original = Data("original".utf8)
+            let newer = Data("other work".utf8)
+            if change != "created" { try original.write(to: destination) }
+            var replies: [Bool] = []
+            let save = MiniAppFileSave { saved, error in
+                XCTAssertNotNil(error)
+                replies.append(saved)
+            }
+            let staged = try XCTUnwrap(save.prepare(at: destination))
+            try Data("download".utf8).write(to: staged)
+            switch change {
+            case "removed": try FileManager.default.removeItem(at: destination)
+            case "replaced": try newer.write(to: destination, options: .atomic)
+            default: try newer.write(to: destination)
+            }
+            XCTAssertThrowsError(try save.commit(), change)
+            try save.commit()
+            XCTAssertEqual(replies, [false], change)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: staged.deletingLastPathComponent().path))
+            if change == "removed" {
+                XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+            } else {
+                XCTAssertEqual(try Data(contentsOf: destination), newer, change)
+            }
+        }
+    }
+
+    @MainActor
+    func testDirectoriesAndSymlinksAreNotReplacementTargets() async throws {
+        let destination = try temporaryDestination()
+        let directory = destination.deletingLastPathComponent()
+        try FileManager.default.createSymbolicLink(at: destination, withDestinationURL: directory)
+        XCTAssertThrowsError(try MiniAppFileSave().prepare(at: directory))
+        XCTAssertThrowsError(try MiniAppFileSave().prepare(at: destination))
+    }
+
+    @MainActor
     func testFailedMoveCleansUpAndNeverReportsSuccess() async throws {
         let destination = try temporaryDestination()
         var failures = 0

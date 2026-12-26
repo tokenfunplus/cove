@@ -24,7 +24,7 @@ type Pending = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
-  expiresAt: number;
+  nativeDeadline?: NativeSaveDeadline;
   pixelApprovalRevision: number;
   imageReviewChanged?: (open: boolean) => void;
   busy?: boolean;
@@ -37,6 +37,19 @@ let dialogOwner: symbol | undefined;
 let recordingOwner: symbol | undefined;
 const nativeSaveReplyGraceMs = 10_000;
 const saveExpired = "The save request expired. Choose Save to try again.";
+
+type NativeSaveDeadline = {wall: number; monotonic: number};
+
+function saveDeadline(requested?: number): NativeSaveDeadline {
+  const now = Date.now();
+  const wall = Math.min(requested ?? Infinity, now + 600_000);
+  return {wall, monotonic: performance.now() + (wall - now)};
+}
+
+// A wall-clock adjustment during authorization or review must not add time.
+function remainingSaveTime(deadline: NativeSaveDeadline, now = Date.now()) {
+  return Math.min(deadline.wall - now, Math.floor(deadline.monotonic - performance.now()));
+}
 
 export type SpeechPlayback = "idle" | "preparing" | "playing" | "failed";
 export type SpeechRecording = "idle" | "opening" | "recording" | "transcribing";
@@ -267,8 +280,8 @@ export function useBrowserAppHostTools(
     // The frame may shorten the host's native save window, never extend it.
     // Older SDKs omit the deadline, so start their clock before authorization.
     const nativeDeadline = (method === "files.save" || method === "media.export") && nativeDownloadBridge()
-      ? Math.min(saveExpiresAt ?? Infinity, Date.now() + 600_000) : undefined;
-    if (nativeDeadline !== undefined && nativeDeadline <= Date.now()) throw new Error(saveExpired);
+      ? saveDeadline(saveExpiresAt) : undefined;
+    if (nativeDeadline && remainingSaveTime(nativeDeadline) <= 0) throw new Error(saveExpired);
     const request = parseHostTool(method, params);
     const version = epoch.current;
     if (!alive.current) throw new Error("App closed.");
@@ -360,30 +373,28 @@ export function useBrowserAppHostTools(
     }
     return reviewTool(request, frozen, onImageReviewChange, nativeDeadline);
   }
-  function reviewTool(request: HostToolRequest, frozen: BrowserApp, onImageReviewChange?: (open: boolean) => void, nativeDeadline?: number) {
-    const now = Date.now();
-    if (nativeDeadline !== undefined && nativeDeadline <= now) throw new Error(saveExpired);
+  function reviewTool(request: HostToolRequest, frozen: BrowserApp, onImageReviewChange?: (open: boolean) => void, nativeDeadline?: NativeSaveDeadline) {
+    const remaining = nativeDeadline && remainingSaveTime(nativeDeadline);
+    if (remaining !== undefined && remaining <= 0) throw new Error(saveExpired);
     if (dialogOwner) throw new Error("Another App request is awaiting review. Finish or cancel it first.");
     if (recordingOwner) throw new Error("Finish recording before opening another App request.");
     dialogOwner = owner.current;
     return new Promise((resolve, reject) => {
       const method = request.method;
       const isImageReview = method.startsWith("images.") || isBrowserFileTool(method) || isLocalToolMethod(method);
-      const nativeSave = nativeDeadline !== undefined;
-      const expiresAt = nativeDeadline ?? now + (method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000);
       const timer = setTimeout(() => {
         if (pending.current !== item) return;
         // Swift enforces the write deadline. A completed move can still have its reply in transit.
-        if (nativeSave && item.controller) {
+        if (nativeDeadline && item.controller) {
           item.timer = setTimeout(() => {
             if (pending.current === item) settle(undefined, new Error("Save unconfirmed. Check the destination before retrying."));
-          }, Math.max(0, expiresAt + nativeSaveReplyGraceMs - Date.now()));
+          }, Math.max(0, nativeSaveReplyGraceMs + Math.min(0, remainingSaveTime(nativeDeadline))));
           return;
         }
-        settle(undefined, new Error(nativeSave ? saveExpired : "Host request expired. Try again."));
-      }, expiresAt - now);
-      const imageReviewChanged = isImageReview || method === "web.readPage" || method === "camera.capture" ? onImageReviewChange : undefined;
-      const item: Pending = {request, app: frozen, resolve, reject, timer, expiresAt, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
+        settle(undefined, new Error(nativeDeadline ? saveExpired : "Host request expired. Try again."));
+      }, remaining ?? (method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000));
+      const imageReviewChanged = isImageReview || nativeDeadline || method === "web.readPage" || method === "camera.capture" ? onImageReviewChange : undefined;
+      const item: Pending = {request, app: frozen, resolve, reject, timer, nativeDeadline, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
       pending.current = item;
       imageReviewChanged?.(true);
       setError("");
@@ -487,13 +498,17 @@ export function useBrowserAppHostTools(
   }
   async function saveReviewedFile(request: HostToolRequest, item: Pending) {
     if (request.method !== "files.save" && request.method !== "media.export") throw new Error("Export request changed.");
-    const bridge = nativeDownloadBridge();
-    if (bridge && Date.now() >= item.expiresAt) {
+    const deadline = item.nativeDeadline;
+    const bridge = deadline && nativeDownloadBridge();
+    if (deadline && !bridge) throw new Error("The Mac save dialog is unavailable. Try again.");
+    const now = Date.now();
+    const remaining = deadline && remainingSaveTime(deadline, now);
+    if (remaining !== undefined && remaining <= 0) {
       settle(undefined, new Error(saveExpired));
       return;
     }
     const url = URL.createObjectURL(request.method === "media.export" ? request.file : new Blob([request.text], {type: "text/plain;charset=utf-8"}));
-    if (bridge) {
+    if (bridge && deadline && remaining !== undefined) {
       setSavingApproval(item);
       const controller = new AbortController();
       item.controller = controller;
@@ -504,11 +519,11 @@ export function useBrowserAppHostTools(
       };
       controller.signal.addEventListener("abort", abort, {once: true});
       try {
-        const saved = await bridge.postMessage({action: "save-download", url, name: request.name, expiresAt: item.expiresAt});
+        const saved = await bridge.postMessage({action: "save-download", url, name: request.name, expiresAt: now + remaining});
         if (typeof saved !== "boolean") throw new Error("Invalid save result.");
         return {downloaded: saved};
       } catch {
-        if (pending.current === item && Date.now() >= item.expiresAt) {
+        if (pending.current === item && remainingSaveTime(deadline) <= 0) {
           item.controller = undefined;
           settle(undefined, new Error(saveExpired));
           return;

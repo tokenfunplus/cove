@@ -113,7 +113,7 @@ test.each([
     history.replaceState(null, "", original);
   }
 });
-test.each(["delayed", "expired", "legacy", "oversized"])("Mac save includes transport and authorization time: %s", async scenario => {
+test.each(["delayed", "expired", "legacy", "oversized", "clock rollback"])("Mac save includes transport and authorization time: %s", async scenario => {
   vi.useFakeTimers();
   const original = location.href;
   history.replaceState(null, "", "/apps/tools/main?surface=app-window");
@@ -137,6 +137,7 @@ test.each(["delayed", "expired", "legacy", "oversized"])("Mac save includes tran
     emit({type:"request", id:"save", method:"files.save", params:{name:"notes.txt", text:"notes"}, saveExpiresAt});
     await act(async () => {
       await vi.advanceTimersByTimeAsync(35_000);
+      if (scenario === "clock rollback") vi.setSystemTime(start - 60_000);
       admitted.resolve({ok:true});
     });
     if (scenario === "expired") {
@@ -147,8 +148,29 @@ test.each(["delayed", "expired", "legacy", "oversized"])("Mac save includes tran
     }
     await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
     expect(postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      action:"save-download", expiresAt:start + (scenario === "delayed" ? 596_000 : 600_000),
+      action:"save-download", expiresAt:scenario === "clock rollback"
+        ? Date.now() + 561_000 : start + (scenario === "delayed" ? 596_000 : 600_000),
     }));
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+test("a Mac review cannot silently fall back to unconfirmed browser download success", async () => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+    const create = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = vi.fn(); });
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage:vi.fn()}}});
+    const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+    const reply = request(view, "files.save", {name:"notes.txt", text:"notes"});
+    const button = await view.findByRole("button", {name:"Download file"});
+    vi.stubGlobal("webkit", undefined);
+    fireEvent.click(button);
+    await view.findByText("The Mac save dialog is unavailable. Try again.");
+    expect(create).not.toHaveBeenCalled();
+    expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response"}), expect.anything());
   } finally {
     history.replaceState(null, "", original);
   }
@@ -771,10 +793,11 @@ const readyModels = [
   {id: "text", name: "Text only", role: "chat"},
 ].map(model => ({...model, state: "installed", runtime_ready: true})) as LocalModelStatus[];
 
-async function openImageReviewFromAction(method: "images.generate" | "images.recognize", installed = readyModels) {
+async function openReviewFromAction(method: "images.generate" | "images.recognize" | "files.save", installed = readyModels) {
   vi.useFakeTimers();
   const action = {name: "illustrate", description: "Illustrate a note", inputSchema: {type: "object", properties: {}}} as const;
-  const copy = {...imageApp, manifest: {...imageApp.manifest, actions: [action]}};
+  const source = method === "files.save" ? {...app, revision:4} : imageApp;
+  const copy = {...source, manifest: {...source.manifest, actions: [action]}};
   const validate = vi.spyOn(browserApps, "action").mockResolvedValue({});
   vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
   vi.spyOn(models, "getLocalModels").mockResolvedValue(installed);
@@ -791,16 +814,44 @@ async function openImageReviewFromAction(method: "images.generate" | "images.rec
   const invoke = sent.mock.calls.find(([message]) => message.type === "invoke")?.[0];
   expect(invoke).toBeDefined();
   await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
-  await emit({type: "request", id: "image", method, params: {prompt: "A boat"}});
+  if (method === "files.save") {
+    await emit({type: "request", id: "save", method, params: {name: "boat.txt", text: "A boat"}});
+  } else {
+    await emit({type: "request", id: "image", method, params: {prompt: "A boat"}});
+  }
   expect(view.getByRole("dialog")).toBeTruthy();
   await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
   expect(view.queryByText(/Action interrupted/)).toBeNull();
   return {view, emit, sent, validate, invokeId: invoke.id};
 }
 
+test("a Mac save pauses the action through host review and the sheet, then resumes its remaining time", async () => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    const sheet = deferred<boolean>();
+    const postMessage = vi.fn().mockReturnValue(sheet.promise);
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:action"; static revokeObjectURL = vi.fn(); });
+    const {view, sent} = await openReviewFromAction("files.save");
+    await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
+    expect(postMessage).toHaveBeenCalledOnce();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(view.queryByText(/Action interrupted/)).toBeNull();
+    await act(async () => sheet.resolve(false));
+    expect(sent).toHaveBeenCalledWith(expect.objectContaining({id:"save", value:{downloaded:false}}), location.origin);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_999); });
+    expect(view.queryByText(/Action interrupted/)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(view.getByText(/Action interrupted/)).toBeTruthy();
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+
 test.each([undefined, 16, 32])("an action shares the native image size (%s) past its ordinary deadline", async sprite_size => {
   vi.spyOn(browserApps, "generateImage").mockResolvedValue({png_base64: "test"});
-  const {view, emit, sent, validate, invokeId} = await openImageReviewFromAction("images.generate", readyModels.map(model => ({...model, sprite_size})));
+  const {view, emit, sent, validate, invokeId} = await openReviewFromAction("images.generate", readyModels.map(model => ({...model, sprite_size})));
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Generate preview"})); });
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Use this image"})); });
   expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: expect.objectContaining({width: sprite_size ?? 512, height: sprite_size ?? 512})}), expect.anything());
@@ -809,7 +860,7 @@ test.each([undefined, 16, 32])("an action shares the native image size (%s) past
 });
 
 test("cancelling image review returns null and restores only the remaining action time", async () => {
-  const {view, sent} = await openImageReviewFromAction("images.recognize");
+  const {view, sent} = await openReviewFromAction("images.recognize");
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Cancel"})); });
   expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: null}), expect.anything());
   await act(async () => { await vi.advanceTimersByTimeAsync(9_999); });
@@ -819,7 +870,7 @@ test("cancelling image review returns null and restores only the remaining actio
 });
 
 test("closing the App document ends the pending action and image review together", async () => {
-  const {view, emit, validate, invokeId} = await openImageReviewFromAction("images.generate");
+  const {view, emit, validate, invokeId} = await openReviewFromAction("images.generate");
   await emit({type: "sdk-pagehide"});
   expect(view.queryByRole("dialog")).toBeNull();
   expect(view.getByText(/App closed; inspect saved data/)).toBeTruthy();

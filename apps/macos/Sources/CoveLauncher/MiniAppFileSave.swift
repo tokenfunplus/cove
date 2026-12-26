@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Holds a single download until WebKit finishes writing to a private staging directory.
@@ -6,7 +7,30 @@ import Foundation
 package final class MiniAppFileSave {
     private let deadline: ContinuousClock.Instant?
     private var reply: ((Bool, String?) -> Void)?
-    private var staging: (directory: URL, file: URL, destination: URL)?
+    private var staging: (directory: URL, file: URL, destination: URL, original: FileVersion?)?
+
+    // Bind replacement consent to the regular file present when the sheet closed.
+    private struct FileVersion: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let modified: time_t
+        let nanoseconds: Int
+
+        init?(_ url: URL) throws {
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else {
+                if errno == ENOENT { return nil }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            guard info.st_mode & S_IFMT == S_IFREG else { throw CocoaError(.fileWriteFileExists) }
+            device = info.st_dev
+            inode = info.st_ino
+            size = info.st_size
+            modified = info.st_mtimespec.tv_sec
+            nanoseconds = info.st_mtimespec.tv_nsec
+        }
+    }
 
     package init(deadline: ContinuousClock.Instant? = nil,
                  reply: @escaping (Bool, String?) -> Void = { _, _ in }) {
@@ -16,10 +40,11 @@ package final class MiniAppFileSave {
 
     package func prepare(at destination: URL) throws -> URL? {
         guard reply != nil, staging == nil else { return nil }
+        let original = try FileVersion(destination)
         let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                                     appropriateFor: destination.deletingLastPathComponent(), create: true)
         let file = directory.appendingPathComponent("download")
-        staging = (directory, file, destination)
+        staging = (directory, file, destination, original)
         return file
     }
 
@@ -29,19 +54,20 @@ package final class MiniAppFileSave {
 
     package func commit(now: () -> ContinuousClock.Instant = { .now }) throws {
         guard let staging else { return }
-        let manager = FileManager.default
-        let replacing = manager.fileExists(atPath: staging.destination.path)
-        // Check on the main actor immediately before the move. A delayed timer or
-        // a late WebKit callback cannot extend the write deadline.
-        if let deadline, now() >= deadline {
-            cancel()
-            return
-        }
         do {
-            if replacing {
-                _ = try manager.replaceItemAt(staging.destination, withItemAt: staging.file)
-            } else {
-                try manager.moveItem(at: staging.file, to: staging.destination)
+            if let original = staging.original, try FileVersion(staging.destination) != original {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            // Check after filesystem queries, immediately before the move.
+            if let deadline, now() >= deadline {
+                cancel()
+                return
+            }
+            if staging.original != nil {
+                _ = try FileManager.default.replaceItemAt(staging.destination, withItemAt: staging.file)
+            } else if renamex_np(staging.file.path, staging.destination.path, UInt32(RENAME_EXCL)) != 0 {
+                // A new file may have appeared during the download. Never replace it.
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
             resolve(saved: true, error: nil)
         } catch {

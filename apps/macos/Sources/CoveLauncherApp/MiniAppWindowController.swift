@@ -190,7 +190,17 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
                     cancelReviewedSave()
                     return
                 }
-                save.destination = destination
+                do {
+                    save.staged = try save.file.prepare(at: destination)
+                } catch {
+                    cancelReviewedSave(error: "The destination could not be prepared.")
+                    NSApp.presentError(error)
+                    return
+                }
+                guard save.staged != nil, save.deadline > .now else {
+                    cancelReviewedSave()
+                    return
+                }
                 webView.startDownload(using: URLRequest(url: url)) { [weak self] download in
                     guard let self, self.reviewedSave === save else {
                         download.cancel(nil)
@@ -366,7 +376,7 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         let url: String
         let deadline: ContinuousClock.Instant
         let file: MiniAppFileSave
-        var destination: URL?
+        var staged: URL?
         var download: WKDownload?
         var panel: NSSavePanel?
         var expiration: Task<Void, Never>?
@@ -378,7 +388,7 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         }
     }
 
-    private func cancelReviewedSave() {
+    private func cancelReviewedSave(error: String? = nil) {
         guard let save = reviewedSave else { return }
         reviewedSave = nil
         save.expiration?.cancel()
@@ -386,9 +396,8 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         if let download = save.download {
             download.delegate = nil
             download.cancel(nil)
-            downloads.removeValue(forKey: ObjectIdentifier(download))
         }
-        save.file.cancel()
+        save.file.cancel(error: error)
     }
 
     private func takeSave(_ download: WKDownload) -> MiniAppFileSave? {
@@ -405,6 +414,7 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
     }
 
     func webView(_ view: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        downloads[ObjectIdentifier(download)] = DownloadDestination(download: download, file: MiniAppFileSave())
         download.delegate = self
     }
 
@@ -420,38 +430,35 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
             return
         }
         if let save = reviewedSave, save.download === download {
-            guard save.deadline > .now, let destination = save.destination else {
+            guard save.deadline > .now, let staged = save.staged else {
                 takeSave(download)?.cancel()
                 completionHandler(nil)
                 return
             }
-            stage(download, file: save.file, at: destination, completionHandler: completionHandler)
+            completionHandler(staged)
+            return
+        }
+        // Only a navigation download may open its own sheet. Ignore a late
+        // destination request from a cancelled or superseded reviewed save.
+        guard let item = downloads[ObjectIdentifier(download)] else {
+            completionHandler(nil)
             return
         }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = URL(fileURLWithPath: suggestedFilename).lastPathComponent
         panel.beginSheetModal(for: window) { [weak self] result in
             guard let self, self.window.isVisible, result == .OK, let destination = panel.url else {
+                self?.takeSave(download)?.cancel()
                 completionHandler(nil)
                 return
             }
-            stage(download, file: MiniAppFileSave(), at: destination, completionHandler: completionHandler)
-        }
-    }
-
-    private func stage(_ download: WKDownload, file: MiniAppFileSave, at destination: URL,
-                       completionHandler: (URL?) -> Void) {
-        do {
-            guard let staged = try file.prepare(at: destination) else {
+            do {
+                completionHandler(try item.file.prepare(at: destination))
+            } catch {
+                takeSave(download)?.cancel()
                 completionHandler(nil)
-                return
+                NSApp.presentError(error)
             }
-            downloads[ObjectIdentifier(download)] = DownloadDestination(download: download, file: file)
-            completionHandler(staged)
-        } catch {
-            takeSave(download)?.cancel(error: "The destination could not be prepared.")
-            completionHandler(nil)
-            NSApp.presentError(error)
         }
     }
 
