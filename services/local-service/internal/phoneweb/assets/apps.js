@@ -240,7 +240,16 @@ const phoneApps = (() => {
     }
     view.health = {checkReceipt,pauseTransfer,close:closeDialog, deadline:() => expires || 0};
     node("Start").hidden = node("Legacy").hidden = node("Missing").hidden = false;
-    node("More").open = node("Legacy").open = node("Trust").open = false;
+    for (const name of ["More", "Legacy", "Trust"]) {
+      const trigger = node(name).firstElementChild;
+      const panel = node(name + "Body");
+      function expand(open) {
+        trigger.setAttribute("aria-expanded", String(open));
+        panel.hidden = !open;
+      }
+      trigger.onclick = () => expand(panel.hidden);
+      expand(false);
+    }
     for (const button of starters) button.disabled = false;
     node("Waiting").hidden = node("Share").hidden = true;
     node("Owner").textContent = "Share with " + view.grants.name;

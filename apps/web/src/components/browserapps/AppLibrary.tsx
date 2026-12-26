@@ -200,7 +200,7 @@ export function AppLibrary({ installed, busy, view, setView, searchText, setSear
             </div>
             <div className="browser-library-search">
               <Search size={16} aria-hidden="true" />
-              <Input ref={search} type="search" aria-label="Find an installed app" aria-keyshortcuts="/" placeholder="Search apps, groups or publishers"
+              <Input ref={search} type="text" inputMode="search" role="searchbox" autoComplete="off" aria-label="Find an installed app" aria-keyshortcuts="/" placeholder="Search apps, groups or publishers"
                 value={searchText} onChange={event => setSearchText(event.target.value)}
                 onKeyDown={event => {
                   if (event.key === "Escape" && searchText && !event.nativeEvent.isComposing) {

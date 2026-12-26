@@ -147,7 +147,7 @@ export async function runBrowserAppsAcceptance({
     );
   const first = await install("1.0.0");
   await loadPage("Page.navigate", { url: origin + "/apps" });
-  const librarySearch = 'input[type="search"][aria-label="Find an installed app"]';
+  const librarySearch = 'input[role="searchbox"][aria-label="Find an installed app"]';
   await until(`!!document.querySelector(${JSON.stringify(librarySearch)})`);
   const tabKey = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
   for (let step = 0; step < 20; step++) {

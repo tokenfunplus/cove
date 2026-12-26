@@ -544,11 +544,6 @@ try {
         ? task.reject(new Error(data.error.message))
         : task.resolve(data.result);
     }
-    if (data.method === "Page.javascriptDialogOpening" && data.params.type === "confirm" &&
-        ["projects", "web-search"].includes(process.env.COVE_BROWSER_SCENARIO) && data.params.message.startsWith("Send to ")) {
-      console.log("Reviewed outbound recipients");
-      void rawCdp("Page.handleJavaScriptDialog", { accept: true });
-    }
     if (data.method === "Runtime.exceptionThrown")
       exceptions.push(data.params.exceptionDetails.text);
   });
@@ -680,6 +675,20 @@ try {
     headers: { "X-Cove-Control-Token": control },
     signal: AbortSignal.timeout(5000),
   }).then((r) => r.json());
+  // These two loopback fixtures send to simulated recipients, including after reload.
+  if (["projects", "web-search"].includes(process.env.COVE_BROWSER_SCENARIO)) {
+    await cdp("Page.addScriptToEvaluateOnNewDocument", {
+      source: `if (window === window.top) {
+        new MutationObserver(() => {
+          const panel = document.querySelector(".confirmation-dialog__panel[data-state=open]");
+          if (panel?.querySelector("h2")?.textContent === "Review sharing" &&
+              panel.querySelector("p")?.textContent.startsWith("Send to ")) {
+            panel.querySelector(".confirmation-dialog__confirm")?.click();
+          }
+        }).observe(document, { childList: true, subtree: true });
+      }`,
+    });
+  }
   await loadPage("Page.navigate", {
     url: origin + "/launch?token=" + encodeURIComponent(token.launch_token),
   });

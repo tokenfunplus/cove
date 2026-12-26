@@ -13,16 +13,17 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 test("archive cleanup previews and requires a matching confirmation", async () => {
   const user = userEvent.setup();
-  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
   vi.mocked(request).mockResolvedValue({ ids: ["old"], revision: "rev", projects: 1, documents: 3 });
   render(<QueryClientProvider client={new QueryClient()}><ArchiveRetention disabled={false} keep="current" /></QueryClientProvider>);
   await user.click(screen.getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: "365 days" }));
   const review = screen.getByRole("button", { name: "Review cleanup" });
   await user.click(review);
-  expect(confirm).toHaveBeenCalledOnce();
+  expect((await screen.findByRole("dialog")).textContent).toContain("older than 365 days");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(request).toHaveBeenCalledTimes(1);
   await user.click(review);
+  await user.click(await screen.findByRole("button", { name: "Delete chats" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Deleted 1"));
   expect(request).toHaveBeenCalledTimes(3);
   expect(JSON.parse(String(vi.mocked(request).mock.calls[2][1]?.body))).toEqual({ days: 365, keep: "current", revision: "rev" });

@@ -13,6 +13,112 @@ for (const method of ["media.get", "media.put", "media.remove", "media.usage"]) 
 for (const method of hostMethods) allowed.add(method);
 const bytes = text => new TextEncoder().encode(text).length;
 
+// The preview runs without the workspace React bundle.
+let activeMenu;
+function choice(trigger, options) {
+  const wrapper = document.createElement("span");
+  wrapper.className = "choice";
+  trigger.replaceWith(wrapper);
+  wrapper.append(trigger);
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  const menu = document.createElement("div");
+  menu.hidden = true;
+  menu.id = "menu-" + crypto.randomUUID();
+  menu.setAttribute("role", "listbox");
+  const name = trigger.getAttribute("aria-label");
+  menu.setAttribute("aria-label", name);
+  trigger.setAttribute("aria-controls", menu.id);
+  wrapper.append(menu);
+
+  function close() {
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    if (activeMenu === wrapper) activeMenu = undefined;
+  }
+  function open() {
+    activeMenu?.dismiss();
+    activeMenu = wrapper;
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    menu.querySelector('[aria-selected="true"]')?.focus();
+  }
+  wrapper.dismiss = close;
+  // Keep focus inside the picker while clicking an option in WebKit.
+  menu.onmousedown = event => event.preventDefault();
+  wrapper.onfocusout = event => {
+    if (!wrapper.contains(event.relatedTarget)) close();
+  };
+  trigger.onclick = () => menu.hidden ? open() : close();
+  trigger.onkeydown = event => {
+    if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      open();
+    }
+  };
+  menu.onkeydown = event => {
+    const current = event.target;
+    const next = {
+      ArrowUp: current.previousElementSibling || menu.lastElementChild,
+      ArrowDown: current.nextElementSibling || menu.firstElementChild,
+      Home: menu.firstElementChild, End: menu.lastElementChild, Escape: trigger,
+    }[event.key];
+    if (!next) return;
+    event.preventDefault();
+    if (next === trigger) close();
+    next.focus();
+  };
+  function set(options) {
+    close();
+    menu.replaceChildren();
+    trigger.disabled = !options.length;
+    function select(value, label) {
+      trigger.value = value;
+      trigger.textContent = label;
+      trigger.setAttribute("aria-label", name + ": " + label);
+      for (const button of menu.children) button.setAttribute("aria-selected", String(button.value === value));
+    }
+    for (const [value, label] of options) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.value = value;
+      item.textContent = label;
+      item.tabIndex = -1;
+      item.setAttribute("role", "option");
+      item.onclick = () => {
+        select(value, label);
+        close();
+        trigger.focus();
+        trigger.dispatchEvent(new Event("change"));
+      };
+      menu.append(item);
+    }
+    select(...(options[0] ?? ["", "No actions"]));
+  }
+  set(options);
+  return set;
+}
+document.addEventListener("pointerdown", event => {
+  if (activeMenu && !activeMenu.contains(event.target)) activeMenu.dismiss();
+});
+function checkField() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.setAttribute("role", "checkbox");
+  button.setAttribute("aria-checked", "false");
+  button.onclick = () => button.setAttribute("aria-checked", String(button.getAttribute("aria-checked") !== "true"));
+  return button;
+}
+choice(document.getElementById("theme"), [["system", "System"], ["light", "Light"], ["dark", "Dark"]]);
+const widths = [["wide", "Full width"], ["narrow", "390 px"]];
+const setWidths = choice(document.getElementById("width"), widths);
+const setActions = choice(document.getElementById("action"), []);
+const recovery = document.getElementById("recovery");
+recovery.onclick = () => {
+  taskState.hidden = !taskState.hidden;
+  recovery.setAttribute("aria-expanded", String(!taskState.hidden));
+};
+
 async function api(path, body) {
   const headers = { "X-Cove-Session-Token": session.token };
   const options = { headers, cache: "no-store" };
@@ -91,25 +197,29 @@ function mount() {
     theme();
   });
   document.getElementById("title").textContent = config.manifest.name;
-  const selector = document.getElementById("action"); selector.replaceChildren();
-  for (const action of config.manifest.actions ?? []) {
-    const option = document.createElement("option"); option.value = action.name;
-    option.textContent = action.name + " — " + action.description; selector.append(option);
-  }
+  setActions((config.manifest.actions ?? []).map(action => [action.name, action.name + " — " + action.description]));
   document.getElementById("actionResult").replaceChildren(); renderInputs();
 }
 function renderInputs() {
   const action = config.manifest.actions?.find(item => item.name === document.getElementById("action").value);
   const target = document.getElementById("inputs"); target.replaceChildren();
   for (const [name, property] of Object.entries(action?.inputSchema.properties ?? {})) {
-    const label = document.createElement("label"); label.textContent = name + (action.inputSchema.required?.includes(name) ? " *" : "");
-    const field = document.createElement(property.enum ? "select" : "input"); field.dataset.name = name; field.dataset.type = property.type;
+    const row = document.createElement("div");
+    row.className = "field";
+    row.textContent = name + (action.inputSchema.required?.includes(name) ? " *" : "");
+    const field = property.enum ? document.createElement("button")
+      : property.type === "boolean" ? checkField() : document.createElement("input");
+    field.dataset.name = name;
+    field.dataset.type = property.type;
+    field.setAttribute("aria-label", name);
+    row.append(field);
+    target.append(row);
     if (property.enum) {
-      const empty = document.createElement("option"); empty.value = ""; empty.textContent = "Choose…"; field.append(empty);
-      for (const value of property.enum) { const option = document.createElement("option"); option.value = JSON.stringify(value); option.textContent = String(value); field.append(option); }
       field.dataset.enum = "true";
-    } else field.type = property.type === "boolean" ? "checkbox" : property.type === "string" ? "text" : "number";
-    label.append(field); target.append(label);
+      choice(field, [["", "Choose…"], ...property.enum.map(value => [JSON.stringify(value), String(value)])]);
+    } else if (property.type !== "string" && property.type !== "boolean") {
+      field.inputMode = "decimal";
+    }
   }
   document.getElementById("runAction").disabled = actionBusy || !action || !registered.has(action.name);
 }
@@ -168,7 +278,7 @@ addEventListener("message", async event => {
     data.error ? pending.reject(new Error(data.error)) : pending.resolve(data.value); return;
   }
   if (data.type === "request" && data.method === "ui.requestExpand") {
-    document.getElementById("width").value = "wide"; document.getElementById("viewport").dataset.width = "wide"; hostContext();
+    setWidths(widths); document.getElementById("viewport").dataset.width = "wide"; hostContext();
     send({type:"response", id:data.id, value:{ok:true}}); return;
   }
   if (data.type !== "request" || typeof data.id !== "string" || data.id.length > 80 || !allowed.has(data.method)) return;
@@ -200,7 +310,12 @@ document.getElementById("runAction").addEventListener("click", async () => {
   const input = {};
   for (const field of document.querySelectorAll("#inputs [data-name]")) {
     if (field.dataset.enum) { if (field.value) input[field.dataset.name] = JSON.parse(field.value); }
-    else if (field.type === "checkbox") input[field.dataset.name] = field.checked;
+    else if (field.dataset.type === "boolean") input[field.dataset.name] = field.getAttribute("aria-checked") === "true";
+    else if (field.dataset.type !== "string" && field.value && (!field.value.trim() || !Number.isFinite(Number(field.value)))) {
+      status.textContent = "Enter a number for " + field.dataset.name + ".";
+      field.focus();
+      return;
+    }
     else if (field.value !== "") input[field.dataset.name] = field.dataset.type === "string" ? field.value : Number(field.value);
   }
   const target = document.getElementById("actionResult"); target.replaceChildren(); actionBusy = true; document.getElementById("runAction").disabled = true;
@@ -221,18 +336,24 @@ document.getElementById("runAction").addEventListener("click", async () => {
     } else {
       const choices = [];
       for (const item of checked.items) {
-        const label = document.createElement("label"), checkbox = document.createElement("input"); checkbox.type = "checkbox";
+        const label = document.createElement("label"), checkbox = checkField();
         label.append(checkbox, document.createTextNode(item.label + (item.detail ? " — " + item.detail : ""))); target.append(label); choices.push({ checkbox, item });
       }
       const attach = document.createElement("button"); attach.textContent = "Add selected to simulated draft";
-      attach.onclick = () => { try { attachReference(choices.filter(choice => choice.checkbox.checked).map(choice => choice.item.content).join("\n\n")); } catch (e) { status.textContent = e.message; } }; target.append(attach);
+      attach.onclick = () => { try { attachReference(choices.filter(choice => choice.checkbox.getAttribute("aria-checked") === "true").map(choice => choice.item.content).join("\n\n")); } catch (e) { status.textContent = e.message; } }; target.append(attach);
     }
   } catch (failure) { target.textContent = failure.message; }
   finally { actionBusy = false; document.getElementById("runAction").disabled = !registered.has(document.getElementById("action").value); }
 });
 for (const [id, path] of [["backup", "/api/backup"], ["restore", "/api/restore"], ["cancel", "/api/cancel"], ["reload", "/api/reload"]]) {
   document.getElementById(id).addEventListener("click", async event => {
-    if (id === "restore" && !confirm("Replace preview data with its last backup? Current data is retained in a before-restore backup.")) return;
+    if (id === "restore") {
+      const dialog = document.getElementById("restoreReview");
+      dialog.returnValue = "";
+      dialog.showModal();
+      await new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
+      if (dialog.returnValue !== "restore") return;
+    }
     if (id === "cancel") cancelReview();
     event.target.disabled = true;
     try {

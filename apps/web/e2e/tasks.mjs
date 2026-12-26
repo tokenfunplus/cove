@@ -354,7 +354,7 @@ export async function runTasks({
   );
   await tasks();
   await includes("Download calendar file");
-  assert.equal(await evaluate("document.querySelector('[role=dialog] input[type=time]').value"), "15:30");
+  assert.equal(await evaluate("document.querySelector('[role=dialog] input[aria-label=\"Local start time\"]').value"), "15:30");
   await snapshot("task-calendar");
   const downloadPath = join(dataDir, "task-downloads");
   await mkdir(downloadPath);
@@ -463,7 +463,7 @@ export async function runTasks({
     await click('button[aria-label="Send message"]');
     await click('button[data-app-suggestion="task"][aria-label="Plan an event"]');
     await includes("Open Trip planner to review");
-    assert.equal(await evaluate("document.querySelector('[role=dialog] input[type=time]').value"), "15:30");
+    assert.equal(await evaluate("document.querySelector('[role=dialog] input[aria-label=\"Local start time\"]').value"), "15:30");
     assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
     assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Task views\"]')"), false);
     await snapshot("task-after-submit");

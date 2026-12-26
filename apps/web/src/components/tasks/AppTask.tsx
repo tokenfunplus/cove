@@ -1,5 +1,6 @@
+import { DateTimeField } from "@/components/ui/date-time-field";
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { copyLabel, useInstalled } from "./task-apps";
 import type { LocalMemory } from "@cove/api-contract";
 import { type BrowserApp } from "@/api/browser-apps";
@@ -88,6 +89,7 @@ export function TaskFields({
   locked?: boolean;
   showNotes?: boolean;
 }) {
+  const prefix = useId();
   return (
     <div className="grid grid-cols-2 gap-2">
       {Object.entries(fields).map(([key, value]) => {
@@ -95,7 +97,9 @@ export function TaskFields({
         const limit = fieldLimit(step, key);
         const over = Array.from(value).length > limit;
         const name = titles[key] ?? key[0].toUpperCase() + key.slice(1);
+        const id = prefix + key;
         const props = {
+          id,
           value,
           disabled: locked,
           "aria-label": name,
@@ -107,24 +111,27 @@ export function TaskFields({
             }),
         };
         return (
-          <label
+          <div
             key={key}
             className={
               "grid min-w-0 gap-1 text-xs font-medium " +
               (long.has(key) || ["title", "url", "merchant"].includes(key) ? "col-span-2" : "")
             }
           >
-            <span>
+            <label htmlFor={id}>
               {name}
               {targets[step].required.includes(key) ? " *" : ""}{" "}
               {over && <span className="text-destructive">Limit {limit}</span>}
-            </span>
+            </label>
             {long.has(key) ? (
               <Textarea rows={3} {...props} />
+            ) : key === "date" || key === "time" ? (
+              <DateTimeField id={id} kind={key} label={name} value={value} disabled={locked}
+                onValueChange={next => setFields({ ...fields, [key]: next })} />
             ) : (
-              <Input {...props} type={key === "date" || key === "time" ? key : "text"} />
+              <Input {...props} type="text" />
             )}
-          </label>
+          </div>
         );
       })}
     </div>
