@@ -85,7 +85,7 @@
     if (method === "chat.updateReply") {
       const text = typeof params.text === "string" ? params.text.trim() : "";
       const label = typeof params.label === "string" ? params.label.trim() : "";
-      latestSelection = Object.freeze({ id, text, label: label && text.includes(label) &&
+      latestSelection = params.editable === false ? undefined : Object.freeze({ id, text, label: label && text.includes(label) &&
         new TextEncoder().encode(label).length <= 480 ? label : undefined });
     }
     return new Promise((resolve, reject) => {
@@ -362,8 +362,8 @@
     ai: Object.freeze({ generate: (prompt, options) => rpc("ai.generate", { prompt, ...(options?.role !== undefined && {role: options.role}) }), generateLocal: prompt => rpc("ai.generateLocal", {prompt}), cancel: () => rpc("ai.cancel") }),
     chat: Object.freeze({
       addToDraft: text => rpc("chat.addToDraft", { text }),
-      updateReply: (text, label) => supports("chat.updateReply")
-        ? rpc("chat.updateReply", { text, label })
+      updateReply: (text, label, options) => supports("chat.updateReply")
+        ? rpc("chat.updateReply", { text, label, editable: options?.editable })
         : Promise.reject(new Error("Open an authorized live reply in Chat.")),
     }),
     actions: Object.freeze({

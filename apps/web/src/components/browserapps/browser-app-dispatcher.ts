@@ -125,12 +125,13 @@ export function createAppRpcDispatcher(host: Host) {
       } else if (method === "chat.updateReply") {
         const current = () => isCurrent() && host.current().app.releaseId === app.releaseId &&
           app.revision === host.current().app.revision && canUpdateReply(host.current()) && host.documentId() === documentId;
-        if (!current() || !props.updateReply || document.hidden || typeof params.text !== "string" ||
+        if (!current() || !props.updateReply || document.hidden ||
+            (params.editable !== undefined && typeof params.editable !== "boolean") || typeof params.text !== "string" ||
             !params.text.trim() || params.text.length > 1024 || /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(params.text))
           throw new Error("A live reply requires a visible, authorized card and one short line of text.");
         const label = typeof params.label === "string" ? params.label.trim() : "";
         const validLabel = label && params.text.includes(label) && new TextEncoder().encode(label).length <= 480;
-        await props.updateReply(params.text.trim(), current, validLabel ? label : undefined, id);
+        await props.updateReply(params.text.trim(), current, validLabel ? label : undefined, id, params.editable);
         value = { ok: true, selectionId: id };
       } else if (routesTo(method, "draft")) {
         if (!app.grants.includes("chat.attach")) throw new Error("Allow chat.attach in this app's settings");

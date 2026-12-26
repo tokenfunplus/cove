@@ -172,6 +172,12 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
     setAttachments(items => old ? items.map(item => item === old ? pending : item) : [...items, pending]);
     const pendingHere = () => batch === epoch.current && currentConversation.current === conversationId &&
       attachmentsRef.current.some(item => item.key === key);
+    // Detach only this revision. Keep the publisher alive for the next
+    // confirmed selection, and never block normal Chat on a failed edit.
+    function discard() {
+      count.current--;
+      setAttachments(items => items.filter(item => item.key !== key));
+    }
     try {
       const reference = await capture();
       if (!pendingHere()) throw new Error("The selection was removed or replaced.");
@@ -189,16 +195,12 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
         consume() {
           if (!pendingHere() || !isCurrent() || !attachmentsRef.current.some(item =>
             item.key === key && item.snapshot === snapshot && !item.error)) return false;
-          setAttachments(items => items.map(item => item.key === key ? {
-            ...pending, error: "Selection may have changed. Update the card or remove this source before sending.",
-          } : item));
+          discard();
           return true;
         },
       };
     } catch (error) {
-      if (!pendingHere()) throw error;
-      setAttachments(items => items.map(item => item.key === key ?
-        { ...pending, error: "Selection unavailable. Remove this source or update the card." } : item));
+      if (pendingHere()) discard();
       throw error;
     }
   }

@@ -15,7 +15,7 @@ export type AppSessionProps = {
   surface: "page" | "panel" | "inline";
   suggestedText?: SuggestedText;
   onPanelReplaced?: () => void;
-  updateReply?: (text: string, current: () => boolean, label?: string, selectionId?: string) => Promise<void>;
+  updateReply?: (text: string, current: () => boolean, label?: string, selectionId?: string, editable?: boolean) => Promise<void>;
   snapshot?: AppReference;
   openChromeSetup?: () => void;
   requestExpand?: () => void;

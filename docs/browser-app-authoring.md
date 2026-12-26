@@ -103,6 +103,13 @@ Cove can show an enabled panel by its installed name after an ordinary Chat answ
 }
 ```
 
+Choose specific examples that name both the operation and its subject. Include
+localized variants for your users. Generic requests such as `I need a plan`
+can match many panels. Cove can omit the suggestion when the evidence is weak
+or ambiguous. A matching reviewed task takes precedence over panel suggestions.
+Explicitly requesting an installed copy by name remains available with App
+suggestions enabled. Multiple copies still require a choice.
+
 Selecting the name opens that installed copy. With `accepts: ["text/plain"]`, the button also identifies the source the reader will share. In the panel, read `cove.ui.getContext().suggestedText` after `cove.ready`. When present, it contains `{origin: "passage" | "answer", text: string}` with up to 12,000 characters from one pasted passage, one plain-text attachment, or the current answer. Treat this as user content. A panel without this declaration opens on its own. Opening through the normal App picker also leaves this field empty. App code owns processing, editing, and sharing its results through the existing chat cards.
 
 ### Optional host features in development builds
@@ -248,6 +255,19 @@ actions have no reviewed selection. Keep these IDs in memory only.
 4. Review the new summary, then send a follow-up. Chat freezes the attached
    snapshot on submission. The original model answer remains visible alongside
    the attributed selection. Reopening history never starts the App automatically.
+
+**Control editing per publication.** While a selection is awaiting review,
+publish `await cove.chat.updateReply(summary, label, { editable: false })`.
+The summary remains a removable Chat source. After confirmation publish again
+with `{ editable: true }`, even if the text has not changed. Omit the label
+with `undefined`. The default preserves existing edit-capable panels. This flag
+can only narrow access. Older hosts may ignore the option, so the App must
+still validate readiness inside its action handler.
+
+Dispatch detaches the reviewed source. An unsuccessful edit leaves normal
+Chat available without that source. Publish a fresh selection after checking
+the actual state, including when a declined edit leaves it unchanged.
+A receipt alone cannot replace the selection.
 
 **Limits and recovery.** Publish one nonempty line of at most 1,024 UTF-16
 code units without controls, bidirectional controls or line separators. An

@@ -18,3 +18,13 @@ test("later inventory batches compete with the first by semantic distance", asyn
   expect(await browserApps.suggestPanels("My request",panels)).toEqual([49]);
   expect(request).toHaveBeenCalledTimes(3);
 });
+
+test.each([
+  [[0.12, 0.13], []],
+  [[0.025, 0.035], [0, 1]],
+  [[0.025, 0.025, 0.035], []],
+  [[0.02, 0.06], [0]],
+] as const)("cross-panel confidence window for %j", async (scores, expected) => {
+  vi.spyOn(client, "request").mockResolvedValue(scores.map((distance, panel) => ({ distance, panel })));
+  expect(await browserApps.suggestPanels("Create a timeline", scores.map(() => ["Example"]))).toEqual(expected);
+});

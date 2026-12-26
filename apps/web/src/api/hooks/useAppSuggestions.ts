@@ -49,18 +49,20 @@ export function useAppSuggestions(
     staleTime: Infinity,
     gcTime: 0,
   });
-  const hidden = check && (local.isPending || !!local.data?.suppressed);
+  const hidden = check && (local.isPending || local.isError || !!local.data?.suppressed);
   const ids = new Set(check ? local.data?.ids : undefined);
+  const localGroups = groups.filter(group => group.apps.some(app => ids.has(app.id)));
   const matches = useQuery({
     queryKey: ["chat-app-suggestions", messageId, panels],
     queryFn: ({ signal }) => browserApps.suggestPanels(input.instruction, panels, signal),
-    enabled: !hidden && !name && panels.length > 0,
+    enabled: !hidden && !name && !localGroups.length && panels.length > 0,
     retry: false,
     staleTime: Infinity,
   });
   const matched = new Set(matches.isSuccess ? matches.data : []);
   const apps = groups.flatMap((group, index) => group.apps.filter((app) =>
-    name ? app.name.trim().toLowerCase() === name : matched.has(index) || ids.has(app.id),
+    name ? app.name.trim().toLowerCase() === name :
+      localGroups.length ? localGroups.length <= 2 && ids.has(app.id) : matched.has(index),
   ));
   const choices = apps.map(app => ({
     app,

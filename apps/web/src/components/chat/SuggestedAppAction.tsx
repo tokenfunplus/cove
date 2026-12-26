@@ -77,7 +77,7 @@ function MatchingPanels({
     </span>
   );
   const choices = candidates
-    .filter(({ app }) => !task.step || !declaredAction(app, task.step))
+    .filter(({ app }) => !task.content && (!task.step || !declaredAction(app, task.step)))
     .map(({ app, source }) => {
       const duplicate = candidates.some((other) => other.app.id !== app.id && other.app.name === app.name);
       const displayName = duplicate ? `${app.name} · ${app.id.slice(-6)}` : app.name;

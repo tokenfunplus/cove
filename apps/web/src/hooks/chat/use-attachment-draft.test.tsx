@@ -226,8 +226,23 @@ test("a dispatched app edit cannot leave a sendable stale attachment", async () 
   expect(result.current.invalid).toBe(false);
   act(() => { expect(next.consume()).toBe(true); });
   expect(next.consume()).toBe(false);
-  expect(result.current.invalid).toBe(true);
-  expect(result.current.attachments[0]?.input).toBeUndefined();
+  expect(result.current.invalid).toBe(false);
+  expect(result.current.attachments).toEqual([]);
   await act(async () => { await stage(); });
+  expect(result.current.invalid).toBe(false);
+});
+
+test("a failed publication leaves other draft sources and normal Chat available", async () => {
+  const { result } = renderHook(() => useAttachmentDraft("chat"));
+  preview.mockResolvedValue(snapshot);
+  await act(() => result.current.addAttachments([new File(["ok"], "source.txt")]));
+  const original = result.current.attachments;
+  await act(async () => {
+    await expect(result.current.stageReply(
+      { messageId: "m", name: "Notes", text: "Pending" },
+      async () => { throw new Error("offline"); }, () => true, vi.fn(),
+    )).rejects.toThrow("offline");
+  });
+  expect(result.current.attachments).toEqual(original);
   expect(result.current.invalid).toBe(false);
 });

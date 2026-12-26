@@ -36,8 +36,17 @@ the revision and chat.attach before issuing the action. A newer selection,
 a removed attachment or a closed panel cancels an edit awaiting dispatch.
 
 Dispatch consumes the reviewed snapshot. An action receipt confirms only the
-action result. Chat blocks reuse of the old snapshot until a fresh publication
-is captured or the user removes the attachment.
+action result. Detach the consumed publication immediately. A failed capture
+also drops only its own revision. Normal Chat remains available without a
+stale selection. The panel can publish again within the same approval.
+A publication may opt out of editing while awaiting review. That choice
+never grants permission and is independent of the wording of the summary.
+
+Prefer a compatible structured task or a locally matched App over fallback
+panel ranking. Require evidence of an operation for semantic matches and
+suppress weak or crowded ties. Explicit named launches and equivalent
+installed copies retain the chooser. Ranking runs locally and never sends
+a draft to an App or calls a Provider.
 
 The service orders changes to a copy's grants, installation and availability
 against the trusted container's handoff. It checks the copy again after input

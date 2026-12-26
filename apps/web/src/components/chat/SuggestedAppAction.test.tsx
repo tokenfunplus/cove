@@ -266,3 +266,15 @@ test("named launch offers a manual reviewed route without changing side panel de
   expect(match).not.toHaveBeenCalled();
   expect(bind).not.toHaveBeenCalled();
 });
+
+test("a locally matched panel stays separate from unrelated semantic matches", async () => {
+  const other = { ...receiver, manifest: { ...receiver.manifest,
+    views: { ...receiver.manifest.views, panel: "other.html", suggestFor: ["Track an unrelated project"] },
+  } };
+  const { match } = renderIdeas([panel, other], { ...input, submitted }, {
+    matches: [{ kind: "app", id: panel.id, name: panel.name }], proposals: [], memory_count: 0,
+  }, [1]);
+  expect(await screen.findByRole("button", { name: "Open Pantry" })).toBeTruthy();
+  expect(match).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Send to Recipe notes" })).toBeNull();
+});

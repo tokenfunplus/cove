@@ -40,8 +40,8 @@ test("reviewed edits bind to a single publication in the current document", asyn
     calls.push({text, reviewed});
     return {text: "Applied"};
   });
-  const publish = () => {
-    const result = f.cove.chat.updateReply(" Two chapters ", " Two ");
+  const publish = options => {
+    const result = f.cove.chat.updateReply(" Two chapters ", " Two ", options);
     const {id, documentId} = f.sent.at(-1);
     return {id, documentId, async ack() {
       await f.emit({type: "response", id, documentId, value: {ok: true, selectionId: id}});
@@ -70,6 +70,16 @@ test("reviewed edits bind to a single publication in the current document", asyn
   await invoke(undefined);
   assert.equal(calls.length, 2);
   assert.equal(calls[1].reviewed, undefined);
+  const draft = publish({ editable: false });
+  assert.equal(f.sent.at(-1).params.editable, false);
+  await draft.ack();
+  await invoke(draft.id);
+  assert.match(f.sent.at(-1).error, /selection changed/);
+  assert.equal(calls.length, 2);
+  const confirmed = publish({ editable: true });
+  await confirmed.ack();
+  await invoke(confirmed.id);
+  assert.equal(calls[2].reviewed.id, confirmed.id);
 });
 
 test("only the container acknowledges delivery of a reviewed edit to its intended document", async () => {

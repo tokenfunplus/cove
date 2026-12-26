@@ -255,7 +255,7 @@ function PromptTargets({
   }
   const updateReply =
     target.sync && slot && !removed && share
-      ? async (text: string, current: () => boolean, label?: string, selectionId?: string) => {
+      ? async (text: string, current: () => boolean, label?: string, selectionId?: string, canEdit = true) => {
           if (stopped.current) throw new Error("Sharing stopped");
           latest.current = undefined;
           const session = attempt.current;
@@ -292,9 +292,9 @@ function PromptTargets({
           try {
             const ready = await staged;
             if (!valid() || publicationId.current !== publication) throw new Error("Selection changed.");
-            latest.current = { ...ready, selectionId };
+            latest.current = canEdit ? { ...ready, selectionId } : undefined;
             setEditor?.(entry => entry?.messageId === slot.messageId && entry.app.id === active.id
-              ? { ...entry, selection: ready.selection } : entry);
+              ? { ...entry, selection: canEdit ? ready.selection : undefined } : entry);
             setSync("ready");
           } catch (error) {
             if (valid() && publicationId.current === publication) setSync("failed");
@@ -348,13 +348,16 @@ function PromptTargets({
               suggestedText={{ origin: "passage", text, placement: "chat" }}
             />
           </Suspense>
+          {!receipt && sync === "failed" && (
+            <p role="alert">Selection unavailable. You can continue without it or share it again.</p>
+          )}
           {receipt && (
             <div className="chat-edit-receipt" role="status">
               <span>{receipt.request}</span>
               <p>{receipt.result || "Updating the selection…"}</p>
               {sync === "ready" && <p>Chat has the latest shared selection.</p>}
               {(sync === "failed" || (sync === "waiting" && receipt.result)) &&
-                <p>Chat has no confirmed update. Check the selection and share it again before sending.</p>}
+                <p>Chat has no confirmed update. You can continue without the selection or share it again.</p>}
             </div>
           )}
         </>

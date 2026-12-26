@@ -96,3 +96,38 @@ func TestAppIntentIncludesIndependentPanelsForSameOutput(t *testing.T) {
 		t.Fatalf("timeline chooser includes the wrong copies: %v", matches)
 	}
 }
+
+func TestPanelEvidenceDoesNotPromoteOrdinaryChat(t *testing.T) {
+	for _, text := range []string{
+		"Explain this week's itinerary.", "Translate a sentence about the museum.",
+		"\u6211\u4eca\u5929\u6709\u70b9\u7d2f\uff0c\u60f3\u968f\u4fbf\u804a\u804a\u3002",
+		"\u8bf7\u89e3\u91ca\u4e00\u4e0b\u4e8c\u7ef4\u7801\u7684\u539f\u7406\u3002",
+	} {
+		// Even an identical author-supplied example cannot override quiet intent.
+		if got := SuggestApps(text, [][]string{{text}}); len(got) > 0 {
+			t.Errorf("unexpected panel for %q: %v", text, got)
+		}
+	}
+}
+
+func TestPanelEvidenceKeepsTheSubjectOfATranslatedRequest(t *testing.T) {
+	panels := [][]string{
+		{"Plan an event on my calendar."},
+		{"Plan my reading for this week."},
+		{"Plan an itinerary for a trip."},
+	}
+	matches := SuggestApps("\u5e2e\u6211\u5b89\u6392\u672c\u5468\u7684\u9605\u8bfb\u8ba1\u5212\u3002", panels)
+	if len(matches) != 1 || matches[0].Panel != 1 {
+		t.Fatalf("lost subject in broad plan matches: %v", matches)
+	}
+}
+
+func TestPanelEvidenceNeedsDistinctCompoundsAndARequest(t *testing.T) {
+	terms := []appTerm{{"a", "alpha"}, {"a", "alpha"}, {"b", "beta"}}
+	if corroboratesPanel("ab", terms, "ab", false) ||
+		corroboratesPanel("ab, why?", terms, "ab, when?", false) ||
+		corroboratesPanel("aa, when?", terms[:2], "aa, when?", false) ||
+		!corroboratesPanel("ab, when?", terms, "a b, when?", false) {
+		t.Fatal("weak semantic paraphrase or mismatched question")
+	}
+}

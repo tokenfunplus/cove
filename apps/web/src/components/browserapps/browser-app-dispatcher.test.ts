@@ -210,11 +210,15 @@ test("only the authorized foreground card may replace its own visible selection"
   for(const text of ["", "a\nb", "x".repeat(1025)]) await dispatcher.dispatch({...request,params:{text}});
   expect(update).not.toHaveBeenCalled();
   await dispatcher.dispatch(request);
-  expect(update).toHaveBeenCalledWith("Choice A",expect.any(Function),"A", "select");
+  expect(update).toHaveBeenCalledWith("Choice A",expect.any(Function),"A", "select", undefined);
   const valid = update.mock.calls[0]![1];
   expect(valid()).toBe(true);
   await dispatcher.dispatch({...request,params:{text:"Choice B",label:"hidden data"}});
-  expect(update).toHaveBeenLastCalledWith("Choice B",expect.any(Function),undefined, "select");
+  expect(update).toHaveBeenLastCalledWith("Choice B",expect.any(Function),undefined, "select", undefined);
+  await dispatcher.dispatch({...request,params:{text:"Draft",editable:false}});
+  expect(update).toHaveBeenLastCalledWith("Draft",expect.any(Function),undefined,"select",false);
+  await dispatcher.dispatch({...request,params:{text:"Draft",editable:"false"}});
+  expect(update).toHaveBeenCalledTimes(3);
   dispatcher.replaceDocument();
   expect(valid()).toBe(false);
   expect(attach).not.toHaveBeenCalled();

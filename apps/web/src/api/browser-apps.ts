@@ -134,7 +134,11 @@ async function suggestPanels(instruction: string, panels: string[][], signal?: A
   }
   matches.sort((a, b) => a.distance - b.distance);
   const best = matches[0];
-  return best ? matches.filter(match => match.distance <= best.distance + 0.06).map(match => match.panel) : [];
+  if (!best) return [];
+  // Compare across every inventory batch. Preserve equivalent strong outputs.
+  const peers = matches.filter(match => match.distance <= best.distance + 0.025);
+  if (peers.length > 2 || (peers.length > 1 && best.distance > 0.085)) return [];
+  return peers.map(match => match.panel);
 }
 
 export const browserApps = {
