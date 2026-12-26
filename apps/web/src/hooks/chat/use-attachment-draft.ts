@@ -148,7 +148,8 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
   // A unique key per revision makes late context/preview results harmless.
   async function stageReply(selection: LiveSelection, capture: () => Promise<AppReference>,
     isCurrent: () => boolean, onRemoveSelection: () => void) {
-    if (currentConversation.current !== conversationId || !isCurrent()) return;
+    if (currentConversation.current !== conversationId || !isCurrent())
+      throw new Error("Card closed before the selection was ready.");
     const old = attachmentsRef.current.find(item => item.selection?.messageId === selection.messageId);
     if (!old && count.current >= 4)
       throw new Error("Remove a source before sharing the current selection.");
@@ -161,16 +162,16 @@ export function useAttachmentDraft(conversationId?: string, localOnly = false) {
       attachmentsRef.current.some(item => item.key === key);
     try {
       const reference = await capture();
-      if (!pendingHere()) return;
+      if (!pendingHere()) throw new Error("The selection was removed or replaced.");
       if (!isCurrent()) throw new Error("Card closed before the selection was ready.");
       const { input } = appSource(reference);
       input.name = replyFilename;
       const snapshot = await preview(input);
-      if (!pendingHere()) return;
+      if (!pendingHere()) throw new Error("The selection was removed or replaced.");
       if (!isCurrent()) throw new Error("Card closed before the selection was ready.");
       setAttachments(items => items.map(item => item.key === key ? { ...pending, input, snapshot } : item));
     } catch (error) {
-      if (!pendingHere()) return;
+      if (!pendingHere()) throw error;
       setAttachments(items => items.map(item => item.key === key ?
         { ...pending, error: "Selection unavailable. Remove this source or update the card." } : item));
       throw error;

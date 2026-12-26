@@ -208,7 +208,7 @@ export function ConversationPanel({
   } = useConversationPresentation({
     view, generationBatches, generationBatch, history, quickPanel, isSending, navigationBusy,
   });
-  const selections = useMemo(() => savedSelections(allGenerationBatches), [allGenerationBatches]);
+  const selections = useMemo(() => savedSelections(allGenerationBatches, turnByKey), [allGenerationBatches, turnByKey]);
   const verify = useCommittedEvent((id:string,kind:"model"|"gateway")=>onVerifyAgain?.(id,kind));
   const continueCard = useCommittedEvent((...args:Parameters<CardContinue>)=>interactive?.onContinue(...args));
   const destination = activeModelSet.map(t=>`${profiles.find(p=>p.id===t.providerId)?.name??t.providerId} / ${t.modelId}`).join(", ");

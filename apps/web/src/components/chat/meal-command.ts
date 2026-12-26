@@ -14,11 +14,25 @@ const replaceConflict = /^(?:\u6362\u4e00\u9053|\u6362\u4e00\u4e2a|\u6362\u9053\
 export function mealCommand(draft: string, summary: string) {
   const text = draft.normalize("NFKC").trim().replace(/[\u3002.!\uff01]+$/u,"");
   if (!text || text.length > 180 || /[?\n]|\u5982\u679c|\u80fd\u5426|\u5417|\u600e\u4e48|\u4e3a\u4ec0\u4e48|\u8fc7\u654f|\u4e0d\u8981|\u522b\u6362|\u4e0d\u6362|\u4e0d\u60f3|\b(?:how|why|what|if|allergic|instead of|don't|do not)\b/iu.test(text)) return false;
+  // Only split an English conjunction outside a displayed swap target.
+  const clauses = text.replace(/less oil and salt/ig,"less oil salt")
+    .split(/[,;\u3002]|\u7136\u540e|\u540c\u65f6/iu)
+    .flatMap(clause => {
+      const parts: string[] = [];
+      for (const piece of clause.split(/\s+and\s+/iu)) {
+        const last = parts.at(-1);
+        const source = last && mealClause(last).match(/^(?:swap out|swap|replace|change)\s+(?:the\s+)?(.+)$/i)?.[1];
+        if (source && summary.toLowerCase().includes((source + " and " + piece.trim()).toLowerCase()))
+          parts[parts.length - 1] = last + " and " + piece;
+        else parts.push(piece);
+      }
+      return parts;
+    });
   let edit = false;
   let adjustingGuest = false;
   let exclusion = false;
   let conflict = false;
-  for (const raw of text.replace(/less oil and salt/ig,"less oil salt").split(/[,;\u3002]|\u7136\u540e|\u540c\u65f6|\s+and\s+/iu)) {
+  for (const raw of clauses) {
     const part = mealClause(raw);
     if (guest.test(part)) { adjustingGuest = true; continue; }
     if (lighterRequest.test(part) || /^(?:\u6062\u590d\u6b63\u5e38\u6cb9\u76d0|\u6062\u590d\u539f\u914d\u65b9|reset seasoning)$/i.test(part)) { edit = true; continue; }

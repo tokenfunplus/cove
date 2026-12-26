@@ -25,6 +25,10 @@ export function useBrowserAppSession(props: AppSessionProps) {
     () => hostDocument.current !== undefined && panelDocument.current === hostDocument.current,
     [],
   );
+  const documentProps = useCallback(() => {
+    const current = latest.current;
+    return current.updateReply && !canSendPanelContext() ? { ...current, updateReply: undefined } : current;
+  }, [canSendPanelContext]);
   const send = useCallback(
     (data: Record<string, unknown>) =>
       frame.current?.contentWindow?.postMessage(
@@ -120,8 +124,8 @@ export function useBrowserAppSession(props: AppSessionProps) {
   useEffect(() => {
     if (!canReview) setReviewRequested(false);
     if (hostDocument.current)
-      send({ type: "host-context", value: { methods: appMethods(latest.current) } });
-  }, [canReview, send]);
+      send({ type: "host-context", value: { methods: appMethods(documentProps()) } });
+  }, [canReview, !!props.updateReply, documentProps, send]);
   const [registered, setRegistered] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [actionRequests] = useState(() => new BrowserAppActions());
@@ -135,7 +139,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
     panelDocument.current = undefined;
     const dispatcher = createAppRpcDispatcher({
       requestReview: () => setReviewRequested(true),
-      current: () => latest.current,
+      current: documentProps,
       documentId: () => hostDocument.current,
       send, ask, receive: receivePhone, reportError: setError,
       handleTool: (method, params) => currentHostTools.current.handle(method, params,
@@ -147,6 +151,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
       dispatcher.replaceDocument();
       actionRequests.closeDocument();
       cancelApproval();
+      if (canSendPanelContext()) latest.current.onPanelReplaced?.();
       panelDocument.current = null;
       setReviewRequested(false);
       setRegistered([]);
@@ -166,7 +171,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
       const includeSuggestion = canSendPanelContext() && (suggestion !== undefined || publishedSuggestion.current !== undefined);
       if (includeSuggestion) publishedSuggestion.current = suggestion;
       publishAppContext({
-        frame: frame.current, props: latest.current, tools: currentHostTools.current,
+        frame: frame.current, props: documentProps(), tools: currentHostTools.current,
         speechRoles: speechRoles.current, send, includeSuggestion, selection: takeSelection(),
       });
     };
@@ -250,7 +255,6 @@ export function useBrowserAppSession(props: AppSessionProps) {
         return;
       }
       if (data.type === "request") {
-        if (data.method === "chat.updateReply" && !canSendPanelContext()) return;
         void dispatcher.dispatch(data);
       }
     }
@@ -265,7 +269,7 @@ export function useBrowserAppSession(props: AppSessionProps) {
       window.removeEventListener("message", receive);
       actionRequests.closeDocument();
     };
-  }, [app.id, app.generation, reload, send, ask, receivePhone, cancelApproval, actionRequests, canSendPanelContext, takeSelection]);
+  }, [app.id, app.generation, reload, send, ask, receivePhone, cancelApproval, actionRequests, canSendPanelContext, documentProps, takeSelection]);
   async function invokeAction(
     name: string,
     values: Record<string, unknown>,

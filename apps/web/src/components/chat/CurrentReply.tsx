@@ -43,11 +43,15 @@ type Saved = { recall?: boolean; batchId: string; documentId: string; reference:
 
 // Associate a frozen follow-up with its immediately preceding single answer.
 // Keep this local display separate from the original verified provider output.
-export function savedSelections(batches: GenerationBatch[]) {
+export function savedSelections(batches: GenerationBatch[], turnByKey?: ReadonlyMap<string, number>) {
   const result = new Map<string, Saved>();
   let recall: Saved | undefined;
   batches.forEach((batch, index) => {
-    const previous = batches[index - 1];
+    const prior = batches[index - 1];
+    // Loaded history blocks can have gaps. Never cross one to relabel an answer.
+    const position = turnByKey?.get(batch.user_message_id ?? "");
+    const previous = !turnByKey || (position !== undefined &&
+      turnByKey.get(prior?.user_message_id ?? "") === position - 1) ? prior : undefined;
     const doc = batch.attachments?.find((item) => item.name === replyFilename && item.app_context);
     if (
       !previous ||

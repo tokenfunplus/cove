@@ -405,16 +405,17 @@ test("a ready panel receives and clears a recovered text handoff in the same doc
 test.each(["ready first", "load first", "load without pagehide"])("navigation cannot replay a text handoff when the replacement is %s", (order) => {
   const app: BrowserApp = {
     id: "notes", releaseId: "release", generation: 1, revision: 1, name: "Notes",
-    enabled: true, cloudEnabled: false, grants: [],
+    enabled: true, cloudEnabled: false, grants: ["chat.attach"],
     manifest: {
       format: "cove.browser-app/1", publisher: "test", app: "notes", name: "Notes",
-      version: "1.0.0", capabilities: [], entry: "panel.html",
+      version: "1.0.0", capabilities: ["chat.attach"], entry: "panel.html",
       views: { panel: "panel.html", accepts: ["text/plain"] },
     },
   };
   const initial = {
     app, surface: "panel" as const, attach: vi.fn(),
-    suggestedText: { origin: "passage" as const, text: "The selected meeting notes." },
+    updateReply: vi.fn(), onPanelReplaced: vi.fn(),
+    suggestedText: { placement: "chat" as const, origin: "passage" as const, text: "The selected meeting notes." },
   };
   const view = render(createElement(BrowserAppFrame, initial));
   const source = view.container.querySelector("iframe")!.contentWindow!;
@@ -430,7 +431,7 @@ test.each(["ready first", "load first", "load without pagehide"])("navigation ca
     send({ type: "sdk-ready", documentId: "recipient" });
     expect(reply).toHaveBeenCalledWith(expect.objectContaining({
       type: "host-context", documentId: "recipient",
-      value: expect.objectContaining({ suggestedText: initial.suggestedText }),
+      value: expect.objectContaining({ suggestedText: initial.suggestedText, methods: expect.arrayContaining(["chat.updateReply"]) }),
     }), window.location.origin);
     reply.mockClear();
 
@@ -449,7 +450,9 @@ test.each(["ready first", "load first", "load without pagehide"])("navigation ca
     expect(reply).toHaveBeenCalledWith(expect.objectContaining({
       type: "host-context", documentId: "replacement",
     }), window.location.origin);
+    expect(initial.onPanelReplaced).toHaveBeenCalledOnce();
     for (const [message] of reply.mock.calls) {
+      if (message.value?.methods) expect(message.value.methods).not.toContain("chat.updateReply");
       if (message.type === "host-context") expect(message.value).not.toHaveProperty("suggestedText");
     }
   } finally {

@@ -13,6 +13,7 @@ export type AppSessionProps = {
   attach: AppReferenceTarget;
   surface: "page" | "panel" | "inline";
   suggestedText?: SuggestedText;
+  onPanelReplaced?: () => void;
   updateReply?: (text: string, current: () => boolean, label?: string) => Promise<void>;
   snapshot?: AppReference;
   openChromeSetup?: () => void;

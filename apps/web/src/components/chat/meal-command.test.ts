@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { proposedMealEdit } from "./meal-command";
+import { mealCommand, proposedMealEdit } from "./meal-command";
+
+test("a conjunction inside a dish name survives an additional instruction", () => {
+  const menu = "Mac and cheese, 2 servings.";
+  expect(proposedMealEdit('{"replace":"Mac and cheese"}', menu)).toBe("swap out Mac and cheese");
+  expect(mealCommand("swap out Mac and cheese and serve 3", menu)).toBe(true);
+  expect(mealCommand("swap out Mac and explain why", menu)).toBe(false);
+});
 
 const summary = "You chose Cucumber ribbons and Egg fried rice, 2 servings.";
 test("a proposed change uses the displayed dish and a validated serving count", () => {

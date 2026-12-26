@@ -186,7 +186,7 @@ test("a live selection reserves one slot and the latest edit wins across late pr
   await act(async () => { pending = select("old"); });
   expect(result.current.invalid).toBe(true);
   await act(() => select("new"));
-  await act(async () => { finish(snapshot); await pending; });
+  await act(async () => { finish(snapshot); await expect(pending).rejects.toThrow("removed or replaced"); });
   expect(result.current.invalid).toBe(false);
   expect(result.current.attachments).toHaveLength(1);
   expect(result.current.attachments[0]?.snapshot?.id).toBe("new");
@@ -202,11 +202,11 @@ test("removal revokes a pending selection and stale callbacks cannot modify anot
   let pending!: Promise<void>;
   act(() => { pending = stage(selection, () => new Promise(done => {resolve=done;}), () => true, stop); });
   act(() => result.current.removeAttachment(result.current.attachments[0]!.key));
-  await act(async () => { resolve(appReference); await pending; });
+  await act(async () => { resolve(appReference); await expect(pending).rejects.toThrow("removed or replaced"); });
   expect(stop).toHaveBeenCalledOnce();
   expect(result.current.attachments).toEqual([]);
   rerender({id:"two"});
-  await act(() => stage(selection, async () => appReference, () => true, stop));
+  await expect(stage(selection, async () => appReference, () => true, stop)).rejects.toThrow("Card closed");
   expect(preview).not.toHaveBeenCalled();
   expect(result.current.attachments).toEqual([]);
 });

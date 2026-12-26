@@ -25,6 +25,14 @@ const selection = {
 };
 const follow = { ...batch("2", "What did I choose?"), attachments: [selection] } as GenerationBatch;
 
+test("a gap in loaded history cannot attach or carry a selection across missing turns", () => {
+  const batches = [batch("1", "Plan"), follow, batch("3", "What did I pick?")]
+    .map(b => ({ ...b, user_message_id: b.id }));
+  const saved = savedSelections(batches, new Map([["1", 39], ["2", 80], ["3", 120]]));
+  expect([...saved.keys()]).toEqual(["2"]);
+  expect(savedSelections(batches, new Map([["1", 79], ["2", 80], ["3", 81]])).size).toBe(3);
+});
+
 test("only direct recall quotes a saved selection", () => {
   for (const question of [
     "\u6211\u6700\u540e\u9009\u4e86\u54ea\u4e24\u9053\u83dc\uff1f",

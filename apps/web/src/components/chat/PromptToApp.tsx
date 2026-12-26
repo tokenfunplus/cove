@@ -219,6 +219,10 @@ function PromptTargets({
   if (target && active && !inventory.isError) {
     const name = label(active);
     const share = !!slot && active.grants?.includes("chat.attach");
+    function stopSharing() {
+      stopped.current = true;
+      setRemoved(true);
+    }
     const updateReply =
       target.sync && slot && !removed && share
         ? async (text: string, current: () => boolean, label?: string) => {
@@ -250,8 +254,7 @@ function PromptTargets({
               valid,
               () => {
                 if (attempt.current !== session) return;
-                stopped.current = true;
-                setRemoved(true);
+                stopSharing();
               },
             );
           }
@@ -297,6 +300,7 @@ function PromptTargets({
                 attach={target.attach}
                 reviewedAction={editAction}
                 updateReply={updateReply}
+                onPanelReplaced={target.sync ? stopSharing : undefined}
                 suggestedText={{ origin: "passage", text, placement: "chat" }}
               />
             </Suspense>
