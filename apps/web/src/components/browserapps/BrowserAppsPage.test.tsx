@@ -420,12 +420,17 @@ test("Updates can be filtered and reviewed without changing the library search",
   vi.spyOn(browserApps, "updates").mockResolvedValue({
     [ledger.id]: update, [escapedApp.id]: { ...update, added: [] },
   });
-  renderLibrary();
+  renderLibrary([escapedApp, { ...ledger, manifest: { ...ledger.manifest, publisher: "books" } }]);
   const search = await screen.findByRole("searchbox");
   fireEvent.change(search, { target: { value: "escaped" } });
   fireEvent.click(await screen.findByRole("button", { name: /Updates.*2/ }));
   const review = within(screen.getByRole("dialog", { name: "App updates" }));
   const filter = review.getByRole("searchbox");
+  const results = review.getByRole("region", { name: "Available updates" });
+  results.scrollTop = 400;
+  fireEvent.change(filter, { target: { value: "BOOKS" } });
+  expect(results.scrollTop).toBe(0);
+  expect(review.queryByRole("button", { name: /Escaped App/ })).toBeNull();
   fireEvent.change(filter, { target: { value: " LEDG " } });
   expect(review.queryByRole("button", { name: /Escaped App/ })).toBeNull();
   const entry = review.getByRole("button", { name: /Ledger.*New permissions/ });
@@ -436,6 +441,7 @@ test("Updates can be filtered and reviewed without changing the library search",
   fireEvent.change(filter, { target: { value: "missing" } });
   expect(review.getByText("No matching updates.")).toBeTruthy();
   fireEvent.click(review.getByRole("button", { name: "Clear update search" }));
+  expect(document.activeElement).toBe(filter);
   expect(review.getByRole("button", { name: /Escaped App/ })).toBeTruthy();
   fireEvent.click(review.getByRole("button", { name: "Close" }));
   expect(search).toHaveProperty("value", "escaped");

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, RefreshCw, Search, X } from "lucide-react";
 import type { AppUpdate, BrowserApp } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
@@ -19,8 +19,13 @@ export function LibraryUpdates({ apps, updates, automatic, change, retry, checki
   checked: number;
 }) {
   const [filter, setFilter] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLElement>(null);
   const available = apps.filter(app => updates[app.id]?.from === app.manifest.version);
   const query = filter.trim().toLocaleLowerCase();
+  useLayoutEffect(() => {
+    if (results.current) results.current.scrollTop = 0;
+  }, [query]);
   const visible = available.filter(app => [app.name, app.manifest.name, app.manifest.publisher]
     .some(value => value.toLocaleLowerCase().includes(query)));
   return (
@@ -46,16 +51,16 @@ export function LibraryUpdates({ apps, updates, automatic, change, retry, checki
         <div className="sticky top-0 z-10 flex items-center gap-3 bg-card py-1">
           <div className="relative flex-1">
             <Search aria-hidden="true" className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input type="text" inputMode="search" role="searchbox" aria-label="Search updates" placeholder="Search updates"
+            <Input ref={search} type="text" inputMode="search" role="searchbox" aria-label="Search updates" placeholder="Search updates"
               className="h-9 px-9" value={filter} onChange={event => setFilter(event.target.value)} />
             {filter && <Button size="icon-xs" variant="ghost" className="absolute top-1.5 right-2"
-              aria-label="Clear update search" onClick={() => setFilter("")}><X /></Button>}
+              aria-label="Clear update search" onClick={() => { setFilter(""); search.current?.focus(); }}><X /></Button>}
           </div>
           <span aria-live="polite" className="text-xs text-muted-foreground">{visible.length} of {available.length}</span>
         </div>
       )}
       {available.length > 0 && !visible.length && <p>No matching updates.</p>}
-      {visible.length > 0 && <div className="divide-y divide-border p-1 sm:max-h-[42dvh] sm:overflow-y-auto">
+      {visible.length > 0 && <section ref={results} aria-label="Available updates" className="max-h-[42dvh] divide-y divide-border overflow-y-auto p-1">
         {visible.map(app => {
           const update = updates[app.id];
           const { publisher, app: slug } = app.manifest;
@@ -85,7 +90,7 @@ export function LibraryUpdates({ apps, updates, automatic, change, retry, checki
             </Disclosure>
           );
         })}
-      </div>}
+      </section>}
       {!!available.length && <p className="text-xs text-muted-foreground">Matches use publisher and app labels. Verify the source and signature when importing.</p>}
     </>
   );

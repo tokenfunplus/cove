@@ -283,7 +283,7 @@
 }
 @media (max-width: 480px) {
   .browser-apps-bar { gap: 3px; }
-  .browser-apps-bar [data-slot="button"] { width: 32px; padding-inline: 0; }
+  .browser-apps-detail .browser-apps-bar [data-slot="button"] { width: 32px; padding-inline: 0; }
   .browser-apps-bar > span[aria-hidden]:not(.browser-app-icon) { display: none; }
 }
 .browser-apps-detail > .browser-app-frame {

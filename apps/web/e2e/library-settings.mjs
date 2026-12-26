@@ -101,6 +101,13 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   await loadPage("Page.navigate", { url: origin + "/apps" });
   await until("!!document.querySelector('.browser-library-empty')");
   await capture("apps-empty");
+  await resize(320, 640);
+  await capture("apps-empty-small");
+  assert(await evaluate(`(() => {
+    const button = document.querySelector('button[aria-label="Import app"]');
+    return button.scrollWidth <= button.clientWidth + 1 && button.getBoundingClientRect().right <= innerWidth;
+  })()`), "The empty library should keep the full Import app label inside its button");
+  await resize(1360, 880);
   const examples = [
     ["Reading Room", "Save highlights and turn your notes into a reading list."],
     ["Focus Timer", "Plan focused work sessions and short breaks."],
