@@ -532,6 +532,13 @@ func (fake *fakeChat) ListConversations(ctx context.Context, archived bool) ([]p
 	return fake.listConversations(ctx, archived)
 }
 
+func (fake *fakeChat) ReadConversationSummary(ctx context.Context, id string) (persistence.Conversation, error) {
+	if fake.attachmentStore == nil {
+		return persistence.Conversation{}, sql.ErrNoRows
+	}
+	return fake.attachmentStore.LoadConversationSummary(ctx, id)
+}
+
 func (fake *fakeChat) ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error) {
 	if fake.readConversation == nil {
 		return persistence.ConversationView{}, sql.ErrNoRows

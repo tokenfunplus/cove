@@ -33,7 +33,7 @@ type Props = {
   quick: boolean;
   suggestions?: () => void;
   selected: boolean;
-  append: (value: string) => void;
+  append?: (value: string) => void;
   close: () => void;
   refresh?: (skills: PersonalSkill[]) => void;
   attachments: AttachmentDraft;
@@ -154,7 +154,7 @@ export default function TaskDialog(props: Props) {
       ? text.slice(source.length).trim()
       : text.trim();
   function append() {
-    if (output) {
+    if (output && props.append) {
       props.append(output);
       complete();
       props.close();
@@ -454,7 +454,12 @@ export default function TaskDialog(props: Props) {
                         Continue · {labels[followUp]}
                       </Button>
                     )}
-                    <Button type="button" size="sm" disabled={!output} onClick={append}>
+                    {!props.append && (
+                      <p role="status" className="text-xs text-muted-foreground">
+                        Chat is busy. You can edit the text now and add it when Chat is ready.
+                      </p>
+                    )}
+                    <Button type="button" size="sm" disabled={!output || !props.append} onClick={append}>
                       Add result to draft <ArrowRight />
                     </Button>
                   </div>

@@ -127,6 +127,7 @@ type Chat interface {
 	CreateBrowserConversation(ctx context.Context) (persistence.Conversation, error)
 	ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error)
 	SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error)
+	ReadConversationSummary(ctx context.Context, conversationID string) (persistence.Conversation, error)
 	ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error)
 	ReadConversationPage(ctx context.Context, conversationID string, page persistence.ConversationPage) (persistence.ConversationView, error)
 	StartGeneration(ctx context.Context, input SendInput) (GenerationStart, error)
@@ -407,6 +408,10 @@ func (service *Service) ListConversations(ctx context.Context, archived bool) ([
 		return service.store.ListArchivedConversations(ctx)
 	}
 	return service.store.ListConversations(ctx)
+}
+
+func (service *Service) ReadConversationSummary(ctx context.Context, conversationID string) (persistence.Conversation, error) {
+	return service.store.LoadConversationSummary(ctx, conversationID)
 }
 
 func (service *Service) ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error) {

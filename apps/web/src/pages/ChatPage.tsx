@@ -49,7 +49,7 @@ const PrivateConnectionProgress = lazyPanel(
 const ExtensionTaskReview = lazyPanel(
   "Local tasks",
   async () => (await import("@/components/tasks/ExtensionTaskReview")).ExtensionTaskReview,
-  ({ workspace }) => workspace.setExtensionTask(undefined),
+  ({ workspace }) => workspace.closeExtensionTask(),
 );
 const ProjectControls = lazyPanel(
   "project controls",

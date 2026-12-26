@@ -29,7 +29,7 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
             guard urls.count == 1 else { return }
             openedDesktopContent = true
             if launcher?.openExtensionHandoff(link) != true {
-                miniAppNotice("Cove could not open this chat. Reopen Cove and try again in Chrome.")
+                miniAppNotice("Cove could not open this link. Once Cove is ready, try again from Ask Cove in Chrome.")
             }
             return
         }

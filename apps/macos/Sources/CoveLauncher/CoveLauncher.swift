@@ -155,8 +155,10 @@ public final class LauncherStateMachine: ObservableObject {
     }
 
     public func openExtensionHandoff(_ link: ExtensionHandoffLink) -> Bool {
+        // Only the running service holds the pending handoff in memory.
+        guard case .ready = state else { return false }
         let item = URLQueryItem(name: "handoff_id", value: link.id.uuidString.lowercased())
-        guard ensureReady(), let url = launchURL(intent: "extension-handoff", additionalItems: [item]) else { return false }
+        guard let url = launchURL(intent: "extension-handoff", additionalItems: [item]) else { return false }
         browser.open(url)
         return true
     }

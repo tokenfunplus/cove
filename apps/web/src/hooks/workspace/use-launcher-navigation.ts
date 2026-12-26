@@ -5,6 +5,7 @@ import type { ConnectionState } from "@/lib/workspace-types";
 
 type Dependencies = {
   connection: ConnectionState;
+  isNavigating?: boolean;
   onNewChat: () => Promise<boolean | void>;
   onOpenSettings: (entry: "general" | "provider" | "local-models") => void;
   onDiscoverModels?: (purpose: "vision" | "image_generation") => void;
@@ -14,6 +15,7 @@ type Dependencies = {
 
 export function useLauncherNavigation({
   connection,
+  isNavigating,
   onNewChat,
   onOpenSettings,
   onOpenConversation,
@@ -27,6 +29,7 @@ export function useLauncherNavigation({
       if (window.location.pathname !== "/") return;
       const destination = window.location.hash;
       const task = destination.startsWith("#extension-task=");
+      if (task && isNavigating) return;
       const conversationId = task ? destination.slice("#extension-task=".length)
         : destination.startsWith("#conversation=") ? destination.slice("#conversation=".length) : null;
       const imagePurpose = destination === "#discover-vision" ? "vision" : destination === "#discover-image-generation" ? "image_generation" : undefined;
@@ -52,5 +55,5 @@ export function useLauncherNavigation({
       window.removeEventListener("hashchange", navigate);
       window.removeEventListener("popstate", navigate);
     };
-  }, [active, connection, onNewChat, onOpenSettings, onOpenConversation, onOpenExtensionTask, onDiscoverModels]);
+  }, [active, connection, isNavigating, onNewChat, onOpenSettings, onOpenConversation, onOpenExtensionTask, onDiscoverModels]);
 }

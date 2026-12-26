@@ -54,10 +54,13 @@ extension and Cove before trying them. Chrome may ask you to open Cove.
   **Save memory** and confirm the text to add a personal memory shared by
   Studio and Tasks. **Create task draft** opens an editable Local tasks draft in the
   pairing's original Browser conversation. Neither action includes a page
-  link or starts a model. Opening a draft does not run it.
+  link or starts a model. Opening a draft does not run it. If the original
+  conversation is archived, unarchive it in Cove and try again. If you
+  deleted it, pair again to create a new Browser conversation.
 - Choose **Continue in Cove** below a finished answer to open that
   conversation, including a new thread started from Chrome. If the link
-  expires after two minutes, choose the button again.
+  expires after two minutes or Cove restarts, wait for Cove to be ready
+  and choose the button again.
 - **Use in Mini App** puts up to two matches near the top of the chooser.
   The extension checks the text against compatible installed copies locally.
   Choose the recipient yourself. Links start off. Turn off **Smart

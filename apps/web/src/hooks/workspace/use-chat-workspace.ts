@@ -5,9 +5,9 @@ import { useChatAppearance } from "@/theme/chat-appearance";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useCreateConversation } from "@/api/hooks/useConversations";
-import { claimExtensionTask } from "@/api/chrome-extension";
+import { useExtensionTask } from "@/hooks/workspace/use-extension-task";
 import { type AppDraftTarget } from "@/lib/app-draft-bridge";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { privacyStatusFromConversation } from "@/lib/verification/privacy-status";
 import { flushSync } from "react-dom";
 import { useAnswerTools } from "@/hooks/chat/use-answer-tools";
@@ -299,9 +299,13 @@ export function useChatWorkspace({
     onChatDataCleared: answerTools.clear,
   });
 
-  const [extensionTask, setExtensionTask] = useState<{ conversationId: string; text: string }>();
+  const { extensionTask, openExtensionTask, closeExtensionTask } = useExtensionTask(
+    workspaceUi.projectPage || workspaceUi.isClearingChatData ? undefined : selectedId,
+    setFeedback,
+  );
   useLauncherNavigation({
     connection: quickPanel ? "loading" : workspaceState.connection,
+    isNavigating: workspaceUi.isNavigating || workspaceUi.isClearingChatData,
     onNewChat: conversationLifecycle.handleCreateConversation,
     onOpenSettings: workspaceUi.setSettingsEntry,
     onDiscoverModels: purpose => {
@@ -310,11 +314,7 @@ export function useChatWorkspace({
     },
     onOpenConversation: conversationLifecycle.handleSelectConversation,
     onOpenExtensionTask: id => {
-      void conversationLifecycle.handleSelectConversation(id, undefined, () => {
-        void claimExtensionTask(id).then(setExtensionTask).catch(() => {
-          setFeedback("Open the task again from Ask Cove in Chrome.");
-        });
-      });
+      void conversationLifecycle.handleSelectConversation(id, undefined, () => openExtensionTask(id));
     },
   });
 
@@ -538,7 +538,7 @@ export function useChatWorkspace({
   return {
     bindStandaloneAppDraft,
     extensionTask,
-    setExtensionTask,
+    closeExtensionTask,
     privacySummary,
     appDraftReady:
       workspaceState.initialSelectionReady &&

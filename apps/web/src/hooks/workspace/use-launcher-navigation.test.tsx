@@ -121,6 +121,24 @@ test("a Chrome task opens once after authorization and requires a valid destinat
   expect(onOpenConversation).not.toHaveBeenCalled();
 });
 
+test("a busy navigation preserves the Chrome task until the workspace can select its chat", () => {
+  const id = "12345678-1234-4234-9234-123456789abc";
+  window.history.replaceState(null, "", "/#extension-task=" + id);
+  const onOpenExtensionTask = vi.fn();
+  const { rerender } = renderHook(
+    ({ isNavigating }) => useLauncherNavigation({
+      connection: "ready", isNavigating, onNewChat: vi.fn(), onOpenSettings: vi.fn(), onOpenExtensionTask,
+    }),
+    { initialProps: { isNavigating: true }, wrapper: StrictMode },
+  );
+  expect(onOpenExtensionTask).not.toHaveBeenCalled();
+  expect(window.location.hash).toBe("#extension-task=" + id);
+  rerender({ isNavigating: false });
+  rerender({ isNavigating: false });
+  expect(onOpenExtensionTask).toHaveBeenCalledExactlyOnceWith(id);
+  expect(window.location.hash).toBe("");
+});
+
 test.each([["vision", "vision"], ["image-generation", "image_generation"]])("opens the filtered %s model catalog once", (hash, purpose) => {
   window.history.replaceState(null, "", "/#discover-" + hash);
   const onDiscoverModels = vi.fn();

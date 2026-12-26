@@ -19,6 +19,7 @@ type ChatStore interface {
 	ListConversations(ctx context.Context) ([]Conversation, error)
 	ListArchivedConversations(ctx context.Context) ([]Conversation, error)
 	SearchConversations(ctx context.Context, query string, archived bool) ([]ConversationSearchResult, error)
+	LoadConversationSummary(ctx context.Context, id string) (Conversation, error)
 	LoadConversation(ctx context.Context, id string) (ConversationView, error)
 	LoadConversationPage(ctx context.Context, id string, page ConversationPage) (ConversationView, error)
 	DeleteConversation(ctx context.Context, id string) error

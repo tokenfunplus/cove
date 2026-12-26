@@ -508,6 +508,10 @@ type extensionChatFixture struct {
 	cancelledID  string
 }
 
+func (fixture *extensionChatFixture) ReadConversationSummary(_ context.Context, id string) (persistence.Conversation, error) {
+	return persistence.Conversation{ID: id, Kind: "browser"}, nil
+}
+
 func (fixture *extensionChatFixture) BrowserTool(_ context.Context, model, body string) (string, error) {
 	if model != localmodels.Gemma3ID || body != "Translate" {
 		return "", chat.ErrLocalOnly

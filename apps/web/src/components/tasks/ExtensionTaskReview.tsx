@@ -7,7 +7,7 @@ type Props = {
   workspace: Pick<
     ChatWorkspace,
     | "extensionTask"
-    | "setExtensionTask"
+    | "closeExtensionTask"
     | "selectedId"
     | "conversationView"
     | "isLoadingConversation"
@@ -23,7 +23,7 @@ type Props = {
 // model setup. Page text starts as editable input, never a skill or action.
 export function ExtensionTaskReview({ workspace, append }: Props) {
   const active = useWorkspaceActive();
-  const { extensionTask: task, setExtensionTask, conversationView: view, setFeedback } = workspace;
+  const { extensionTask: task, closeExtensionTask, conversationView: view, setFeedback } = workspace;
   const [history] = useState(() => new Map<string, number>());
   const unavailable =
     !active ||
@@ -34,12 +34,12 @@ export function ExtensionTaskReview({ workspace, append }: Props) {
       (!view || view.id !== task?.conversationId || view.archived || view.kind !== "browser"));
   useEffect(() => {
     if (task && unavailable) {
-      setExtensionTask(undefined);
+      closeExtensionTask();
       setFeedback("Open the task again from Ask Cove in Chrome.");
     }
-  }, [task, unavailable, setExtensionTask, setFeedback]);
+  }, [task, unavailable, closeExtensionTask, setFeedback]);
 
-  if (!task || unavailable || workspace.isLoadingConversation || !view || !append) return null;
+  if (!task || unavailable || workspace.isLoadingConversation || !view) return null;
   return (
     <TaskDialog
       scope={{ conversationId: view.id, projectId: view.project_id }}
@@ -49,7 +49,7 @@ export function ExtensionTaskReview({ workspace, append }: Props) {
       quick={false}
       attachments={workspace.attachmentDraft}
       append={append}
-      close={() => setExtensionTask(undefined)}
+      close={closeExtensionTask}
       history={history}
     />
   );

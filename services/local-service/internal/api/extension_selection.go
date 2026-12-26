@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
@@ -58,7 +59,23 @@ func (s *Server) extensionSelectionMemory(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) extensionSelectionTask(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
-	if text := extensionSelectionText(w, r); text != "" {
+	text := extensionSelectionText(w, r)
+	if text == "" {
+		return
+	}
+	// The pairing can outlive its original conversation. A newer Chrome thread
+	// must never silently receive a task intended for the original one.
+	target, err := s.chat.ReadConversationSummary(r.Context(), grant.ConversationID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		writeError(w, http.StatusConflict, "conversation_removed", "The original Ask Cove conversation was deleted. Pair again in Cove.")
+	case err != nil:
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Could not check the Ask Cove conversation. Try again.")
+	case target.Kind != "browser":
+		writeError(w, http.StatusConflict, "conversation_unavailable", "Pair again in Cove to create a Browser conversation for tasks.")
+	case target.Archived:
+		writeError(w, http.StatusConflict, "conversation_archived", "Unarchive the original Ask Cove conversation in Cove, then try again.")
+	default:
 		s.issueExtensionHandoff(w, grant, extensionHandoff{Kind: "task", ConversationID: grant.ConversationID, Text: text})
 	}
 }

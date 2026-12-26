@@ -25,7 +25,7 @@ function fixture() {
     conversationError: null,
     isLoadingConversation: false,
     attachmentDraft: { attachments: [] } as unknown as AttachmentDraft,
-    setExtensionTask: vi.fn(),
+    closeExtensionTask: vi.fn(),
     setFeedback: vi.fn(),
   };
 }
@@ -40,7 +40,7 @@ test("Chrome text waits for the paired chat and opens as editable input, even wh
     append={append}
   />);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(workspace.setExtensionTask).not.toHaveBeenCalled();
+  expect(workspace.closeExtensionTask).not.toHaveBeenCalled();
   view.rerender(<ExtensionTaskReview workspace={workspace} append={append} />);
   const field = await screen.findByRole("textbox", { name: "Selected text" });
   expect((field as HTMLTextAreaElement).value).toBe(workspace.extensionTask.text);
@@ -50,7 +50,25 @@ test("Chrome text waits for the paired chat and opens as editable input, even wh
   fireEvent.change(field, { target: { value: "Edited in Cove" } });
   fireEvent.click(screen.getByRole("button", { name: "Add result to draft" }));
   expect(append).toHaveBeenCalledWith("Edited in Cove");
-  expect(workspace.setExtensionTask).toHaveBeenCalledWith(undefined);
+  expect(workspace.closeExtensionTask).toHaveBeenCalledOnce();
+});
+
+test("a busy chat keeps edits visible until text can be added", async () => {
+  const workspace = fixture();
+  const append = vi.fn();
+  vi.spyOn(localSuggestions, "skills").mockResolvedValue([]);
+  const view = render(<ExtensionTaskReview workspace={workspace} append={append} />);
+  const field = await screen.findByRole("textbox", { name: "Selected text" });
+  fireEvent.change(field, { target: { value: "Keep this edit" } });
+  view.rerender(<ExtensionTaskReview workspace={workspace} />);
+  expect(screen.getByRole("status").textContent).toContain("Chat is busy");
+  const add = screen.getByRole("button", { name: "Add result to draft" });
+  expect(add.hasAttribute("disabled")).toBe(true);
+  expect(screen.getByDisplayValue("Keep this edit")).toBe(field);
+  expect(workspace.closeExtensionTask).not.toHaveBeenCalled();
+  view.rerender(<ExtensionTaskReview workspace={workspace} append={append} />);
+  fireEvent.click(add);
+  expect(append).toHaveBeenCalledExactlyOnceWith("Keep this edit");
 });
 
 test.each(["other", "missing", "archived"])("a %s destination discards the task without touching a draft", (reason) => {
@@ -64,7 +82,7 @@ test.each(["other", "missing", "archived"])("a %s destination discards the task 
     }}
     append={append}
   />);
-  expect(workspace.setExtensionTask).toHaveBeenCalledWith(undefined);
+  expect(workspace.closeExtensionTask).toHaveBeenCalledOnce();
   expect(workspace.setFeedback).toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(append).not.toHaveBeenCalled();

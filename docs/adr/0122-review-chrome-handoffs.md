@@ -12,6 +12,8 @@ It supersedes the Project metadata limit in
   grants no edit, read or delete access. It shares the Studio and Tasks
   limits. A second operation stages text for a Local tasks draft in the
   original Browser conversation. It accepts no steps or action parameters.
+  An archived or missing destination prevents staging. A newer thread
+  cannot take its place.
 - Continue in Cove resolves a turn checked against its pairing and thread.
   Chrome cannot supply an arbitrary conversation destination. Both open
   operations return a random single-use ID for a `cove://handoff/` link.
@@ -22,7 +24,8 @@ It supersedes the Project metadata limit in
   The Local Service consumes the ID, navigates to an existing conversation
   and binds any staged draft to the new Browser Session. The Chat Surface
   retrieves it once through a CSRF-protected POST. No handoff submits a
-  turn or runs a task. A new request is required after expiry.
+  turn or runs a task. Leaving the destination invalidates a pending review.
+  A new request is required after expiry or a restart of the Local Service.
 - The Project picker also receives `local_only`. It previews the Markdown
   and submits the displayed policy with the revision. Chat checks policy
   under the same lock as policy changes and the store checks revision.

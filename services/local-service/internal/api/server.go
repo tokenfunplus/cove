@@ -374,6 +374,7 @@ func (server *Server) launch(writer http.ResponseWriter, request *http.Request) 
 	case "review-app":
 		review := query.Get("review")
 		if server.browserAppsRuntime == nil || !server.browserAppsRuntime.TransferPreview(review, nativeImportOwner(launchToken), session.ID) {
+			server.security.DiscardSession(session.ID)
 			writeError(writer, http.StatusGone, "review_expired", "The import review expired. Open the App package again.")
 			return
 		}
@@ -383,6 +384,7 @@ func (server *Server) launch(writer http.ResponseWriter, request *http.Request) 
 	case "extension-handoff":
 		kind, id, ok := server.extensionAccess.OpenHandoff(query.Get("handoff_id"), session.ID)
 		if !ok {
+			server.security.DiscardSession(session.ID)
 			writeError(writer, http.StatusGone, "handoff_expired", "This link expired. Open it again from Ask Cove in Chrome.")
 			return
 		}
