@@ -116,7 +116,7 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         webView.uiDelegate = nil
         for item in downloads.values {
             item.download.cancel(nil)
-            try? FileManager.default.removeItem(at: item.directory)
+            item.file.cancel()
         }
         downloads.removeAll()
     }
@@ -365,16 +365,16 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
     private final class ReviewedSave {
         let url: String
         let deadline: ContinuousClock.Instant
-        let reply: (Any?, String?) -> Void
+        let file: MiniAppFileSave
         var destination: URL?
         var download: WKDownload?
         var panel: NSSavePanel?
         var expiration: Task<Void, Never>?
 
-        init(url: String, remaining: Double, reply: @escaping (Any?, String?) -> Void) {
+        @MainActor init(url: String, remaining: Double, reply: @escaping (Any?, String?) -> Void) {
             self.url = url
             self.deadline = .now + .seconds(remaining)
-            self.reply = reply
+            self.file = MiniAppFileSave(deadline: deadline) { saved, error in reply(saved, error) }
         }
     }
 
@@ -386,25 +386,22 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         if let download = save.download {
             download.delegate = nil
             download.cancel(nil)
-            if let item = downloads.removeValue(forKey: ObjectIdentifier(download)) {
-                try? FileManager.default.removeItem(at: item.directory)
-            }
+            downloads.removeValue(forKey: ObjectIdentifier(download))
         }
-        save.reply(false, nil)
+        save.file.cancel()
     }
 
-    private func finishSave(_ download: WKDownload, saved: Bool, error: String? = nil) {
-        guard let save = reviewedSave, save.download === download else { return }
+    private func takeSave(_ download: WKDownload) -> MiniAppFileSave? {
+        let item = downloads.removeValue(forKey: ObjectIdentifier(download))
+        guard let save = reviewedSave, save.download === download else { return item?.file }
         reviewedSave = nil
         save.expiration?.cancel()
-        save.reply(saved, error)
+        return save.file
     }
 
     private struct DownloadDestination {
         let download: WKDownload
-        let directory: URL
-        let staged: URL
-        let destination: URL
+        let file: MiniAppFileSave
     }
 
     func webView(_ view: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -418,17 +415,17 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         completionHandler: @escaping (URL?) -> Void
     ) {
         guard window.isVisible, window.attachedSheet == nil else {
-            finishSave(download, saved: false)
+            takeSave(download)?.cancel()
             completionHandler(nil)
             return
         }
         if let save = reviewedSave, save.download === download {
             guard save.deadline > .now, let destination = save.destination else {
-                finishSave(download, saved: false)
+                takeSave(download)?.cancel()
                 completionHandler(nil)
                 return
             }
-            stage(download, at: destination, completionHandler: completionHandler)
+            stage(download, file: save.file, at: destination, completionHandler: completionHandler)
             return
         }
         let panel = NSSavePanel()
@@ -438,49 +435,35 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
                 completionHandler(nil)
                 return
             }
-            stage(download, at: destination, completionHandler: completionHandler)
+            stage(download, file: MiniAppFileSave(), at: destination, completionHandler: completionHandler)
         }
     }
 
-    private func stage(_ download: WKDownload, at destination: URL, completionHandler: (URL?) -> Void) {
+    private func stage(_ download: WKDownload, file: MiniAppFileSave, at destination: URL,
+                       completionHandler: (URL?) -> Void) {
         do {
-            let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                                        appropriateFor: destination.deletingLastPathComponent(), create: true)
-            let staged = directory.appendingPathComponent("download")
-            downloads[ObjectIdentifier(download)] = DownloadDestination(download: download, directory: directory,
-                                                                       staged: staged, destination: destination)
+            guard let staged = try file.prepare(at: destination) else {
+                completionHandler(nil)
+                return
+            }
+            downloads[ObjectIdentifier(download)] = DownloadDestination(download: download, file: file)
             completionHandler(staged)
         } catch {
-            finishSave(download, saved: false, error: "The destination could not be prepared.")
+            takeSave(download)?.cancel(error: "The destination could not be prepared.")
             completionHandler(nil)
             NSApp.presentError(error)
         }
     }
 
     func downloadDidFinish(_ download: WKDownload) {
-        guard let item = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
-        defer { try? FileManager.default.removeItem(at: item.directory) }
-        if let save = reviewedSave, save.download === download, save.deadline <= .now {
-            finishSave(download, saved: false)
-            return
-        }
         do {
-            if FileManager.default.fileExists(atPath: item.destination.path) {
-                _ = try FileManager.default.replaceItemAt(item.destination, withItemAt: item.staged)
-            } else {
-                try FileManager.default.moveItem(at: item.staged, to: item.destination)
-            }
-            finishSave(download, saved: true)
+            try takeSave(download)?.commit()
         } catch {
-            finishSave(download, saved: false, error: "The file could not be saved.")
             NSApp.presentError(error)
         }
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        finishSave(download, saved: false, error: "The download did not finish.")
-        if let item = downloads.removeValue(forKey: ObjectIdentifier(download)) {
-            try? FileManager.default.removeItem(at: item.directory)
-        }
+        takeSave(download)?.cancel(error: "The download did not finish.")
     }
 }

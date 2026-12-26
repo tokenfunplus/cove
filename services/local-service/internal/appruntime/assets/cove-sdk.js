@@ -2,6 +2,7 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
+  const longRequestTimeoutMs = 630000;
   let latestSelection;
   const interactive = new Set(["local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank", "browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
   interactive.add("media.export");
@@ -47,6 +48,15 @@
     }
   });
   addEventListener("pageshow", event => { if (event.persisted) announce(); });
+  function requestTimer(id, delay) {
+    const timer = setTimeout(() => {
+      const request = pending.get(id);
+      if (!request || request.timer !== timer) return;
+      pending.delete(id);
+      request.reject(new Error("Request interrupted. Inspect saved data before retrying."));
+    }, delay);
+    return timer;
+  }
   function rpc(method, params = {}) {
     if ((method.startsWith("browser.") || method === "ui.acceptBrowserTable") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open a compatible Mini App in the Ask Cove side panel."));
@@ -90,10 +100,10 @@
     }
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal" || method.startsWith("media.");
-      // Give the native save sheet time to report its ten-minute deadline first.
+      // Leave room for the host to receive the native result after its ten-minute deadline.
       const nativeSave = hostContext.nativeFileDialogs && (method === "files.save" || method === "media.export");
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
-      pending.set(id, { resolve, reject, timer, hostTool, phoneCamera });
+      const timer = requestTimer(id, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? longRequestTimeoutMs : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
+      pending.set(id, { resolve, reject, timer, hostTool, phoneCamera, method });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });
   }
@@ -108,6 +118,14 @@
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
         Object.hasOwn(data.value, "handoff");
       if (needsDocument && data.documentId !== documentId) return;
+      // Text saves can be sent before ready. Keep the original RPC and document binding.
+      if (!contextReceived && !port && data.value.nativeFileDialogs === true) {
+        for (const [id, request] of pending) {
+          if (request.method !== "files.save") continue;
+          clearTimeout(request.timer);
+          request.timer = requestTimer(id, longRequestTimeoutMs);
+        }
+      }
       hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});
       contextReceived = true; finishReady();
       document.documentElement.dataset.coveSurface = hostContext.surface;

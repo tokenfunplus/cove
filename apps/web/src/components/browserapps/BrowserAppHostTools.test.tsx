@@ -141,7 +141,7 @@ test("a failed Mac save releases its blob and can be retried in the same review"
     history.replaceState(null, "", original);
   }
 });
-test.each(["timeout", "pagehide"])("a pending Mac export cancels exactly once on %s", async reason => {
+test.each(["unapproved", "late approval", "late success", "late cancellation", "late failure", "missing reply", "pagehide"])("Mac export deadline and cleanup on %s", async reason => {
   vi.useFakeTimers();
   const original = location.href;
   history.replaceState(null, "", "/apps/tools/main?surface=app-window");
@@ -161,6 +161,18 @@ test.each(["timeout", "pagehide"])("a pending Mac export cancels exactly once on
         .then(done, error => done(error.message));
     });
     const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    if (reason === "unapproved" || reason === "late approval") {
+      if (reason === "late approval") {
+        // A suspended page may process the click before its overdue timer.
+        vi.setSystemTime(expiresAt);
+        await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
+      } else await advance(600_000);
+      expect(done).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("save request expired"));
+      expect(view.queryByRole("dialog")).toBeNull();
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(revoke).not.toHaveBeenCalled();
+      return;
+    }
     await advance(3_000);
     await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
     expect(postMessage).toHaveBeenCalledExactlyOnceWith({action:"save-download", url, name:"proof.pdf", expiresAt});
@@ -171,12 +183,27 @@ test.each(["timeout", "pagehide"])("a pending Mac export cancels exactly once on
     if (reason === "pagehide") {
       await act(async () => { window.dispatchEvent(new PageTransitionEvent("pagehide", {persisted:true})); });
     } else {
-      await advance(expiresAt - Date.now() - 1);
+      await advance(expiresAt - Date.now() + 500);
       expect(done).not.toHaveBeenCalled();
       expect(revoke).not.toHaveBeenCalled();
+      if (reason.startsWith("late ")) {
+        await act(async () => {
+          if (reason === "late failure") sheet.reject(new Error("Write failed"));
+          else sheet.resolve(reason === "late success");
+        });
+        await advance(600_000);
+        expect(done).toHaveBeenCalledExactlyOnceWith(reason === "late failure"
+          ? expect.stringContaining("save request expired") : {downloaded:reason === "late success"});
+        expect(postMessage).toHaveBeenCalledOnce();
+        expect(revoke).toHaveBeenCalledExactlyOnceWith(url);
+        expect(view.queryByRole("dialog")).toBeNull();
+        return;
+      }
+      await advance(9_499);
+      expect(done).not.toHaveBeenCalled();
       await advance(1);
     }
-    expect(done).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason === "pagehide" ? "cancelled" : "save request expired"));
+    expect(done).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason === "pagehide" ? "cancelled" : "Check the destination"));
     expect(view.queryByRole("dialog")).toBeNull();
     expect(postMessage).toHaveBeenNthCalledWith(2, {action:"cancel-download", url});
     expect(revoke).toHaveBeenCalledExactlyOnceWith(url);
@@ -324,8 +351,9 @@ function HostTools({app: current, onPlayback}: {
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return {promise, resolve};
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return {promise, resolve, reject};
 }
 
 function stubRecordingActivation(isActive = true) {

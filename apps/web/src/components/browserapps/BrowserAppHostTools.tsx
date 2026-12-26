@@ -35,6 +35,8 @@ type PixelApproval = {appID: string; model: string; revision: number};
 type AutoplayWrite = {appID: string; enabled: boolean; result: Promise<{enabled: boolean}>};
 let dialogOwner: symbol | undefined;
 let recordingOwner: symbol | undefined;
+const nativeSaveReplyGraceMs = 10_000;
+const saveExpired = "The save request expired. Choose Save to try again.";
 
 export type SpeechPlayback = "idle" | "preparing" | "playing" | "failed";
 export type SpeechRecording = "idle" | "opening" | "recording" | "transcribing";
@@ -364,8 +366,15 @@ export function useBrowserAppHostTools(
       const timeout = method === "camera.capture" ? 115000 : isImageReview || nativeSave ? 600000 : 90000;
       const expiresAt = Date.now() + timeout;
       const timer = setTimeout(() => {
-        if (pending.current === item) settle(undefined, new Error(nativeSave
-          ? "The save request expired. Choose Save to try again." : "Host request expired. Try again."));
+        if (pending.current !== item) return;
+        // Swift enforces the write deadline. A completed move can still have its reply in transit.
+        if (nativeSave && item.controller) {
+          item.timer = setTimeout(() => {
+            if (pending.current === item) settle(undefined, new Error("Save unconfirmed. Check the destination before retrying."));
+          }, Math.max(0, expiresAt + nativeSaveReplyGraceMs - Date.now()));
+          return;
+        }
+        settle(undefined, new Error(nativeSave ? saveExpired : "Host request expired. Try again."));
       }, timeout);
       const imageReviewChanged = isImageReview || method === "web.readPage" || method === "camera.capture" ? onImageReviewChange : undefined;
       const item: Pending = {request, app: frozen, resolve, reject, timer, expiresAt, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
@@ -472,8 +481,12 @@ export function useBrowserAppHostTools(
   }
   async function saveReviewedFile(request: HostToolRequest, item: Pending) {
     if (request.method !== "files.save" && request.method !== "media.export") throw new Error("Export request changed.");
-    const url = URL.createObjectURL(request.method === "media.export" ? request.file : new Blob([request.text], {type: "text/plain;charset=utf-8"}));
     const bridge = nativeDownloadBridge();
+    if (bridge && Date.now() >= item.expiresAt) {
+      settle(undefined, new Error(saveExpired));
+      return;
+    }
+    const url = URL.createObjectURL(request.method === "media.export" ? request.file : new Blob([request.text], {type: "text/plain;charset=utf-8"}));
     if (bridge) {
       setSavingApproval(item);
       const controller = new AbortController();
@@ -489,6 +502,11 @@ export function useBrowserAppHostTools(
         if (typeof saved !== "boolean") throw new Error("Invalid save result.");
         return {downloaded: saved};
       } catch {
+        if (pending.current === item && Date.now() >= item.expiresAt) {
+          item.controller = undefined;
+          settle(undefined, new Error(saveExpired));
+          return;
+        }
         throw new Error("Could not save this file on your Mac. Try again.");
       } finally {
         controller.signal.removeEventListener("abort", abort);
