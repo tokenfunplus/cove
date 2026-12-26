@@ -17,8 +17,8 @@ function loadBrowserSession(): string | undefined {
       intent === "provider-setup"
         ? "#" + intent
         : "";
-    if (intent === "conversation" && isConversationId(conversationId)) {
-      action = "#conversation=" + conversationId;
+    if ((intent === "conversation" || intent === "extension-task") && isConversationId(conversationId)) {
+      action = "#" + intent + "=" + conversationId;
     }
     window.history.replaceState(
       window.history.state,

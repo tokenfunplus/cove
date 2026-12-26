@@ -63,8 +63,10 @@ func (s *Server) extensionHandler() http.Handler {
 	mux.HandleFunc("GET "+extensionPrefix+"turns/{id}", s.requireExtension(s.extensionRead))
 	mux.HandleFunc("GET "+extensionPrefix+"turns/{id}/events", s.requireExtension(s.extensionEvents))
 	mux.HandleFunc("POST "+extensionPrefix+"turns/{id}/cancel", s.requireExtension(s.extensionCancel))
+	mux.HandleFunc("POST "+extensionPrefix+"turns/{id}/continue", s.requireExtension(s.extensionContinue))
 	s.extensionAppRoutes(mux)
 	s.extensionClippingRoutes(mux)
+	s.extensionSelectionRoutes(mux)
 	mux.HandleFunc("POST "+extensionPrefix+"speech", s.requireExtension(s.extensionSpeech))
 	mux.HandleFunc("POST "+extensionPrefix+"transcribe/{model}", s.requireExtension(func(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {
 		model, err := localmodels.Lookup(r.PathValue("model"))

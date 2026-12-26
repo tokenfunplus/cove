@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,9 +11,43 @@ import (
 	"testing"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
+	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
 )
+
+func TestExpiredLaunchDiscardsOnlyTheUnusedBrowserSession(t *testing.T) {
+	for _, intent := range []string{"extension-handoff", "review-app"} {
+		t.Run(intent, func(t *testing.T) {
+			values := []string{"existing", "existing-proof", "unused", "unused-proof"}
+			security := localsecurity.New(nil, func() (string, error) {
+				value := values[0]
+				values = values[1:]
+				return value, nil
+			})
+			security.RegisterLaunchToken("initial")
+			if _, err := security.ConsumeLaunchToken("initial"); err != nil {
+				t.Fatal(err)
+			}
+			server := NewServer(Config{Security: security, LaunchToken: "fixture"})
+			request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47123/launch?token=fixture&intent="+intent, nil)
+			response := httptest.NewRecorder()
+			server.Handler().ServeHTTP(response, request)
+			if response.Code != http.StatusGone || response.Header().Get("Location") != "" {
+				t.Fatal("expired launch should return 410 without a redirect")
+			}
+			if _, err := security.Session("unused"); !errors.Is(err, localsecurity.ErrInvalidSession) {
+				t.Fatal("failed launch retained an unused session")
+			}
+			if _, err := security.Session("existing"); err != nil {
+				t.Fatal("failed launch affected an existing session")
+			}
+			if _, err := security.ConsumeLaunchToken("fixture"); !errors.Is(err, localsecurity.ErrInvalidLaunchToken) {
+				t.Fatal("failed launch must still consume its credential")
+			}
+		})
+	}
+}
 
 func TestLauncherStatusRequiresControlAuthorization(t *testing.T) {
 	server := NewServer(Config{LaunchToken: "launch-token", ControlToken: "fixture-control"})

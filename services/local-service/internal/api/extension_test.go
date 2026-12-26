@@ -156,6 +156,7 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 			"format":"cove.browser-app/1","publisher":"bookshelf","app":"reading-inbox",
 			"name":"Reading Inbox","version":"3.2.1","entry":"index.html",
 			"accepts":[{"type":"cove.browser-selection/1"}],
+			"views":{"panel":"index.html","suggestFor":["Save a research excerpt"]},
 			"actions":[{"name":"inbox.browserClippings","description":"Manage highlights",
 				"inputSchema":{"type":"object","required":["operation"],
 				"properties":{"operation":{"type":"string","enum":["list"]}}}}]
@@ -178,6 +179,9 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 		t.Fatal("An enabled, renamed Reading Inbox 3.2.1 copy must advertise its declared action")
 	}
 	wantInputs := appruntime.InputDeclarations{{Type: appruntime.BrowserSelection}}
+	if !slices.Equal(items[0].SuggestFor, []string{"Save a research excerpt"}) {
+		t.Fatal("The selection chooser needs the installed release's example requests")
+	}
 	if items[0].ReleaseID != app.ReleaseID || !slices.Equal(items[0].Accepts, wantInputs) {
 		t.Fatal("The catalog must also report the installed release and its selection input")
 	}
@@ -213,15 +217,20 @@ func TestChromeReadingInboxClippings(t *testing.T) {
 	call("POST", prefix+"browser-session", opened.View, "", http.StatusConflict)
 }
 
-func TestChromeClippingProjectSourceUsesProjectLimits(t *testing.T) {
+func clippingProjectTest(t *testing.T) (*chat.Service, persistence.Project, func(string, string, map[string]any, int) []byte) {
+	t.Helper()
 	store, err := persistence.OpenSQLite(filepath.Join(t.TempDir(), "cove.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
 	service := chat.NewService(store, nil, nil)
-	server := NewServer(Config{Store: store, Chat: service})
-	project, err := service.SaveProject(t.Context(), "", persistence.ProjectInput{Name: "Highlights"})
+	privacy, err := chat.OpenPrivacy(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(Config{Store: store, Chat: service, Privacy: privacy})
+	project, err := service.SaveProject(t.Context(), "", persistence.ProjectInput{Name: "Highlights", Instructions: "Private project instructions"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,20 +243,67 @@ func TestChromeClippingProjectSourceUsesProjectLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := server.extensionHandler()
-	add := func(revision int64, markdown string, want int) {
+	call := func(method, path string, input map[string]any, want int) []byte {
 		t.Helper()
-		body, err := json.Marshal(map[string]any{"revision": revision, "markdown": markdown})
+		body, err := json.Marshal(input)
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := httptest.NewRequest("POST", extensionPrefix+"clippings/projects/"+project.ID, strings.NewReader(string(body)))
+		req := httptest.NewRequest(method, extensionPrefix+"clippings/projects"+path, strings.NewReader(string(body)))
 		req.Header.Set("Origin", extensionOrigin)
 		req.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
 		if w.Code != want {
-			t.Fatalf("Add source returned %d, want %d: %s", w.Code, want, w.Body)
+			t.Fatalf("%s projects returned %d, want %d: %s", method, w.Code, want, w.Body)
 		}
+		return w.Body.Bytes()
+	}
+	return service, project, call
+}
+
+func TestChromeClippingProjectPrivacyReview(t *testing.T) {
+	for _, local := range []bool{false, true} {
+		service, project, call := clippingProjectTest(t)
+		if err := service.SetProjectLocal(t.Context(), project.ID, local); err != nil {
+			t.Fatal(err)
+		}
+		var choices []map[string]any
+		if err := json.Unmarshal(call("GET", "", nil, http.StatusOK), &choices); err != nil {
+			t.Fatal(err)
+		}
+		if len(choices) != 1 || len(choices[0]) != 4 || choices[0]["id"] != project.ID ||
+			choices[0]["name"] != project.Name || choices[0]["revision"] != float64(project.Revision) ||
+			choices[0]["local_only"] != local {
+			t.Fatal("Project picker should expose only ID, name, revision and current privacy policy")
+		}
+		if err := service.SetProjectLocal(t.Context(), project.ID, !local); err != nil {
+			t.Fatal(err)
+		}
+		const markdown = "Reviewed excerpt"
+		input := map[string]any{"revision": project.Revision, "markdown": markdown, "local_only": local}
+		body := call("POST", "/"+project.ID, input, http.StatusConflict)
+		if !strings.Contains(string(body), "project_context_changed") {
+			t.Fatal("Stale policy should require a new project review")
+		}
+		input["local_only"] = !local
+		call("POST", "/"+project.ID, input, http.StatusNoContent)
+		call("POST", "/"+project.ID, input, http.StatusConflict)
+		got, err := service.GetProject(t.Context(), project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.LocalOnly != !local || len(got.Sources) != 1 || len(got.Sources[0].Snapshot.Sections) != 1 || got.Sources[0].Snapshot.Sections[0].Text != markdown {
+			t.Fatal("Expected only the reviewed source to be saved under the current privacy policy")
+		}
+	}
+}
+
+func TestChromeClippingProjectSourceUsesProjectLimits(t *testing.T) {
+	service, project, call := clippingProjectTest(t)
+	add := func(revision int64, markdown string, want int) {
+		t.Helper()
+		call("POST", "/"+project.ID, map[string]any{"revision": revision, "markdown": markdown}, want)
 	}
 
 	// A valid source can exceed the old character and encoded body limits.
@@ -450,6 +506,10 @@ type extensionChatFixture struct {
 	modelErr     error
 	subscribedID string
 	cancelledID  string
+}
+
+func (fixture *extensionChatFixture) ReadConversationSummary(_ context.Context, id string) (persistence.Conversation, error) {
+	return persistence.Conversation{ID: id, Kind: "browser"}, nil
 }
 
 func (fixture *extensionChatFixture) BrowserTool(_ context.Context, model, body string) (string, error) {

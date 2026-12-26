@@ -636,6 +636,9 @@ test("A browser receiver opens Chrome setup without leaving the app or issuing a
   );
   fireEvent.click(await screen.findByRole("button", { name: "Connect Chrome" }));
   expect(screen.getByRole("button", { name: "Create pairing code" })).toBeTruthy();
+  expect(screen.getByText("Extensions → Ask Cove")).toBeTruthy();
+  expect(screen.getByText("Save to Reading Inbox")).toBeTruthy();
+  expect(screen.getByText("Page access → Manage sites")).toBeTruthy();
   expect(screen.queryByLabelText("Pairing code")).toBeNull();
   expect(screen.queryByText("Revoke Chrome access")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
