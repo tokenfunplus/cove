@@ -48,6 +48,7 @@ const blankMemory = {
 } as const;
 export function LibraryPanel({
   kind,
+  itemId,
   selection,
   origin,
   onEditorChange,
@@ -57,6 +58,7 @@ export function LibraryPanel({
 }: {
   kind: "canvas" | "memory";
   selection?: string;
+  itemId?: string;
   origin?: Origin;
   onDeleted?: (id: string) => void;
   onEditorChange?: (state: EditorState) => void;
@@ -175,6 +177,15 @@ export function LibraryPanel({
       check(false);
     }
   }
+  const [requested, clearRequest] = useState(itemId);
+  useEffect(() => {
+    if (!requested || !list.data || list.isFetching) return;
+    const item = list.data.find(i => i.id === requested && i.kind === kind);
+    if (!item) warn("This item is no longer available.");
+    else if (kind === "canvas") showVersions(item);
+    else startEditing(item);
+    clearRequest(undefined);
+  }, [requested, list.data, list.isFetching, kind]);
   const items = (list.data ?? []).filter(
     (i) =>
       i.kind === kind &&

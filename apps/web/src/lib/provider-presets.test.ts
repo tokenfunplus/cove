@@ -27,6 +27,8 @@ test("preset matching normalizes origins and preserves API paths", () => {
     ["https://api.trustedrouter.com/", "trustedrouter"],
     ["http://127.0.0.1:11434/v1/", "ollama"],
     ["http://127.0.0.1:1234", "lmstudio"],
+    ["http://127.0.0.1:8080/v1/", "llamacpp"],
+    ["http://127.0.0.1:8080/custom/v1", "openai_compatible"],
     ["https://api.openai.com:8443/v1", "openai_compatible"],
     ["https://api.openai.com/proxy/v1", "openai_compatible"],
     ["https://api.openai.com/v2", "openai_compatible"],

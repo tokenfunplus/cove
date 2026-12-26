@@ -1,6 +1,6 @@
 import { FileInput } from "@/components/ui/file-input";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { AppWindow, Link, Paperclip, Plus, X } from "lucide-react";
+import { AppWindow, Paperclip, Plus, X } from "lucide-react";
 import type { AttachmentDraft as AttachmentDraftState } from "@/hooks/chat/use-attachment-draft";
 import type { AttachmentSnapshot } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { lazyPanel } from "@/components/ui/lazy-panel";
 import { cn } from "@/lib/utils";
 import { englishConversationCopy as copy } from "@/messages";
 
-export type AttachmentAction = { open: () => void; disabled: boolean; button: ReactNode };
+export type AttachmentAction = { open: () => void; disabled: boolean; button?: ReactNode };
 
 const ScreenshotAnalysisDialog = lazyPanel(
   "screenshot analysis",
@@ -83,31 +83,6 @@ export function AttachmentDraft({
       >
         {quickPanel || compact ? <Paperclip aria-hidden="true" className="size-4" /> : <Plus aria-hidden="true" className="size-[19px]" />}
         <span className="sr-only">{copy.attachFiles}</span>
-      </Button>
-    </Tooltip>
-  );
-  const webpageButton = !quickPanel && (
-    <Tooltip
-      suppressRestoredFocus
-      content={
-        <>
-          <span className="block font-medium">{copy.readWebpage}</span>
-          <span className="mt-0.5 block text-[11px] text-muted-foreground">
-            Attach a saved copy of a public webpage.
-          </span>
-        </>
-      }
-    >
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="rounded-lg text-muted-foreground"
-        disabled={webpageDisabled}
-        onClick={openWebpage}
-      >
-        <Link aria-hidden="true" className="size-4" />
-        <span className="sr-only">{copy.readWebpage}</span>
       </Button>
     </Tooltip>
   );
@@ -314,7 +289,7 @@ export function AttachmentDraft({
       />
       {children(
         { open: openFiles, disabled: attachDisabled, button: attachButton },
-        { open: openWebpage, disabled: webpageDisabled, button: webpageButton },
+        { open: openWebpage, disabled: webpageDisabled },
       )}
       {quickPanel && screenshot && (
         <ScreenshotAnalysisDialog key={analysisKey} imagePNG={screenshot} onClose={() => setAnalysisKey(undefined)} />

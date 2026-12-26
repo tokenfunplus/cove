@@ -105,6 +105,13 @@ Cove can show an enabled panel by its installed name after an ordinary Chat answ
 
 Selecting the name opens that installed copy. With `accepts: ["text/plain"]`, the button also identifies the source the reader will share. In the panel, read `cove.ui.getContext().suggestedText` after `cove.ready`. When present, it contains `{origin: "passage" | "answer", text: string}` with up to 12,000 characters from one pasted passage, one plain-text attachment, or the current answer. Treat this as user content. A panel without this declaration opens on its own. Opening through the normal App picker also leaves this field empty. App code owns processing, editing, and sharing its results through the existing chat cards.
 
+### Optional host features in development builds
+
+- Put a UTF-8 `sample.json` file at the package root to offer a plain-text example before installation. Use the [starter format](browser-app-starter/sample.json). Keep it within 16 KiB, with up to five examples, titles up to 80 characters and bodies up to 800. Use synthetic content. Cove ignores malformed examples and never executes the package to render this preview.
+- Declare a manual `library.resume` action returning a short single-line text result. The user can edit and pin up to 160 characters to the installed copy's library card. A count or unfinished step is usually sufficient. Never return private record contents by default.
+- A reviewed action result from another copy can arrive as a `passage` in `suggestedText` if the receiving app declares a panel accepting `text/plain`. Show an editable draft, preserve existing work and wait for an explicit save. The host delivers only approved text, up to 12,000 UTF-16 code units. It does not invoke a receiving action.
+
+
 The handoff belongs to the panel document that first connects to the SDK.
 Navigation within that panel ends the handoff. Choose the suggestion again to
 share it with a new panel.
@@ -373,6 +380,7 @@ point, not the required appearance for every App.
   "min_host_version": "0.1.0-beta.16",
   "entry": "index.html",
   "capabilities": ["chat.attach", "files.open", "files.save", "speech.speak"],
+  "views": {"panel":"index.html","accepts":["text/plain"]},
   "actions": [
     {"name":"notes.list","description":"Choose notes to discuss","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
     {"name":"notes.add","description":"Save a note","inputSchema":{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":2000}},"required":["text"],"additionalProperties":false}}
@@ -498,7 +506,11 @@ point, not the required appearance for every App.
     await render(); document.getElementById('save').disabled = false;
     for (const [id, method] of [['import','files.open'], ['export','files.save'], ['stop-reading','speech.stop']])
       document.getElementById(id).hidden = !cove.supports?.(method);
-    status.textContent = 'Ready.';
+    const source = cove.ui?.getContext?.()?.suggestedText;
+    if (source && !input.value && source.text.length <= input.maxLength) replaceDraft(source.text);
+    status.textContent = source?.text.length > input.maxLength
+      ? 'This text exceeds the 2,000 character limit. Shorten it in the transfer preview.'
+      : 'Ready.';
   })().catch(showError);
   const saveButton = document.getElementById('save');
   const saveEditorNote = createNoteSaver();

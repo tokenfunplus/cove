@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type UIEventHandler,
 } from "react";
 import type { ProviderSnapshot } from "@cove/api-contract";
 import { SelectionTaskButton } from "@/components/tasks/TaskSelection";
@@ -58,6 +59,7 @@ export function AnswerActions({
   suggestion,
   onOpenLive,
   actions,
+  syncScroll,
   copyMode = "text",
   children,
 }: {
@@ -65,6 +67,7 @@ export function AnswerActions({
   suggestion?: AppSuggestionInput;
   onOpenLive?: React.ComponentProps<typeof SuggestedAppAction>["onOpenLive"];
   actions?: ReactNode;
+  syncScroll?: UIEventHandler<HTMLDivElement>;
   copyMode?: "text" | "interactive" | "app";
   children: ReactNode;
 }) {
@@ -143,6 +146,12 @@ export function AnswerActions({
       <div
         ref={root}
         data-answer-source={source.messageId}
+        data-comparison-scroll={syncScroll ? "" : undefined}
+        className={syncScroll ? "relative @min-[620px]/comparison:max-h-[42dvh] @min-[620px]/comparison:overflow-y-auto @min-[620px]/comparison:pr-2" : undefined}
+        onScroll={syncScroll}
+        tabIndex={syncScroll ? 0 : undefined}
+        aria-label={syncScroll ? "Synchronized reply · " + source.snapshot?.model_id : undefined}
+        role={syncScroll ? "region" : undefined}
         onPointerUp={captureSelection}
         onKeyUp={captureSelection}
       >

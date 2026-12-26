@@ -1,9 +1,10 @@
-import { ChartNoAxesCombined, GitFork, NotebookPen, PanelsTopLeft, Search, Shield, Trophy } from "lucide-react";
+import { History, ChartNoAxesCombined, GitFork, NotebookPen, PanelsTopLeft, Search, Shield, Trophy } from "lucide-react";
 import type { StudioPane } from "./StudioContext";
 
 export const panes = [
   ["search", "Search", Search, null],
-  ["canvas", "Canvas", PanelsTopLeft, "Library"],
+  ["recent", "Recent work", History, "Library"],
+  ["canvas", "Canvas", PanelsTopLeft, null],
   ["memory", "Memory", NotebookPen, null],
   ["arena", "Arena", Trophy, "Explore"],
   ["branches", "Branches", GitFork, null],
@@ -12,6 +13,7 @@ export const panes = [
 ] as const;
 
 export const paneDescriptions: Record<StudioPane, string> = {
+  recent: "Pick up a draft, saved item or conversation.",
   search: "Find a chat, project or action.",
   canvas: "Review a draft or reopen one of its last 12 saves.",
   memory: "Choose what goes into your next prompt.",

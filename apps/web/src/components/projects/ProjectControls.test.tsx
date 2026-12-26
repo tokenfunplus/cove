@@ -535,6 +535,7 @@ test("a changed project must be reviewed and explicitly confirmed again before d
       true,
       token,
       "library-v2",
+      false,
     ),
   );
   await waitFor(() => expect(removed).toHaveBeenCalledWith(true));
@@ -638,6 +639,7 @@ test("moving to the current project is disabled and conflicts require a fresh ex
       target.id,
       savedProject.id,
       2,
+      false,
     ),
   );
   await waitFor(() => expect(close).toHaveBeenCalledWith(undefined));

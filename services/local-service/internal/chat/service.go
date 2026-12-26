@@ -286,6 +286,13 @@ func (service *Service) StartGeneration(ctx context.Context, input SendInput) (G
 	if activeGenerationExists {
 		return GenerationStart{}, ErrGenerationInProgress
 	}
+	// The legacy single-generation path cannot save a local-only Batch or
+	// snapshot project context. Protected chats must use batch admission.
+	if private, err := service.projectRequiresLocal(ctx, input.ConversationID, nil); err != nil {
+		return GenerationStart{}, err
+	} else if private {
+		return GenerationStart{}, ErrPrivateProject
+	}
 	providerID := input.ProviderID
 	modelID := strings.TrimSpace(input.ModelID)
 	if service.settings != nil {

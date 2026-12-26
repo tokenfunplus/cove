@@ -230,7 +230,9 @@ export function AppSidePanel() {
             }
             attach={panel.attach}
             suggestedText={apps.data?.enabled && !apps.isError && current.manifest.views?.accepts?.includes("text/plain") &&
-              panel.handoff?.instanceId === current.id && panel.handoff.releaseId === current.releaseId
+              panel.handoff?.instanceId === current.id && panel.handoff.releaseId === current.releaseId &&
+              (panel.handoff.generation === undefined || panel.handoff.generation === current.generation) &&
+              (panel.handoff.revision === undefined || panel.handoff.revision === current.revision)
                 ? panel.handoff.source : undefined}
             actions
             contextOpen={panel.review}

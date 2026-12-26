@@ -203,7 +203,7 @@ const messages = {
   sendMessage: "Send message",
   stopGeneration: "Stop generation",
   retryGeneration: "Retry generation",
-  useForNextTurn: "Use for next turn",
+  useForNextTurn: "Use as context",
   useViewedReply: "Use this reply",
   viewingReply: "Viewing",
   nextTurn: "Next turn",

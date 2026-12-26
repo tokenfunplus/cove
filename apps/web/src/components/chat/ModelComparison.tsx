@@ -1,7 +1,7 @@
-import { Check, CircleAlert, CircleStop, CornerDownRight, LoaderCircle, Trophy } from "lucide-react";
+import { Check, CircleAlert, CircleStop, CornerDownRight, LoaderCircle, Trophy, Lock, Maximize2, Minimize2 } from "lucide-react";
 import { ArenaContext, arenaName, shuffleReplies } from "../studio/ArenaState";
 import { lazyPanel as deferArena } from "@/components/ui/lazy-panel";
-import { useContext, useId, useState, type ComponentProps } from "react";
+import { useContext, useId, useRef, useState, type ComponentProps, type UIEvent } from "react";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
 import { ComparisonSummary } from "@/components/chat/ComparisonSummary";
 import { comparisonStyles as styles } from "@/styles/comparison";
@@ -23,6 +23,28 @@ import {
 } from "@cove/api-contract";
 const BlindReplies = deferArena("blind replies", async () => (await import("../studio/Arena")).BlindReplies);
 const ArenaActions = deferArena("comparison tools", async () => (await import("../studio/Arena")).ArenaActions);
+
+// Match reading progress, not pixels. Ignore scroll events caused by mirroring
+// the other columns, which can round their positions to different device pixels.
+function useComparisonScroll() {
+  const grid = useRef<HTMLDivElement>(null);
+  const mirrored = useRef(new WeakMap<HTMLElement, number>());
+  function sync(event: UIEvent<HTMLDivElement>) {
+    const source = event.currentTarget;
+    const expected = mirrored.current.get(source);
+    mirrored.current.delete(source);
+    if (expected === source.scrollTop || !grid.current) return;
+    const extent = source.scrollHeight - source.clientHeight;
+    if (extent <= 0) return;
+    const progress = Math.min(1, Math.max(0, source.scrollTop / extent));
+    for (const other of grid.current.querySelectorAll<HTMLElement>("[data-comparison-scroll]")) {
+      if (other === source || other.scrollHeight <= other.clientHeight) continue;
+      other.scrollTop = progress * (other.scrollHeight - other.clientHeight);
+      mirrored.current.set(other, other.scrollTop);
+    }
+  }
+  return { grid, sync };
+}
 
 
 // A live comparison can move into history while another target is streaming.
@@ -224,6 +246,9 @@ function ComparisonGrid({
 }) {
   const id = useId();
   const arena = useContext(ArenaContext);
+  const { grid, sync } = useComparisonScroll();
+  const [focused, setFocused] = useState(false);
+  const [linked, setLinked] = useState(false);
   const viewed = tabs.viewed(requestId, batch);
   const active =
     replies.find((reply) => reply.position === viewed) ??
@@ -234,16 +259,13 @@ function ComparisonGrid({
     batch?.state === "completed_with_errors" ||
     batch?.state === "stopped" ||
     batch?.state === "failed";
-  const verifiedCount = replies.filter(({ card }) =>
-    card.verification?.status === "verified_model" ||
-    card.verification?.status === "verified_gateway",
-  ).length;
   // Never conceal a resolved turn or reassign a letter from another window's vote.
   const round = arena && requestId && replies.length > 1 &&
     !batch?.context_frozen && !batch?.selected_generation_id && !batch?.context_skipped &&
     !arena.revealed.has(requestId) && !arena.choices.has(requestId)
     ? requestId : undefined;
   const blind = !!round && !!arena?.hidden(round);
+  const canLink = terminal && replies.filter(r => r.card.answer).length > 1;
   const order = arena?.revealed.has(requestId) ? shuffleReplies(replies, requestId, arena.salt) : undefined;
   const winner = arena?.choices.get(requestId);
   const personalPick = winner?.generationId
@@ -259,12 +281,19 @@ function ComparisonGrid({
       data-app-selection-source={batch?.conversation_id}
     >
       <ComparisonSummary
-        targetCount={replies.length}
+        replies={replies}
         completed={batch?.state === "completed" && replies.every(({ card }) => card.phase === "completed")}
-        verifiedCount={verifiedCount}
         skipped={Boolean(batch?.context_skipped)}
         blind={blind}
         round={round}
+        readingControls={!blind && canLink && !focused && (
+          <Button size="sm" variant="ghost" className={cn(styles.headerAction, "@max-[620px]/comparison:hidden")}
+            aria-pressed={linked} title="Scroll long replies together by percentage"
+            onClick={() => setLinked(!linked)}>
+            <Lock aria-hidden="true" />
+            Sync scroll
+          </Button>
+        )}
         copy={copy}
       />
       {blind ? (
@@ -279,7 +308,8 @@ function ComparisonGrid({
       {replies.length > 1 && (
         <RadioGroup
           aria-label="View a reply"
-          className={cn(styles.switcher, replies.length === 3 && "grid-cols-3")}
+          className={cn(styles.switcher, replies.length === 3 && "grid-cols-3",
+            focused && "@min-[620px]/comparison:grid")}
           value={String(active.position)}
           onValueChange={(position) => tabs.show(requestId, Number(position))}
         >
@@ -338,7 +368,8 @@ function ComparisonGrid({
           })}
         </RadioGroup>
       )}
-      <div className={styles.modelComparisonGrid_cards}>
+      <div ref={grid} className={cn(styles.modelComparisonGrid_cards,
+        focused && "@min-[620px]/comparison:grid-cols-1")}>
         {replies.map((reply) => {
           const { key, position, providerId, generationId, cancelId, retryId, card } = reply;
           const { phase, selected, targetId } = card;
@@ -374,7 +405,7 @@ function ComparisonGrid({
                 <Button
                   variant="outline"
                   size="sm"
-                  className={styles.pick}
+                  className={cn(styles.pick, !selected && selectable && "@max-[620px]/comparison:hidden")}
                   disabled={busy || !selectable}
                   aria-pressed={selected}
                   aria-disabled={busy || !selectable || selected}
@@ -385,14 +416,15 @@ function ComparisonGrid({
                 >
                   {selected ? <Check className="size-3.5" aria-hidden="true" /> :
                     <CornerDownRight className="size-3.5" aria-hidden="true" />}
-                  {selected ? copy.selectedAnswer : copy.useForNextTurn}
+                  {selected ? "In context" : copy.useForNextTurn}
                 </Button>
               ) : null}
             </>
           );
           return (
             <div
-              className={cn(styles.modelComparisonGrid_page, selected && "is-selected")}
+              className={cn(styles.modelComparisonGrid_page, selected && "is-selected",
+                focused && active !== reply && "@min-[620px]/comparison:hidden")}
               data-page-position={position}
               data-viewed={active === reply}
               id={`${id}-reply-${position}`}
@@ -402,6 +434,19 @@ function ComparisonGrid({
                 {...card}
                 copy={copy}
                 actions={actions}
+                syncScroll={canLink && linked && !focused ? sync : undefined}
+                columnControl={
+                  <Button type="button" variant="ghost" size="icon-sm"
+                    className="shrink-0 text-muted-foreground @max-[620px]/comparison:hidden"
+                    title={focused ? "Show all columns" : "Focus column"}
+                    aria-label={(focused ? "Show all columns" : "Focus column") + " · " + arenaName(reply)}
+                    onClick={() => {
+                      tabs.show(requestId, position);
+                      setFocused(!focused);
+                    }}>
+                    {focused ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+                  </Button>
+                }
                 arenaLetter={arenaLetter(reply)}
                 personalPick={reply === personalPick}
                 showSelectionBadge={!canSelect}

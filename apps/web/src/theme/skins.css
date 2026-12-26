@@ -138,7 +138,7 @@
   --ambient: #443456;
 }
 
-:is([data-skin="continuum"], [data-skin="blueprint"], [data-skin="studio"]) {
+:is([data-skin="continuum"], [data-skin="blueprint"], [data-skin="studio"], [data-skin="dune"], [data-skin="lagoon"]) {
   --peach: var(--muted);
   --peach-foreground: var(--muted-foreground);
   --rose: var(--accent);
@@ -152,4 +152,80 @@
 [data-skin="studio"] {
   --elevation-panel: 0 12px 44px -26px
     color-mix(in srgb, var(--foreground) 30%, transparent);
+}
+
+[data-skin="dune"] {
+  --background: #f9f5ed;
+  --card: #fffdf9;
+  --popover: #fffdf9;
+  --sidebar: #f6efe5;
+  --muted: #f5ede2;
+  --foreground: #382820;
+  --muted-foreground: #795f50;
+  --border: #eadfcf;
+  --border-strong: #d2bdab;
+  --primary: #a44428;
+  --primary-hover: #85351f;
+  --primary-foreground: #ffffff;
+  --accent: #f9e6d7;
+  --ambient: #eed5ba;
+  --welcome-font: "Iowan Old Style", Georgia, serif;
+  --welcome-weight: 400;
+  --radius: 0.8rem;
+}
+
+[data-theme="dark"][data-skin="dune"],
+[data-theme="dark"] [data-skin="dune"] {
+  --background: #1b1512;
+  --card: #241c18;
+  --popover: #302621;
+  --sidebar: #211a16;
+  --muted: #362a23;
+  --foreground: #f5e9df;
+  --muted-foreground: #c8b09f;
+  --border: #45372d;
+  --border-strong: #624c40;
+  --primary: #ffad84;
+  --primary-hover: #ffc3a6;
+  --primary-foreground: #36190b;
+  --accent: #4d2e1e;
+  --ambient: #41291e;
+}
+
+[data-skin="lagoon"] {
+  --background: #edf8f7;
+  --card: #fcfffe;
+  --popover: #ffffff;
+  --sidebar: #e8f5f4;
+  --muted: #e7f2f2;
+  --foreground: #142f36;
+  --muted-foreground: #45666a;
+  --border: #d0e5e4;
+  --border-strong: #aacabf;
+  --primary: #046b70;
+  --primary-hover: #05545c;
+  --primary-foreground: #ffffff;
+  --accent: #d5efed;
+  --ambient: #b4dedc;
+  --welcome-font: "Geist Variable", sans-serif;
+  --welcome-weight: 500;
+  --radius: 0.8rem;
+}
+
+[data-theme="dark"][data-skin="lagoon"],
+[data-theme="dark"] [data-skin="lagoon"] {
+  --background: #081617;
+  --card: #102123;
+  --popover: #173031;
+  --sidebar: #0e1e21;
+  --muted: #1e3334;
+  --foreground: #e4f7f5;
+  --muted-foreground: #a0c4c1;
+  --border: #274345;
+  --border-strong: #42686a;
+  --primary: #75dace;
+  --primary-hover: #a1ede2;
+  --primary-foreground: #022326;
+  --accent: #144143;
+  --ambient: #174447;
 }

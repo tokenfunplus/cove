@@ -24,7 +24,11 @@ func TestProjectHTTPContextScopeAndSideConversation(t *testing.T) {
 	}
 	defer store.Close()
 	service := chat.NewServiceWithSettings(store, nil, nil, store)
-	server := NewServer(Config{LaunchToken: "launch-token", Chat: service})
+	privacy, err := chat.OpenPrivacy(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(Config{LaunchToken: "launch-token", Chat: service, Privacy: privacy})
 	token, csrf := launchBrowserSession(t, server)
 	call := func(method, path string, input any, authorized bool) *httptest.ResponseRecorder {
 		t.Helper()
@@ -51,6 +55,19 @@ func TestProjectHTTPContextScopeAndSideConversation(t *testing.T) {
 	var p persistence.Project
 	if e = json.Unmarshal(w.Body.Bytes(), &p); e != nil {
 		t.Fatal(e)
+	}
+	path := "/api/privacy/projects/" + p.ID
+	if w = call("PUT", path, map[string]bool{"local": true}, false); w.Code != 401 || privacy.Local(p.ID) {
+		t.Fatal("unauthenticated policy change accepted")
+	}
+	if w = call("PUT", path, map[string]bool{"local": true}, true); w.Code != 200 || !privacy.Local(p.ID) {
+		t.Fatal("policy update failed", w.Code)
+	}
+	if w = call("GET", "/api/projects/"+p.ID, nil, true); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || !p.LocalOnly {
+		t.Fatal("project did not advertise local-only policy", w.Code)
+	}
+	if w = call("PUT", "/api/privacy/projects/missing", map[string]bool{"local": true}, true); w.Code != 404 || privacy.Local("missing") {
+		t.Fatal("accepted policy on a missing project")
 	}
 	for _, path := range []string{"/api/projects", "/api/projects/" + p.ID} {
 		if head := call("HEAD", path, map[string]any{"name": "Must not be saved"}, true); head.Code != 200 {
@@ -133,6 +150,10 @@ func TestProjectHTTPContextScopeAndSideConversation(t *testing.T) {
 	for _, dissolved := range []bool{false, true} {
 		if dissolved {
 			w = call("DELETE", "/api/projects/"+p.ID, map[string]any{"revision": p.Revision, "delete_conversations": false}, true)
+			if w.Code != 409 || !strings.Contains(w.Body.String(), "project_local_exit") {
+				t.Fatal("dissolution did not request privacy review")
+			}
+			w = call("DELETE", "/api/projects/"+p.ID, map[string]any{"revision": p.Revision, "delete_conversations": false, "confirm_local_exit": true}, true)
 			if w.Code != 200 {
 				t.Fatal(w.Code, w.Body.String())
 			}

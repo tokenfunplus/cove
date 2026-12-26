@@ -35,6 +35,23 @@ func TestMigrationRefusesPartialOrDivergedData(t *testing.T) {
 		t.Fatal("opened without vault metadata")
 	}
 }
+func TestLegacyEmptyTaskDirectoryOutsideVault(t *testing.T) {
+	root, dst := t.TempDir(), t.TempDir()
+	pending := filepath.Join(root, "browser-app-tasks.sqlite.pending")
+	if err := os.Mkdir(pending, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := retireOriginals(root, dst, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pending, "task"), []byte("pending"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := retireOriginals(root, dst, false); err == nil {
+		t.Fatal("unexpected plaintext task was ignored")
+	}
+}
+
 func TestExclusiveProtection(t *testing.T) {
 	root := t.TempDir()
 	v, err := Open(root, false)

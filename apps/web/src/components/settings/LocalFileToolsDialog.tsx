@@ -8,7 +8,7 @@ import { FileInput } from "@/components/ui/file-input";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Textarea } from "@/components/ui/textarea";
 import { TextLink } from "@/components/ui/text-link";
-import { localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
+import { localFileTools, rememberFileTool, type LocalFileTool } from "@/lib/local-file-tools";
 import { readFileBase64 } from "@/lib/read-file-base64";
 import { canRecordMicrophone, recordMicrophone } from "@/lib/microphone-recording";
 import { LocalModelControl } from "./LocalModelControl";
@@ -123,6 +123,7 @@ export function LocalFileToolsDialog({ tool, initialModel, initialFile, useLabel
       const attachment = { name: file.name, data };
       const output = await (app ? app.run(attachment, controller.signal, language, modelId) : processLocalFile(modelId, attachment, controller.signal, language));
       if (!controller.signal.aborted) {
+        if (!app) rememberFileTool(tool);
         setResult(output);
         setText(output.text ?? "");
       }

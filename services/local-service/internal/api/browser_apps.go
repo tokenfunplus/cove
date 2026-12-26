@@ -33,6 +33,7 @@ func (s *Server) browserAppRoutes(mux *http.ServeMux, middleware func(http.Handl
 	mux.Handle("GET /api/browser-apps/status", middleware(http.HandlerFunc(s.browserStatus)))
 	mux.Handle("POST /api/browser-apps/updates", middleware(http.HandlerFunc(s.browserUpdates)))
 	mux.Handle("GET /api/browser-apps/instances/{copy}/storage", middleware(http.HandlerFunc(s.browserStorage)))
+	mux.Handle("POST /api/browser-apps/instances/{copy}/library-note", middleware(http.HandlerFunc(s.browserLibraryNote)))
 	mux.Handle("POST /api/browser-apps/instances/{copy}/activity", middleware(http.HandlerFunc(s.browserActivity)))
 	mux.Handle("POST /api/browser-apps/import", middleware(http.HandlerFunc(s.browserImport)))
 	mux.Handle("GET /api/browser-apps/import/{review}", middleware(http.HandlerFunc(s.browserImportReview)))
@@ -88,6 +89,18 @@ func (s *Server) browserStorage(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.browserAppsRuntime.Store.BrowserStorage(r.PathValue("copy"))
 	browserReply(w, result, err)
+}
+
+func (s *Server) browserLibraryNote(w http.ResponseWriter, r *http.Request) {
+	if s.browserAppsRuntime == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var input appruntime.LibraryNote
+	if !appInput(w, r, &input) {
+		return
+	}
+	browserReply(w, struct{}{}, s.browserAppsRuntime.SetLibraryNote(r.PathValue("copy"), input))
 }
 
 func (s *Server) browserActivity(w http.ResponseWriter, r *http.Request) {

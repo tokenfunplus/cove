@@ -19,11 +19,20 @@ export function OfflineSetup({ actions }: { actions: ChatSetupActions }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const models = catalog.data?.filter((item) => item.role === "chat") ?? [];
+  const ready = models.filter(item => item.runtime_ready);
+  const recommended = ready.find(item => item.suggested_writer);
+  const tasks = [
+    { label: "Everyday writing", model: recommended ?? ready.find(item => item.id === "qwen25-1-5b-chat") },
+    { label: "Small download", model: ready.find(item => item.id === "qwen-small-chat") },
+    { label: "Code", model: ready.find(item => item.id === "qwen25-coder-1-5b-chat") },
+    { label: "Read an image", model: ready.find(item => item.projector && item.state === "installed") ?? ready.find(item => item.projector) },
+  ];
   const model =
     models.find((item) => item.id === choice) ??
     models.find((item) => item.state === "installed" && item.runtime_ready) ??
     models.find((item) => item.state === "downloading") ??
-    models.find((item) => item.id === "qwen-small-chat") ??
+    recommended ??
+    ready.find((item) => item.id === "qwen-small-chat") ?? ready[0] ??
     models[0];
   if (catalog.isPending) return <p role="status">Checking local models…</p>;
   if (!model || catalog.isError)
@@ -56,6 +65,14 @@ export function OfflineSetup({ actions }: { actions: ChatSetupActions }) {
   }
   return (
     <>
+      {tasks.some(t => t.model) && <div role="group" aria-label="Choose a task" className="mb-3 flex flex-wrap gap-1.5">
+        {tasks.map(t => t.model && <Button key={t.label} size="xs" variant="outline" type="button"
+          className="rounded-full px-3 aria-pressed:border-primary/40 aria-pressed:bg-accent aria-pressed:text-primary"
+          aria-pressed={t.model.id === model.id} disabled={busy}
+          onClick={() => { setChoice(t.model?.id); setFailed(false); }}>
+          {t.label}
+        </Button>)}
+      </div>}
       <FrontSelect
         label="Offline chat model"
         value={model.id}
@@ -74,10 +91,17 @@ export function OfflineSetup({ actions }: { actions: ChatSetupActions }) {
         }}
       />
       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-        Download once to chat offline.{" "}
+        {model.suggested_writer && <span className="font-medium text-primary">Suggested for this Mac’s memory tier. </span>}
+        {localModelCatalog.find(item => item.id === model.id)?.example ?? "Download once to chat offline."}{" "}
         {localModelCatalog.find((item) => item.id === model.id)?.limitation ??
           "Experimental model. Check important answers."}
       </p>
+      {models.filter(m => m.state === "downloading" && m.id !== model.id).map(download => (
+        <div key={download.id} className="mt-3 rounded-xl border p-3">
+          <p className="text-xs font-medium">{download.name}</p>
+          <LocalModelControl id={download.id} compact />
+        </div>
+      ))}
       <LocalModelControl
         key={model.id}
         compact

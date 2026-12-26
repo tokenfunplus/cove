@@ -106,6 +106,7 @@ test.each([
   ["TrustedRouter", "https://api.trustedrouter.com/v1", "bearer"],
   ["Ollama", "http://127.0.0.1:11434/v1", "none"],
   ["LM Studio", "http://127.0.0.1:1234/v1", "none"],
+  ["llama.cpp", "http://127.0.0.1:8080/v1", "none"],
 ])("%s setup fills its endpoint and authentication", async (name, endpoint, auth) => {
   const { user, probe } = setup();
   await user.click(screen.getByRole("combobox", { name: "Connection type" }));
@@ -116,6 +117,29 @@ test.each([
   await user.click(screen.getByRole("button", { name: "Test connection" }));
   await waitFor(() => expect(probe).toHaveBeenCalledWith(expect.objectContaining({ name, endpoint, kind: "openai_compatible", auth_method: auth })));
   expect(probe.mock.calls[0][0].secret).toBeUndefined();
+});
+
+test.each(["none", "bearer"] as const)("refreshing a local server discovers replacements using %s authentication", async (auth_method) => {
+  const profile = {
+    ...createWorkspaceFixture().profile,
+    name: "llama.cpp", endpoint: "http://127.0.0.1:8080/v1", model_id: "unloaded-model", auth_method,
+  };
+  const probe = vi.fn().mockResolvedValue({ models: ["server-model", "other"] });
+  const save = vi.fn().mockResolvedValue({ ...profile, model_id: "server-model" });
+  render(<ProviderSettings profiles={[profile]} onSave={save} onTest={probe} onDelete={vi.fn()} onDeleteKey={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Refresh model list" }));
+  await screen.findByText(/Model list refreshed/);
+  const draft = probe.mock.calls[0][0];
+  expect(draft).toMatchObject({ id: profile.id, auth_method, model_id: "" });
+  expect(draft.secret).toBeUndefined();
+  expect(screen.queryByText("Connection verified")).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveProperty("value", "server-model");
+  await user.click(screen.getByRole("button", { name: "Save Provider" }));
+  await screen.findByText("Provider saved");
+  expect(save).toHaveBeenCalledWith({ ...draft, model_id: "server-model" });
+  expect(probe).toHaveBeenCalledTimes(auth_method === "none" ? 1 : 2);
+  if (auth_method === "bearer") expect(probe).toHaveBeenLastCalledWith({ ...draft, model_id: "server-model" });
 });
 
 test("TrustedRouter setup clarifies ordinary HTTPS/TLS transport and defaults to trustedrouter/zdr", async () => {

@@ -2,7 +2,11 @@
 
 # Cove
 
-[HiCove.io](https://www.hicove.io/) is the official home of **Cove for Mac**, an open-source AI app for offline chat and side-by-side model comparison.
+**Your private AI workspace for Mac.** [Cove](https://www.hicove.io/) is open source.
+
+- Keep history on your Mac and work offline with installed models.
+- Bring your own provider, compare up to four replies, then choose which answer to build on.
+- Turn a conversation into a reusable document, an interactive budget or a record in a Mini App.
 
 [![CI](https://github.com/tokenfunplus/cove/actions/workflows/ci.yml/badge.svg)](https://github.com/tokenfunplus/cove/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tokenfunplus/cove/badge)](https://scorecard.dev/viewer/?uri=github.com/tokenfunplus/cove)

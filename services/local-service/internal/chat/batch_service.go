@@ -58,6 +58,24 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	if err != nil || existing.ID != "" {
 		return GenerationBatchStart{Batch: existing}, err
 	}
+	var editedProject *persistence.ProjectContext
+	if service.privacy != nil && input.EditOfBatchID != "" {
+		original, e := service.store.GetGenerationBatch(ctx, input.EditOfBatchID)
+		if e != nil {
+			return GenerationBatchStart{}, e
+		}
+		if original.ConversationID != input.ConversationID {
+			return GenerationBatchStart{}, persistence.ErrProjectChanged
+		}
+		editedProject = original.ProjectContext
+	}
+	projectLocal, err := service.projectRequiresLocal(ctx, input.ConversationID, editedProject)
+	if err != nil {
+		return GenerationBatchStart{}, err
+	}
+	if projectLocal && input.WebSearchEnabled {
+		return GenerationBatchStart{}, ErrPrivateProject
+	}
 	if input.LocalOnly && input.WebSearchEnabled {
 		return GenerationBatchStart{}, ErrLocalOnly
 	}
@@ -88,12 +106,11 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		return GenerationBatchStart{}, interactive.ErrInvalid
 	}
 
-	if input.LocalOnly {
-		for _, target := range activeModelSet {
-			if target.ProviderID != localmodels.ProviderID || !localmodels.IsChatModel(target.ModelID) {
-				return GenerationBatchStart{}, ErrLocalOnly
-			}
+	if (input.LocalOnly || projectLocal) && !managedLocalTargets(activeModelSet) {
+		if projectLocal {
+			return GenerationBatchStart{}, ErrPrivateProject
 		}
+		return GenerationBatchStart{}, ErrLocalOnly
 	}
 	resolved, resolveErr := service.resolveTargets(ctx, activeModelSet)
 	if input.MiniApp != nil {
@@ -126,6 +143,16 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	if batch, err := service.checkCardBatchStart(ctx, input, cardFingerprint); err != nil || batch.ID != "" {
 		return GenerationBatchStart{Batch: batch}, err
 	}
+	// A move or a policy change can complete during model discovery. Hold
+	// startMu from this second check through durable admission.
+	currentLocal, err := service.projectRequiresLocal(ctx, input.ConversationID, editedProject)
+	if err != nil {
+		return GenerationBatchStart{}, err
+	}
+	if currentLocal && (input.WebSearchEnabled || !managedLocalTargets(activeModelSet)) {
+		return GenerationBatchStart{}, ErrPrivateProject
+	}
+	input.LocalOnly = input.LocalOnly || projectLocal || currentLocal
 	if resolveErr != nil {
 		return GenerationBatchStart{}, resolveErr
 	}
@@ -315,6 +342,15 @@ func matchExpectedTargets(actual []persistence.ActiveModelTarget, expected []Exp
 	return nil
 }
 
+func managedLocalTargets(targets []persistence.ActiveModelTarget) bool {
+	for _, target := range targets {
+		if target.ProviderID != localmodels.ProviderID || !localmodels.IsChatModel(target.ModelID) {
+			return false
+		}
+	}
+	return len(targets) != 0
+}
+
 type resolvedCatalog struct {
 	profile provider.Profile
 	secret  credentials.Secret
@@ -439,8 +475,22 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	if err != nil {
 		return GenerationStart{}, err
 	}
-	if (localOnly || priorBatch.LocalOnly) && (target.ProviderID != localmodels.ProviderID || !localmodels.IsChatModel(target.ModelID) || priorBatch.WebSearch != nil) {
-		return GenerationStart{}, ErrLocalOnly
+	checkProject := func(batch persistence.GenerationBatch) error {
+		required, err := service.projectRequiresLocal(ctx, batch.ConversationID, batch.ProjectContext)
+		if err != nil {
+			return err
+		}
+		localOnly = localOnly || required || batch.LocalOnly
+		if localOnly && (target.ProviderID != localmodels.ProviderID || !localmodels.IsChatModel(target.ModelID) || batch.WebSearch != nil) {
+			if required {
+				return ErrPrivateProject
+			}
+			return ErrLocalOnly
+		}
+		return nil
+	}
+	if err := checkProject(priorBatch); err != nil {
+		return GenerationStart{}, err
 	}
 	resolved, resolveErr := service.resolveTargets(ctx, []persistence.ActiveModelTarget{{ProviderID: target.ProviderID, ModelID: target.ModelID}})
 	service.startMu.Lock()
@@ -459,6 +509,9 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	}
 	batch, err := service.store.GetGenerationBatch(ctx, target.BatchID)
 	if err != nil {
+		return GenerationStart{}, err
+	}
+	if err := checkProject(batch); err != nil {
 		return GenerationStart{}, err
 	}
 	configuration := persistence.GenerationConfigurationSnapshot{SystemPrompt: batch.SystemPrompt, GenerationParameters: batch.GenerationParameters}
@@ -491,7 +544,7 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	var connection resolvedTarget
 	if resolveErr == nil {
 		connection = resolved[0]
-		if (localOnly || batch.LocalOnly) && connection.profile.Kind != provider.KindLocal {
+		if localOnly && connection.profile.Kind != provider.KindLocal {
 			return GenerationStart{}, ErrLocalOnly
 		}
 		resolveErr = service.checkResolvedProfile(ctx, connection.profile)

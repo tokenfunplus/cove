@@ -442,6 +442,7 @@ function ChatWorkspacePage({
                               }}
                               execution={{
                                 localOnly: workspace.localOnly,
+                                projectLocalOnly: workspace.projectLocalOnly,
                                 localChoice: workspace.localChoice,
                                 setLocalOnly: workspace.setLocalOnly,
                                 openLocalModels: () => setSettingsEntry("local-models"),

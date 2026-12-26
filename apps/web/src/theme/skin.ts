@@ -12,6 +12,8 @@ export const skins = [
     detail: "Technical grid, compact controls",
   },
   { id: "studio", name: "Studio", detail: "Soft violet, open surfaces" },
+  { id: "dune", name: "Dune", detail: "Warm paper and terracotta" },
+  { id: "lagoon", name: "Lagoon", detail: "Clear teal and sea glass" },
   { id: "grove", name: "Grove", detail: "Original forest palette" },
 ] as const;
 

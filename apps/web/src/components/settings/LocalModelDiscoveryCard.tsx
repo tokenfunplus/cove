@@ -1,4 +1,5 @@
 import { TextLink } from "@/components/ui/text-link";
+import { Button } from "@/components/ui/button";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
 import { useState } from "react";
 import { ArrowUpRight, AudioLines, Code2, FileSearch, Image as ImageIcon, Languages, ListFilter, ScanText, Scissors, Sparkles, Tags, Volume2, Waves } from "lucide-react";
@@ -8,6 +9,7 @@ import { localModelsStyles as styles } from "@/styles/local-models";
 import { isLocalFileTool, localFileTools, type LocalFileSelection } from "@/lib/local-file-tools";
 import { LocalModelControl } from "./LocalModelControl";
 import { IntentModelControls } from "./IntentModelSettings";
+import { useSettingsNavigation } from "./settings-navigation";
 
 const purposeIcons = { search: FileSearch, rerank: ListFilter, voice: AudioLines, speak: Volume2, write: Sparkles, code: Code2, translate: Languages, ocr: ScanText, vision: ImageIcon, image_generation: Sparkles, background_removal: Scissors, classify: Tags, audio: Waves };
 
@@ -23,6 +25,9 @@ export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch,
   const [using, setUsing] = useState(false);
   const Icon = purposeIcons[model.purpose];
   const ready = model.availability === "ready";
+  const navigate = useSettingsNavigation();
+  const externalChat = !ready && model.role === "Chat model" && model.runtime === "llama.cpp"
+    && model.files.some(file => file.endsWith(".gguf"));
   const purpose = model.purpose === "voice" ? "transcription" : model.purpose;
   const fileTool = isLocalFileTool(purpose) ? purpose : undefined;
   const size = modelWeightLabel(model);
@@ -57,6 +62,11 @@ export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch,
     <p className={styles.example}>{model.example}</p>
     <div className={styles.metadata}><span>{model.languageLabel}</span><span>{ready ? model.format : copy.availabilities.explore}</span></div>
     {ready && <p className={styles.limitation}>{model.limitation}</p>}
+    {externalChat && navigate && (
+      <Button type="button" size="sm" variant="outline" className="mt-3" aria-label={`Connect a local server for ${model.name}`} onClick={() => navigate("provider", model.name)}>
+        Connect a local server
+      </Button>
+    )}
     {useError && <p role="alert" className="mt-3 text-sm text-destructive">{useError}</p>}
     {manage && ready && <div className="mt-auto">
       {model.id === coveIntentModel.id ? (

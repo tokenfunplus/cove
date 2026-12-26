@@ -4,20 +4,37 @@ import {
 } from "@/lib/chat/interactive-context";
 import { ProjectContextUsage } from "./ProjectContextUsage";
 import { useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { usePreviewGenerationContext } from "@/api/hooks/useGenerations";
 import { LocalServiceError } from "@/api";
-import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
+import type { AttachmentDraft, DraftAttachment } from "@/hooks/chat/use-attachment-draft";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { englishConversationCopy as copy } from "@/messages";
 import { lazyPanel } from "@/components/ui/lazy-panel";
-import { ListFilter } from "lucide-react";
+import { Layers, ListFilter } from "lucide-react";
 
 const SmartContext = lazyPanel(
   "context estimate",
   async () => (await import("../studio/SmartContext")).SmartContext,
 );
+
+// Only count real attachments. A memory pasted into the draft is ordinary text.
+export function draftInputs(items: DraftAttachment[], project: boolean, history: boolean) {
+  const kinds = new Map<string, number>();
+  for (const { snapshot } of items) {
+    const kind = snapshot?.memory ? "memory" : snapshot?.app_context ? "app reference"
+      : snapshot?.retrieval ? "excerpt source" : snapshot?.web ? "webpage"
+        : snapshot?.media_type === "image/png" ? "image" : snapshot ? "file" : "attachment";
+    kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+  }
+  const labels = [...kinds].map(([kind, n]) =>
+    n + " " + (n === 1 ? kind : kind === "memory" ? "memories" : kind + "s"));
+  if (project) labels.push("Project");
+  if (history) labels.push("History");
+  return labels.join(" · ");
+}
 
 export function DraftContext({
   interactive,
@@ -31,6 +48,9 @@ export function DraftContext({
   hasLocal,
   searchNotice,
   showTrigger = true,
+  reviewSlot,
+  project = false,
+  hasHistory = false,
   renderTools,
 }: {
   interactive?: boolean;
@@ -44,6 +64,9 @@ export function DraftContext({
   hasLocal?: boolean;
   searchNotice?: string;
   showTrigger?: boolean;
+  reviewSlot?: HTMLElement | null;
+  project?: boolean;
+  hasHistory?: boolean;
   renderTools?: (open: () => void, disabled: boolean) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -99,6 +122,7 @@ export function DraftContext({
     : (preview.data?.messages ?? []);
   const projectPreview =
     preview.data && !Array.isArray(preview.data) ? preview.data : undefined;
+  const inputs = draftInputs(attachments.attachments, project, hasHistory);
   const characters = useMemo(() => {
     if (!open) return 0;
     let count = 0;
@@ -111,7 +135,20 @@ export function DraftContext({
     <>
       {/* Keep local dialogs mounted when the context action moves into Tools. */}
       {renderTools?.(review, triggerDisabled)}
-      {showTrigger && (
+      {showTrigger && reviewSlot && createPortal(
+        <Tooltip content={<>{copy.reviewContext} · {copy.localHistory}
+          {inputs && <span className="block">{inputs}</span>}</>} suppressRestoredFocus>
+          <Button type="button" size="xs" variant="ghost" disabled={triggerDisabled}
+            aria-label={copy.reviewContext} aria-description={inputs || copy.localHistory}
+            className="max-w-full gap-1.5 px-1 text-xs font-medium text-primary"
+            onClick={review}>
+            <Layers aria-hidden="true" className="size-3.5" />
+            <span className="truncate">{inputs || copy.reviewContext}</span>
+          </Button>
+        </Tooltip>,
+        reviewSlot,
+      )}
+      {showTrigger && reviewSlot === undefined && (
         <Tooltip content={copy.reviewContext} suppressRestoredFocus>
           <Button
             type="button"

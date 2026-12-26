@@ -20,13 +20,7 @@ const ResponseDetailsContent = lazyPanel(
   async () => (await import("./ResponseDetailsContent")).ResponseDetailsContent,
 );
 
-export function VerificationStatus({
-  verification,
-  mode,
-}: {
-  verification?: GenerationVerification;
-  mode?: SecureInferenceMode;
-}) {
+export function verificationSummary(verification?: GenerationVerification, mode?: SecureInferenceMode) {
   if (
     !mode &&
     (!verification || verification.status === "unsupported") &&
@@ -58,6 +52,19 @@ export function VerificationStatus({
         : status === "failed"
           ? "Verification needs attention"
           : "Verification pending";
+  return { model, status, label } as const;
+}
+
+export function VerificationStatus({
+  verification,
+  mode,
+}: {
+  verification?: GenerationVerification;
+  mode?: SecureInferenceMode;
+}) {
+  const summary = verificationSummary(verification, mode);
+  if (!summary) return null;
+  const { status, model, label } = summary;
   return (
     <span
       data-verification-summary={status}

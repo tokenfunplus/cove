@@ -4,9 +4,44 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { SettingsDialogContent } from "./SettingsDialog";
+import { LocalModelDiscoveryCard } from "./LocalModelDiscoveryCard";
+import { ProviderSettings } from "@/components/providers/ProviderSettings";
+import { localModelCatalog } from "@/lib/local-model-catalog";
 import { setupControlTests } from "@/test/control-helpers";
 setupControlTests();
 afterEach(cleanup);
+test("Explore-only GGUF cards lead to local setup without guessing IDs, testing or replacing a draft", async () => {
+  const user = userEvent.setup();
+  const testServer = vi.fn().mockResolvedValue({ models: ["my-local-alias"] });
+  const choices = localModelCatalog.filter(model => model.availability === "explore");
+  const target = choices.find(model => model.id === "qwen-coder")!;
+  render(<SettingsDialogContent initialSection="local-models">
+    <section data-settings-section="provider">
+      <ProviderSettings profiles={[]} onTest={testServer} onSave={vi.fn()} onDelete={vi.fn()} onDeleteKey={vi.fn()} />
+    </section>
+    <section data-settings-section="local-models">
+      {choices.map(model => <LocalModelDiscoveryCard key={model.id} model={model} manage={false} />)}
+    </section>
+  </SettingsDialogContent>);
+  const connect = () => screen.getByRole("button", { name: `Connect a local server for ${target.name}` });
+  expect(screen.getAllByRole("button", { name: /^Connect a local server/ })).toHaveLength(4);
+  await user.click(connect());
+  expect(screen.getByText(`Connect ${target.name}`)).toBeTruthy();
+  const endpoint = screen.getByLabelText("Endpoint");
+  expect(endpoint).toHaveProperty("value", "http://127.0.0.1:8080/v1");
+  expect(testServer).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Test connection" }));
+  await screen.findByText(/Model list refreshed/);
+  expect(testServer).toHaveBeenCalledWith(expect.objectContaining({ model_id: "", auth_method: "none" }));
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveProperty("value", "my-local-alias");
+  await user.clear(endpoint);
+  await user.type(endpoint, "http://localhost:9090/v1");
+  await user.click(screen.getByRole("tab", { name: "On this Mac" }));
+  await user.click(connect());
+  expect(screen.getByLabelText("Endpoint")).toHaveProperty("value", "http://localhost:9090/v1");
+  expect(testServer).toHaveBeenCalledOnce();
+});
+
 test("search jumps to a setting without exposing form values or invoking the action", async () => {
   const clear = vi.fn();
   const user = userEvent.setup();

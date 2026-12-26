@@ -16,7 +16,7 @@ export type AppReferenceTarget = (
   text: string,
   reference?: AppReference,
 ) => void | Promise<void>;
-export type AppTextHandoff = { instanceId: string; releaseId: string; source: SuggestedText };
+export type AppTextHandoff = { instanceId: string; releaseId: string; generation?: number; revision?: number; source: SuggestedText };
 export type AppHandoff = {
   snapshot: AppReference["result"];
   text?: string;

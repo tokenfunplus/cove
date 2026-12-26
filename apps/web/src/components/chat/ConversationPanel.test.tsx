@@ -58,59 +58,6 @@ test("conversation workspace gives an empty state a direct create action", () =>
   expect(markup).toContain('data-workspace-empty="true"');
 });
 
-test("new conversation opens with a private assistant welcome and suggested prompts", () => {
-  const view: ConversationView = {
-    id: "conversation-1",
-    title: "New conversation",
-    created_at: "2026-09-10T00:00:00Z",
-    updated_at: "2026-09-10T00:00:00Z",
-    messages: [],
-  };
-
-  const markup = renderToStaticMarkup(
-    <ConversationPanel
-      view={view}
-      onSend={() => {}}
-      onDraftChange={() => {}}
-    />,
-  );
-
-  expect(markup).toContain("What’s on your mind?");
-  expect(markup).toContain("lighthouse-day.webp");
-  expect(markup).toContain("lighthouse-night.webp");
-  expect(markup).toContain("Suggested");
-  expect(markup).toContain("Summarize a document");
-  expect(markup).toContain("Polish my writing");
-  expect(markup).not.toContain("Compare answers");
-  const withComparison = renderToStaticMarkup(
-    <ConversationPanel view={view} onSend={() => {}} onDraftChange={() => {}} onCompare={() => {}} />,
-  );
-  expect(withComparison).toContain("Compare answers");
-});
-
-test("new conversation keeps the NearAI empty state free of conversation title controls", () => {
-  const view: ConversationView = {
-    id: "conversation-1",
-    title: "New conversation",
-    created_at: "2026-09-10T00:00:00Z",
-    updated_at: "2026-09-10T00:00:00Z",
-    messages: [],
-  };
-
-  const markup = renderToStaticMarkup(
-    <ConversationPanel
-      view={view}
-      onSend={() => {}}
-      onDraftChange={() => {}}
-    />,
-  );
-
-  expect(markup).toContain('data-workspace-empty="true"');
-  expect(markup).toContain("What’s on your mind?");
-  expect(markup).not.toContain("Rename conversation");
-  expect(markup).not.toContain("Save title");
-});
-
 test("an archived conversation is readable but cannot start another Generation", () => {
   const markup = renderToStaticMarkup(
     <ConversationPanel

@@ -113,7 +113,11 @@
     await render(); document.getElementById('save').disabled = false;
     for (const [id, method] of [['import','files.open'], ['export','files.save'], ['stop-reading','speech.stop']])
       document.getElementById(id).hidden = !cove.supports?.(method);
-    status.textContent = 'Ready.';
+    const source = cove.ui?.getContext?.()?.suggestedText;
+    if (source && !input.value && source.text.length <= input.maxLength) replaceDraft(source.text);
+    status.textContent = source?.text.length > input.maxLength
+      ? 'This text exceeds the 2,000 character limit. Shorten it in the transfer preview.'
+      : 'Ready.';
   })().catch(showError);
   const saveButton = document.getElementById('save');
   const saveEditorNote = createNoteSaver();

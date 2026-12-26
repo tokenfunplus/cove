@@ -12,6 +12,7 @@ export async function runWebSourcesAcceptance({ api, cdp, evaluate, until, click
     await evaluate("document.querySelector('[data-web-action]')?.removeAttribute('data-web-action')");
   }
 
+  await click('button[aria-label="Tools"]');
   await button("Read webpage");
   await until("!!document.querySelector('[role=dialog] input[type=url]')");
   await click('[role="dialog"] input[type="url"]');

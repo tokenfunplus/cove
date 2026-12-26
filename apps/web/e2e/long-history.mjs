@@ -210,6 +210,15 @@ export async function runLongHistoryAcceptance({
     assert(count > 0 && count < turns, `${label} should mount only a window of history`);
   };
 
+  async function checkTranscript() {
+    await click('button[aria-label="Show full text transcript"]');
+    await until(`document.querySelectorAll("[data-transcript-block]").length === ${Math.ceil(turns * 2 / 100)}`);
+    assert(await evaluate(`document.querySelector("[data-transcript-block]:last-child").textContent.includes("stop ${turns}?")`));
+    await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await until('!document.querySelector("[data-transcript-block]")');
+    await checkWindow("After closing full text");
+  }
+
   const history = observeHistory(socket, cdp, conversationId);
   await measureOpening({ cdp, evaluate, reloadPage, until, atLatest, history, baseline });
   if (baseline) console.log("Baseline messages mounted:", await evaluate(mounted));
@@ -285,6 +294,7 @@ export async function runLongHistoryAcceptance({
       assert(articles < 120, "A deep jump mounted too many messages");
       assert(heap.usedSize < 128 * 1024 * 1024, "History retained over 128 MiB of JavaScript heap");
     }
+    if (turns >= 5000) await checkTranscript();
     return history.stop();
   }
   await snapshot("long-history-timeline");
@@ -344,13 +354,17 @@ export async function runLongHistoryAcceptance({
   assert(Math.abs(current.offset - previous.offset) < 4, "The reading anchor shifted after resizing");
 
   const beforeFull = history.responses.length;
-  await click('button[data-history-mode="window"]');
-  await until(`${mounted} === ${turns * 2}`);
+  if (turns >= 5000) {
+    await checkTranscript();
+  } else {
+    await click('button[data-history-mode="window"]');
+    await until(`${mounted} === ${turns * 2}`);
+    await click('button[data-history-mode="all"]');
+    await until(`${mounted} < ${turns} && !!document.querySelector('button[data-history-mode="window"]')`);
+    await checkWindow("After switching back");
+  }
   assert.equal(history.responses.length, beforeFull + 1, "Full history should load in a single request");
   assert.equal((await history.read(beforeFull)).messages.length, turns * 2);
-  await click('button[data-history-mode="all"]');
-  await until(`${mounted} < ${turns} && !!document.querySelector('button[data-history-mode="window"]')`);
-  await checkWindow("After switching back");
   const sameLine = `(() => {
     const before = ${JSON.stringify(previous)};
     const after = ${reading};
@@ -358,19 +372,21 @@ export async function runLongHistoryAcceptance({
   })()`;
   await until(sameLine);
   assert.equal(await evaluate("document.querySelector('#generation-input').value"), "x".repeat(96) + extra);
-  // Move to a different page while the complete transcript is mounted.
-  // Compact mode must fetch the new reading position, not the old viewport.
-  const remote = questions[112];
-  await click('button[data-history-mode="window"]');
-  await until(`${mounted} === ${turns * 2}`);
-  await click(marker(remote));
-  await until(atPrompt(remote));
-  await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: list.left + 8, y: list.top + 100 });
-  await until('!document.querySelector("[data-timeline-preview]")');
-  await click('button[data-history-mode="all"]');
-  await until(`!!document.querySelector('button[data-history-mode="window"]') && ${atPrompt(remote)}`);
-  await checkWindow("Moved in full history, then compacted");
-  assert.equal(await evaluate("document.querySelector('#generation-input').value"), "x".repeat(96) + extra);
+  if (turns < 5000) {
+    // Move to a different page while the complete transcript is mounted.
+    // Compact mode must fetch the new reading position, not the old viewport.
+    const remote = questions[112];
+    await click('button[data-history-mode="window"]');
+    await until(`${mounted} === ${turns * 2}`);
+    await click(marker(remote));
+    await until(atPrompt(remote));
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: list.left + 8, y: list.top + 100 });
+    await until('!document.querySelector("[data-timeline-preview]")');
+    await click('button[data-history-mode="all"]');
+    await until(`!!document.querySelector('button[data-history-mode="window"]') && ${atPrompt(remote)}`);
+    await checkWindow("Moved in full history, then compacted");
+    assert.equal(await evaluate("document.querySelector('#generation-input').value"), "x".repeat(96) + extra);
+  }
 
   await fill("#generation-input", "");
   await jump(Math.floor(turns / 2));

@@ -21,7 +21,7 @@ import { useContext, useMemo, useRef, useState, useEffect, type ReactNode } from
 import { SpeechDock } from "./LocalSpeech";
 import { ReplyLight } from "../studio/ReplyLight";
 import { Steering } from "../studio/Steering";
-import { useStudio } from "../studio/StudioContext";
+import { useActiveChat, useStudio } from "../studio/StudioContext";
 import { EditPromptDialog } from "./EditPromptDialog";
 import {
   ChatExperienceContext,
@@ -43,8 +43,8 @@ import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
-import { ChatSetup, type ChatSetupActions } from "./ChatSetup";
-import { ConversationWelcome, SuggestedPrompts } from "@/components/chat/ConversationWelcome";
+import type { ChatSetupActions } from "./ChatSetup";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { generationFailureMessage } from "@/components/chat/generation-status";
 import { SelectedTextToApp } from "./SelectedTextToApp";
 import { MessageMeta } from "@/components/chat/MessageMeta";
@@ -88,6 +88,12 @@ function StreamPosition({ stream, onFrame }: {
   }, [frame]);
   return null;
 }
+
+// A plain history should not download onboarding, illustrated starter
+// cards, or the sample chat.
+const ChatSetup = lazyPanel("chat setup", async () => (await import("./ChatSetup")).ChatSetup);
+const ConversationWelcome = lazyPanel("welcome", async () => (await import("./ConversationWelcome")).ConversationWelcome);
+const SuggestedPrompts = lazyPanel("starter prompts", async () => (await import("./ConversationWelcome")).SuggestedPrompts);
 
 export function ConversationPanel({
   history,
@@ -200,6 +206,8 @@ export function ConversationPanel({
   const draftPresence = useDraftPresence(draft);
   const { visualReplies, followUpSuggestions } = useChatAppearance();
   const comparisonTabs = useComparisonTabs(view?.id, navigation);
+  const workspace = useActiveChat();
+  const [changingRecipients, setChangingRecipients] = useState(false);
   const {
     allGenerationBatches, turns, turnByKey, messagesByID, batchesByID, detachedFailures,
     setShowAllFor, longHistory, windowed, lastBatch, lastAnswer, prompt, appSuggestion, userPrompts,
@@ -690,7 +698,8 @@ export function ConversationPanel({
                 />
               )}
             {longHistory && (
-              <HistoryModeButton windowed={windowed} pending={history?.pending}
+              <HistoryModeButton key={view.id} windowed={windowed} pending={history?.pending}
+                transcriptId={(view.history_total ?? turns.length) >= 5000 ? view.id : undefined}
                 toggle={() => {
                   if (!windowed) historyRef.current?.beforeCompact();
                   if (history) history.toggle();
@@ -891,6 +900,19 @@ export function ConversationPanel({
                 tabs={comparisonTabs}
                 contentRef={contentRef}
                 focusMode={focusMode}
+                recipients={activeModelSet}
+                changeRecipients={workspace && mainComposer && showComposer && connectionReady
+                  ? async targets => {
+                      setChangingRecipients(true);
+                      try {
+                        return await workspace.handleApplyModelSet(targets);
+                      } finally {
+                        setChangingRecipients(false);
+                      }
+                    }
+                  : undefined}
+                changingRecipients={changingRecipients}
+                localOnly={retryLocalOnly}
                 copy={copy}
                 busy={isSending || navigationBusy || generationActive}
                 onSkip={onSkipContext}
@@ -923,7 +945,8 @@ export function ConversationPanel({
                 onCancel={onCancel}
                 isSending={isSending}
                 navigationBusy={navigationBusy}
-                catalogLoading={providerStatus !== "ready"}
+                catalogLoading={providerStatus !== "ready" || changingRecipients}
+                changingRecipients={changingRecipients}
                 onChooseModel={activeModelSet.length > 1 && onCompare ? onCompare : onChooseModel}
                 privateMode={privateMode}
                 composerRef={composerRef}
@@ -934,6 +957,8 @@ export function ConversationPanel({
               <div className={welcomeStyles.suggestionSlot}>
                 {showStarters && (
                   <SuggestedPrompts
+                    key={view.id}
+                    onLocalText={workspace && attachmentDraft ? onDraftChange : undefined}
                     copy={copy}
                     visualDSL={interactive?.enabled && !webSearch?.enabled}
                     onCompare={onCompare}

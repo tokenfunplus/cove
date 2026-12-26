@@ -3,6 +3,34 @@ import XCTest
 
 @MainActor
 final class LauncherStateMachineTests: XCTestCase {
+    func testBackupStopsServiceAndFencesSessionIssuanceUntilRestart() async throws {
+        let process = StubProcess()
+        let control = StubControlRequester()
+        let manager = BundledServiceManager(
+            executableURL: URL(fileURLWithPath: "/fixture/cove-local-service"),
+            processLauncher: StubProcessLauncher(process: process),
+            controlRequester: control, clock: StubClock(), fileSystem: StubFileSystem()
+        )
+        let browser = RecordingBrowser()
+        let launcher = LauncherStateMachine(service: manager, browser: browser)
+        await launcher.startBundledAtLaunch(opensChat: false)
+        guard case .ready = launcher.state else { return XCTFail("failed to start the fixture") }
+        let started = await launcher.beginBackup()
+        XCTAssertTrue(started)
+        XCTAssertTrue(process.didWaitForExit)
+        XCTAssertFalse(launcher.openChatOrRecover())
+        let overlap = await launcher.beginBackup()
+        XCTAssertFalse(overlap)
+        XCTAssertEqual(control.paths, ["/internal/control/shutdown"])
+        process.isRunning = true
+        await launcher.finishBackup(restart: true)
+        guard case .ready = launcher.state else { return XCTFail("failed to restart the fixture") }
+        XCTAssertTrue(browser.openedURLs.isEmpty)
+        XCTAssertTrue(launcher.openChatOrRecover())
+        XCTAssertEqual(control.paths, ["/internal/control/shutdown", "/internal/control/launch-token"])
+        launcher.quit()
+    }
+
     func testPairingRecoveryDoesNotOpenChat() throws {
         let readiness = try ServiceReadiness.parse(
             #"{"url":"http://127.0.0.1:47123","launch_token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#

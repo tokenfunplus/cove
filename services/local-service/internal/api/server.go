@@ -132,6 +132,9 @@ func NewServer(config Config) *Server {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
 	phoneChat, _ := chatService.(*chat.Service)
+	if phoneChat != nil && config.Privacy != nil {
+		phoneChat.SetPrivacy(config.Privacy)
+	}
 	if phoneChat != nil && config.BrowserApps != nil && !config.BrowserAppsUnavailable {
 		phoneChat.SetSuggestionApps(config.BrowserApps)
 	}

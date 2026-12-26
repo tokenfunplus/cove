@@ -21,6 +21,7 @@ final class LauncherDesktopActions: ObservableObject {
     @Published private(set) var voiceNoteState: VoiceNoteState = .idle
     @Published private var updateAvailability = UpdateAvailability()
     @Published private(set) var providerSetupRequired: Bool?
+    @Published private(set) var backupActivity: String?
 
     let release = LauncherRelease(info: Bundle.main.infoDictionary ?? [:])
     private let launcher: LauncherStateMachine
@@ -374,6 +375,93 @@ final class LauncherDesktopActions: ObservableObject {
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("cove", isDirectory: true)
         NSWorkspace.shared.open(directory)
+    }
+
+    func manageBackups(restore: Bool) {
+        guard backupActivity == nil, launcher.state != .starting else { return }
+        guard voiceNoteState == .idle, !capturingScreen, modelWorkActive != true, downloads.isEmpty else {
+            showNotice("Finish active work before managing backups.",
+                       detail: "Wait for the current reply, recording, capture or model download to finish.")
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = text(restore ? "Choose a backup to restore?" : "Back up Cove on this Mac?")
+        alert.informativeText = text("Save open drafts first. Cove will stop the Local Service and disconnect open sessions. Local backups include chats, attachments, projects, saved work, privacy settings, Mini Apps and photos. Keys, downloaded models and browser preferences stay separate. Protect backups like the original data.")
+        alert.addButton(withTitle: text(restore ? "Choose Backup" : "Back Up Now"))
+        alert.addButton(withTitle: text("Cancel"))
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        backupActivity = text(restore ? "Loading backups…" : "Backing up…")
+        Task { @MainActor in
+            defer { backupActivity = nil }
+            var restart = false
+            if case .ready = launcher.state {
+                restart = true
+                if let tasks = try? await service.modelTasks(), tasks.working == true || !tasks.downloads.isEmpty {
+                    showNotice("Finish active work before managing backups.")
+                    return
+                }
+            }
+            guard await launcher.beginBackup() else { return }
+            var message: String?
+            var detail = "Reopen Chat and Mini Apps from the Cove menu."
+            do {
+                if restore {
+                    let items = try await service.offlineBackup(.list)
+                    if items.isEmpty {
+                        message = "No local backups found."
+                    } else if let item = chooseBackup(items) {
+                        backupActivity = text("Verifying and restoring…")
+                        _ = try await service.offlineBackup(.restore(item.id))
+                        restart = true
+                        message = "Backup restored."
+                        detail = "Your previous data is available under Restore Backup. Reopen Chat and review your settings before sharing content."
+                    }
+                } else {
+                    _ = try await service.offlineBackup(.create)
+                    message = "Local backup created."
+                    detail = "Find this copy in Backups → Restore Backup. Reopen Chat from the Cove menu."
+                }
+            } catch {
+                message = restore ? "Could not verify or restore this backup." : "Could not create a backup."
+                detail = "Close other Cove services, check free space and access to your data folder, then retry. For a damaged backup, choose another copy."
+            }
+            backupActivity = text("Finishing…")
+            await launcher.finishBackup(restart: restart)
+            backupActivity = nil
+            if restart, case .failed = launcher.state {
+                showNotice(message ?? "Local Service unavailable.", detail: "The Local Service could not restart. Quit other Cove services and check free space, then use Retry and Open Chat.")
+            } else if let message {
+                showNotice(message, detail: detail)
+            }
+        }
+    }
+
+    private func chooseBackup(_ items: [LocalBackup]) -> LocalBackup? {
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 420, height: 28), pullsDown: false)
+        for item in items {
+            let label: String
+            switch item.reason {
+            case .manual: label = text("Manual")
+            case .upgrade: label = text("Before upgrade")
+            case .restore: label = text("Before restore")
+            }
+            let date = item.created.formatted(date: .abbreviated, time: .standard)
+            let size = ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .file)
+            popup.menu?.addItem(withTitle: "\(date) · \(label) · \(size)", action: nil, keyEquivalent: "")
+        }
+        popup.selectItem(at: 0)
+        popup.setAccessibilityLabel(text("Local backup"))
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = text("Replace your current Cove data?")
+        alert.informativeText = text("Cove will verify this copy before replacing your saved work, project privacy settings and Mini App permissions. Current data will become a separate backup. Only restore a copy you trust.")
+        alert.accessoryView = popup
+        alert.addButton(withTitle: text("Cancel"))
+        alert.addButton(withTitle: text("Verify and Restore"))
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn, items.indices.contains(popup.indexOfSelectedItem) else { return nil }
+        return items[popup.indexOfSelectedItem]
     }
 
     func copyDiagnostics() {
