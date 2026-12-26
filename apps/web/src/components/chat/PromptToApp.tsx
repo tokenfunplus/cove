@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useWorkspaceActive } from "@/lib/workspace-active";
+import { mealCommand } from "./meal-command";
 import "./prompt-to-app.css";
 
 const BrowserAppFrame = lazy(async () => ({
@@ -112,6 +113,7 @@ function PromptTargets({
   useEffect(() => {
     if (!editable || !messageId || !target || !setEditor) return;
     const session = attempt.current;
+    const chatRevision = target.app.revision;
     let open = true;
     const current = () => open && !stopped.current && attempt.current === session;
     latest.current = undefined;
@@ -145,6 +147,7 @@ function PromptTargets({
       timeout = setTimeout(cancel, 10000);
       setEditAction({
         name: "meals.edit",
+        chatRevision,
         cancel,
         start(invoke) {
           if (started || !valid()) return;
@@ -164,7 +167,7 @@ function PromptTargets({
       });
       return true;
     }
-    const editor = { messageId, name: target.app.name, app: target.app, busy: false, submit };
+    const editor = { messageId, name: target.app.name, app: target.app, busy: false, matches: mealCommand, submit };
     setEditor(editor);
     return () => {
       open = false;

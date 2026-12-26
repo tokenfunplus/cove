@@ -20,7 +20,6 @@ import { BatchSources, ContextSnapshotButton } from "./SourceDocuments";
 import { AssistantMessage } from "./AssistantMessage";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
 import { CurrentReply } from "./CurrentReply";
-import { PromptToApp } from "./PromptToApp";
 import { MessageMeta } from "./MessageMeta";
 import { SavedReply } from "./SavedReply";
 import { WebSearchTrace } from "./WebSearchTrace";
@@ -28,6 +27,12 @@ import { WebSearchTrace } from "./WebSearchTrace";
 const InteractiveAnswer = lazyPanel(
   "interactive reply",
   async () => (await import("@/components/interactive/InteractiveAnswer")).InteractiveAnswer,
+);
+const PromptToApp = lazyPanel(
+  "live app",
+  async () => (await import("./PromptToApp")).PromptToApp,
+  undefined,
+  () => null,
 );
 const AppTurnAnswer = lazy(() => import("./AppTurnAnswer"));
 

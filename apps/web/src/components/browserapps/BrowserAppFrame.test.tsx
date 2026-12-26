@@ -704,3 +704,42 @@ test.each(["page", "panel"] as const)("SDK context review on a %s follows the ac
     vi.restoreAllMocks();
   }
 });
+
+test.each([
+  { name: "receipt.add", chatRevision: undefined },
+  { name: "meals.edit", chatRevision: 3 },
+])("reviewing $name checks chat permissions only for live chat", async ({ name, chatRevision }) => {
+  const { browserApps } = await import("@/api/browser-apps");
+  vi.spyOn(browserApps, "activity").mockResolvedValue(undefined);
+  const action = vi.spyOn(browserApps, "action").mockRejectedValue(new Error("Stop after validation"));
+  const app: BrowserApp = {
+    id: "copy", generation: 1, revision: 3, releaseId: "release", name: "Notes",
+    enabled: true, cloudEnabled: false, grants: chatRevision ? ["chat.attach"] : [],
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes", version: "1.0.0",
+      name: "Notes", entry: "index.html", capabilities: chatRevision ? ["chat.attach"] : [],
+      actions: [{ name, description: "Test action", inputSchema: { type: "object", properties: {} } }],
+    },
+  };
+  const view = render(<BrowserAppFrame app={app} surface="panel" attach={vi.fn()} reviewedAction={{
+    name, chatRevision, cancel: vi.fn(),
+    start: invoke => { void invoke({}, () => true).catch(() => undefined); },
+  }} />);
+  try {
+    const frame = view.container.querySelector("iframe")!;
+    vi.spyOn(frame, "getClientRects").mockReturnValue({ length: 1 } as DOMRectList);
+    act(() => {
+      for (const type of ["sdk-ready", "registered"]) {
+        window.dispatchEvent(new MessageEvent("message", {
+          source: frame.contentWindow, origin: window.location.origin,
+          data: { namespace: "cove-spike", type, documentId: "first", names: [name] },
+        }));
+      }
+    });
+    await waitFor(() => expect(action).toHaveBeenCalled());
+    expect(action.mock.calls[0][2]).toStrictEqual(chatRevision ? { input: {}, chatRevision } : { input: {} });
+  } finally {
+    cleanup();
+    vi.restoreAllMocks();
+  }
+});

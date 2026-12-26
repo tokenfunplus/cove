@@ -58,6 +58,7 @@ export type MealEditor = {
   messageId: string;
   name: string;
   selection?: LiveSelection;
+  matches: (draft: string, summary: string) => boolean;
   submit: (text: string) => boolean;
 };
 type Workspace = {

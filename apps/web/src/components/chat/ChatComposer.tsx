@@ -1,5 +1,3 @@
-import { mealCommand } from "./meal-command";
-import { MealEditSuggestion } from "./MealEditSuggestion";
 import { useComposerApps } from "./use-composer-apps";
 import { type ComposerDraft, useDraftText } from "@/hooks/chat/use-composer-draft";
 import {
@@ -60,6 +58,12 @@ import { type AttachmentDraft as AttachmentDraftState } from "@/hooks/chat/use-a
 const QuickPanelTools = lazyPanel(
   "Quick Panel tools",
   async () => (await import("./QuickPanelTools")).QuickPanelTools,
+);
+const MealEditSuggestion = lazyPanel(
+  "menu suggestion",
+  async () => (await import("./MealEditSuggestion")).MealEditSuggestion,
+  undefined,
+  () => null,
 );
 const ComposerAppPicker = lazy(() => import("./ComposerAppPicker"));
 
@@ -249,7 +253,7 @@ export function ChatComposer({
     selection && editor?.selection === selection && editor.messageId === selection.messageId && view.messages.at(-1)?.id === selection.messageId &&
     source.snapshot?.app_context?.instance === editor.app.id &&
     source.snapshot.app_context.release === editor.app.releaseId ? editor : undefined;
-  const edit = menu && selection && mealCommand(draft, selection.text) ? menu : undefined;
+  const edit = menu && selection && menu.matches(draft, selection.text) ? menu : undefined;
   const canSubmit = !editor?.busy && (canSend || (!edit && canDiscover));
   function submit() {
     if (!edit) return submitChat();

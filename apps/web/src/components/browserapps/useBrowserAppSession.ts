@@ -274,12 +274,13 @@ export function useBrowserAppSession(props: AppSessionProps) {
     name: string,
     values: Record<string, unknown>,
     beginDispatch?: () => boolean,
+    chatRevision?: number,
   ): Promise<ActionResult> {
     if (surface === "inline")
       throw new Error("Saved App views cannot run actions");
     const version = actionRequests.documentVersion;
     // Reviewed chat edits must still have the grant and settings the user approved.
-    const review = beginDispatch ? { chatRevision: app.revision } : {};
+    const review = chatRevision === undefined ? {} : { chatRevision };
     await browserApps.action(app, name, { input: values, ...review });
     if (version !== actionRequests.documentVersion || !frame.current ||
       (beginDispatch && (latest.current.app.revision !== app.revision || !beginDispatch())))

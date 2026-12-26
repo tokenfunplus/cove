@@ -213,6 +213,7 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   const publish = () => act(async () => { await frame.updateReply!("Rice, 2 servings", () => true); });
   await publish();
   act(() => { expect(editor!.submit("serve 3")).toBe(true); });
+  expect(frame.reviewedAction!.chatRevision).toBe(copy.revision);
   let dispatch!: () => boolean;
   let reject!: () => void;
   frame.reviewedAction!.start((_, admit) => new Promise((_resolve, fail) => {

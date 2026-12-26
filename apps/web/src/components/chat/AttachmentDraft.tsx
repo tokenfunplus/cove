@@ -8,11 +8,17 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { Tooltip } from "@/components/ui/tooltip";
 import { DocumentPreview } from "@/components/chat/SourceDocuments";
-import { ScreenshotAnalysisDialog } from "@/components/chat/ScreenshotAnalysisDialog";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { cn } from "@/lib/utils";
 import { englishConversationCopy as copy } from "@/messages";
 
 export type AttachmentAction = { open: () => void; disabled: boolean; button: ReactNode };
+
+const ScreenshotAnalysisDialog = lazyPanel(
+  "screenshot analysis",
+  async () => (await import("./ScreenshotAnalysisDialog")).ScreenshotAnalysisDialog,
+  props => props.onClose(),
+);
 
 export function AttachmentDraft({
   localOnly = false,
