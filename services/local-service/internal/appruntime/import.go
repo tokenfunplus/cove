@@ -3,7 +3,10 @@ package appruntime
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
@@ -17,11 +20,39 @@ type packagePreview struct {
 	expires time.Time
 }
 
+// Package examples are inert, optional text. Malformed examples never block
+// installation of a package with unrelated files of the same name.
+type SampleExample struct {
+	Title string `json:"title"`
+	Text  string `json:"text"`
+}
+
+func sampleExamples(raw []byte) []SampleExample {
+	var file struct {
+		Examples []SampleExample `json:"examples"`
+	}
+	if len(raw) == 0 || len(raw) > 16<<10 || !utf8.Valid(raw) || decodeStrict(raw, &file) != nil || len(file.Examples) > 5 {
+		return nil
+	}
+	for _, item := range file.Examples {
+		if strings.TrimSpace(item.Title) == "" || strings.TrimSpace(item.Text) == "" ||
+			utf8.RuneCountInString(item.Title) > 80 || utf8.RuneCountInString(item.Text) > 800 ||
+			strings.IndexFunc(item.Title, unicode.IsControl) >= 0 ||
+			strings.IndexFunc(item.Title+item.Text, func(r rune) bool {
+				return unicode.Is(unicode.Bidi_Control, r) || (unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t')
+			}) >= 0 {
+			return nil
+		}
+	}
+	return file.Examples
+}
+
 type Preview struct {
-	PublisherKey string      `json:"publisherKey,omitempty"`
-	ID           string      `json:"id"`
-	Manifest     Manifest    `json:"manifest"`
-	Matches      []Installed `json:"matches"`
+	Examples     []SampleExample `json:"examples,omitempty"`
+	PublisherKey string          `json:"publisherKey,omitempty"`
+	ID           string          `json:"id"`
+	Manifest     Manifest        `json:"manifest"`
+	Matches      []Installed     `json:"matches"`
 }
 
 func (s *Service) Preview(owner string, pkg *Package) (Preview, error) {
@@ -90,7 +121,7 @@ func (s *Service) DiscardPreview(owner, id string) {
 }
 
 func (s *Service) describePreview(id string, pkg *Package) (Preview, error) {
-	out := Preview{PublisherKey: pkg.PublisherKey, ID: id, Manifest: pkg.Manifest, Matches: []Installed{}}
+	out := Preview{Examples: sampleExamples(pkg.Files["sample.json"]), PublisherKey: pkg.PublisherKey, ID: id, Manifest: pkg.Manifest, Matches: []Installed{}}
 	rows, err := s.List()
 	if err != nil {
 		return out, err

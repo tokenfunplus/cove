@@ -32,6 +32,7 @@ type ReviewRequired struct{ Token, Prompt string }
 func (r *ReviewRequired) Error() string { return "outbound data requires approval" }
 
 var ErrPrivateProject = errors.New("This project permits only managed local chat models without web search.")
+var ErrProjectLocalExit = errors.New("Review the project restriction before moving chat history outside Only on this Mac.")
 
 type review struct {
 	fingerprint [32]byte
@@ -57,7 +58,50 @@ func OpenPrivacy(root string) (*Privacy, error) {
 	return p, nil
 }
 func (s *Service) SetPrivacy(p *Privacy) { s.privacy = p }
-func (p *Privacy) Local(id string) bool  { p.mu.Lock(); defer p.mu.Unlock(); return p.local[id] }
+func (p *Privacy) Local(id string) bool {
+	if p == nil || id == "" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.local[id]
+}
+
+// SetProjectLocal shares the admission lock with moves, retries and new
+// Batches. A policy change affects future work without canceling an active turn.
+func (s *Service) SetProjectLocal(ctx context.Context, id string, local bool) error {
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	if s.privacy == nil {
+		return errors.New("project privacy is unavailable")
+	}
+	if _, err := s.GetProject(ctx, id); err != nil {
+		return err
+	}
+	return s.privacy.SetLocal(id, local)
+}
+
+func confirmedLocalExit(confirmation []bool) bool {
+	return len(confirmation) == 1 && confirmation[0]
+}
+
+// Retries reuse a frozen Project Context and must respect both its originating
+// project and the conversation's current project after a move.
+func (s *Service) projectRequiresLocal(ctx context.Context, conversation string, saved *persistence.ProjectContext) (bool, error) {
+	if s.privacy == nil {
+		return false, nil
+	}
+	if saved != nil && s.privacy.Local(saved.ProjectID) {
+		return true, nil
+	}
+	store, err := s.projectStore()
+	if err != nil {
+		return false, err
+	}
+	id, err := store.ConversationProjectID(ctx, conversation)
+	return s.privacy.Local(id), err
+}
+
 func (p *Privacy) SetLocal(id string, only bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

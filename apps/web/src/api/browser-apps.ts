@@ -92,6 +92,7 @@ export function resolveModelRole(app: BrowserApp, id: unknown): BrowserModelRole
   return role;
 }
 export interface ImportPreview {
+  examples?: { title: string; text: string }[];
   publisherKey?: string;
   id: string;
   manifest: Manifest;
@@ -99,6 +100,8 @@ export interface ImportPreview {
 }
 export type ActionResult = AppReference["result"];
 export interface LibraryStatus {
+  note?: string;
+  generation?: number;
   running: boolean;
   approval: boolean;
   failed: boolean;
@@ -137,6 +140,10 @@ async function suggestPanels(instruction: string, panels: string[][], signal?: A
 export const browserApps = {
   suggestPanels,
   list: () => request<{ enabled: boolean; apps: BrowserApp[] }>(base),
+  note: (app: BrowserApp, text: string) =>
+    request(base + "/instances/" + app.id + "/library-note", {
+      method: "POST", body: JSON.stringify({ generation: app.generation, revision: app.revision, text }),
+    }),
   status: () => request<Record<string, LibraryStatus>>(base + "/status"),
   updates: () => request<Record<string, AppUpdate>>(base + "/updates", { method: "POST" }),
   storage: (id: string) => request<{ database: number; photos?: number; backups: number; package: number }>(

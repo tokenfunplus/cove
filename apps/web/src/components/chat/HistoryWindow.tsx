@@ -1,3 +1,4 @@
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import {
   useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState,
   type ReactNode, type RefObject,
@@ -13,7 +14,19 @@ export const windowThreshold = 60;
 const estimatedTurnHeight = 260;
 const overscan = 4;
 
-export function HistoryModeButton({ windowed, toggle, pending }: { windowed: boolean; toggle: () => void; pending?: boolean }) {
+const HistoryTranscript = lazyPanel("full text", async () => (await import("./HistoryTranscript")).HistoryTranscript, props => props.close());
+
+export function HistoryModeButton({ windowed, toggle, pending, transcriptId }: {
+  windowed: boolean; toggle: () => void; pending?: boolean; transcriptId?: string;
+}) {
+  const [reading, setReading] = useState<string>();
+  if (transcriptId && windowed) return <>
+    <Button type="button" variant="ghost" size="sm" className="shrink-0 gap-1.5 px-2 text-xs text-muted-foreground"
+      aria-label="Show full text transcript" title="Search and select all saved text" onClick={() => setReading(transcriptId)}>
+      <BookOpen aria-hidden="true" className="size-3.5" />Full text
+    </Button>
+    {reading === transcriptId && <HistoryTranscript id={transcriptId} close={() => setReading(undefined)} />}
+  </>;
   const label = pending ? "Loading full history" : windowed ? "Show full history" : "Use compact history";
   const Icon = windowed ? BookOpen : Rows3;
   return (

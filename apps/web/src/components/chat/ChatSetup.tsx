@@ -1,6 +1,8 @@
+import { QualityStudy } from "../studio/QualityStudy";
 import { useState } from "react";
-import { Cloud, Laptop, Server } from "lucide-react";
+import { Cloud, Laptop, Server, LayoutGrid, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { WelcomeHeading } from "./ConversationWelcome";
 import type { ModelCatalogState } from "@/components/providers/model-selection";
 import {
@@ -8,6 +10,8 @@ import {
   allowsNoAuthentication,
 } from "@/lib/provider-presets";
 import { lazyPanel } from "@/components/ui/lazy-panel";
+
+const SampleChat = lazyPanel("sample chat", async () => (await import("./SampleChat")).SampleChat);
 
 const OfflineSetup = lazyPanel(
   "offline models",
@@ -22,7 +26,7 @@ export type ChatSetupActions = {
 };
 
 const paths = [
-  { id: "mac", name: "On this Mac", detail: "No API key", icon: Laptop },
+  { id: "mac", name: "On this Mac", detail: "Work offline · No API key", icon: Laptop },
   {
     id: "cloud",
     name: "Cloud provider",
@@ -32,7 +36,7 @@ const paths = [
   {
     id: "server",
     name: "Local server",
-    detail: "Ollama or LM Studio",
+    detail: "Ollama, LM Studio or llama.cpp",
     icon: Server,
   },
 ] as const;
@@ -44,6 +48,7 @@ export function ChatSetup({
   actions: ChatSetupActions;
   localOnly?: boolean;
 }) {
+  const [preview, setPreview] = useState(false);
   const [path, choose] = useState<(typeof paths)[number]["id"]>("mac");
   const route = localOnly ? "mac" : path;
   return (
@@ -51,11 +56,22 @@ export function ChatSetup({
       className="m-auto w-full max-w-[780px] shrink-0 px-4 py-5 sm:px-[25px] sm:py-8"
       data-workspace-empty="true"
     >
-      <WelcomeHeading title="Choose where to run your first chat" />
+      <WelcomeHeading title={localOnly ? "Choose a model for this Mac" : "Choose where to run your first chat"} />
       <p className="mt-4 text-sm text-muted-foreground">
-        Cove saves history on this Mac. Your model receives the question and
-        relevant context.
+        {localOnly
+          ? "Only on this Mac is on. Install a Cove model to work offline with local history."
+          : "Your private AI workspace for Mac. History stays here. Your chosen model receives your question and relevant context."}
       </p>
+      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
+        <Button type="button" variant="ghost" size="sm" className="text-primary" aria-expanded={preview}
+          onClick={() => setPreview(!preview)}>
+          <Play aria-hidden="true" />{preview ? "Close sample" : "Try Cove without a model"}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => navigateWorkspace("/apps")}>
+          <LayoutGrid aria-hidden="true" />Explore Mini Apps
+        </Button>
+      </div>
+      {preview && <SampleChat />}
       {!localOnly && (
         <div
           className="my-5 grid gap-2 sm:grid-cols-3"
@@ -134,6 +150,7 @@ export function ChatSetup({
           </>
         )}
       </div>
+      <div className="mt-4"><QualityStudy setup /></div>
     </div>
   );
 }

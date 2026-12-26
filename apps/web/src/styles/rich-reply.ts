@@ -5,7 +5,7 @@ export const richReplyStyles = {
   copy: "mb-3",
   title: cn(String.raw`
     [font-family:var(--chat-title-font,var(--welcome-font,Georgia,serif))]
-    text-[clamp(21px,3.8cqw,27px)] leading-tight tracking-[-0.035em] font-medium
+    [font-size:calc(var(--chat-answer-size)*1.4)] leading-tight tracking-[-0.035em] font-medium
     [overflow-wrap:anywhere] text-foreground
   `),
   controls: "flex flex-wrap items-end gap-x-1",

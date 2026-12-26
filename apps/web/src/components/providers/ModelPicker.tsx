@@ -7,7 +7,7 @@ import { lazyPanel } from "@/components/ui/lazy-panel";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ModelOptionLabel, modelSearchText } from "./ModelOptionLabel";
 import { modelsStyles } from "@/styles/models";
 import { cn } from "@/lib/utils";
@@ -60,7 +60,9 @@ export function ModelPicker({
 }: Props) {
   const { preferences, toggleFavorite, remember } = useModelPreferences();
   const [filter, setFilter] = useState(defaultCatalogFilter);
-  const filtersButton = useRef<HTMLButtonElement>(null);
+  const [filterOpen, showFilters] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null!);
+  const returnToPicker = useRef(false);
   const panelSearch = useRef<HTMLInputElement>(null);
   const selected = { providerId, modelId: props.value };
   const favorite = preferences.favorites.some((item) =>
@@ -135,6 +137,9 @@ export function ModelPicker({
       {connections && props.value && (
         <Description hidden>Selected connection is {currentSource.name}.</Description>
       )}
+      <div ref={anchor} className="min-w-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+        tabIndex={compact ? -1 : undefined} role={compact ? "group" : undefined}
+        aria-label={compact ? "Model picker" : undefined}>
       <SearchableSelect
         {...props}
         value={valueFor(selected)}
@@ -168,7 +173,7 @@ export function ModelPicker({
                   <Button role="button" variant="outline" type="button" size="icon-sm"
                     className={modified ? "text-primary" : "text-muted-foreground"}
                     aria-label="More model filters"
-                    onClick={() => { close(); filtersButton.current?.click(); }}
+                    onClick={() => { close(); showFilters(true); }}
                   >
                     <SlidersHorizontal aria-hidden="true" />
                   </Button>
@@ -240,8 +245,10 @@ export function ModelPicker({
           };
         })}
       />
+      </div>
       {props.label && (
-        <div className={compact ? modelsStyles.inlinePickerActions : "absolute right-0 -top-1 flex items-center gap-1"}>
+        <Popover open={filterOpen} onOpenChange={showFilters}>
+          {compact ? <PopoverAnchor virtualRef={anchor} /> : <div className="absolute right-0 -top-1 flex items-center gap-1">
           <Button
             variant="ghost"
             type="button"
@@ -265,21 +272,28 @@ export function ModelPicker({
               aria-hidden="true"
             />
           </Button>
-          <Popover>
             <PopoverTrigger asChild>
               <Button
                 variant="ghost"
                 type="button"
                 className={`size-6 p-0 ${modified ? "text-primary" : ""}`}
                 title="Filter models"
-                ref={filtersButton}
                 aria-label="Filter models"
                 disabled={props.disabled}
               >
                 <SlidersHorizontal className="size-3" aria-hidden="true" />
               </Button>
             </PopoverTrigger>
+          </div>}
             <PopoverContent
+              onEscapeKeyDown={() => { returnToPicker.current = true; }}
+              onCloseAutoFocus={compact ? event => {
+                event.preventDefault();
+                // The combobox opens immediately on focus. Return keyboard
+                // users to its group and leave pointer destinations alone.
+                if (returnToPicker.current) anchor.current?.focus({ preventScroll: true });
+                returnToPicker.current = false;
+              } : undefined}
               aria-label="Model filters"
               className="grid gap-3 text-xs"
             >
@@ -347,8 +361,7 @@ export function ModelPicker({
                 Clear filters
               </Button>
             </PopoverContent>
-          </Popover>
-        </div>
+        </Popover>
       )}
     </Container>
   );

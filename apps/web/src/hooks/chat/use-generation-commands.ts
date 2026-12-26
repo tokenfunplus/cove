@@ -1,3 +1,4 @@
+import { observeSubmission } from "@/lib/workspace-study";
 import { prepareComposerCard } from "@/lib/chat/interactive-context";
 import { useQueryClient } from "@tanstack/react-query";
 import type { GenerationInput, ProjectExpectation } from "@cove/api-contract";
@@ -364,6 +365,10 @@ export function useGenerationCommands({
         await cancelGenerationBatch(next.id).catch(() => undefined);
         return;
       }
+      const previous = generationBatch?.conversation_id === next.conversation_id
+        ? generationBatch : conversationView?.generation_batches?.at(-1);
+      observeSubmission(next.id, !override?.editOfBatchId && previous?.conversation_id === next.conversation_id
+        ? previous.id : undefined);
       submission.batchId = next.id;
       ownedBatchRef.current = next.id;
       accepted = true;
@@ -469,6 +474,7 @@ export function useGenerationCommands({
       }
       setIsSending(false);
       if (error instanceof LocalServiceError && ["review_cancelled", "private_project", "review_required"].includes(error.envelope.error.code)) {
+        if (error.envelope.error.code === "private_project") void cache.invalidateQueries({ queryKey: ["projects"] });
         setLiveTurn(undefined);
         setFeedback(generationErrorMessage(error, copy));
         return;
@@ -663,6 +669,9 @@ export function useGenerationCommands({
         await streamGenerationBatch(batch);
       }
     } catch (error) {
+      if (error instanceof LocalServiceError && error.envelope.error.code === "private_project") {
+        void cache.invalidateQueries({ queryKey: ["projects"] });
+      }
       setIsSending(false);
       setFeedback(generationErrorMessage(error, copy));
     }

@@ -58,6 +58,7 @@ func (s *Service) Describe(row persistence.BrowserInstance) (Installed, error) {
 		return Installed{}, fmt.Errorf("%w: %w", errUnreadableManifest, err)
 	}
 	manifest.Accepts = s.installedInputs(row.ReleaseID, manifest.Accepts)
+	row.LibraryNote = "" // Library captions are host-only and never part of app context.
 	app := Installed{PublisherKey: release.PublisherKey, BrowserInstance: row, Manifest: manifest}
 	// Optional presentation data must not block inventory or repair operations.
 	app.AssistantGuide, _ = s.ReadAssistantGuide(app)

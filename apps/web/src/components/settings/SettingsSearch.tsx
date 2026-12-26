@@ -14,15 +14,15 @@ export type SettingDestination = {
 // Search only navigation labels and synonyms. Never index form values.
 const destinations: SettingDestination[] = [
   { section: "general", label: "Theme", terms: "appearance light dark system", anchor: "theme" },
-  { section: "general", label: "Workspace skin", terms: "appearance colors continuum blueprint studio grove", anchor: "skin" },
+  { section: "general", label: "Workspace skin", terms: "appearance colors continuum blueprint studio grove dune lagoon", anchor: "skin" },
   { section: "general", label: "Language", terms: "english interface", anchor: "language" },
   { section: "general", label: "Cove Intent", terms: "offline local suggestions skills memory app model install download update uninstall", anchor: "intent-model" },
   { section: "general", label: "App suggestions", terms: "mini apps chat", anchor: "suggestions" },
-  { section: "general", label: "Chat appearance", terms: "reading width narrow standard wide answer font sans serif mono my messages bubbles tinted mint neutral visual replies follow up follow-up suggestions background plain mist dots motion animations", anchor: "chat-appearance" },
+  { section: "general", label: "Chat appearance", terms: "reading width narrow standard wide answer font size response text small medium large sans serif mono my messages bubbles tinted mint neutral visual replies follow up follow-up suggestions background plain mist dots motion animations", anchor: "chat-appearance" },
   { section: "general", label: "System Prompt", terms: "instructions chat defaults", anchor: "prompt" },
   { section: "general", label: "Model parameters", terms: "temperature top p tokens max defaults", anchor: "parameters" },
   { section: "general", label: "Chrome extension", terms: "browser pair pairing code revoke access", anchor: "chrome" },
-  { section: "provider", label: "Providers and API keys", terms: "connection endpoint model account test" },
+  { section: "provider", label: "Providers and API keys", terms: "connection endpoint model account test local server ollama lm studio llama.cpp gguf" },
   { section: "local-models", label: "Local models and speech", terms: "install discover download offline voice audio image documents" },
   { section: "network", label: "Download proxy", terms: "http socks connection" },
   { section: "web-search", label: "Web search and limits", terms: "provider api key internet results depth" },

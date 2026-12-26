@@ -71,9 +71,13 @@ test("blind replies stay shuffled across streaming and saving, with a separate l
   await user.click(screen.getByRole("button", { name: "Pick Answer B" }));
   expect(screen.getByText(/Harbor/)).toBeTruthy();
   expect(localStorage.getItem("cove.arena.vote.batch")).not.toContain("Reply");
+  await user.click(screen.getByText("Compare by task"));
+  expect(screen.getByText("General · 1 vote")).toBeTruthy();
+  expect(localStorage.getItem("cove.arena.match.batch")).not.toContain("Reply");
   await user.click(screen.getByText("Reset picks"));
   await user.click(screen.getByText("Confirm reset"));
   expect(localStorage.getItem("cove.arena.vote.batch")).toBeNull();
+  expect(localStorage.getItem("cove.arena.match.batch")).toBeNull();
 });
 
 test("delayed storage notifications preserve the current Arena vote and its exact reply badge", async () => {

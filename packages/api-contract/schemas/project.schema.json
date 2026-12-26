@@ -20,6 +20,9 @@
     "id": {
       "type": "string"
     },
+    "local_only": {
+      "type": "boolean"
+    },
     "name": {
       "type": "string"
     },

@@ -52,13 +52,14 @@ set -- --control-token "$cove_control_token"
 if [ "$cove_insecure_file_secret_store" = "1" ]; then
   set -- --insecure-file-secret-store "$@"
 fi
-"$cove_binary" "$@" > "$cove_log" 2>&1 &
+COVE_REPORT_UPGRADE=1 "$cove_binary" "$@" > "$cove_log" 2>&1 &
 cove_pid=$!
 trap 'kill "$cove_pid" 2>/dev/null || true; rm -f "$cove_state"' EXIT INT TERM
 
 cove_url=""
 cove_attempt=0
-while [ "$cove_attempt" -lt 100 ]; do
+cove_limit=100
+while [ "$cove_attempt" -lt "$cove_limit" ]; do
   if ! kill -0 "$cove_pid" 2>/dev/null; then
     printf 'Local Service failed to start. Recent log output:\n' >&2
     tail -n 30 "$cove_log" >&2 || true
@@ -75,12 +76,16 @@ try {
   }
 } catch {}' "$cove_log" 2>/dev/null || true)"
   if [ -n "$cove_url" ]; then break; fi
+  if [ "$cove_limit" = 100 ] && grep -q '"status":"preparing_backup"' "$cove_log"; then
+    printf 'Backing up local data before upgrade...\n'
+    cove_limit=6000
+  fi
   cove_attempt=$((cove_attempt + 1))
   sleep 0.1
 done
 
 if [ -z "$cove_url" ]; then
-  printf 'Local Service was not ready within 10 seconds. Recent log output:\n' >&2
+  printf 'Local Service startup timed out. Recent log output:\n' >&2
   tail -n 30 "$cove_log" >&2 || true
   exit 1
 fi

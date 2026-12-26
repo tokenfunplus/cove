@@ -19,7 +19,7 @@ export const comparisonStyles = {
     @max-[400px]/comparison:px-2 @max-[340px]/comparison:[&_svg]:hidden pointer-coarse:min-h-10
   `),
   headerAction: cn(String.raw`
-    rounded-lg px-2.5 text-xs font-medium text-foreground
+    rounded-lg px-2.5 text-xs font-medium text-foreground aria-pressed:bg-accent aria-pressed:text-primary
     @max-[400px]/comparison:px-2 pointer-coarse:min-h-11
   `),
   answerLetter: "grid size-8 place-items-center rounded-[10px] bg-accent font-semibold text-primary",
@@ -56,10 +56,8 @@ export const comparisonStyles = {
   `),
   modelAnswerCard_body: cn(String.raw`
     model-answer-card__body flex min-w-0 flex-1 flex-col gap-4
-    [&_.message\_\_markdown]:text-[15px] [&_.message\_\_markdown]:leading-[1.69]
     [&_.message\_\_markdown>:is(h1,h2):first-child]:[font-family:var(--chat-title-font,var(--welcome-font,var(--heading-font,inherit)))]
     [&_.message\_\_markdown>:is(h1,h2):first-child]:[font-weight:var(--welcome-weight,550)]
-    [&_.message\_\_markdown>:is(h1,h2):first-child]:text-[clamp(21px,3cqw,24px)]
     [&_.message\_\_markdown>:is(h1,h2):first-child]:leading-tight
     [&_.message\_\_markdown>:is(h1,h2):first-child]:tracking-[-0.035em]
   `),

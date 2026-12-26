@@ -1,3 +1,4 @@
+import { QualityStudy } from "./QualityStudy";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
@@ -5,12 +6,13 @@ import { useQuery } from "@tanstack/react-query";
 import { ChartNoAxesCombined } from "lucide-react";
 import { getUsageReport } from "@/api/chat-library";
 import { modelRates } from "@/lib/chat/context-budget";
-import { useActiveChat } from "./StudioContext";
+import { useStudio, useActiveChat } from "./StudioContext";
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 export const price = (n: number) => (n > 0 && n < 0.0001 ? "<$0.0001" : "$" + n.toFixed(4));
 export function Insights() {
   const w = useActiveChat()!;
+  const studio = useStudio();
   const [day, setDay] = useState<number>();
   const [ref, setRef] = useState("");
   const report = useQuery({
@@ -66,6 +68,7 @@ export function Insights() {
         <strong className="text-base">Personal insights</strong>
         <span className="ml-auto text-muted-foreground">12 weeks · On this Mac</span>
       </div>
+      {studio && <Button size="xs" variant="outline" onClick={() => studio.open("arena", { byTask: true })}>View personal picks by task</Button>}
       <div className="grid grid-cols-3 gap-2">
         {[
           ["Replies", total.toLocaleString()],
@@ -201,6 +204,7 @@ export function Insights() {
           )}
         </div>
       )}
+      <QualityStudy />
       <p className="text-muted-foreground leading-relaxed">
         Completed attempts in saved chats, excluding inherited branch copies. Token coverage ·{" "}
         {metered}/{total}. Current price coverage · {covered}/{total}. Missing data is shown as —.

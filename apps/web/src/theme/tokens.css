@@ -91,6 +91,7 @@
   --chat-focus-width: 960px;
   --workspace-font: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --chat-font: var(--workspace-font);
+  --chat-answer-size: 0.9375rem;
   --chat-accent: light-dark(#21786a, #78cdb9);
   --bubble-tint: color-mix(in srgb, var(--primary) 8%, var(--card));
   --bubble-mint: color-mix(in srgb, var(--chat-accent) 11%, var(--card));
@@ -121,6 +122,12 @@
 :root[data-chat-font="mono"] {
   --chat-font: ui-monospace, SFMono-Regular, Menlo, monospace;
   --chat-title-font: var(--chat-font);
+}
+:root[data-chat-size="small"] {
+  --chat-answer-size: 0.875rem;
+}
+:root[data-chat-size="large"] {
+  --chat-answer-size: 1rem;
 }
 :root[data-chat-width="narrow"] {
   --chat-width: 600px;

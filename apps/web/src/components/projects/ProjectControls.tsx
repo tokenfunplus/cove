@@ -1,5 +1,5 @@
 import { useConfirmation } from "@/components/ui/use-confirmation";
-import { request } from "@/api/client";
+import { ProjectPrivacy } from "./ProjectPrivacy";
 import { readDraft } from "@/hooks/chat/use-composer-draft";
 import { FileInput } from "@/components/ui/file-input";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,7 +31,6 @@ import {
 import { removeHighlights } from "@/lib/chat/answer-highlights";
 import { conversationKeys, generationKeys, debateKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { FrontSelect } from "@/components/ui/front-select";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
@@ -44,40 +43,6 @@ const errorText = (error: unknown) =>
     : error instanceof Error
       ? error.message
       : "The project request failed.";
-function ProjectPrivacy({ id, busy }: { id: string; busy: boolean }) {
-  const { ask, dialog } = useConfirmation();
-  const path = "/api/privacy/projects/" + encodeURIComponent(id);
-  const policy = useQuery({ queryKey: ["project-privacy", id], queryFn: () => request<{ local: boolean }>(path) });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(false);
-  async function update(local: boolean) {
-    setSaving(true);
-    setError(false);
-    try {
-      if (!local && !(await ask({
-        title: "Allow remote chat models for this project?",
-        description: "You will be asked before sharing with a new destination.",
-        confirmLabel: "Allow remote models",
-        focusCancel: true,
-      }))) return;
-      await request(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ local }) });
-      await policy.refetch();
-    } catch { setError(true); }
-    finally { setSaving(false); }
-  }
-  return (
-    <>
-      {dialog}
-      <label className="inline-flex items-center gap-1">
-        <Checkbox checked={policy.data?.local ?? false} disabled={busy || saving || !policy.data}
-          onCheckedChange={checked => void update(checked === true)} />
-        Local chat only
-        {(error || policy.isError) && <span role="alert">Check project policy</span>}
-      </label>
-    </>
-  );
-}
-
 export function ProjectControls({
   workspace: w,
 }: {
@@ -139,7 +104,13 @@ export function ProjectControls({
             <FolderClosed size={14} aria-hidden="true" />
             {projectQuery.data?.name ?? "Project"}
           </Button>
-          <ProjectPrivacy key={active.project_id} id={active.project_id} busy={w.isSending} />
+          {projectQuery.isError ? (
+            <Button variant="outline" size="xs" onClick={() => void projectQuery.refetch()}>
+              Retry project policy
+            </Button>
+          ) : projectQuery.data && (
+            <ProjectPrivacy key={active.project_id} project={projectQuery.data} busy={w.isSending} compact />
+          )}
           <div className="ml-auto flex items-center gap-1">
             <Button
               variant="ghost"
@@ -669,7 +640,7 @@ export function ProjectRemovalDialog({
       setError(errorText(e));
       setChanged(
         e instanceof LocalServiceError &&
-          e.envelope.error.code === "project_context_changed",
+          ["project_context_changed", "project_local_exit"].includes(e.envelope.error.code),
       );
     } finally {
       setBusy(false);
@@ -694,6 +665,12 @@ export function ProjectRemovalDialog({
             ? `Permanently delete this project, its instructions, background, fixed sources and ${value.conversation_count} current conversations? Active work in those conversations will be stopped. This cannot be undone.`
             : `Remove this project's instructions, background and fixed sources, and move ${value.conversation_count} conversations to Ungrouped? The conversations will be kept. Active work must be stopped first.`}
         </p>
+        {!deleteConversations && value.local_only && (
+          <p className="text-sm font-medium">
+            This removes the project’s Only on this Mac restriction from future turns.
+            Selected chat history may be shared with remote models.
+          </p>
+        )}
         <p className="text-xs leading-relaxed text-muted-foreground">
           Project canvases, saved versions, project memories, skills and suggestion examples will also be deleted.{" "}
           {value.historical_copies} historical snapshots in conversations
@@ -742,6 +719,7 @@ export function ProjectRemovalDialog({
                   deleteConversations,
                   value.membership_token,
                   value.library_token,
+                  !deleteConversations && !!value.local_only,
                 );
                 if (members.length) await removeHighlights(members);
                 await removed(deleteConversations);
@@ -761,6 +739,7 @@ export function ProjectRemovalDialog({
 }
 
 function ProjectMoveDialog({ workspace: w }: { workspace: ChatWorkspace }) {
+  const { ask, dialog } = useConfirmation();
   const [target, setTarget] = useState(w.projectMoveTarget!);
   const cache = useQueryClient();
   const list = useQuery({
@@ -799,10 +778,19 @@ function ProjectMoveDialog({ workspace: w }: { workspace: ChatWorkspace }) {
     setBusy(true);
     setError(undefined);
     try {
+      const leavesLocal = !!list.data?.find(p => p.id === target.project_id)?.local_only &&
+        !list.data?.find(p => p.id === destination)?.local_only;
+      if (leavesLocal && !(await ask({
+        title: "Move outside Only on this Mac?",
+        description: "Future turns can send selected history and attachments to remote models. Earlier local-only turns keep their original retry restrictions.",
+        confirmLabel: "Move and allow remote models",
+        focusCancel: true,
+      }))) return;
       const next = await moveProjectConversation(
         target.id,
         destination === "__none" ? "" : destination,
         target.membership_revision ?? 0,
+        leavesLocal,
       );
       cache.setQueryData(conversationKeys.detail(next.id), next);
       await Promise.all([
@@ -824,11 +812,11 @@ function ProjectMoveDialog({ workspace: w }: { workspace: ChatWorkspace }) {
       if (refreshed.status === "fulfilled") setTarget(refreshed.value);
       if (
         e instanceof LocalServiceError &&
-        e.envelope.error.code === "project_context_changed"
+        ["project_context_changed", "project_local_exit"].includes(e.envelope.error.code)
       ) {
         setConflict(true);
         setError(
-          "Conversation membership changed. Refresh its current project, then choose where to move it.",
+          "Membership or the project policy changed. Refresh the current project, then choose where to move this chat.",
         );
       } else {
         setError(errorText(e));
@@ -848,6 +836,7 @@ function ProjectMoveDialog({ workspace: w }: { workspace: ChatWorkspace }) {
     >
       <DialogOverlay />
       <DialogContent className="w-full max-w-md space-y-5 rounded-2xl p-6">
+        {dialog}
         <div>
           <h2 className="text-lg font-semibold">Move to project</h2>
           <p className="mt-2 text-sm text-muted-foreground">

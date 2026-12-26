@@ -19,7 +19,7 @@ import {
   type GenerationVerification,
   type ProviderSnapshot,
 } from "@cove/api-contract";
-import { type ReactNode } from "react";
+import { type ReactNode, type UIEventHandler } from "react";
 
 export type ModelAnswerPhase =
   | "pending"
@@ -49,6 +49,8 @@ export function ModelAnswerCard({
   errorCode,
   createdAt,
   actions,
+  columnControl,
+  syncScroll,
   arenaLetter,
   personalPick,
   selected = false,
@@ -74,6 +76,8 @@ export function ModelAnswerCard({
   errorCode?: string;
   createdAt?: string;
   actions?: ReactNode;
+  columnControl?: ReactNode;
+  syncScroll?: UIEventHandler<HTMLDivElement>;
   arenaLetter?: string;
   personalPick?: boolean;
   selected?: boolean;
@@ -117,6 +121,8 @@ export function ModelAnswerCard({
     >
       <header className={comparisonStyles.modelAnswerCard_header}>
         <h3 className="sr-only">{providerName ? `${modelId} · ${providerName}` : modelId}</h3>
+        <div className="flex min-w-0 items-center gap-1">
+        <div className="min-w-0 flex-1">
         <MessageMeta
           stacked
           modelId={modelId}
@@ -129,6 +135,9 @@ export function ModelAnswerCard({
           copy={copy}
           onVerifyAgain={onVerifyAgain}
         />
+        </div>
+        {columnControl}
+        </div>
         {(arenaLetter || personalPick) && (
           <div className="ml-1.5 mt-1 flex flex-wrap items-center gap-2 text-xs font-medium">
             {arenaLetter && <span className="text-muted-foreground">Answer {arenaLetter}</span>}
@@ -151,7 +160,7 @@ export function ModelAnswerCard({
           <p role="status" className="text-xs text-muted-foreground">{activity}</p>
         )}
         {answer ? (
-          <AnswerActions source={answer} actions={actions}>
+          <AnswerActions source={answer} actions={actions} syncScroll={syncScroll}>
             {content}
           </AnswerActions>
         ) : (

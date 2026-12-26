@@ -10,18 +10,22 @@ import { comparisonStyles as styles } from "@/styles/comparison";
 import { MarkdownMessage } from "../chat/MarkdownMessage";
 import { AnswerToolsContext } from "../chat/AnswerActions";
 import { splitReasoning } from "@/lib/chat/reasoning";
-import { useStudio } from "./StudioContext";
+import { ArenaBreakdown } from "./ArenaBreakdown";
+import { FrontSelect } from "@/components/ui/front-select";
+import { tasks, recordMatch } from "./arena-results";
+import { useActiveChat, useStudio } from "./StudioContext";
 import type { Reply } from "../chat/ModelComparison";
 
 import { ArenaContext, arenaName, BlindToggle, shuffleReplies } from "./ArenaState";
 export { useArenaState, ArenaContext, BlindToggle, shuffleReplies } from "./ArenaState";
 
-export function Ranking() {
+export function Ranking({ byTask = false }: { byTask?: boolean } = {}) {
   const arena = useContext(ArenaContext)!;
   const counts = new Map<string, number>();
   for (const { name } of arena.choices.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
   const rows = [...counts].sort((a, b) => b[1] - a[1]);
   const [confirm, setConfirm] = useState(false);
+  const [breakdown, setBreakdown] = useState(byTask);
   return (
     <div className="min-h-0 space-y-4 overflow-auto p-0.5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -36,6 +40,13 @@ export function Ranking() {
           Your first blind pick will appear here.
         </p>
       )}
+      {rows.length > 0 && <>
+        <Disclosure open={breakdown} onOpenChange={setBreakdown}>
+          <DisclosureTrigger className="font-medium">Compare by task</DisclosureTrigger>
+          <DisclosureContent className="pt-3">{breakdown && <ArenaBreakdown />}</DisclosureContent>
+        </Disclosure>
+        <h4 className="text-xs font-medium text-muted-foreground">All picks</h4>
+      </>}
       {rows.map(([name, count]) => {
         const modelId = name.split(" · ", 1)[0];
         return (
@@ -64,7 +75,7 @@ export function Ranking() {
       <p className="text-xs leading-relaxed text-muted-foreground">
         {arena.sessionOnly
           ? "Storage unavailable. Changes may last only in this window."
-          : "Picks are stored in this browser separately from history. No response text is saved."}
+          : "Picks, task labels, candidates and available metrics stay in this browser separately from history. No response text is saved."}
       </p>
       {!!rows.length && (
         <Button
@@ -111,6 +122,8 @@ export function BlindReplies({
   stop?: (id: string) => void;
 }) {
   const arena = useContext(ArenaContext)!;
+  const w = useActiveChat();
+  const [task, setTask] = useState<string>(tasks[0]);
   const ordered = shuffleReplies(replies, round, arena.salt);
   const canVote = terminal && ordered.filter(eligible).length > 1;
   return (
@@ -178,7 +191,7 @@ export function BlindReplies({
                     variant="outline"
                     className="w-full rounded-lg text-xs text-primary hover:text-primary pointer-coarse:min-h-11"
                     onClick={() => {
-                      arena.reveal(round, reply);
+                      arena.reveal(round, reply, recordMatch(reply, replies.filter(eligible), task, w?.catalogs ?? {}));
                       onPick?.(reply.position);
                     }}
                   >
@@ -191,6 +204,11 @@ export function BlindReplies({
           );
         })}
       </div>
+      {canVote && <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+        <span>Task for this vote</span>
+        <FrontSelect ariaLabel="Task for this vote" className="h-8 w-40" value={task} onValueChange={setTask}
+          options={tasks.map(t => ({value:t, label:t}))}/>
+      </div>}
       <p className="mt-3 flex items-center gap-2 text-xs leading-relaxed text-muted-foreground">
         <Shuffle className="size-3.5 shrink-0" aria-hidden="true" />
         {terminal && !canVote
@@ -236,6 +254,7 @@ export function ArenaActions({ replies, blind }: { replies: Reply[]; blind: bool
   const [mode, choose] = useState<"combine" | "challenge" | "diff">();
   const [attribute, setAttribute] = useState(false);
   const [parts, pick] = useState(new Set<string>());
+  const [comparing, compare] = useState(false);
   useRetainedTurn(parts.size > 0);
   // Preserve unsaved passage choices across a change of view, without exposing them in Arena.
   if (blind || !studio || !tools?.append || !arena) return null;
@@ -256,52 +275,31 @@ export function ArenaActions({ replies, blind }: { replies: Reply[]; blind: bool
       ? saved.flatMap(({ text, name, source }) =>
           comparisonPassages(text)
             .slice(0, 100)
-            .map((part, i) => ({ id: source.messageId + "-" + i, part, name })),
+            .map((part, i) => ({ id: source.messageId + "-" + i, part, name, source })),
         )
       : [];
-  const joined = fragments
-    .filter((f) => parts.has(f.id))
+  const chosen = fragments.filter(f => parts.has(f.id));
+  const selected = saved.flatMap(({ name, source }) => {
+    const text = chosen.filter(f => f.source === source).map(f => f.part).join("\n\n");
+    return text ? [{ name, text }] : [];
+  });
+  const joined = chosen
     .map((f) => (attribute ? f.name + "\n" + f.part : f.part))
     .join("\n\n");
   return (
     <div className="mt-2 space-y-2">
-      <Disclosure>
-        <DisclosureTrigger className="w-fit min-h-8 px-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
-          Compare replies
-        </DisclosureTrigger>
-        <DisclosureContent>
-          <div className="flex flex-wrap gap-1">
-            <Button
-              size="xs"
-              variant="outline"
-              aria-expanded={mode === "combine"}
-              onClick={() => choose(mode === "combine" ? undefined : "combine")}
-            >
-              Best of both
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              aria-expanded={mode === "diff"}
-              onClick={() => choose(mode === "diff" ? undefined : "diff")}
-            >
-              Differences
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              aria-expanded={mode === "challenge"}
-              onClick={() => choose(mode === "challenge" ? undefined : "challenge")}
-            >
-              Challenge
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => studio.open("arena")}>
-              <Trophy />
-              Picks
-            </Button>
-          </div>
-        </DisclosureContent>
-      </Disclosure>
+      <div role="group" aria-label="Compare replies" className="flex flex-wrap gap-1">
+        {([
+          ["diff", "Differences"],
+          ["combine", "Best of both"],
+          ["challenge", "Challenge"],
+        ] as const).map(([value, label]) => (
+          <Button key={value} size="xs" variant="ghost" className="min-h-8 rounded-lg text-muted-foreground aria-expanded:text-primary pointer-coarse:min-h-10"
+            aria-expanded={mode === value} onClick={() => choose(mode === value ? undefined : value)}>
+            {label}
+          </Button>
+        ))}
+      </div>
       {mode === "diff" && <TextDifferences answers={saved} draft={studio.appendDraft} />}
       {mode === "challenge" && (
         <div className="space-y-2 rounded-xl border p-3 text-xs">
@@ -325,6 +323,9 @@ export function ArenaActions({ replies, blind }: { replies: Reply[]; blind: bool
       )}
       {mode === "combine" && (
         <div className="rounded-2xl border bg-card p-3">
+          <p className="mb-2 text-xs text-muted-foreground">
+            Select passages to add to your canvas. Choose from two or more replies to compare selections here.
+          </p>
           <div className="max-h-72 space-y-2 overflow-y-auto">
             {fragments.map((f) => (
               <label
@@ -356,18 +357,29 @@ export function ArenaActions({ replies, blind }: { replies: Reply[]; blind: bool
               Include model names
             </label>
             <span>{joined.length.toLocaleString()} characters · First 100 passages per reply</span>
+            <Button size="sm" variant="outline" disabled={selected.length < 2}
+              aria-expanded={comparing && selected.length > 1}
+              onClick={() => compare(!comparing)}>
+              Compare passages
+            </Button>
             <Button
               size="sm"
               disabled={!joined || joined.length > 120000 || tools.busy}
               onClick={() => {
-                if (!tools.append?.(saved[0].source, joined)) return;
+                if (!tools.append?.(chosen[0].source, joined)) return;
                 pick(new Set());
+                compare(false);
                 choose(undefined);
               }}
             >
               Add to canvas
             </Button>
           </div>
+          {comparing && selected.length > 1 && (
+            <div className="mt-3" role="region" aria-label="Selected passage differences">
+              <TextDifferences answers={selected} draft={studio.appendDraft} selectedOnly />
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -418,7 +430,9 @@ export function figureChecks(paragraphs: string[][]) {
 function TextDifferences({
   answers,
   draft,
+  selectedOnly,
 }: {
+  selectedOnly?: boolean;
   answers: { name: string; text: string }[];
   draft?: (text: string) => void;
 }) {
@@ -462,13 +476,17 @@ function TextDifferences({
         </Disclosure>
       )}
       <p className="leading-relaxed text-muted-foreground">
-        Local text comparison · Up to 100 differences per reply. Ask a model to check the meaning by
-        reviewing the draft with all replies.
+        {selectedOnly
+          ? "Only selected passages are compared and included in the draft."
+          : "Local text comparison · Up to 100 differences per reply. Draft differences includes the full replies."}
       </p>
-      <div className="max-h-64 space-y-3 overflow-y-auto">
+      <div className="grid max-h-64 gap-3 overflow-y-auto @min-[620px]/comparison:grid-cols-2">
         {answers.map((a, i) => (
-          <div key={i}>
+          <div key={i} className="min-w-0">
             <strong className="break-all text-primary">{a.name}</strong>
+            {paragraphs[i].every(part => common.has(part)) && (
+              <p className="mt-2 text-muted-foreground">All passages match.</p>
+            )}
             {paragraphs[i]
               .filter((part) => !common.has(part))
               .slice(0, 100)

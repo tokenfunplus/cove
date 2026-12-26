@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AppResultTools } from "./AppResultTools";
 import { X } from "lucide-react";
 import type { Action, ActionResult, BrowserApp } from "@/api/browser-apps";
 import { FrontSelect } from "@/components/ui/front-select";
@@ -33,10 +34,11 @@ export function BrowserAppActionPanel({
     [input, setInput] = useState<Record<string, unknown>>(() =>
       actionInputDefaults(app.manifest.actions?.[0]),
     ),
-    [result, setResult] = useState<ActionResult>(),
+    [response, setResult] = useState<{ revision: number; value: ActionResult }>(),
     [selected, setSelected] = useState<number[]>([]),
     [busy, setBusy] = useState(false);
   if (!visible) return null;
+  const result = response?.revision === app.revision ? response.value : undefined;
   const action = app.manifest.actions?.find((item) => item.name === actionName);
   async function runAction() {
     if (!action) return;
@@ -45,7 +47,7 @@ export function BrowserAppActionPanel({
     setResult(undefined);
     setSelected([]);
     try {
-      setResult(await invokeAction(action.name, input));
+      setResult({ revision: app.revision, value: await invokeAction(action.name, input) });
     } catch (error) {
       setError(error instanceof Error ? error.message : "Action failed");
     } finally {
@@ -71,8 +73,9 @@ export function BrowserAppActionPanel({
           </Button>
         )}
       </div>
-      <p>Run an action or choose results to add to Chat.</p>
+      <p>Run an action, then choose what to share.</p>
       <FrontSelect
+        disabled={busy}
         label="Action"
         value={actionName}
         onValueChange={(next) => {
@@ -151,6 +154,7 @@ export function BrowserAppActionPanel({
           >
             Add result to draft
           </Button>
+          <AppResultTools app={app} text={result.text} panel={surface === "panel"} resume={actionName === "library.resume"} />
         </div>
       )}
       {result?.items && (
@@ -187,6 +191,8 @@ export function BrowserAppActionPanel({
           >
             Add selected to draft
           </Button>
+          {!!selected.length && <AppResultTools key={selected.join(",")} app={app}
+            text={selected.map(i => result.items![i].content).join("\n\n")} panel={surface === "panel"} resume={false} />}
         </div>
       )}
     </aside>

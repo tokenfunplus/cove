@@ -168,8 +168,9 @@ export function BrowserAppFrame({
         referrerPolicy="no-referrer"
       />
       <BrowserAppActionPanel
+        key={[app.id, app.generation, reload].join(":")}
         app={app}
-        visible={hasActions && (surface !== "panel" || (actionsOpen ?? actionToolsOpen))}
+        visible={hasActions && (actionsOpen ?? (surface !== "panel" || actionToolsOpen))}
         surface={surface}
         registered={registered}
         invokeAction={invokeAction}

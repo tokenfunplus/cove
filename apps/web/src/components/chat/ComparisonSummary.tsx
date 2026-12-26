@@ -1,23 +1,50 @@
 import { CheckCheck, Columns2, Eye, Shuffle, Trophy } from "lucide-react";
-import { useContext } from "react";
+import { useContext, type ReactNode } from "react";
 import { ArenaContext } from "@/components/studio/ArenaState";
 import { useStudio } from "@/components/studio/StudioContext";
 import { Button } from "@/components/ui/button";
 import { type ApplicationCopy } from "@/messages";
 import { comparisonStyles as styles } from "@/styles/comparison";
+import type { Reply } from "./ModelComparison";
+import { verificationSummary } from "./ResponseDetails";
+
+function ComparisonVerification({ replies }: { replies: Reply[] }) {
+  const counts = { model: 0, gateway: 0, failed: 0, pending: 0, unavailable: 0 };
+  for (const { card } of replies) {
+    const result = verificationSummary(card.verification, card.mode);
+    if (!result || card.verification?.failure_code === "stream_failed") {
+      if (card.phase === "completed" || card.phase === "failed") counts.unavailable++;
+    } else if (result.status === "verified") {
+      counts[result.model ? "model" : "gateway"]++;
+    } else {
+      counts[result.status]++;
+    }
+  }
+  return (
+    <>
+      {!!counts.failed && <span className="font-medium text-destructive">{counts.failed} failed verification</span>}
+      {!!counts.model && <span>{counts.model} model-verified</span>}
+      {!!counts.gateway && <span>{counts.gateway} gateway-verified</span>}
+      {!!counts.pending && <span>{counts.pending} pending verification</span>}
+      {!!counts.unavailable && <span title="No verification evidence is available for these replies.">
+        {counts.unavailable === replies.length ? "No verification data" : counts.unavailable + " without evidence"}
+      </span>}
+    </>
+  );
+}
 
 export function ComparisonSummary({
-  targetCount,
+  replies,
+  readingControls,
   completed,
-  verifiedCount,
   skipped,
   blind,
   round,
   copy,
 }: {
-  targetCount: number;
+  replies: Reply[];
+  readingControls?: ReactNode;
   completed: boolean;
-  verifiedCount: number;
   skipped: boolean;
   blind: boolean;
   round?: string;
@@ -25,6 +52,7 @@ export function ComparisonSummary({
 }) {
   const arena = useContext(ArenaContext);
   const studio = useStudio();
+  const targetCount = replies.length;
   return (
     <header className={styles.modelComparisonGrid_spec}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -40,12 +68,13 @@ export function ComparisonSummary({
             {targetCount === 2 ? "Both complete" : "All complete"}
           </span>
         )}
-        <span className="tabular-nums">{copy.verificationVerified} {verifiedCount}/{targetCount}</span>
+        <ComparisonVerification replies={replies} />
         {skipped && <span>{copy.skippedContextHint}</span>}
       </div>
-      {arena && (
+      {(arena || readingControls) && (
         <div className="flex flex-wrap items-center gap-2">
-          {round && (
+          {readingControls}
+          {arena && round && (
             <div role="group" aria-label="Comparison mode for this window" className={styles.modeSwitcher}>
               <Button variant="ghost" size="sm" aria-pressed={!blind} className={styles.mode}
                 title="Show model names for comparisons in this window"
@@ -59,7 +88,7 @@ export function ComparisonSummary({
               </Button>
             </div>
           )}
-          {blind && round && (
+          {arena && blind && round && (
             <Button size="sm" variant="outline" className={styles.headerAction}
               onClick={() => arena.reveal(round)}>
               <Eye aria-hidden="true" className="@max-[340px]/comparison:hidden" /> Reveal models

@@ -1,4 +1,5 @@
 import { LoadingStatus } from "@/components/ui/loading-status";
+import { ProjectPrivacy } from "./ProjectPrivacy";
 import { useStudio } from "../studio/StudioContext";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -28,6 +29,7 @@ import {
   FolderClosed,
   Globe,
   Layers,
+  LockKeyhole,
   MessageCircle,
   PanelsTopLeft,
   PanelLeft,
@@ -222,6 +224,7 @@ function ProjectDirectory({ workspace: w }: { workspace: ChatWorkspace }) {
                   </span>
                   <span className="text-[15px] font-semibold tracking-[-0.02em] wrap-anywhere">
                     {p.name}
+                    {p.local_only && <LockKeyhole className="ml-1 inline size-3.5" aria-label="Only on this Mac" />}
                   </span>
                   {p.description && (
                     <span className="line-clamp-2 text-[13px] leading-relaxed wrap-anywhere text-muted-foreground">
@@ -513,7 +516,7 @@ function ProjectHome({
                 </div>
               )}
             </section>
-            <SharedContext project={p} onEdit={() => w.setProjectEditor(p)} />
+            <SharedContext project={p} busy={w.isSending} onEdit={() => w.setProjectEditor(p)} />
           </div>
         </>
       )}
@@ -523,9 +526,11 @@ function ProjectHome({
 
 function SharedContext({
   project,
+  busy,
   onEdit,
 }: {
   project: Project;
+  busy: boolean;
   onEdit: () => void;
 }) {
   const studio = useStudio();
@@ -593,7 +598,15 @@ function SharedContext({
             )}
           </div>
         </div>
-        <p className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+        <div className="mt-4 space-y-1 border-t border-border pt-3">
+          <ProjectPrivacy project={project} busy={busy} />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {project.local_only
+              ? "Project chats require an installed Cove model. Web search is off. Separate debates and manual webpage imports are unaffected."
+              : "Enable to limit all chats in this project to installed Cove models and block web search."}
+          </p>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
           Stored on this Mac. Shared with selected models when you send a message.
           {sources.some((source) => source.usage === "search") &&
             " Search results are shared only when you select them."}

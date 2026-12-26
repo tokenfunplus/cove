@@ -40,3 +40,16 @@ export type BrowserFileTool = keyof typeof browserFileTools;
 export function isBrowserFileTool(method: string): method is BrowserFileTool {
   return Object.hasOwn(browserFileTools, method);
 }
+
+const lastToolKey = "cove.recent-file-tool";
+
+export function rememberFileTool(tool: LocalFileTool) {
+  try { localStorage.setItem(lastToolKey, tool); } catch { /* Optional shortcut. */ }
+}
+
+export function recentFileTool() {
+  try {
+    const tool = localStorage.getItem(lastToolKey);
+    return tool && isLocalFileTool(tool) ? tool : undefined;
+  } catch { return undefined; }
+}

@@ -15,7 +15,7 @@ import { Portal } from "@headlessui/react";
 import { Children, isValidElement, cloneElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SettingsSearch, type SettingDestination } from "./SettingsSearch";
 
-import { SettingsNavigation, type SettingsSection as SettingsDialogSection } from "./settings-navigation";
+import { ServerModelHint, SettingsNavigation, type SettingsSection as SettingsDialogSection } from "./settings-navigation";
 
 export function SettingsDialog({
   open,
@@ -130,7 +130,9 @@ export function SettingsDialogContent({
     { id: "web-search" as const, icon: Globe, label: "Web search", hint: "Search provider and limits" },
     { id: "chat-data" as const, icon: Database, label: copy.chatData, hint: "Export or clear history" },
   ];
-  function selectSection(section: SettingsDialogSection) {
+  const [serverModelName, setServerModelName] = useState<string>();
+  function selectSection(section: SettingsDialogSection, serverModel?: string) {
+    setServerModelName(serverModel);
     setActiveSection(section);
     onSectionChange?.(section);
   }
@@ -236,10 +238,10 @@ export function SettingsDialogContent({
           className={settingsStyles.settingsDialog_sections}
           data-active-settings-section={activeSection}
         >
-          <SettingsNavigation.Provider value={section => {
-            selectSection(section);
+          <SettingsNavigation.Provider value={(section, modelName) => {
+            selectSection(section, modelName);
             tabRefs.current[sections.findIndex(item => item.id === section)]?.focus();
-          }}>{Children.map(children, child => {
+          }}><ServerModelHint.Provider value={serverModelName}>{Children.map(children, child => {
             if (!isValidElement<{
               "data-settings-section"?: SettingsDialogSection;
               children?: ReactNode;
@@ -254,7 +256,7 @@ export function SettingsDialogContent({
               inert: inactive,
               children: visited.has(section) ? child.props.children : null,
             });
-          })}</SettingsNavigation.Provider>
+          })}</ServerModelHint.Provider></SettingsNavigation.Provider>
         </div>
       </div>
     </>

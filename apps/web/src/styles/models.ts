@@ -38,7 +38,6 @@ export const modelsStyles = {
     [&_.front-select\_\_selected-value]:font-medium [&_.front-select\_\_toggle]:right-0
     [&_.model-option]:gap-1.5 [&_.model-option\_\_badge]:max-w-[45%] [&_.model-option\_\_badge]:truncate
   `),
-  inlinePickerActions: "flex shrink-0 items-center gap-0.5 text-muted-foreground",
   modelSelector: cn(String.raw`
     model-selector relative min-w-0
   `),

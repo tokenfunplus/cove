@@ -16,7 +16,12 @@ export async function runLocalSuggestionsAcceptance({
     if (await evaluate("!!document.querySelector(" + JSON.stringify(bulb) + ")")) {
       await click(bulb);
       await button("All tasks");
-    } else await click('button[aria-label="Tasks"]');
+    } else if (await evaluate("!!document.querySelector('button[aria-label=Tasks]')")) {
+      await click('button[aria-label="Tasks"]');
+    } else {
+      await click('button[aria-label="Tools"]');
+      await button("Tasks");
+    }
     await until('!!document.querySelector(`[aria-label="Task views"]`)');
     await button("Local suggestions");
     await until("!!document.querySelector('[aria-label=\"Suggestion views\"] button:enabled')");

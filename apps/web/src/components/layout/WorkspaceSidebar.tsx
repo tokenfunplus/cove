@@ -96,7 +96,7 @@ export function WorkspaceSidebar({ workspace, revealHidden }: Props) {
                 className={workspaceStyles.projectNavigation}
                 onClick={() => {
                   setMobileSidebarOpen(false);
-                  studio.open("search");
+                  studio.open("recent");
                 }}
               >
                 <GalleryVerticalEnd aria-hidden="true" />

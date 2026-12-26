@@ -1,9 +1,16 @@
+import { useQuery } from "@tanstack/react-query";
+import { localModelKey } from "@/api/queryKeys";
+import { getLocalModels } from "@/api/local-models";
+import { localFileTools, isLocalFileTool, recentFileTool, type LocalFileTool } from "@/lib/local-file-tools";
+import { LocalFileToolsDialog } from "@/components/settings/LocalTools";
 import { welcomeStyles } from "@/styles/welcome";
 import { SkinIllustration } from "@/components/chat/SkinIllustration";
+import { useStudio } from "../studio/StudioContext";
 import { useSkin } from "@/theme/skin";
 import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
 import {
+  AudioLines, ScanText, Scissors,
   MapPinned,
   ChartColumn,
   Calculator,
@@ -61,37 +68,23 @@ export function SuggestedPrompts({
   copy,
   onSelect,
   onCompare,
+  onLocalText,
   onExplore,
   visualDSL,
 }: {
   visualDSL?: boolean;
   copy: ApplicationCopy;
   onSelect: (value: "summarize" | "polish") => void;
+  onLocalText?: (text: string) => void;
   onCompare?: () => void;
   onExplore?: (prompt: string, topic: string) => void;
 }) {
+  const studio = useStudio();
   return (
     <section className={welcomeStyles.conversationSuggestions} aria-label={copy.suggested}>
-      <Button
-        variant="outline"
-        className={welcomeStyles.suggest}
-        type="button"
-        onClick={() => onSelect("summarize")}
-        title={copy.suggest01Detail}
-      >
-        <FileText aria-hidden="true" />
-        {copy.suggest01Title}
-      </Button>
-      <Button
-        variant="outline"
-        className={welcomeStyles.suggest}
-        type="button"
-        onClick={() => onSelect("polish")}
-        title={copy.suggest02Detail}
-      >
-        <PenLine aria-hidden="true" />
-        {copy.suggest02Title}
-      </Button>
+      {onLocalText
+        ? <LocalStarters copy={copy} onSelect={onSelect} useText={onLocalText} />
+        : <WritingStarters copy={copy} onSelect={onSelect} />}
       {onCompare && (
         <Button
           variant="outline"
@@ -104,9 +97,49 @@ export function SuggestedPrompts({
           {copy.suggest03Title}
         </Button>
       )}
-      {onExplore && <VisualStarters onExplore={onExplore} visualDSL={visualDSL} />}
+      {onExplore ? <VisualStarters onExplore={onExplore} visualDSL={visualDSL} /> : studio && (
+        <Button type="button" variant="outline" className={welcomeStyles.suggest} onClick={() => studio.open("recent")}>
+          <History aria-hidden="true" />Recent work
+        </Button>
+      )}
     </section>
   );
+}
+
+type WritingProps = Pick<Parameters<typeof SuggestedPrompts>[0], "copy" | "onSelect">;
+
+function WritingStarters({ copy, onSelect, count = 2 }: WritingProps & { count?: number }) {
+  return <>
+    {count > 0 && <Button variant="outline" className={welcomeStyles.suggest} type="button"
+      onClick={() => onSelect("summarize")} title={copy.suggest01Detail}>
+      <FileText aria-hidden="true" />{copy.suggest01Title}
+    </Button>}
+    {count > 1 && <Button variant="outline" className={welcomeStyles.suggest} type="button"
+      onClick={() => onSelect("polish")} title={copy.suggest02Detail}>
+      <PenLine aria-hidden="true" />{copy.suggest02Title}
+    </Button>}
+  </>;
+}
+
+function LocalStarters({ useText, ...writing }: WritingProps & { useText: (text: string) => void }) {
+  // Read installation status without invalidating the active provider catalog.
+  const query = useQuery({queryKey: localModelKey, queryFn: ({signal}) => getLocalModels(signal),
+    staleTime: 15000, retry: false, refetchOnWindowFocus: false});
+  const [tool, show] = useState<LocalFileTool>();
+  const last = recentFileTool();
+  const ready = new Set((query.data ?? []).flatMap(m =>
+    m.state === "installed" && m.runtime_ready && isLocalFileTool(m.role) ? [m.role] : []));
+  const choices = [...ready].sort((a,b) => Number(b === last) - Number(a === last)).slice(0,2);
+  return <>
+    <WritingStarters {...writing} count={2 - choices.length} />
+    {choices.map(id => {
+      const Icon = {transcription: AudioLines, ocr: ScanText, background_removal: Scissors}[id];
+      return <Button key={id} variant="outline" className={welcomeStyles.suggest} type="button"
+        aria-label={localFileTools[id].title + " on this Mac"} onClick={() => show(id)}><Icon aria-hidden="true" />{localFileTools[id].title}</Button>;
+    })}
+    {tool && <LocalFileToolsDialog tool={tool} onClose={() => show(undefined)}
+      onUseText={text => { useText(text); return true; }} />}
+  </>;
 }
 
 const starters = [

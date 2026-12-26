@@ -22,9 +22,10 @@ import {
   type ProviderValidationResponse,
 } from "@cove/api-contract";
 import { KeyRound } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ProviderAuthMethod } from "@cove/api-contract";
 import { allowsNoAuthentication, providerPresetId, providerPresets } from "@/lib/provider-presets";
+import { ServerModelHint } from "@/components/settings/settings-navigation";
 
 function sameProfileRevision(left?: ProviderProfile, right?: ProviderProfile) {
   return left?.id === right?.id &&
@@ -36,7 +37,7 @@ export function ProviderSettings({
   id,
   profiles: allProfiles,
   initialProviderId,
-  initialPreset,
+  initialPreset: requestedPreset,
   onSave,
   onFinishSetup,
   onTest,
@@ -60,6 +61,9 @@ export function ProviderSettings({
   copy?: ApplicationCopy;
 }) {
   const profiles=allProfiles.filter((profile):profile is ProviderProfile & {kind:"nearai"|"openai_compatible"}=>profile.kind!=="local");
+  const serverModel = useContext(ServerModelHint);
+  // Only prefill a previously unopened form. Navigation must preserve edits.
+  const initialPreset = requestedPreset ?? (serverModel && !profiles.length ? "llamacpp" : undefined);
   const template = providerPresets.find(item => item.id === initialPreset);
   const near = initialPreset === "nearai";
   const existing = initialPreset
@@ -107,7 +111,8 @@ export function ProviderSettings({
   const busy = isTesting || isDeleting || isSaving;
   const keyless = authMethod === "none";
   const preset = providerPresets.find(item => item.id === providerPresetId({ kind, endpoint }));
-  const savedTrustedRouter = selectedProfile && preset?.id === "trustedrouter";
+  const localServer = kind === "openai_compatible" && allowsNoAuthentication(endpoint);
+  const canRefreshCatalog = selectedProfile && (preset?.id === "trustedrouter" || localServer);
   const connectionDraft = useMemo(
     () => Symbol(),
     [selectedProfile?.id, kind, endpoint, authMethod, model, secret],
@@ -249,7 +254,7 @@ export function ProviderSettings({
       if (nextModel !== model) {
         setModel(nextModel);
       }
-      if (scope === "catalog" || (savedTrustedRouter && !model)) {
+      if (scope === "catalog" || ((canRefreshCatalog || localServer) && !model)) {
         setConnectionTest("idle");
         setFeedback(availableModels.length
           ? { text: copy.modelListRefreshed, tone: "success" }
@@ -306,7 +311,7 @@ export function ProviderSettings({
       let savedTestStatus = connectionTest;
       // Saving a keyed profile only validates a newly supplied key. Check a
       // replacement model with the saved key if it has only been discovered.
-      if (savedTrustedRouter && model !== selectedProfile.model_id && !secret && verifiedModelRevision.current !== revision) {
+      if (canRefreshCatalog && !keyless && model !== selectedProfile.model_id && !secret && verifiedModelRevision.current !== revision) {
         await onTest(draft);
         if (revision !== testRevision.current) return;
         verifiedModelRevision.current = revision;
@@ -402,7 +407,20 @@ export function ProviderSettings({
       <p className={settingsStyles.settingsSection_lede}>
         {copy.settingsProviderLede}
       </p>
-      {initialProviderId==="cove-local" && <div className="mb-4 grid gap-2 rounded-xl bg-muted p-3 text-sm"><p>Your current model runs on this Mac. Manage its download in Local models; it does not use a Provider Key.</p><Button variant="outline" onClick={onOpenLocalModels}>Open Local models</Button></div>}
+      {serverModel ? (
+        <aside className="mb-4 grid gap-2 rounded-xl bg-muted p-3 text-sm">
+          <strong>Connect {serverModel}</strong>
+          <p>
+            Load the GGUF in a compatible server such as llama.cpp. Cove does not install or verify this file.
+            External servers cannot be used with “Only on this Mac”.
+          </p>
+          <p>
+            {localServer
+              ? `Choose ${selectedProfile ? copy.refreshModelList : copy.testConnection}, then select the matching model ID reported by your server.`
+              : `${selectedProfile ? `Choose ${copy.newProvider}, then select` : "Select"} llama.cpp, Ollama or LM Studio under Connection type.`}
+          </p>
+        </aside>
+      ) : initialProviderId==="cove-local" && <div className="mb-4 grid gap-2 rounded-xl bg-muted p-3 text-sm"><p>Your current model runs on this Mac. Manage its download in Local models; it does not use a Provider Key.</p><Button variant="outline" onClick={onOpenLocalModels}>Open Local models</Button></div>}
       <form className="provider-settings__form" onSubmit={save}>
         <fieldset disabled={busy} className="min-w-0 border-0 p-0">
           <div
@@ -575,7 +593,7 @@ export function ProviderSettings({
                   Testing or saving can send “Connection test” to this model. Your draft and history stay out of the test.
                 </p>
               )}
-              {savedTrustedRouter && (
+              {canRefreshCatalog && (
                 <Button className="justify-self-start" variant="outline" size="sm" type="button" onClick={() => void testConnection("catalog")}>
                   {copy.refreshModelList}
                 </Button>

@@ -140,11 +140,24 @@ Assistant Markdown protects math before emphasis parsing, bundles KaTeX 0.19.1 w
 
 Model brand SVGs are vendored locally with their MIT license. The existing catalog request supplies optional model details; no separate price service is added. Favorite/recent model identifiers, named combinations, and manual cost rates use browser storage. Working drafts remain window-local. Themed Radix Popover/Select controls preserve nested Escape and focus behavior in the workspace and Provider settings. See [catalog presentation](adr/0034-show-provider-model-catalog-details-and-local-brand-icons.md).
 
+### Local backup commands in this development build
+
+Each Local Service holds an exclusive lock on its data directory. Browser windows can share one service. For concurrent development services use distinct `COVE_DATA_DIR` directories. The Mac Launcher and `make start-local` extend their startup wait when the service announces a pre-upgrade backup.
+
+With the service stopped, use the same executable and data directory as normal startup. For a source build, run `make build-service` first. To create and inspect a backup in an existing development directory, run
+
+```sh
+.artifacts/cove-local-service --data-dir /absolute/path/to/fixture --backup
+.artifacts/cove-local-service --data-dir /absolute/path/to/fixture --list-backups
+```
+
+To replace that directory's saved work with a trusted copy, run the same executable with `--data-dir /absolute/path/to/fixture --restore-backup <id>`, substituting the listed UUID. The commands open no listener. Restore checks the copy and migrates it to the current schema, then retains the displaced stores as another backup. For a downgrade retain a separate compatible copy of the entire stopped-service directory. See [ADR 0118](adr/0118-back-up-and-restore-local-work.md).
+
 ### Encrypted data volume
 
 On macOS quit every Cove instance, stop local services and make a verified offline backup of the entire data directory before opting in. Run the same signed Local Service executable that will open the vault. Run `cove-local-service -protect-data -data-dir /absolute/path/to/cove` once. Omit `-data-dir` to use the normal Application Support location. Allow enough room for a second copy. This command never starts the HTTP service.
 
-The command creates an AES-256 APFS sparse bundle (128 GiB logical limit), stores a random key under `io.github.tokenfunplus.cove.data-volume` in the login Keychain, copies the main and Browser App databases and checks their files before and after remounting. Only verified originals are removed. Removal is not secure erasure. The encrypted volume is mounted while the service runs. It does not protect data from a process running as the same logged-in user. Downloads, browser state, test credentials, external exports and backups outside the volume are excluded.
+The command creates an AES-256 APFS sparse bundle (128 GiB logical limit), stores a random key under `io.github.tokenfunplus.cove.data-volume` in the login Keychain, copies the main and Browser App databases and checks their files before and after remounting. This development build also moves **Cove Backups** into the protected volume. Only verified originals are removed. Removal is not secure erasure. The encrypted volume is mounted while the service runs. It does not protect data from a process running as the same logged-in user. Downloads, browser state, test credentials, external exports and backups outside the volume are excluded.
 
 Keep the Keychain entry and an independent protected backup. Losing the key makes the volume inaccessible. Do not open this directory in an older binary. After a crash, with every service stopped, detach any remaining `.cove-volume` mount before restarting. A missing key, invalid marker or incomplete migration blocks startup. If cleanup alone was interrupted, verify your backup and rerun the command. Conflicting copies are never merged. For an incomplete migration, preserve the failed directory and restore the entire stopped-service backup into a separate empty directory. Back up a protected directory only after detaching, including `.cove-vault` and the entire sparse bundle.
 
@@ -333,3 +346,7 @@ See the [browser author guide](browser-app-authoring.md) and the
 [workflow verification](browser-app-workflow.md). Build web assets before the
 Local Service. Use a temporary data directory for experiments; the author CLI
 `dev` command uses a separate preview workspace and does not open personal chats.
+
+### Workspace regression checks
+
+Follow the [local study protocol](adr/0119-resume-work-and-measure-local-outcomes.md) for human-reviewed outcomes. With the rebuilt service, use `COVE_BROWSER_SCENARIO=long-history COVE_HISTORY_TURNS=50000 COVE_HISTORY_MEASURE_ONLY=1 node apps/web/e2e/acceptance.mjs` to measure cold opening, deep jumps, comparison controls and heap retention, then open and close the complete text transcript. The default 500-turn run exercises rich Full history.

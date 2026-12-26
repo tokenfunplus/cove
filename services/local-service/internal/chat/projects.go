@@ -37,12 +37,13 @@ type ProjectChat interface {
 	PreviewProjectGenerationContext(context.Context, SendInput) (ProjectPreview, error)
 	ListProjects(context.Context) ([]persistence.Project, error)
 	GetProject(context.Context, string) (persistence.Project, error)
+	SetProjectLocal(context.Context, string, bool) error
 	SaveProject(context.Context, string, persistence.ProjectInput) (persistence.Project, error)
 	AddProjectSource(context.Context, string, int64, documents.Input, string, string) (persistence.Project, error)
 	RemoveProjectSource(context.Context, string, string, int64) (persistence.Project, error)
 	CreateProjectConversation(context.Context, string, string, string) (persistence.Conversation, error)
-	MoveProjectConversation(context.Context, string, string, int64) error
-	DeleteProject(context.Context, string, int64, bool, string, string) error
+	MoveProjectConversation(context.Context, string, string, int64, ...bool) error
+	DeleteProject(context.Context, string, int64, bool, string, string, ...bool) error
 	PreviewProjectContext(context.Context, string) (*persistence.ProjectContext, persistence.ProjectExpectation, error)
 }
 
@@ -65,21 +66,30 @@ func (s *Service) ListProjects(ctx context.Context) ([]persistence.Project, erro
 	if e != nil {
 		return nil, e
 	}
-	return p.ListProjects(ctx)
+	projects, e := p.ListProjects(ctx)
+	for i := range projects {
+		projects[i].LocalOnly = s.privacy.Local(projects[i].ID)
+	}
+	return projects, e
 }
+func (s *Service) projectWithPolicy(p persistence.Project, err error) (persistence.Project, error) {
+	p.LocalOnly = s.privacy.Local(p.ID)
+	return p, err
+}
+
 func (s *Service) GetProject(ctx context.Context, id string) (persistence.Project, error) {
 	p, e := s.projectStore()
 	if e != nil {
 		return persistence.Project{}, e
 	}
-	return p.GetProject(ctx, id)
+	return s.projectWithPolicy(p.GetProject(ctx, id))
 }
 func (s *Service) SaveProject(ctx context.Context, id string, in persistence.ProjectInput) (persistence.Project, error) {
 	p, e := s.projectStore()
 	if e != nil {
 		return persistence.Project{}, e
 	}
-	return p.SaveProject(ctx, id, in)
+	return s.projectWithPolicy(p.SaveProject(ctx, id, in))
 }
 func (s *Service) AddProjectSource(ctx context.Context, id string, rev int64, input documents.Input, owner, token string) (persistence.Project, error) {
 	p, e := s.projectStore()
@@ -109,7 +119,7 @@ func (s *Service) AddProjectSource(ctx context.Context, id string, rev int64, in
 	if e == nil && token != "" {
 		s.ReleaseWebSource(ctx, owner, token)
 	}
-	return result, e
+	return s.projectWithPolicy(result, e)
 }
 func (s *Service) RemoveProjectSource(ctx context.Context, id, source string, rev int64) (persistence.Project, error) {
 	p, e := s.projectStore()
@@ -133,7 +143,7 @@ func (s *Service) RemoveProjectSource(ctx context.Context, id, source string, re
 	} else {
 		e = change()
 	}
-	return result, e
+	return s.projectWithPolicy(result, e)
 }
 func (s *Service) CreateProjectConversation(ctx context.Context, title, project, source string) (persistence.Conversation, error) {
 	p, e := s.projectStore()
@@ -149,7 +159,7 @@ func (s *Service) PreviewProjectContext(ctx context.Context, id string) (*persis
 	}
 	return p.PreviewProjectContext(ctx, id)
 }
-func (s *Service) MoveProjectConversation(ctx context.Context, id, project string, rev int64) error {
+func (s *Service) MoveProjectConversation(ctx context.Context, id, project string, rev int64, confirmLocalExit ...bool) error {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 	if s.phone != nil && s.phone.id == id {
@@ -162,13 +172,22 @@ func (s *Service) MoveProjectConversation(ctx context.Context, id, project strin
 	if e != nil {
 		return e
 	}
+	if !s.privacy.Local(project) && !confirmedLocalExit(confirmLocalExit) {
+		private, err := s.projectRequiresLocal(ctx, id, nil)
+		if err != nil {
+			return err
+		}
+		if private {
+			return ErrProjectLocalExit
+		}
+	}
 	if e := p.MoveConversation(ctx, id, project, rev); e != nil {
 		return e
 	}
 	s.suggestions.vectors.clear()
 	return nil
 }
-func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, removeConversations bool, membershipToken, libraryToken string) error {
+func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, removeConversations bool, membershipToken, libraryToken string, confirmLocalExit ...bool) error {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 	p, e := s.projectStore()
@@ -183,6 +202,9 @@ func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, remov
 		return persistence.ErrProjectChanged
 	}
 	if !removeConversations {
+		if s.privacy.Local(id) && !confirmedLocalExit(confirmLocalExit) {
+			return ErrProjectLocalExit
+		}
 		if e = s.requireGenerationIdle(ctx); e != nil {
 			return e
 		}

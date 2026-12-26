@@ -46,7 +46,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test("a delayed personal skill lookup keeps a visible Quick Panel action clickable", async () => {
+test.each([false, true])("a delayed skill lookup keeps Quick Panel actions clickable (compact %s)", async compact => {
   vi.useFakeTimers();
   let respond!: (items: PersonalSkill[]) => void;
   vi.mocked(localSuggestions.skills).mockReturnValueOnce(
@@ -58,6 +58,7 @@ test("a delayed personal skill lookup keeps a visible Quick Panel action clickab
     draft: "Taxi receipt",
     conversationId: "c1",
     quick: true,
+    compact,
     host: document.body,
     attachments: { hasImage: true } as AttachmentDraft,
     append: vi.fn(),

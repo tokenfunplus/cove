@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { liveTurnFromBatch } from "@/lib/chat/live-turn";
@@ -11,11 +11,63 @@ import { RetainTurn } from "@/hooks/chat/use-retained-turn";
 import { ModelComparisonResultGrid, useComparisonTabs } from "./ModelComparison";
 import { englishConversationCopy } from "@/messages";
 import { ArenaContext, BlindToggle, useArenaState } from "../studio/Arena";
+import { draftInputs } from "./DraftContext";
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 });
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+test("the review link counts explicit attachments separately from normal draft text", () => {
+  const snapshot = {
+    id: "source", name: "notes", size: 12, characters: 4, sections: [],
+    extraction_version: "test", media_type: "text/plain" as const,
+  };
+  expect(draftInputs([], false, false)).toBe("");
+  expect(draftInputs([
+    { key: "1", name: snapshot.name, snapshot },
+    { key: "2", name: "memory", snapshot: { ...snapshot, memory: { id: "saved", scope: "project", revision: 1 } } },
+  ], true, true)).toBe("1 file · 1 memory · Project · History");
+});
+
+test("linked long replies follow normalized scroll progress and column focus leaves context alone", async () => {
+  const { completedBatch, completedView } = createWorkspaceFixture(2);
+  const select = vi.fn();
+  const user = userEvent.setup();
+  const { container } = render(<ConversationPanel view={completedView} generationBatches={[completedBatch]} onSelectAnswer={select} />);
+  expect(screen.getByText("No verification data")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Sync scroll" }));
+  const [a, b] = container.querySelectorAll<HTMLElement>("[data-comparison-scroll]");
+  for (const [el, height] of [[a, 500], [b, 900]] as const) {
+    Object.defineProperties(el, { scrollHeight: { value: height }, clientHeight: { value: 100 } });
+  }
+  a.scrollTop = 100;
+  fireEvent.scroll(a);
+  expect(b.scrollTop).toBe(200);
+  b.scrollTop = 600;
+  fireEvent.scroll(b);
+  expect(a.scrollTop).toBe(300);
+  await user.click(screen.getByRole("button", { name: /Focus column.*model-two/ }));
+  expect(screen.getByRole("radio", { name: /model-two/ }).getAttribute("aria-checked")).toBe("true");
+  expect(container.querySelector("[data-comparison-scroll]")).toBeNull();
+  await user.click(screen.getByRole("button", { name: /Show all columns.*model-two/ }));
+  expect(container.querySelectorAll("[data-comparison-scroll]")).toHaveLength(2);
+  expect(select).not.toHaveBeenCalled();
+});
+
+test("a comparison distinguishes gateway receipts, model receipts and failed checks", () => {
+  const { completedBatch, completedView } = createWorkspaceFixture(2);
+  const [one, two] = completedBatch.targets;
+  one.generation.verification = { status: "verified_model", signature_kind: "provider_tee" };
+  two.generation.verification = { status: "verified_gateway", signature_kind: "gateway" };
+  const { rerender } = render(<ConversationPanel view={completedView} generationBatches={[completedBatch]} />);
+  expect(screen.getByText("1 gateway-verified")).toBeTruthy();
+  expect(screen.getByText("1 model-verified")).toBeTruthy();
+  two.generation.verification = { status: "failed" };
+  rerender(<ConversationPanel view={completedView} generationBatches={[completedBatch]} />);
+  expect(screen.getByText("1 failed verification")).toBeTruthy();
+  expect(screen.queryByText("1 gateway-verified")).toBeNull();
+});
 
 test("viewing a streaming comparison reply survives reconciliation without choosing context", async () => {
   const user = userEvent.setup();
@@ -57,7 +109,7 @@ test("viewing a streaming comparison reply survives reconciliation without choos
   expect(within(viewed()).getByText("Answer from model-two")).toBeTruthy();
   expect(within(viewed()).getByRole("heading", { level: 3, name: /model-two/ })).toBeTruthy();
   expect(select).not.toHaveBeenCalled();
-  await user.click(within(viewed()).getByRole("button", { name: "Use for next turn" }));
+  await user.click(within(viewed()).getByRole("button", { name: "Use as context" }));
   expect(select).toHaveBeenCalledExactlyOnceWith(completedBatch.id, completedBatch.targets[1].generation.id);
 });
 
@@ -82,7 +134,7 @@ test("frozen comparisons open on the saved reply and retain it while reading oth
   await user.keyboard("{/ArrowLeft}");
   expect(container.querySelector('[data-viewed="true"]')?.textContent).toContain("Answer from model-one");
   expect(container.querySelector(".model-answer-card--selected")?.textContent).toContain("Answer from model-two");
-  expect(screen.queryByRole("button", { name: "Use for next turn" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use as context" })).toBeNull();
 });
 
 test("all four targets stay mounted and matching model IDs remain distinguishable by provider", async () => {
@@ -228,7 +280,7 @@ test("a failed or unverified target cannot replace an earlier selected answer", 
   const { rerender } = render(<ConversationPanel {...props} />);
   expect(screen.getByText(/Earlier reply/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Use this reply/ })).toBeNull();
-  expect(screen.getAllByRole<HTMLButtonElement>("button", { name: "Use for next turn" })[0].disabled).toBe(true);
+  expect(screen.getAllByRole<HTMLButtonElement>("button", { name: "Use as context" })[0].disabled).toBe(true);
   await user.click(screen.getByRole("radio", { name: /model-two/ }));
   expect(screen.getByRole("button", { name: /Use this reply.*model-two/ })).toBeTruthy();
   rerender(<ConversationPanel {...props} navigationBusy />);
@@ -316,7 +368,7 @@ test("Arena reveals the voted card while a different answer can be chosen for co
   expect(open).toHaveBeenCalledWith("arena");
   await user.click(screen.getByRole("button", { name: "Arena", pressed: false }));
   const anonymous = await screen.findByRole("article", { name: "Answer B" });
-  expect(screen.queryByRole("button", { name: "Use for next turn" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use as context" })).toBeNull();
   expect(screen.queryByRole("radiogroup", { name: "View a reply" })).toBeNull();
   const votedTarget = anonymous.getAttribute("data-generation-target");
   await user.click(within(anonymous).getByRole("button", { name: "Pick Answer B" }));
@@ -327,7 +379,7 @@ test("Arena reveals the voted card while a different answer can be chosen for co
   expect(screen.queryByRole("button", { name: "Arena" })).toBeNull();
   const other = completedBatch.targets.find(target => target.id !== votedTarget)!;
   const otherCard = screen.getByText("Answer A").closest("article")!;
-  await user.click(within(otherCard).getByRole("button", { name: "Use for next turn" }));
+  await user.click(within(otherCard).getByRole("button", { name: "Use as context" }));
   expect(select).toHaveBeenCalledExactlyOnceWith(completedBatch.id, other.generation.id);
 });
 
@@ -378,6 +430,7 @@ test("a comparison keeps its unsaved passages mounted until they reach the canva
   const release = vi.fn();
   const retain = vi.fn(() => release);
   const append = vi.fn(() => true);
+  const appendDraft = vi.fn();
   function Fixture() {
     const arena = useArenaState();
     const tabs = useComparisonTabs(completedView.id);
@@ -385,7 +438,7 @@ test("a comparison keeps its unsaved passages mounted until they reach the canva
       <RetainTurn.Provider value={retain}>
         <ArenaContext.Provider value={arena}>
           <AnswerToolsContext.Provider value={{ busy: false, ask: vi.fn(), edit: vi.fn(), append }}>
-            <StudioContext.Provider value={{ project: "", open: vi.fn() }}>
+            <StudioContext.Provider value={{ project: "", open: vi.fn(), appendDraft }}>
               <ModelComparisonResultGrid tabs={tabs} batch={completedBatch}
                 messages={completedView.messages} copy={englishConversationCopy} />
             </StudioContext.Provider>
@@ -395,12 +448,20 @@ test("a comparison keeps its unsaved passages mounted until they reach the canva
     );
   }
   render(<Fixture />);
-  expect(screen.queryByRole("button", { name: "Best of both" })).toBeNull();
-  await user.click(await screen.findByRole("button", { name: "Compare replies" }));
-  await user.click(screen.getByRole("button", { name: "Best of both" }));
+  await user.click(await screen.findByRole("button", { name: "Best of both" }));
   expect(retain).not.toHaveBeenCalled();
   await user.click(screen.getByRole("checkbox", { name: /Answer from model-two/ }));
   expect(retain).toHaveBeenCalledOnce();
+  const compare = screen.getByRole<HTMLButtonElement>("button", { name: "Compare passages" });
+  expect(compare.disabled).toBe(true);
+  const first = screen.getByRole("checkbox", { name: /Answer from model-one/ });
+  await user.click(first);
+  await user.click(compare);
+  const differences = within(screen.getByRole("region", { name: "Selected passage differences" }));
+  expect(appendDraft).not.toHaveBeenCalled();
+  await user.click(differences.getByRole("button", { name: "Draft differences" }));
+  expect(appendDraft).toHaveBeenCalledWith(expect.stringContaining("Answer from model-two"));
+  await user.click(first);
   await user.click(screen.getByRole("button", { name: "Arena" }));
   expect(screen.queryByRole("button", { name: "Add to canvas" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Compare" }));
