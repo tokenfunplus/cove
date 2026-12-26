@@ -377,7 +377,7 @@ export function TaskEntry(props: Props) {
       )}
       {host &&
         !bulb &&
-        !props.compact &&
+        (quick || !props.compact) &&
         (current || inline.data) &&
         createPortal(
           quick
