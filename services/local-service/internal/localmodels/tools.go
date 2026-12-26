@@ -79,7 +79,7 @@ func (in ToolInput) validate(id string) (string, error) {
 		in.Page < 0 || in.Page > documents.MaxPDFPages || (in.Page > 0 && !strings.EqualFold(filepath.Ext(in.File.Name), ".pdf")) {
 		return "", invalid
 	}
-	if in.Transcriber != "" {
+	if in.Transcriber != "" && wordLocale(in.Transcriber) == "" {
 		asr, e := Lookup(in.Transcriber)
 		if e != nil || asr.Role != "transcription" {
 			return "", invalid
@@ -142,7 +142,12 @@ func (m *Manager) RunTool(ctx context.Context, method string, in ToolInput) (Too
 	if err != nil {
 		return out, err
 	}
-	if ready, _ := m.runtimeFor(model); !ready {
+	locale := wordLocale(in.Transcriber)
+	if locale != "" {
+		if !m.hasWordTiming() {
+			return out, errors.New("Word timing is unavailable on this Mac.")
+		}
+	} else if ready, _ := m.runtimeFor(model); !ready {
 		return out, errors.New("This local tool requires Cove on Apple Silicon with macOS 13.3 or later.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -168,9 +173,11 @@ func (m *Manager) RunTool(ctx context.Context, method string, in ToolInput) (Too
 		for key := range m.workers {
 			m.stopWorker(key)
 		}
-		root, err = verify(model)
-		if err != nil {
-			return out, err
+		if locale == "" {
+			root, err = verify(model)
+			if err != nil {
+				return out, err
+			}
 		}
 	}
 	tmp, err := os.MkdirTemp("", "cove-tool-")
@@ -185,6 +192,9 @@ func (m *Manager) RunTool(ctx context.Context, method string, in ToolInput) (Too
 	}
 	if err = os.WriteFile(source, data, 0600); err != nil {
 		return out, errors.New("Failed to prepare local tool input.")
+	}
+	if locale != "" {
+		return m.runWordTiming(ctx, locale, source)
 	}
 	// Options and source data never enter command-line arguments.
 	options := filepath.Join(tmp, "options.json")
@@ -233,6 +243,10 @@ func validBox(box []float64) bool {
 }
 
 func parseToolOutput(id string, data []byte) (ToolResult, error) {
+	return parseToolOutputWithSegmentLimit(id, data, 1500)
+}
+
+func parseToolOutputWithSegmentLimit(id string, data []byte, maxSegments int) (ToolResult, error) {
 	var out ToolResult
 	invalid := errors.New("The local tool returned an invalid result.")
 	if id == DenoiseID {
@@ -265,7 +279,7 @@ func parseToolOutput(id string, data []byte) (ToolResult, error) {
 	if (id == LayoutID) != (out.Regions != nil) || (id == TableID) != (out.Cells != nil) || (id == SegmentsID) != (out.Segments != nil) || (id == EmbedID) != (out.Vector != nil) {
 		return ToolResult{}, invalid
 	}
-	if len(out.Regions) > 1000 || len(out.Cells) > 512 || len(out.Segments) > 1500 {
+	if len(out.Regions) > 1000 || len(out.Cells) > 512 || len(out.Segments) > maxSegments {
 		return ToolResult{}, invalid
 	}
 	for _, r := range out.Regions {

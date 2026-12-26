@@ -60,6 +60,7 @@
           "web.readPage",
           "files.open",
           "files.save",
+          "audio.open",
           "speech.speak",
           "speech.transcribe",
           "speech.record",

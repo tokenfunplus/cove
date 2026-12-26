@@ -5,6 +5,10 @@ import type { LocalToolInput, LocalToolResult, AttachmentInput, LocalDocument, L
 
 const json = (body: unknown, signal?: AbortSignal): RequestInit => ({ method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body), signal });
 export const getLocalModels = (signal?: AbortSignal) => request<LocalModelStatus[]>("/api/local-models", {signal});
+export const getWordTimingLocales = async (signal: AbortSignal) => {
+  const models = await request<LocalModelStatus[]>("/api/local-models?word_timing=1", {signal});
+  return models.find(model => model.word_timing)?.word_timing ?? [];
+};
 export const installLocalModel = (id: string) => request<void>(`/api/local-models/${encodeURIComponent(id)}/install`, {method:"POST"});
 export const cancelLocalModel = (id: string) => request<void>(`/api/local-models/${encodeURIComponent(id)}/cancel`, {method:"POST"});
 export const removeLocalModel = (id: string) => request<void>(`/api/local-models/${encodeURIComponent(id)}`, {method:"DELETE"});

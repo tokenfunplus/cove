@@ -156,7 +156,7 @@ func TestPhoneCameraNeedsAnInstalledGrantButNoModel(t *testing.T) {
 		t.Fatal("camera and local file export grants must be independent")
 	}
 	c = current()
-	for _, method := range []string{"camera.capture", "media.export", "files.open", "files.save"} {
+	for _, method := range []string{"audio.open", "audio.save", "camera.capture", "media.export", "files.open", "files.save"} {
 		if _, err := service.PhoneRPC(t.Context(), c, []byte(`{"method":"`+method+`"}`)); err == nil {
 			t.Fatal("phone grant exposed Mac tool", method)
 		}

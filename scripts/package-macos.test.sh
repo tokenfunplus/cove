@@ -121,6 +121,7 @@ test ! -f "$cove_kit/mini-app-v1.schema.json"
 test ! -f "$cove_kit/examples/japanese-review-book.coveapp"
 test ! -f "$cove_kit/examples/reading-inbox.coveapp"
 test -x "$cove_app/Contents/Resources/cove-local-service"
+test -x "$cove_app/Contents/Resources/cove-word-timing"
 # SwiftPM can emit a flat bundle or use the macOS resource directory.
 cove_icons="$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle"
 if [ -d "$cove_icons/Contents/Resources" ]; then
@@ -134,6 +135,7 @@ test -f "$cove_dmg.sha256"
 
 test "$(file -b "$cove_app/Contents/MacOS/Cove")" = "Mach-O 64-bit executable arm64"
 test "$(file -b "$cove_app/Contents/Resources/cove-local-service")" = "Mach-O 64-bit executable arm64"
+test "$(file -b "$cove_app/Contents/Resources/cove-word-timing")" = "Mach-O 64-bit executable arm64"
 test "$(plutil -extract CFBundleIdentifier raw -o - "$cove_app/Contents/Info.plist")" = "io.github.tokenfunplus.cove"
 test "$(plutil -extract CFBundlePackageType raw -o - "$cove_app/Contents/Info.plist")" = "APPL"
 test "$(plutil -extract LSMinimumSystemVersion raw -o - "$cove_app/Contents/Info.plist")" = "13.0"
@@ -143,6 +145,7 @@ test "$(plutil -extract CFBundleIconFile raw -o - "$cove_app/Contents/Info.plist
 test "$(plutil -extract CoveInsecureFileSecretStore raw -o - "$cove_app/Contents/Info.plist")" = "true"
 test "$(sqlite3 "$cove_data_dir/cove.sqlite" 'SELECT value FROM package_acceptance_marker;')" = "preserve-this-database"
 codesign --verify --strict "$cove_app/Contents/Resources/cove-local-service"
+codesign --verify --strict "$cove_app/Contents/Resources/cove-word-timing"
 codesign --verify --deep --strict "$cove_app"
 codesign --display --verbose=4 "$cove_app" 2>&1 | grep -q '^Signature=adhoc$'
 

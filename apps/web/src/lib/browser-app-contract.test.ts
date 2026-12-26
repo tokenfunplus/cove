@@ -38,6 +38,15 @@ test("camera requests require a supported live surface and a reviewed copy grant
   expect(sdkMethods["camera.capture"]).not.toHaveProperty("preview");
 });
 
+test.each(["audio.open", "audio.save"] as const)("%s requires a reviewed grant in the installed App", method => {
+  expect(availableMethods(false, features)).toContain(method);
+  expect(availableMethods(true, features)).not.toContain(method);
+  expect(routesTo(method, "tool")).toBe(true);
+  expect(hostGrant(method)).toBe(method === "audio.open" ? "audio.open" : "files.save");
+  expect(serviceRule(method)).toEqual({ fields: [], revision: "always" });
+  expect(sdkMethods[method]).not.toHaveProperty("preview");
+});
+
 test("device and managed speech share controls, while recording depends on microphone support", () => {
   const methods = (deviceSpeech: boolean, managedSpeech: boolean) =>
     availableMethods(false, { ...features, deviceSpeech, managedSpeech, recording: false })

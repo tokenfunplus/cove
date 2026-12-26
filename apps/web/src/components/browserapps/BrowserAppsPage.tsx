@@ -62,13 +62,14 @@ const capabilityLabels: Record<string, string> = {
   "local.embed": "Receive a visual search vector for an approved image or description",
   "local.rerank": "Rank passages I review on this Mac",
   "files.open": "Read a text file I choose",
+  "audio.open": "Read an audio file I choose, including its name and embedded metadata",
   "images.recognize": "Receive a local model’s answer about a PNG I choose",
   "images.generate": "Request a local image and use the PNG I approve",
   "speech.transcribe": "Receive text from a recording I review",
   "speech.record": "Record microphone audio and transcribe it on this Mac",
   "images.extractText": "Receive text I approve from an image or PDF",
   "images.removeBackground": "Receive a transparent PNG I approve",
-  "files.save": "Offer text files, photos, PDFs, videos or photo archives for my review before export",
+  "files.save": "Offer text files, WAV audio, photos, PDFs, videos or photo archives for my review before export",
   "speech.speak": "Read text aloud on this Mac",
 };
 

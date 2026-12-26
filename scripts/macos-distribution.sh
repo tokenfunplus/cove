@@ -14,6 +14,7 @@ sign_distribution_app() (
     find "$cove_app/Contents/Resources/speech" -type f \( -name '*.dylib' -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_identity" {} +
   fi
   codesign --force --options runtime --timestamp --sign "$cove_identity" "$cove_app/Contents/Resources/cove-reader"
+  codesign --force --options runtime --timestamp --sign "$cove_identity" "$cove_app/Contents/Resources/cove-word-timing"
   codesign --force --options runtime --timestamp \
     --identifier io.github.tokenfunplus.cove.local-service \
     --sign "$cove_identity" "$cove_app/Contents/Resources/cove-local-service"

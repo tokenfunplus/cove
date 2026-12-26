@@ -6,17 +6,189 @@ import type { BrowserApp } from "@/api/browser-apps";
 import { runLocalTool } from "@/api/local-models";
 import { chooseOption, setupControlTests } from "@/test/control-helpers";
 import { LocalToolDialog } from "./LocalToolDialog";
+import { LocalToolResults } from "./LocalToolResults";
 
 vi.mock("@/api/hooks/useLocalModels", () => ({
-  useLocalModels: () => ({data:["slanet-plus","pp-lcnet-doc-ori","pp-ocrv6-small","siglip2-base","qwen3-reranker-06b","gtcrn","sam21-tiny"]
-    .map(id => ({id,name:id,state:"installed",runtime_ready:true}))}),
+  useWordTimingLocales: (enabled: boolean) => ({data: enabled ? ["fr_FR", "en_US"] : []}),
+  useLocalModels: () => ({data:["slanet-plus","pp-lcnet-doc-ori","pp-ocrv6-small","siglip2-base","qwen3-reranker-06b","gtcrn","sam21-tiny",...extraModels]
+    .map(id => ({id,name:id,state:"installed",runtime_ready:true,role:id==="whisper-small-int8"?"transcription":undefined}))}),
 }));
 vi.mock("@/api/local-models", () => ({ runLocalTool: vi.fn() }));
+vi.mock("./LocalModelControl", () => ({LocalModelControl: ({id}: {id: string}) => <span>Install {id}</span>}));
 const copy = {id:"copy1",name:"Test App", generation:3,revision:5} as BrowserApp;
 const image = "data:image/png;base64,AAAA";
 const run = vi.mocked(runLocalTool);
+const extraModels: string[] = [];
 setupControlTests();
-afterEach(() => { cleanup(); run.mockReset(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); run.mockReset(); extraModels.length = 0; });
+
+function mockAudioPreview() {
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = vi.fn(() => "blob:preview");
+    static revokeObjectURL = vi.fn();
+  });
+}
+
+test("Find speech can add timed text to a draft with no Mini App or managed model installed", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  const useText = vi.fn(() => true);
+  run.mockResolvedValueOnce({segments:[{text:"One ",start:0,end:0.3},{text:"two.",start:0.4,end:0.8}]});
+  render(<LocalToolDialog onClose={vi.fn()} initialMethod="local.segments" onUseText={useText}/>);
+  expect(screen.getByText("Install silero-vad")).toBeTruthy();
+  await user.click(screen.getByRole("checkbox",{name:/Include a transcript/}));
+  expect(screen.queryByText("Install silero-vad")).toBeNull();
+  await user.upload(screen.getByLabelText("Local input"),new File(["audio"],"recording.wav",{type:"audio/wav"}));
+  await vi.waitFor(() => expect(screen.getByRole("button",{name:"Run locally"}).hasAttribute("disabled")).toBe(false));
+  expect(run).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  const word = await screen.findByRole("textbox",{name:"Selected word"});
+  expect((word as HTMLInputElement).value).toBe("One");
+  await user.clear(word);
+  await user.type(word,"First one");
+  await user.click(await screen.findByRole("button",{name:"Add to draft"}));
+  expect(useText).toHaveBeenCalledWith("First one two.");
+});
+
+test.each(["local.layout","local.segments"] as const)("%s preserves indentation and trailing newlines in drafts", async method => {
+  const user = userEvent.setup();
+  const useText = vi.fn(() => true);
+  const speech = method === "local.segments";
+  extraModels.push("pp-doclayout-v3","silero-vad","whisper-small-int8");
+  mockAudioPreview();
+  const lines = ["    First","    Second\n"];
+  run.mockResolvedValueOnce(speech
+    ? {segments:lines.map((text,i) => ({text,start:i,end:i+1}))}
+    : {regions:lines.map(text => ({text,label:"Text",score:1,box:[0,0,1,1]}))});
+  render(<LocalToolDialog onClose={vi.fn()} initialMethod={method} onUseText={useText}/>);
+  await user.click(screen.getByRole("checkbox",{name:speech ? /Include a transcript/ : /Include recognized text/}));
+  await user.upload(screen.getByLabelText("Local input"),new File(["input"],speech ? "recording.wav" : "page.png"));
+  // FileReader may still be active when user.upload finishes dispatching events.
+  const button = await screen.findByRole("button",{name:"Run locally"});
+  expect(button.hasAttribute("disabled")).toBe(false);
+  await user.click(button);
+  if (speech) expect(run.mock.calls[0]?.[1].transcriber).toBe("whisper-small-int8");
+  await user.click(await screen.findByRole("button",{name:"Add to draft"}));
+  expect(useText).toHaveBeenCalledWith(lines.join("\n"));
+});
+
+test("only a successful empty transcript can be shared when no words are returned", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  const share = vi.fn();
+  run.mockResolvedValueOnce({}).mockResolvedValueOnce({segments:[]});
+  render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share}}/>);
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  const send = {name:"Share result with Test App"};
+  expect((await screen.findByRole("button",send)).hasAttribute("disabled")).toBe(true);
+  await user.click(screen.getByRole("button",{name:"Run again"}));
+  expect((await screen.findByRole("status")).textContent).toContain("No words detected");
+  expect(share).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button",send));
+  expect(share).toHaveBeenCalledExactlyOnceWith({segments:[]});
+});
+
+test("running again resets the selected word and its separators", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  run.mockResolvedValueOnce({segments:[{text:"One ",start:0,end:0.3},{text:"two",start:0.3,end:0.6}]})
+    .mockResolvedValueOnce({segments:[{text:"Again",start:0,end:0.5}]});
+  render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share:vi.fn()}}/>);
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  await user.click(await screen.findByRole("button",{name:"Run again"}));
+  expect((await screen.findByRole("textbox",{name:"Selected word"}) as HTMLInputElement).value).toBe("Again");
+});
+
+test("a reviewed transcript can use installed system speech without a model download", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  const share = vi.fn();
+  const segments = [{text:" Hello\n", start:0, end:0.42}];
+  run.mockResolvedValueOnce({segments});
+  render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share}}/>);
+  expect(screen.queryByText("Install silero-vad")).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  expect(run.mock.calls[0]?.[1].transcriber).toBe("word-timing-en_US");
+  expect(share).not.toHaveBeenCalled();
+  const word = await screen.findByRole("textbox",{name:"Selected word"});
+  const send = screen.getByRole("button",{name:"Share result with Test App"});
+  fireEvent.change(word,{target:{value:" "}});
+  expect(send.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(word,{target:{value:"Hello!"}});
+  await user.click(send);
+  expect(share).toHaveBeenCalledWith({segments:[{text:" Hello!\n",start:0,end:0.42}]});
+});
+
+test("correcting adjacent Chinese words does not insert spaces or move timestamps", async () => {
+  const user = userEvent.setup();
+  const update = vi.fn();
+  const segments = [{text:"\u4f60",start:0,end:0.4},{text:"\u53f7",start:0.5,end:1}];
+  render(<LocalToolResults result={{segments}} update={update} seek={vi.fn()} passages={[]} busy={false} timed/>);
+  await user.click(screen.getByRole("button",{name:"\u53f7"}));
+  fireEvent.change(screen.getByRole("textbox",{name:"Selected word"}),{target:{value:"\u597d"}});
+  expect(update).toHaveBeenCalledWith({segments:[segments[0],{text:"\u597d",start:0.5,end:1}]});
+});
+
+test("spacing on each side can be removed and restored independently after retyping", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  const share = vi.fn();
+  run.mockResolvedValueOnce({segments:[{text:"  Hello\n",start:0,end:1}]});
+  render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share}}/>);
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  const word = await screen.findByRole("textbox",{name:"Selected word"});
+  const before = screen.getByRole("checkbox",{name:"Keep spacing before"});
+  await user.click(before);
+  await user.click(screen.getByRole("checkbox",{name:"Keep spacing after"}));
+  await user.clear(word);
+  const send = screen.getByRole("button",{name:"Share result with Test App"});
+  expect(send.hasAttribute("disabled")).toBe(true);
+  await user.type(word,"Hi");
+  await user.click(before);
+  await user.click(send);
+  expect(share).toHaveBeenCalledExactlyOnceWith({segments:[{text:"  Hi",start:0,end:1}]});
+});
+
+test("reviewers can remove a space before Chinese punctuation without changing word timings", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const share = vi.fn();
+  const segments = [
+    {text:"\u597d",start:0,end:0.42},
+    {text:" \uff0c",start:0.42,end:0.84},
+    {text:"\u4eca",start:0.84,end:1.02},
+  ];
+  run.mockResolvedValueOnce({segments});
+  render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share}}/>);
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  await user.click(await screen.findByRole("button",{name:"\uff0c"}));
+  const before = screen.getByRole("checkbox",{name:"Keep spacing before"});
+  expect(before.getAttribute("aria-checked")).toBe("true");
+  await user.click(before);
+  await user.click(screen.getByRole("button",{name:"\u4eca"}));
+  expect(screen.queryByRole("checkbox",{name:"Keep spacing before"})).toBeNull();
+  await user.click(screen.getByRole("button",{name:"\uff0c"}));
+  expect(screen.getByRole("checkbox",{name:"Keep spacing before"}).getAttribute("aria-checked")).toBe("false");
+  await user.click(screen.getByRole("button",{name:"Share result with Test App"}));
+  expect(share).toHaveBeenCalledExactlyOnceWith({segments:[segments[0],{text:"\uff0c",start:0.42,end:0.84},segments[2]]});
+});
+
+test("time-aligned words support local playback, paging and corrections without moving boundaries", async () => {
+  const user = userEvent.setup();
+  const seek = vi.fn(), update = vi.fn();
+  const segments = Array.from({length:73}, (_,i) => ({text:"word "+i, start:i, end:i+.5}));
+  render(<LocalToolResults result={{segments}} update={update} seek={seek} passages={[]} busy={false} timed/>);
+  await user.click(screen.getByRole("button",{name:"word 7"}));
+  expect(seek).toHaveBeenCalledWith(7);
+  fireEvent.change(screen.getByRole("textbox",{name:"Selected word"}), {target:{value:"um"}});
+  expect(update).toHaveBeenCalledWith({segments:segments.map((s,i)=>i===7?{...s,text:"um"}:s)});
+  await user.click(screen.getByRole("button",{name:"Next"}));
+  expect(screen.getByRole("status").textContent).toBe("73–73 of 73");
+  expect(screen.getByRole("button",{name:"word 72"}).getAttribute("aria-pressed")).toBe("true");
+  expect(seek).toHaveBeenCalledTimes(1);
+});
 
 test("review an App table, edit a value, then explicitly share only the result", async () => {
   const user = userEvent.setup();

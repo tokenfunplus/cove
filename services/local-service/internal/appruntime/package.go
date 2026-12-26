@@ -375,6 +375,7 @@ func authorWarnings(pkg *Package) []string {
 			{"cove.local.rerank", "local.rerank"},
 			{"cove.web.readPage", "web.readPage"}, {"cove.files.open", "files.open"}, {"cove.files.save", "files.save"},
 			{"cove.media.export", "files.save"},
+			{"cove.audio.open", "audio.open"}, {"cove.audio.save", "files.save"},
 			{"cove.speech.speak", "speech.speak"}, {"cove.speech.transcribe", "speech.transcribe"},
 			{"cove.speech.record", "speech.record"},
 			{"cove.images.recognize", "images.recognize"}, {"cove.images.generate", "images.generate"},

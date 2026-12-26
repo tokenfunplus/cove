@@ -173,6 +173,15 @@ interface CoveSDK {
      * Video export requires Mac or Local HTTPS pairing. Standard pairing does not yet support video. */
     export(options: {name: string; dataUrl: string} | {name: string; files: {name: string; dataUrl: string}[]}): Promise<{downloaded: boolean}>;
   };
+  /** SDK 1.24. Installed Mac pages and panels only. Check supports() for each method. */
+  audio: {
+    /** Requires audio.open. The user chooses and reviews one WAV, MP3, M4A or FLAC up to 64 MiB.
+     * Returns the original file bytes and basename, or null on cancellation. */
+    open(): Promise<{name: string; mime: string; bytes: ArrayBuffer} | null>;
+    /** Requires files.save. Offer one 16-bit PCM WAV, mono or stereo, 8–96 kHz, up to 128 MiB.
+     * downloaded indicates that a reviewed browser download started. */
+    save(options: {name: string; bytes: ArrayBuffer}): Promise<{downloaded: boolean}>;
+  };
   files: {
     open(): Promise<{name: string; text: string} | null>;
     /** Acknowledges initiating a browser download, not durable disk saving. */

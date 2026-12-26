@@ -565,23 +565,26 @@ test("A failed install releases the review only after leaving", async () => {
   expect(discard).toHaveBeenCalledWith("review");
 });
 
-test("settings disclose reviewed video exports for an existing file grant", async () => {
-  const grants = ["files.save"];
+test("settings disclose original audio access and reviewed audio and video exports", async () => {
+  const grants = ["audio.open", "files.save"];
   const app = { ...ledger, grants, manifest: { ...ledger.manifest, capabilities: grants } };
   renderLibrary([app]);
   await cardAction("Manage");
-  const access = await screen.findByRole("checkbox", { name: /videos or photo archives for my review before export/ });
+  const audio = await screen.findByRole("checkbox", { name: /audio file I choose, including its name and embedded metadata/ });
+  expect(audio.getAttribute("aria-checked")).toBe("true");
+  const access = await screen.findByRole("checkbox", { name: /WAV audio.*videos or photo archives for my review before export/ });
   expect(access.getAttribute("aria-checked")).toBe("true");
 });
 
-test("install discloses reviewed video exports when requesting the file grant", async () => {
-  const manifest = { ...ledger.manifest, capabilities: ["files.save"] };
+test("install discloses original audio access and reviewed audio and video exports", async () => {
+  const manifest = { ...ledger.manifest, capabilities: ["audio.open", "files.save"] };
   vi.spyOn(browserApps, "preview").mockResolvedValue({ id: "review", manifest, matches: [] });
   vi.spyOn(browserApps, "discardReview").mockResolvedValue();
   renderLibrary([]);
   await screen.findByText("No installed apps yet");
   fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [new File(["test"], "ledger.coveapp")] } });
-  expect(await screen.findByRole("checkbox", { name: /videos or photo archives for my review before export/ })).toBeTruthy();
+  expect(await screen.findByRole("checkbox", { name: /audio file I choose, including its name and embedded metadata/ })).toBeTruthy();
+  expect(await screen.findByRole("checkbox", { name: /WAV audio.*videos or photo archives for my review before export/ })).toBeTruthy();
 });
 
 test("the camera grant identifies Mac and phone photo limits and can be revoked in App settings", async () => {

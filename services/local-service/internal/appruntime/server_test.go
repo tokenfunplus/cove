@@ -95,6 +95,13 @@ func TestRuntimeDocumentHeadersAndAuthentication(t *testing.T) {
 	if got := invoke("POST", "/api/rpc", "http://127.0.0.1:4000", body, true); got.Code != 200 {
 		t.Fatalf("authorized SQL failed: %s", got.Body)
 	}
+	pkg.Manifest.Capabilities = []string{"audio.open", "files.save"}
+	for _, method := range []string{"audio.open", "audio.save"} {
+		body := `{"generation":1,"method":"` + method + `"}`
+		if got := invoke("POST", "/api/rpc", "http://127.0.0.1:4000", body, true); got.Code != 400 {
+			t.Fatalf("developer preview admitted %s: %d", method, got.Code)
+		}
+	}
 	forged := `{"generation":1,"method":"sql.query","instance":"another","statement":{"sql":"SELECT 1"}}`
 	if invoke("POST", "/api/rpc", "http://127.0.0.1:4000", forged, true).Code != 400 {
 		t.Fatal("App-selected instance field accepted")

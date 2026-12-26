@@ -145,6 +145,7 @@ cove_dmg_checksum="$cove_dmg.sha256"
   pnpm run build:web
 )
 xcrun swiftc -target "arm64-apple-macos$cove_minimum" -O "$cove_root/apps/macos/Reader.swift" -o "$cove_app/Contents/Resources/cove-reader"
+xcrun swiftc -parse-as-library -target "arm64-apple-macos$cove_minimum" -O "$cove_root/scripts/native/word-timing.swift" -o "$cove_app/Contents/Resources/cove-word-timing"
 MACOSX_DEPLOYMENT_TARGET="$cove_minimum" \
   "$cove_root/scripts/go" build -C "$cove_root/services/local-service" -o "$cove_app/Contents/Resources/cove-local-service" ./cmd/cove-local-service
 (
@@ -241,6 +242,8 @@ assert_deployment_target "$cove_app/Contents/MacOS/Cove"
 assert_deployment_target "$cove_app/Contents/Resources/cove-local-service"
 assert_arm64 "$cove_app/Contents/Resources/cove-reader"
 assert_deployment_target "$cove_app/Contents/Resources/cove-reader"
+assert_arm64 "$cove_app/Contents/Resources/cove-word-timing"
+assert_deployment_target "$cove_app/Contents/Resources/cove-word-timing"
 assert_plist_value CFBundleIdentifier io.github.tokenfunplus.cove
 assert_plist_value CFBundleExecutable Cove
 assert_plist_value CFBundlePackageType APPL
@@ -261,6 +264,7 @@ else
   find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --sign - --timestamp=none {} \;
   find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name pocket-tts \) -exec codesign --force --sign - --timestamp=none {} \;
   codesign --force --sign - --timestamp=none "$cove_app/Contents/Resources/cove-reader"
+  codesign --force --sign - --timestamp=none "$cove_app/Contents/Resources/cove-word-timing"
   codesign --force --sign - --timestamp=none \
     --identifier io.github.tokenfunplus.cove.local-service \
     "$cove_app/Contents/Resources/cove-local-service"

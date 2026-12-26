@@ -107,6 +107,7 @@ test("local notarization signs workers, CLI tools and the Quick Look extension b
     await copyFile("/usr/bin/true", path.join(resources, "cove-local-service"));
     await writeFile(path.join(resources, "THIRD_PARTY_LICENSES.txt"), "Fixture notices\n");
     await copyFile("/usr/bin/true", path.join(resources, "cove-reader"));
+    await copyFile("/usr/bin/true", path.join(resources, "cove-word-timing"));
     const workers = ["diffusion/cove-image-worker", "diffusion/libstable-diffusion.dylib", "inference/llama-server", "inference/libggml.dylib", "speech/cove-speech-worker", "speech/cove-processing-worker", "speech/cove-pixel-worker", "speech/pocket-tts", "speech/libonnxruntime.dylib", "speech/kitten/cove-speech-worker", "speech/kitten/libespeak-ng.dylib"];
     for (const file of [...workers, "diffusion/ggml.txt", "inference/LICENSE", "speech/SPEECH_NOTICES.md"]) {
       await writeFile(path.join(resources, file), "Fixture native file\n");
@@ -139,7 +140,7 @@ test("local notarization signs workers, CLI tools and the Quick Look extension b
       assert.deepEqual(call.slice(0, workerOptions.length), workerOptions);
       return call.slice(workerOptions.length);
     });
-    const expectedWorkers = [...workers, "cove-reader"].map(worker => path.join(stagedApp, "Contents/Resources", worker));
+    const expectedWorkers = [...workers, "cove-reader", "cove-word-timing"].map(worker => path.join(stagedApp, "Contents/Resources", worker));
     assert.deepEqual(signedWorkers.toSorted(), expectedWorkers.toSorted());
     assert.equal(await readFile(path.join(resources, workers[0]), "utf8"), "Fixture native file\n");
   } finally {
