@@ -2271,7 +2271,7 @@ try {
     `document.querySelectorAll("#provider-settings [data-slot=select-trigger]").length >= 3`,
   );
   await click('#provider-settings [aria-label="Connection type"]');
-  for (const name of ["OpenRouter", "OpenAI", "MiniMax", "TrustedRouter", "Ollama", "LM Studio", "llama.cpp"]) {
+  for (const name of ["OpenRouter", "OpenAI", "MiniMax", "TrustedRouter", "MartLLM", "Ollama", "LM Studio", "llama.cpp"]) {
     assert(await evaluate(`[...document.querySelectorAll('[role=option]')].some(option=>option.textContent.trim()===${JSON.stringify(name)})`), `Missing Provider preset: ${name}`);
   }
   await snapshot("provider-presets-menu-1440");
@@ -2281,6 +2281,7 @@ try {
     ["OpenAI", "https://api.openai.com/v1", false],
     ["MiniMax", "https://api.minimax.cn/v1", false],
     ["TrustedRouter", "https://api.trustedrouter.com/v1", false],
+    ["MartLLM", "https://api.martllm.com/v1", false],
     ["Ollama", "http://127.0.0.1:11434/v1", true],
     ["LM Studio", "http://127.0.0.1:1234/v1", true],
     ["llama.cpp", "http://127.0.0.1:8080/v1", true],

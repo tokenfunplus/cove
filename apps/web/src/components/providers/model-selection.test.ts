@@ -209,6 +209,16 @@ test("TrustedRouter test defaults to a routing preset instead of a NearAI model"
   ).toBe("openai/gpt-4.1-mini");
 });
 
+test("MartLLM test keeps the shared default instead of the first catalog entry", () => {
+  expect(
+    defaultModelAfterTest(
+      ["abliteration-ai/arlen-1", "aion-labs/aion-2.0", "z-ai/glm-5.3-flash"],
+      "",
+      "martllm",
+    ),
+  ).toBe("z-ai/glm-5.3-flash");
+});
+
 test("an ordinary snapshot's catalog classification does not enable private verification", () => {
   expect(
     inferenceModeForSnapshot({

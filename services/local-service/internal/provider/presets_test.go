@@ -158,6 +158,26 @@ func TestTrustedRouterChecksTheKeyBeforeItsPublicCatalog(t *testing.T) {
 	}
 }
 
+func TestMartLLMCatalogAuthenticatesTheKey(t *testing.T) {
+	// MartLLM's /v1/models answers without a key, but a request that sends a
+	// rejected Bearer key gets 401, so the catalog request itself checks the key.
+	profile, _ := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: "https://api.martllm.com/v1", AuthMethod: AuthBearer})
+	calls := 0
+	adapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		calls++
+		if request.Method != http.MethodGet || request.URL.String() != "https://api.martllm.com/v1/models" || request.Header.Get("Authorization") != "Bearer rejected-fixture-key" {
+			t.Fatal("MartLLM validation did not send the key to its catalog")
+		}
+		return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})})
+	if _, err := adapter.Validate(context.Background(), ValidateInput{Profile: profile, Secret: credentials.Secret{Value: "rejected-fixture-key"}}); !errors.Is(err, ErrAuthenticationFailed) || calls != 1 {
+		t.Fatal("MartLLM Validate accepted an invalid key", err)
+	}
+	if _, err := adapter.ListModelMetadata(context.Background(), profile, credentials.Secret{Value: "rejected-fixture-key"}); !errors.Is(err, ErrAuthenticationFailed) || calls != 2 {
+		t.Fatal("MartLLM ListModelMetadata accepted an invalid key", err)
+	}
+}
+
 func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *testing.T) {
 	profile, err := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: "https://api.trustedrouter.com/v1", AuthMethod: AuthBearer})
 	if err != nil {

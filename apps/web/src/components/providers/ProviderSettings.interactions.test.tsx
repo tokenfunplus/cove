@@ -104,6 +104,7 @@ test.each([
   ["OpenAI", "https://api.openai.com/v1", "bearer"],
   ["MiniMax", "https://api.minimax.cn/v1", "bearer"],
   ["TrustedRouter", "https://api.trustedrouter.com/v1", "bearer"],
+  ["MartLLM", "https://api.martllm.com/v1", "bearer"],
   ["Ollama", "http://127.0.0.1:11434/v1", "none"],
   ["LM Studio", "http://127.0.0.1:1234/v1", "none"],
   ["llama.cpp", "http://127.0.0.1:8080/v1", "none"],

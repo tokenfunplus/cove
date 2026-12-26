@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Add the MartLLM Provider preset (`https://api.martllm.com/v1`, Bearer key).
+
 ## 0.1.0-beta.30 - 2026-12-26
 
 ### Before upgrading
