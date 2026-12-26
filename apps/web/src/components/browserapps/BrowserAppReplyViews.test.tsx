@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, isInaccessible, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { AppReference } from "@cove/api-contract";
+import * as generations from "@/api/generations";
+import type { AppReference, AttachmentSnapshot } from "@cove/api-contract";
 import {
   AppDraftScope,
   AppWorkspaceProvider,
@@ -37,7 +38,7 @@ const reference: AppReference = {
     ],
   },
 };
-function show(releaseId: string) {
+function show(releaseId: string, savedSource?: { batchId: string; documentId: string; selectionCandidate: boolean }) {
   vi.stubGlobal("matchMedia", () => ({
     matches: false, addEventListener() {}, removeEventListener() {},
   }));
@@ -56,7 +57,7 @@ function show(releaseId: string) {
       <AppWorkspaceProvider>
         <WorkspaceActiveContext value={active}>
           <AppDraftScope value={() => vi.fn()}>
-            <BrowserAppReplyViews references={[reference]} />
+            <BrowserAppReplyViews references={[{ ...reference, savedSource }]} />
             <AppSidePanel />
           </AppDraftScope>
         </WorkspaceActiveContext>
@@ -80,6 +81,13 @@ function panelReady(documentId: string) {
     message.type === "host-context" && Object.hasOwn(message.value, "handoff") ? [message.value.handoff] : [],
   );
 }
+
+test("a deferred reference with a selection filename keeps its ordinary inline view", async () => {
+  vi.spyOn(generations, "getAttachmentSnapshot").mockResolvedValue({ app_context: reference } as AttachmentSnapshot);
+  show("matching", { batchId: "batch", documentId: "doc", selectionCandidate: true });
+  expect(await screen.findByText("Result 42")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "View saved data" })).toBeTruthy();
+});
 
 test("saved selection shows the summary before activation and keeps the full source", () => {
   const { container } = show("matching");

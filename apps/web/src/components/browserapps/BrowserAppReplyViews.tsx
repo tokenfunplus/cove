@@ -1,3 +1,4 @@
+import { isReplyReference } from "@/hooks/chat/use-attachment-draft";
 import { SavedVisualRecord } from "./SavedVisualRecord";
 import { AppReferenceRecord } from "./AppReferenceRecord";
 import { useState } from "react";
@@ -15,7 +16,7 @@ import { BrowserAppFrame } from "./BrowserAppFrame";
 import { useAppDraftScope, useAppWorkspace } from "./AppWorkspaceContext";
 import "./browser-apps.css";
 
-type SavedReference = AppReference & { savedSource?: { batchId: string; documentId: string } };
+type SavedReference = AppReference & { savedSource?: { batchId: string; documentId: string; selectionCandidate?: boolean } };
 
 export function BrowserAppReplyViews({
   references,
@@ -54,6 +55,7 @@ function SavedReferenceView({ reference }: { reference: SavedReference }) {
     },
   });
   if (!source) return <ReplyView reference={reference} />;
+  if (query.data && source.selectionCandidate && isReplyReference(query.data)) return null;
   if (query.data) return <ReplyView reference={query.data} />;
   if (query.isError) return <p role="alert">Saved App view unavailable.{" "}
     <Button size="xs" variant="outline" onClick={() => void query.refetch()}>Retry</Button>

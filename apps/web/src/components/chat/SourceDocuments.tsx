@@ -1,4 +1,4 @@
-import { replyFilename } from "@/hooks/chat/use-attachment-draft";
+import { isReplyReference, replyFilename } from "@/hooks/chat/use-attachment-draft";
 import { FileText, Globe, Image, Layers, LayoutGrid } from "lucide-react";
 import { messagesStyles } from "@/styles/messages";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
@@ -112,7 +112,8 @@ export function BatchSources({ batch }: { batch: GenerationBatch }) {
       aria-label={copy.sources}
     >
       {batch.attachments.map((document) => {
-        const label = document.name === replyFilename && document.app_context ? "Current selection" : document.name;
+        const label = document.name === replyFilename && document.app_context && isReplyReference(document.app_context)
+          ? "Current selection" : document.name;
         const Icon = document.image ? Image : document.app_context ? LayoutGrid : document.web ? Globe : FileText;
         return (
           <Button

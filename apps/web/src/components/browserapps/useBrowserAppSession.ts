@@ -17,6 +17,9 @@ export function useBrowserAppSession(props: AppSessionProps) {
   const { receive: receivePhone, transferDialog } = usePhoneTransfer(app);
   const { ask, cancel: cancelApproval, dialog: approvalDialog } = useConfirmation();
   useEffect(() => cancelApproval, [app.revision, cancelApproval]);
+  useEffect(() => {
+    if (props.localOnly) cancelApproval();
+  }, [props.localOnly, cancelApproval]);
   const [reload, setReload] = useState(0);
   const hostDocument = useRef<string | undefined>(undefined);
   // Undefined awaits the first SDK document. Null closes the handoff on navigation.

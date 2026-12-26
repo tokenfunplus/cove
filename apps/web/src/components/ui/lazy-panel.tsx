@@ -1,5 +1,5 @@
 import { LoadingStatus } from "@/components/ui/loading-status";
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Button } from "./button";
 
 // Share the in-flight import across instances (e.g. multiple saved cards).
@@ -30,6 +30,20 @@ export function lazyPanel<P extends object>(
     // A controlled dialog can stay mounted after closing to retain its draft.
     // Defer its first import until it actually opens.
     const closed = "open" in props && props.open === false;
+    // The dialog has not mounted yet. Keep Escape on the notice through
+    // loading and failure, and hand focus back before the dialog takes over.
+    useLayoutEffect(() => {
+      const button = cancel.current;
+      if (Panel || closed || !button) return;
+      const trigger = document.activeElement;
+      const notice = button.parentElement;
+      button.focus({ preventScroll: true });
+      return () => {
+        if (trigger instanceof HTMLElement && notice?.contains(document.activeElement)) {
+          trigger.focus({ preventScroll: true });
+        }
+      };
+    }, [Panel, closed]);
     useEffect(() => {
       if (Panel || failed || closed) return;
       let current = true;

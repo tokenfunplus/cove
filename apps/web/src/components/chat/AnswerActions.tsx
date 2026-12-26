@@ -1,4 +1,4 @@
-import { replyFilename } from "@/hooks/chat/use-attachment-draft";
+import { isReplyReference, replyFilename } from "@/hooks/chat/use-attachment-draft";
 import { LoadingStatus } from "@/components/ui/loading-status";
 import { useStudio } from "../studio/StudioContext";
 import { SuggestedAppAction } from "./SuggestedAppAction";
@@ -73,9 +73,11 @@ export function AnswerActions({
 }) {
   const sources=useSourceNavigation();
   const appReferences = (sources.forMessage?.(source.messageId) ?? []).flatMap(({ document, batchId }) => {
-    if (!document.app_context || document.name === replyFilename) return [];
+    if (!document.app_context) return [];
+    const selectionCandidate = document.name === replyFilename;
+    if (selectionCandidate && isReplyReference(document.app_context)) return [];
     return document.deferred && batchId
-      ? [{ ...document.app_context, savedSource: { batchId, documentId: document.id } }]
+      ? [{ ...document.app_context, savedSource: { batchId, documentId: document.id, selectionCandidate } }]
       : [document.app_context];
   });
   const tools = useContext(AnswerToolsContext);

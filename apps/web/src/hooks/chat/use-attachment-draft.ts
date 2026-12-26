@@ -5,6 +5,18 @@ import { useEffect, useRef, useState, type SetStateAction } from "react";
 
 export const replyPurpose = "Current selection in this chat. It supersedes earlier suggestions.";
 export const replyFilename = "Current app selection.covecontext";
+// Deferred attachment headers carry identity only. A filename alone is
+// never enough to suppress an ordinary saved App reference.
+export function isReplyReference(app: AppReference) {
+  if (app.description !== replyPurpose || app.guide || app.fields?.length) return false;
+  const items = app.result?.items;
+  const item = items?.[0];
+  const text = app.result?.text ?? item?.content;
+  if (!text?.trim() || text.length > 1024) return false;
+  return !items?.length || (items.length === 1 && !!item?.label && text.includes(item.label) &&
+    !item.detail && !item.thumbnail && !item.previews?.length);
+}
+
 export type LiveSelection = { messageId: string; name: string; text: string };
 export type DraftAttachment = {
   selection?: LiveSelection;

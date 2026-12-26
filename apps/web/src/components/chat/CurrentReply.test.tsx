@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, test, expect } from "vitest";
-import type { GenerationBatch } from "@cove/api-contract";
+import * as generations from "@/api/generations";
+import { afterEach, test, expect, vi } from "vitest";
+import type { AttachmentSnapshot, GenerationBatch } from "@cove/api-contract";
 import { replyFilename, replyPurpose } from "@/hooks/chat/use-attachment-draft";
 import { CurrentReply, asksForSelection, savedSelections } from "./CurrentReply";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const batch = (id: string, question: string) =>
   ({
     id,
@@ -31,6 +32,35 @@ test("a gap in loaded history cannot attach or carry a selection across missing 
   const saved = savedSelections(batches, new Map([["1", 39], ["2", 80], ["3", 120]]));
   expect([...saved.keys()]).toEqual(["2"]);
   expect(savedSelections(batches, new Map([["1", 79], ["2", 80], ["3", 81]])).size).toBe(3);
+});
+
+test("long punctuation runs are scanned without changing recall matching", () => {
+  expect(asksForSelection("?".repeat(40000) + "x")).toBe(false);
+  expect(asksForSelection("What did I choose" + "?!.\uff1f\u3002".repeat(10000))).toBe(true);
+});
+
+test("an ordinary context with the same filename is not a selection", () => {
+  for (const extra of [{ description: "Notes" }, { guide: "Read" }, { fields: [{ name: "id", description: "ID" }] }]) {
+    const document = { ...selection, app_context: { ...selection.app_context, ...extra } };
+    expect(savedSelections([batch("1", "Plan"), { ...follow, attachments: [document] } as GenerationBatch]).size).toBe(0);
+  }
+});
+
+test("a failed deferred selection can be retried beside the original answer", async () => {
+  const snapshot = follow.attachments![0];
+  const header = { ...snapshot, deferred: true, app_context: { name: "Planner" } } as AttachmentSnapshot;
+  const saved = savedSelections([batch("1", "Plan"), { ...follow, attachments: [header] }]).get("1");
+  const load = vi.spyOn(generations, "getAttachmentSnapshot").mockRejectedValueOnce(new Error("Unavailable"))
+    .mockResolvedValueOnce(snapshot);
+  render(<QueryClientProvider client={new QueryClient()}>
+    <CurrentReply saved={saved}><p>Original answer</p></CurrentReply>
+  </QueryClientProvider>);
+  const original = screen.getByText("Original answer");
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not load");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("You chose A and B.")).toBeTruthy();
+  expect(screen.getByText("Original answer")).toBe(original);
+  expect(load).toHaveBeenCalledTimes(2);
 });
 
 test("only direct recall quotes a saved selection", () => {
