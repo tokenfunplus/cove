@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import * as api from "@/api";
 import { QueryClient, QueryClientProvider, focusManager, onlineManager } from "@tanstack/react-query";
@@ -357,8 +358,7 @@ test("Custom groups and manual order are preserved across library visits", async
   renderLibrary();
   await screen.findByRole("link", { name: "Ledger" });
   expect(screen.getAllByRole("heading", { level: 3 })[0].textContent).toBe("Ledger");
-  fireEvent.click(screen.getByRole("button", { name: "Groups" }));
-  fireEvent.click(await screen.findByRole("button", { name: /Finance/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Finance 1" }));
   expect(screen.queryByRole("link", { name: escapedApp.name })).toBeNull();
   expect(screen.getByRole("link", { name: ledger.name })).toBeTruthy();
 });
@@ -370,7 +370,6 @@ test.each(["Pinned", "Finance"])("Opening an app and returning keeps search and 
     await cardAction("Move to group");
     fireEvent.change(screen.getByLabelText("Group name"), { target: { value: view } });
     fireEvent.click(screen.getByRole("button", { name: "New group" }));
-    fireEvent.click(screen.getByRole("button", { name: "Groups" }));
   }
   fireEvent.click(await screen.findByRole("button", { name: new RegExp(view + ".*1") }));
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ledg" } });
@@ -378,7 +377,7 @@ test.each(["Pinned", "Finance"])("Opening an app and returning keeps search and 
   expect(screen.getByText("App interface")).toBeTruthy();
   fireEvent.click(screen.getByRole("link", { name: "My apps" }));
 
-  const selectedView = screen.getByRole("button", { name: view === "Pinned" ? "Pinned 1" : view });
+  const selectedView = screen.getByRole("button", { name: view + " 1" });
   expect(selectedView.getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByRole("searchbox")).toHaveProperty("value", "ledg");
   expect(screen.getByRole("link", { name: ledger.name })).toBeTruthy();
@@ -414,6 +413,43 @@ test("Update review shows the compatible version, changed permissions and local 
   expect(screen.getByText("2 tasks")).toBeTruthy();
   expect(screen.getByText("Waiting to save")).toBeTruthy();
   expect(screen.getByText("Running")).toBeTruthy();
+});
+
+test("Updates can be filtered and reviewed without changing the library search", async () => {
+  const update = { from: "1.0.0", version: "2.0.0", features: ["Export totals"], added: ["files.save"], removed: [] };
+  vi.spyOn(browserApps, "updates").mockResolvedValue({
+    [ledger.id]: update, [escapedApp.id]: { ...update, added: [] },
+  });
+  renderLibrary();
+  const search = await screen.findByRole("searchbox");
+  fireEvent.change(search, { target: { value: "escaped" } });
+  fireEvent.click(await screen.findByRole("button", { name: /Updates.*2/ }));
+  const review = within(screen.getByRole("dialog", { name: "App updates" }));
+  const filter = review.getByRole("searchbox");
+  fireEvent.change(filter, { target: { value: " LEDG " } });
+  expect(review.queryByRole("button", { name: /Escaped App/ })).toBeNull();
+  const entry = review.getByRole("button", { name: /Ledger.*New permissions/ });
+  expect(entry.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(entry);
+  expect(review.getByRole("link", { name: "View release in catalog" })).toBeTruthy();
+  expect(review.getByText(/New permissions requested: files.save/)).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "missing" } });
+  expect(review.getByText("No matching updates.")).toBeTruthy();
+  fireEvent.click(review.getByRole("button", { name: "Clear update search" }));
+  expect(review.getByRole("button", { name: /Escaped App/ })).toBeTruthy();
+  fireEvent.click(review.getByRole("button", { name: "Close" }));
+  expect(search).toHaveProperty("value", "escaped");
+});
+
+test("The Mac window shortcut targets the current enabled app", async () => {
+  window.history.replaceState(null, "", "/apps/" + ledger.id);
+  const screenView = renderLibrary();
+  const shortcut = await screen.findByRole("link", { name: "Open in Mac window" });
+  expect(shortcut.getAttribute("href")).toBe("cove://window/" + ledger.id + "/main");
+  screenView.unmount();
+  renderLibrary([{ ...ledger, enabled: false }]);
+  await screen.findByText("This app is disabled. Enable it in App settings.");
+  expect(screen.queryByRole("link", { name: "Open in Mac window" })).toBeNull();
 });
 
 test("Storage is measured on demand and restore requires explicit confirmation", async () => {

@@ -129,9 +129,20 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   await until(`document.querySelector(".browser-app-open").textContent==="Reading Room"`);
   await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
   await capture("apps");
+  await resize(1767, 953);
+  assert(await evaluate(`(() => {
+    const cards = document.querySelectorAll(".browser-app-card");
+    return cards[0].offsetTop === cards[4].offsetTop && cards[0].getBoundingClientRect().top < 160;
+  })()`), "A wide window should fit five apps across below a compact header");
+  await resize(1360, 880);
   await audit(".browser-apps-page");
   await resize(390, 844);
   await capture("apps-mobile");
+  await click(".browser-library-group-menu");
+  await click(".browser-library-group-list button");
+  await until("document.querySelector('.browser-library-title h1').textContent==='Reading'");
+  await click(".browser-library-nav > button:first-of-type");
+  await until("document.querySelectorAll('.browser-app-card').length===8");
   await click('button[aria-label="List view"]');
   await capture("apps-list-mobile");
   await audit(".browser-apps-page");

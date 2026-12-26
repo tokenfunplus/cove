@@ -172,15 +172,15 @@ export async function runBrowserAppsAcceptance({
   );
   await click(".browser-app-card .browser-app-open");
   await waitApp("document.getElementById('state').textContent==='Ready'");
-  for (const [width, height] of [[390, 844], [1440, 900]]) {
+  for (const [width, height] of [[390, 844], [1767, 953], [1440, 900]]) {
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     const geometry = await callBrowserFunction(cdp, () => {
       const page = document.querySelector(".browser-apps-detail");
       const frame = page.querySelector("iframe").getBoundingClientRect();
       const bounds = page.getBoundingClientRect();
-      return { top: frame.top - bounds.top, bottom: bounds.bottom - frame.bottom, overflow: page.scrollWidth - page.clientWidth };
+      return { width: frame.width, top: frame.top - bounds.top, bottom: bounds.bottom - frame.bottom, overflow: page.scrollWidth - page.clientWidth };
     });
-    assert(geometry.top <= 52 && geometry.bottom >= 0 && geometry.bottom <= 16 && geometry.overflow <= 1,
+    assert(geometry.width >= width - 40 && geometry.top <= 52 && geometry.bottom >= 0 && geometry.bottom <= 16 && geometry.overflow <= 1,
       "App content should fit below a single toolbar at " + width + "px: " + JSON.stringify(geometry));
     console.log("App toolbar at " + width + "px: " + geometry.top + "px before the frame.");
     await snapshot("browser-app-toolbar-" + width);
