@@ -4,18 +4,19 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { BrowserAppFrame } from "./BrowserAppFrame";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 // One mono sample at 8 kHz in a canonical PCM16 WAV file.
 const bytes = Uint8Array.from(atob("UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAADAA=="), c => c.charCodeAt(0)).buffer;
 const audio = {name: "take.wav", bytes};
 const file = {name: audio.name, size: bytes.byteLength, arrayBuffer: async () => bytes};
 
-function setup(surface: "page" | "panel" | "inline" = "page", grants = ["audio.open", "files.save"]) {
+function setup(surface: "page" | "panel" | "inline" = "page", grants = ["audio.open", "files.save"], action?: string) {
   const app = {id: "audio", generation: 1, revision: 2, enabled: true, releaseId: "v1", name: "Recorder",
-    grants, manifest: {entry: "index.html", capabilities: ["audio.open", "files.save"]}} as BrowserApp;
+    grants, manifest: {entry: "index.html", capabilities: ["audio.open", "files.save"],
+      actions: action ? [{name: action, description: "Edit a recording", inputSchema: {type: "object", properties: {}}}] : []}} as BrowserApp;
   const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
-  const view = render(<BrowserAppFrame app={app} attach={vi.fn()} surface={surface} />);
+  const view = render(<BrowserAppFrame app={app} attach={vi.fn()} surface={surface} actions={!!action} />);
   const frame = view.container.querySelector("iframe")!.contentWindow!;
   const reply = vi.spyOn(frame, "postMessage");
   function emit(event: object) {
@@ -31,6 +32,48 @@ function setup(surface: "page" | "panel" | "inline" = "page", grants = ["audio.o
   }
   return {view, app, authorize, request, emit, reply, expectReply};
 }
+
+async function advance(ms: number) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
+async function startReviewFromAction(method: "audio.open" | "audio.save") {
+  vi.useFakeTimers();
+  const validate = vi.spyOn(browserApps, "action").mockResolvedValue({});
+  const {view, request, emit, reply, expectReply} = setup("page", undefined, "edit");
+  emit({type: "registered", names: ["edit"]});
+  await act(async () => { fireEvent.click(view.getByRole("button", {name: "Run action"})); });
+  const invoke = reply.mock.calls.find(([message]) => message.type === "invoke")?.[0];
+  expect(invoke).toBeDefined();
+  await advance(20_000);
+  await act(async () => { request(method, method === "audio.open" ? {} : audio); });
+  return {view, emit, expectReply, validate, invokeId: invoke.id};
+}
+
+test("an action can finish after the user spends more than 30 seconds choosing audio", async () => {
+  const {view, emit, expectReply, validate, invokeId} = await startReviewFromAction("audio.open");
+  await advance(31_000);
+  await act(async () => { fireEvent.change(view.getByLabelText("Audio file for App"), {target: {files: [file]}}); });
+  expectReply("audio.open", {value: {...audio, mime: "audio/wav"}});
+  const value = {text: "Recording opened"};
+  await act(async () => { emit({type: "action-result", id: invokeId, value}); });
+  expect(validate).toHaveBeenCalledWith(expect.anything(), "edit", {result: value});
+});
+
+test.each(["audio.open", "audio.save"] as const)("%s pauses the action deadline but keeps its own 90-second limit", async method => {
+  const {view, expectReply} = await startReviewFromAction(method);
+  await advance(89_999);
+  expect(view.getByRole("dialog")).toBeTruthy();
+  expect(view.queryByText(/Action interrupted/)).toBeNull();
+  await advance(1);
+  expectReply(method, {error: expect.stringContaining("Host request expired")});
+  expect(view.queryByRole("dialog")).toBeNull();
+  // The action already used 20 seconds before the review opened.
+  await advance(9_999);
+  expect(view.queryByText(/Action interrupted/)).toBeNull();
+  await advance(1);
+  expect(view.getByText(/Action interrupted/)).toBeTruthy();
+});
 
 test("only the active document receives the selected recording after a fresh review check", async () => {
   const {view, app, authorize, emit, request, expectReply} = setup("panel");

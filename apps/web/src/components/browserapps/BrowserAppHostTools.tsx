@@ -420,9 +420,11 @@ export function useBrowserAppHostTools(
     return new Promise((resolve, reject) => {
       const method = request.method;
       const isImageReview = method.startsWith("images.") || isBrowserFileTool(method) || isLocalToolMethod(method);
+      const isAudioReview = method === "audio.open" || method === "audio.save";
       const timeout = method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000;
       const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), timeout);
-      const imageReviewChanged = isImageReview || method === "web.readPage" || method === "camera.capture" ? onImageReviewChange : undefined;
+      const imageReviewChanged = isImageReview || isAudioReview || method === "web.readPage" || method === "camera.capture"
+        ? onImageReviewChange : undefined;
       const item: Pending = {request, app: frozen, resolve, reject, timer, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
       pending.current = item;
       imageReviewChanged?.(true);
@@ -430,7 +432,7 @@ export function useBrowserAppHostTools(
       if (method === "camera.capture") {
         item.controller = new AbortController();
         void checkCamera(item);
-      } else if (method === "audio.open" || method === "audio.save") {
+      } else if (isAudioReview) {
         item.controller = new AbortController();
         void authorize(method, item.controller.signal).then(
           () => { if (pending.current === item) setDialogItem(item); },
