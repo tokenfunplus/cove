@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const pending = new Map(), actions = new Map();
-  const documentId = crypto.randomUUID();
+  let documentId = crypto.randomUUID();
   const saveTimeoutMs = 600000;
   const longRequestTimeoutMs = 630000;
   const elapsedNow = () => globalThis.performance?.now() ?? Date.now();
@@ -14,7 +14,7 @@
   for (const method of tabMethods) interactive.add(method);
   const hasTabContext = value => Object.hasOwn(value, "endedTabReturn") ||
     (Array.isArray(value.methods) && value.methods.some(method => tabMethods.includes(method)));
-  let pageHidden = false;
+  let pageHidden = false, tabPanel = false;
   const hostTools = new Set([...interactive, "chat.updateReply", "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -76,6 +76,9 @@
   });
   addEventListener("pageshow", event => {
     if (!event.persisted) return;
+    // Messages queued before pagehide can arrive after pageshow. The panel
+    // retired the previous session, so only its new handshake can restore tabs.
+    if (tabPanel) documentId = crypto.randomUUID();
     pageHidden = false;
     announce();
   });
@@ -163,6 +166,7 @@
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
         Object.hasOwn(data.value, "handoff");
       if (needsDocument && data.documentId !== documentId) return;
+      if (tabContext && !port) tabPanel = true;
       // Speech updates may precede the first capability announcement. Upgrade each
       // outstanding save once, without restarting its clock or replaying the request.
       if (!port && data.value.nativeFileDialogs === true && hostContext.nativeFileDialogs !== true) {
@@ -452,7 +456,7 @@
   addEventListener("error", event => report(event.target && event.target !== window ? "resource_error" : "script_error"), true);
   addEventListener("unhandledrejection", () => report("promise_rejection"));
   const greet = () => {
-    if (contextReceived && themeReceived) return;
+    if (pageHidden || (contextReceived && themeReceived)) return;
     if (++attempts > 40) {
       clearInterval(greeting);
       rejectReady(new Error("Cove did not initialize this App. Reopen it in a compatible Cove build."));

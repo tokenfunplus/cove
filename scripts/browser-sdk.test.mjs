@@ -1068,14 +1068,28 @@ test("a cached panel drops tab state and waits for a fresh host announcement", a
   await f.emit(previous);
   assert.equal(f.cove.supports("browser.tabs.list"), true);
   f.listeners.get("pagehide")({persisted:true});
+  assert.equal(f.sent.at(-1).documentId, documentId);
   assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
   assert.equal(f.cove.supports("sql.query"), true);
   await f.emit(previous);
   f.listeners.get("pageshow")({persisted:true});
+  const restored = f.sent.at(-1);
+  assert.equal(restored.type, "sdk-ready");
+  // A message queued before pagehide can arrive only after pageshow.
+  await f.emit(previous);
   assert.equal(f.cove.supports("browser.tabs.list"), false);
-  await f.emit(context);
-  assert.equal(f.cove.supports("browser.tabs.list"), true);
   assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+  assert.notEqual(restored.documentId, documentId);
+  await f.emit({...context, documentId:restored.documentId});
+  assert.equal(f.cove.supports("browser.tabs.list"), true);
+  await f.emit(previous);
+  assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+  const list = f.cove.browser.tabs.list();
+  const request = f.sent.at(-1);
+  assert.equal(request.documentId, restored.documentId);
+  await f.emit({type:"response", id:request.id, documentId, value:"stale"});
+  await f.emit({type:"response", id:request.id, documentId:restored.documentId, value:"current"});
+  assert.equal(await list, "current");
 });
 
 test("only unacknowledged tab commits report an unknown outcome on pagehide or timeout", async () => {
