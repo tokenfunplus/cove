@@ -58,7 +58,7 @@ export function AppContextReview({
       setBusy(false);
     }
   }
-  async function confirm() {
+  async function confirmContext() {
     setBusy(true);
     setError("");
     try {
@@ -201,7 +201,7 @@ export function AppContextReview({
             {error}
           </p>
         )}
-        <Button disabled={busy || !permitted} onClick={() => void confirm()}>
+        <Button disabled={busy || !permitted} onClick={() => void confirmContext()}>
           Attach{" "}
           {selected.length
             ? `${selected.length} selected ${selected.length === 1 ? "record" : "records"}`

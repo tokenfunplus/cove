@@ -160,7 +160,12 @@ window.createCovePreviewTools = ({api, getConfig, onPlayback}) => {
             return {name: file.name, text: value};
           });
         };
-        dialog.append(input);
+        input.hidden = true;
+        const choose = document.createElement("button");
+        choose.type = "button";
+        choose.textContent = "Choose text file";
+        choose.onclick = () => { if (pending === item && !item.busy) input.click(); };
+        dialog.append(choose, input);
       } else {
         const button = document.createElement("button"); button.textContent = method === "ui.confirm" ? "Confirm" : method === "files.save" ? "Download file" : "Start reading";
         button.onclick = () => void act(() => {

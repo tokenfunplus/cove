@@ -58,7 +58,6 @@ try {
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
     if (message.id) { const request = pending.get(message.id); pending.delete(message.id); if (request) { clearTimeout(request.timer); message.error ? request.reject(new Error(message.error.message)) : request.resolve(message.result); } }
-    if (message.method === "Page.javascriptDialogOpening") void cdp("Page.handleJavaScriptDialog", { accept: true });
   });
   function cdp(method, params = {}, sessionId) {
     return new Promise((resolve, reject) => { const id = ++sequence; const timer = setTimeout(() => { pending.delete(id); reject(new Error("Browser command timed out: " + method)); }, 12000); pending.set(id, { resolve, reject, timer }); socket.send(JSON.stringify({ id, method, params, sessionId })); });
@@ -142,7 +141,7 @@ try {
   await evaluate("document.querySelector('#review button[value=approve]').click()");
   const survivingTaskID = await until(async () => { const id = await evaluate("sessionStorage.getItem('cove.preview-last-task')"); return id && id !== taskID && id; }, "task admission before restore");
   await app("cove.sql.execute('DELETE FROM readings')");
-  await evaluate("document.getElementById('restore').click()");
+  await evaluate("document.getElementById('restore').click();document.querySelector('#restoreReview button[value=restore]').click()");
   await until(() => evaluate("document.getElementById('status').textContent==='Backup restored.' && !document.getElementById('restore').disabled"), "restore completion");
   await ready();
   assert.equal(await app("document.querySelectorAll('.history-item').length"), 1);

@@ -1,3 +1,4 @@
+import { validDate } from "../../lib/calendar-date.ts";
 import { eventFields, eventOffsets, quantity, taskDate } from "./task-time.ts";
 import { fieldLimit, targets, type Destination } from "./task-capabilities.ts";
 
@@ -234,11 +235,6 @@ export function prepareFields(step: Destination, source: string, now = new Date(
     case "calculate":
       return { description: text };
   }
-}
-
-export function validDate(value: string) {
-  const d = new Date(value);
-  return /^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(+d) && d.toISOString().slice(0, 10) === value;
 }
 
 export function invalidField(step: Destination, fields: Values) {

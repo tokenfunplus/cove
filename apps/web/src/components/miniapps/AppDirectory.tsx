@@ -21,7 +21,7 @@ import { appKeys, miniApps } from "@/api/mini-apps";
 import { COVEWEB_APPS_URL, coveWebAppURL } from "@/lib/coveweb-apps";
 import { Button } from "@/components/ui/button";
 import { FileInput } from "@/components/ui/file-input";
-import { Input } from "@/components/ui/input";
+import { SearchField } from "@/components/ui/search-field";
 import { ErrorMessage, canUpgrade, sectionStyle } from "./presentation";
 import { PackagePreview, type PackageSource } from "./AppInstallPreview";
 import { AppMark } from "./AppPackagePreview";
@@ -374,7 +374,7 @@ export function AppDirectory({
               </p>
             </div>
             {books.length > 3 && (
-              <SearchField
+              <DirectorySearch
                 value={search}
                 change={setSearch}
                 placeholder="Find an app"
@@ -603,7 +603,7 @@ export function AppDirectory({
             title="Installed app files"
             description="Create another copy, or remove a version you no longer use."
           />
-          <SearchField
+          <DirectorySearch
             value={search}
             change={setSearch}
             placeholder="Apps, instances or publishers"
@@ -700,7 +700,7 @@ export function AppDirectory({
   );
 }
 
-function SearchField({
+function DirectorySearch({
   value,
   change,
   placeholder,
@@ -710,20 +710,18 @@ function SearchField({
   placeholder: string;
 }) {
   return (
-    <label className="relative block w-full sm:w-60">
+    <div className="relative block w-full sm:w-60">
       <Search
         size={15}
-        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute left-3 z-10 top-1/2 -translate-y-1/2 text-muted-foreground"
       />
-      <span className="sr-only">{placeholder}</span>
-      <Input
-        type="search"
+      <SearchField label={placeholder}
         value={value}
-        onChange={(event) => change(event.target.value)}
+        onValueChange={change}
         placeholder={placeholder}
         className="!h-10 !rounded-full !pl-9 !text-xs"
       />
-    </label>
+    </div>
   );
 }
 function SectionHeading({

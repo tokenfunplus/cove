@@ -207,7 +207,7 @@ export async function runIntentInstallAcceptance({ api, cdp, click, until, fill,
   await snapshot("intent-not-installed");
   await button("Discover");
   await until("!!document.querySelector('#local-model-cove-intent')");
-  assert.equal(await evaluate("document.querySelector('#settings-local-models input[type=search]').value"), "");
+  assert.equal(await evaluate("document.querySelector('#settings-local-models input[role=searchbox]').value"), "");
   assert.equal(await evaluate("document.querySelector('#settings-local-models article h5').id"), "local-model-cove-intent");
   await snapshot("intent-discover");
   await button("Installed");

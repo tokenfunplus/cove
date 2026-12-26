@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
+import {createRequire} from "node:module";
 import vm from "node:vm";
 import {parseMediaExport} from "../apps/web/src/lib/browser-app-export.ts";
 
@@ -155,6 +156,27 @@ test("SDK albums export only flat, matching photo entries under review", async (
   assert.throws(() => parseMediaExport("shot.pdf",entry.dataUrl),/format/);
   await f.emit({type:"response",id:req.id,documentId:req.documentId,value:{downloaded:true}});
   assert.equal((await promise).downloaded,true);
+});
+
+test("a paired phone offers reference frames only with a live camera and a grant", async t => {
+  const { JSDOM } = createRequire(new URL("../apps/web/package.json", import.meta.url))("jsdom");
+  const asset = file => readFile(new URL("../services/local-service/internal/phoneweb/assets/" + file, import.meta.url), "utf8");
+  const dom = new JSDOM(await asset("index.html"), { url: "https://phone.example/", runScripts: "outside-only" });
+  t.after(() => dom.window.close());
+  const context = dom.getInternalVMContext();
+  context.TextEncoder = TextEncoder;
+  vm.runInContext(await asset("phone.js"), context);
+  const collect = vm.runInContext(`camera => {
+    collectApps([{ id: "test", name: "Test", protocol: 2, camera, cameraReference: true }]);
+    return copies.get("test");
+  }`, context);
+  Object.defineProperty(dom.window.navigator, "mediaDevices", { value: {} });
+  const pickerOnly = collect(true);
+  assert.equal(pickerOnly.camera, true);
+  assert.equal(pickerOnly.cameraReference, undefined);
+  dom.window.navigator.mediaDevices.getUserMedia = () => assert.fail("Grant detection opened the camera");
+  assert.equal(collect(false).cameraReference, undefined);
+  assert.equal(collect(true).cameraReference, true);
 });
 
 test("desktop and phone review matching MP4 and WebM containers only as single files", async () => {
@@ -330,6 +352,23 @@ test("phone camera looks require explicit capability negotiation and return on t
   const value = {photos:Array(3).fill({dataUrl:"data:image/jpeg;base64,/9j/2Q=="}),look:{zoom:3}};
   await receive({type:"response",id:request.id,value});
   assert.equal(await pending,value);
+});
+
+test("reference frames require an advertised host feature on Mac and paired phone", async () => {
+  for (const phone of [true,false]) {
+    const f = await fixture(phone), documentId = f.sent[0].documentId;
+    const context = {surface:"page",phone,connected:true,camera:true,cameraLooks:true,methods:["camera.capture"]};
+    const params = {reference:{width:1,height:1,pixels:new Uint8ClampedArray(4),opacity:40}};
+    await f.emit({type:"host-context",documentId,value:context});
+    await assert.rejects(f.cove.camera.capture(params),/reference frames/);
+    await f.emit({type:"host-context",documentId,value:{...context,cameraReference:true}});
+    const pending = f.cove.camera.capture(params);
+    const request = f.sent.at(-1);
+    assert.deepEqual(request.params,params);
+    assert.equal(request.documentId,documentId);
+    await f.emit({type:"response",documentId,id:request.id,value:null});
+    assert.equal(await pending,null);
+  }
 });
 
 test("camera capture binds a single foreground burst to the requesting document for two minutes", async () => {

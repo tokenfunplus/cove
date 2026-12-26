@@ -544,11 +544,6 @@ try {
         ? task.reject(new Error(data.error.message))
         : task.resolve(data.result);
     }
-    if (data.method === "Page.javascriptDialogOpening" && data.params.type === "confirm" &&
-        ["projects", "web-search"].includes(process.env.COVE_BROWSER_SCENARIO) && data.params.message.startsWith("Send to ")) {
-      console.log("Reviewed outbound recipients");
-      void rawCdp("Page.handleJavaScriptDialog", { accept: true });
-    }
     if (data.method === "Runtime.exceptionThrown")
       exceptions.push(data.params.exceptionDetails.text);
   });
@@ -595,7 +590,8 @@ try {
   async function until(expression, timeoutMs = 10000) {
     const intervalMs = 100;
     for (let elapsed = 0; elapsed < timeoutMs; elapsed += intervalMs) {
-      if (await evaluate(expression)) return;
+      const result = await evaluate(expression);
+      if (result) return result;
       await pause(intervalMs);
     }
     await snapshot("failure");
@@ -632,6 +628,9 @@ try {
       `(()=>{const e=document.querySelector(${JSON.stringify(selector)});const r=e.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);return {x,y,ok:!!hit&&(e.contains(hit)||hit.contains(e))};})()`,
     );
     assert(point.ok, "Pointer is blocked for " + selector);
+    await clickPoint(point);
+  }
+  async function clickPoint(point) {
     await cdp("Input.dispatchMouseEvent", {
       type: "mouseMoved",
       x: point.x,
@@ -680,6 +679,20 @@ try {
     headers: { "X-Cove-Control-Token": control },
     signal: AbortSignal.timeout(5000),
   }).then((r) => r.json());
+  // These two loopback fixtures send to simulated recipients, including after reload.
+  if (["projects", "web-search"].includes(process.env.COVE_BROWSER_SCENARIO)) {
+    await cdp("Page.addScriptToEvaluateOnNewDocument", {
+      source: `if (window === window.top) {
+        new MutationObserver(() => {
+          const panel = document.querySelector(".confirmation-dialog__panel[data-state=open]");
+          if (panel?.querySelector("h2")?.textContent === "Review sharing" &&
+              panel.querySelector("p")?.textContent.startsWith("Send to ")) {
+            panel.querySelector(".confirmation-dialog__confirm")?.click();
+          }
+        }).observe(document, { childList: true, subtree: true });
+      }`,
+    });
+  }
   await loadPage("Page.navigate", {
     url: origin + "/launch?token=" + encodeURIComponent(token.launch_token),
   });
@@ -1816,7 +1829,12 @@ try {
   // Each answer cites the same PDF. Clicking the first match can scroll it
   // into view just as the conversation restores its position at the bottom.
   // Use a citation that stays under the pointer through layout and resize.
-  await until(`(async () => {
+  const snapshotReads = `performance.getEntriesByType("resource")
+    .filter(e => e.name.includes("/attachments/") && e.name.endsWith("/snapshot"))
+    .map(e => ({path: new URL(e.name).pathname, bytes: e.decodedBodySize, ms: Math.round(e.duration)}))`;
+  // Read the network evidence and the hit point in the same frame. Extra CDP
+  // calls between selecting the citation and clicking can race scroll restore.
+  const citation = await until(`(async () => {
     if (globalThis.__coveSourceReloadPending || document.querySelector('.model-selector')?.dataset.catalogStatus !== 'ready') return false;
     const list = document.querySelector('.message-list');
     if (!list || list.querySelectorAll('.model-answer-card').length !== 4) return false;
@@ -1835,18 +1853,15 @@ try {
     await new Promise(requestAnimationFrame);
     const after = button.getBoundingClientRect();
     if (before.top !== after.top || before.left !== after.left || !hit(button)) return false;
-    button.setAttribute('data-fixture-pdf-citation', '');
-    return true;
+    if (list.scrollHeight - list.clientHeight - list.scrollTop > 1) return false;
+    return {x: after.left + after.width / 2, y: after.top + after.height / 2, reads: ${snapshotReads}};
   })()`);
-  const snapshotReads = () => evaluate(`performance.getEntriesByType("resource")
-    .filter(e => e.name.includes("/attachments/") && e.name.endsWith("/snapshot"))
-    .map(e => ({path: new URL(e.name).pathname, bytes: e.decodedBodySize, ms: Math.round(e.duration)}))`);
-  assert.deepEqual(await snapshotReads(), [], "Reload fetched source text before opening it");
-  await click("[data-fixture-pdf-citation]");
+  assert.deepEqual(citation.reads, [], "Reload fetched source text before opening it");
+  await clickPoint(citation);
   await until(
     `document.querySelector('[role=dialog]')?.textContent.includes('Synthetic PDF source')`,
   );
-  const reads = await snapshotReads();
+  const reads = await evaluate(snapshotReads);
   assert.equal(reads.length, 1);
   assert.equal(reads[0].path, "/api/generation-batches/" + fileBatch.id + "/attachments/" + fileBatch.attachments[1].id + "/snapshot");
   console.log("Source snapshot", JSON.stringify({ bytes: reads[0].bytes, ms: reads[0].ms }));

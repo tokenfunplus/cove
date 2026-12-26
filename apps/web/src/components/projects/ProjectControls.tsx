@@ -1,3 +1,4 @@
+import { useConfirmation } from "@/components/ui/use-confirmation";
 import { request } from "@/api/client";
 import { readDraft } from "@/hooks/chat/use-composer-draft";
 import { FileInput } from "@/components/ui/file-input";
@@ -44,26 +45,37 @@ const errorText = (error: unknown) =>
       ? error.message
       : "The project request failed.";
 function ProjectPrivacy({ id, busy }: { id: string; busy: boolean }) {
+  const { ask, dialog } = useConfirmation();
   const path = "/api/privacy/projects/" + encodeURIComponent(id);
   const policy = useQuery({ queryKey: ["project-privacy", id], queryFn: () => request<{ local: boolean }>(path) });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   async function update(local: boolean) {
-    if (!local && !window.confirm("Allow remote chat models for this project? You will be asked before sharing with a new destination.")) return;
     setSaving(true);
     setError(false);
     try {
+      if (!local && !(await ask({
+        title: "Allow remote chat models for this project?",
+        description: "You will be asked before sharing with a new destination.",
+        confirmLabel: "Allow remote models",
+        focusCancel: true,
+      }))) return;
       await request(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ local }) });
       await policy.refetch();
     } catch { setError(true); }
     finally { setSaving(false); }
   }
-  return <label className="inline-flex items-center gap-1">
-    <Checkbox checked={policy.data?.local ?? false} disabled={busy || saving || !policy.data}
-      onCheckedChange={checked => void update(checked === true)} />
-    Local chat only
-    {(error || policy.isError) && <span role="alert">Check project policy</span>}
-  </label>;
+  return (
+    <>
+      {dialog}
+      <label className="inline-flex items-center gap-1">
+        <Checkbox checked={policy.data?.local ?? false} disabled={busy || saving || !policy.data}
+          onCheckedChange={checked => void update(checked === true)} />
+        Local chat only
+        {(error || policy.isError) && <span role="alert">Check project policy</span>}
+      </label>
+    </>
+  );
 }
 
 export function ProjectControls({

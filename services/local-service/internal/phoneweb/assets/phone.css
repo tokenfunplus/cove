@@ -259,13 +259,19 @@ main.interrupted #status:not(.online) {
 #inputReview button,#chooseInput {display:block;width:100%;min-height:44px;margin-top:10px}
 #recordInput {background:#166857;color:white}
 #chooseInput {position:relative;overflow:hidden;border:1px solid var(--line);border-radius:14px;text-align:center;padding:11px}
-#chooseInput:focus-within {outline:2px solid var(--sea)}
-#audioInput {position:absolute;inset:0;width:100%;height:100%;opacity:0}
 #timeLeft {color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px;white-space:nowrap}
 
 #healthTransfer {text-align:center;overscroll-behavior:contain}
-#healthTransfer p, #healthTransfer details {margin:12px 0;color:var(--muted);font-size:15px}
-#healthTransfer summary {cursor:pointer;color:var(--sea);padding:8px}
+#healthTransfer p, #healthTransfer .health-fold {margin:12px 0;color:var(--muted);font-size:15px}
+#healthTransfer .health-fold > button {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:8px 14px;background:var(--foam);color:var(--sea);text-align:left;
+}
+.health-fold > button::after {
+  content:"";width:8px;height:8px;flex:none;border:solid currentColor;
+  border-width:0 2px 2px 0;transform:rotate(45deg);
+}
+.health-fold > button[aria-expanded=true]::after {transform:rotate(225deg)}
 #healthTransfer code {font-size:13px;user-select:text}
 #healthTransfer button, #healthRun {width:100%;margin-top:8px}
 #healthPaired, #healthLaunch, #healthRun, #healthShare {background:var(--sea);color:white}

@@ -152,7 +152,8 @@
       <p id="inputStatus" role="status"></p>
       <div id="audioTools" hidden>
         <button id="recordInput" type="button">Start recording</button>
-        <label id="chooseInput">Choose audio<input id="audioInput" type="file" accept="audio/*"></label>
+        <button type="button" id="chooseInput">Choose audio</button>
+        <input id="audioInput" type="file" accept="audio/*" hidden>
       </div>
       <button id="cancelInput" type="button" autofocus>Cancel</button>
     </dialog>
@@ -165,15 +166,17 @@
       <div id="healthStart">
         <p>Start here, then return to this tab after Shortcuts finishes.</p>
         <button id="healthPaired" type="button">Sync steps</button>
-        <details id="healthMore">
-          <summary>Other measurements and photos</summary>
-          <p>AirDrop the matching Morsel Sync shortcut from Show Shortcuts on your Mac first.</p>
-          <button type="button" data-sync="Weight">Weight</button>
-          <button type="button" data-sync="Active">Active energy</button>
-          <button type="button" data-sync="Minutes">Exercise minutes</button>
-          <button type="button" data-sync="Distance">Distance</button>
-          <button type="button" data-sync="Photo">Meal photo</button>
-        </details>
+        <div class="health-fold" id="healthMore">
+          <button type="button" aria-expanded="false" aria-controls="healthMoreBody">Other measurements and photos</button>
+          <div id="healthMoreBody" hidden>
+            <p>AirDrop the matching Morsel Sync shortcut from Show Shortcuts on your Mac first.</p>
+            <button type="button" data-sync="Weight">Weight</button>
+            <button type="button" data-sync="Active">Active energy</button>
+            <button type="button" data-sync="Minutes">Exercise minutes</button>
+            <button type="button" data-sync="Distance">Distance</button>
+            <button type="button" data-sync="Photo">Meal photo</button>
+          </div>
+        </div>
       </div>
       <div id="healthSetup">
         <p>First time or upgrading? Add <strong>Morsel Sync Steps</strong> once. The old Morsel Steps still asks for a code.</p>
@@ -181,10 +184,12 @@
         <a id="healthDownload" hidden download="Morsel Sync Steps.shortcut">Download Morsel Sync Steps</a>
         <p id="healthHelp"></p>
       </div>
-      <details id="healthLegacy">
-        <summary>Use an older shortcut</summary>
-        <button id="healthBegin" type="button">Show a manual code</button>
-      </details>
+      <div class="health-fold" id="healthLegacy">
+        <button type="button" aria-expanded="false" aria-controls="healthLegacyBody">Use an older shortcut</button>
+        <div id="healthLegacyBody" hidden>
+          <button id="healthBegin" type="button">Show a manual code</button>
+        </div>
+      </div>
       <div id="healthWaiting" hidden>
         <div id="healthManual">
           <p>Enter this code in the older shortcut</p>
@@ -194,10 +199,13 @@
         <button id="healthLaunch" type="button" hidden></button>
         <p id="healthTip"></p>
         <button id="healthMissing" type="button">Shortcut not found?</button>
-        <details id="healthTrust"><summary>Verify this Mac on first use</summary>
-          <p>Compare the SSH fingerprint before trusting this Mac.</p>
-          <code id="healthFingerprint"></code>
-        </details>
+        <div class="health-fold" id="healthTrust">
+          <button type="button" aria-expanded="false" aria-controls="healthTrustBody">Verify this Mac on first use</button>
+          <div id="healthTrustBody" hidden>
+            <p>Compare the SSH fingerprint before trusting this Mac.</p>
+            <code id="healthFingerprint"></code>
+          </div>
+        </div>
       </div>
       <p id="healthProgress" role="status"></p>
       <button id="healthShare" type="button" hidden>Share for review</button>

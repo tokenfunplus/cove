@@ -20,6 +20,20 @@ function cameraBeauty(value: unknown): CameraBeauty {
   if (!Array.isArray(value) || value.length !== 2) throw new Error("Choose portrait settings for two positions.");
   return [portraitLevels(value[0]), portraitLevels(value[1])];
 }
+type CameraReference = {width: number; height: number; pixels: Uint8ClampedArray; opacity: number};
+function cameraReference(value: unknown): CameraReference {
+  const invalid = "Provide a local RGBA reference up to 640 by 640 pixels with 1 to 90 percent opacity.";
+  if (!value || Object.getPrototypeOf(value) !== Object.prototype ||
+      Object.keys(value).some(k => !["width", "height", "pixels", "opacity"].includes(k))) throw new Error(invalid);
+  const {width, height, opacity, pixels} = value as Record<string, unknown>;
+  const within = (n: unknown, max: number): n is number =>
+    typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= max;
+  // Never load a URL or file supplied by the App into a trusted surface.
+  if (!within(width,640) || !within(height,640) || !within(opacity,90) ||
+      !(pixels instanceof Uint8ClampedArray) || !(pixels.buffer instanceof ArrayBuffer) ||
+      pixels.byteLength !== width*height*4 || pixels.buffer.byteLength !== pixels.byteLength) throw new Error(invalid);
+  return {width, height, opacity, pixels: pixels.slice()};
+}
 const cameraEffects = ["none", "sakura", "hearts", "sparkle", "bubbles", "confetti", "film", "rainbow", "snow"] as const;
 export type CameraCaptureRequest = {
   method: "camera.capture";
@@ -38,6 +52,7 @@ export type CameraCaptureRequest = {
   timerSeconds?: 0 | 3 | 10;
   highResolution?: boolean;
   look?: CameraLook;
+  reference?: CameraReference;
 };
 export type CameraCaptureResult = {
   beauty?: CameraBeauty;
@@ -127,6 +142,9 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       if (params.effect !== undefined && !effect) throw new Error("Choose a supported camera effect.");
       const { highResolution, timerSeconds } = params;
       const look = params.look === undefined ? undefined : cameraLook(params.look);
+      const reference = params.reference === undefined ? undefined : cameraReference(params.reference);
+      if (reference && (faceMasks || beauty || backdrop || effect && effect !== "none"))
+        throw new Error("Use a camera reference separately from portrait effects.");
       if (look && (faceMasks || beauty || backdrop || effect && effect !== "none"))
         throw new Error("Use a camera look or portrait effects separately.");
       if (highResolution !== undefined && typeof highResolution !== "boolean")
@@ -135,6 +153,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
         throw new Error("Choose a delay of 0, 3 or 10 seconds.");
       return { method, count, intervalMs, mirror, ...(cues !== undefined && { cues: [...cues] }),
         ...(look && {look}), ...(timerSeconds !== undefined && {timerSeconds}),
+        ...(reference && {reference}),
         ...(highResolution !== undefined && {highResolution}),
         ...(beauty && { beauty }), ...(backdrop && { backdrop: backdrop.slice() }),
         ...(widePortrait !== undefined && { widePortrait }),

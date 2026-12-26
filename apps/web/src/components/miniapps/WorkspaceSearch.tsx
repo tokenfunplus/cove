@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { appKeys, miniApps } from "@/api/mini-apps";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SearchField } from "@/components/ui/search-field";
 import { Search } from "lucide-react";
 import {
   Dialog,
@@ -112,12 +112,10 @@ export function WorkspaceSearch({
                 Close search
               </Button>
             </div>
-            <Input
+            <SearchField label="App or page"
               autoFocus
-              aria-label="App or page"
-              type="search"
               value={term}
-              onChange={(event) => setTerm(event.target.value)}
+              onValueChange={setTerm}
               placeholder="Search apps, views and tools"
             />
             <ErrorMessage error={instances.error ?? releases.error} />

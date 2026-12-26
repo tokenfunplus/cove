@@ -126,6 +126,8 @@ function phoneTasks(view,bundle,reply,interrupt) {
   const status = document.getElementById("inputStatus");
   const recorderButton = document.getElementById("recordInput");
   const file = document.getElementById("audioInput");
+  const choose = document.getElementById("chooseInput");
+  choose.onclick = () => file.click();
   const controls = document.getElementById("audioTools");
   let input;
   function releaseMic(item) {
@@ -223,7 +225,7 @@ function phoneTasks(view,bundle,reply,interrupt) {
       return;
     }
     recorderButton.disabled = true;
-    file.disabled = true;
+    choose.disabled = file.disabled = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({audio:true});
       if (input !== item || document.hidden) {
@@ -247,7 +249,7 @@ function phoneTasks(view,bundle,reply,interrupt) {
     } catch {
       releaseMic(item);
       if (item !== input) return;
-      file.disabled = recorderButton.disabled = false;
+      choose.disabled = file.disabled = recorderButton.disabled = false;
       status.textContent = "Microphone unavailable. Allow access in browser settings or choose audio.";
     }
   }
@@ -275,7 +277,7 @@ function phoneTasks(view,bundle,reply,interrupt) {
     status.textContent = audio ? "Send up to 20 seconds to your Mac. The open app receives only the transcript." : "";
     recorderButton.hidden = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
     recorderButton.textContent = "Start recording";
-    recorderButton.disabled = file.disabled = false;
+    recorderButton.disabled = choose.disabled = file.disabled = false;
     recorderButton.onclick = record;
     file.onchange = () => { if (file.files[0]) void transcribe(item,file.files[0]); };
     document.getElementById("cancelInput").onclick = cancelInput;

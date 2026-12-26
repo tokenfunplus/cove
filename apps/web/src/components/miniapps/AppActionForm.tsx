@@ -1,8 +1,10 @@
+import { DateTimeField } from "@/components/ui/date-time-field";
+import { actionInputsComplete } from "./action-inputs";
 import { useRetainedTurn } from "@/hooks/chat/use-retained-turn";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StudyMaterialPicker } from "./StudyMaterialPicker";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type {
   MiniAppAction,
@@ -183,12 +185,8 @@ export function AppActionForm({
       }
     }
   }
-  const complete = Object.entries(inputs).every(
-    ([key, x]) =>
-      typeof x !== "string" ||
-      x.trim().length > 0 ||
-      action.defaults?.[key] === "",
-  );
+  const prefix = useId();
+  const complete = actionInputsComplete(action, inputs);
   const editableFields = Object.entries(action.inputs ?? {}).filter(
     ([key]) => !localFields.has(key),
   );
@@ -205,29 +203,35 @@ export function AppActionForm({
     string,
     NonNullable<MiniAppAction["inputs"]>[string],
   ]) {
+    const id = prefix + key;
     return (
       <div key={key} className="space-y-1">
-        <label className={labelStyle}>
-          {key === action.count_input
-            ? "Number of results"
-            : key === action.limit_input
-              ? "Maximum results"
-              : fieldLabel(key)}
+        <div className={labelStyle}>
+          <label htmlFor={id}>
+            {key === action.count_input
+              ? "Number of results"
+              : key === action.limit_input
+                ? "Maximum results"
+                : fieldLabel(key)}
+          </label>
           {type === "bool" ? (
-            <Checkbox
+            <Checkbox id={id}
               className="justify-self-start"
               checked={!!inputs[key]}
               onCheckedChange={(state) => update(key, state === true)}
             />
           ) : type === "text" ? (
-            <Textarea
+            <Textarea id={id}
               rows={key === action.text_input ? 6 : 3}
               value={String(inputs[key])}
               onChange={(e) => update(key, e.target.value)}
             />
+          ) : type === "date" ? (
+            <DateTimeField id={id} kind="date" label={fieldLabel(key)} value={String(inputs[key])}
+              onValueChange={value => update(key, value)} />
           ) : (
-            <Input
-              type={type === "date" ? "date" : "number"}
+            <Input id={id}
+              type="number"
               min={
                 key === action.count_input || key === action.limit_input
                   ? 1
@@ -251,7 +255,7 @@ export function AppActionForm({
               }
             />
           )}
-        </label>
+        </div>
         {type === "text" && (
           <div className="flex flex-wrap items-center gap-2">
             {instance.grants.includes("mac.files.pick") && (

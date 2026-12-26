@@ -1,37 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import vm from "node:vm";
+
+const { JSDOM } = createRequire(new URL("../apps/web/package.json", import.meta.url))("jsdom");
 
 const assets = new URL("../services/local-service/internal/appruntime/assets/", import.meta.url);
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-async function fixture() {
-  const elements = new Map(), listeners = new Map(), timers = new Map(), utterances = [];
+async function fixture(t) {
+  const listeners = new Map(), timers = new Map(), utterances = [];
   let nextTimer = 0, cancellations = 0, admissions = 0;
   let voices = [{ localService: true, lang: "en-US" }];
   const voiceEvents = new EventTarget();
-  function element(tag = "div") {
-    return {
-      tag, children: [], hidden: false, value: "", dataset: {},
-      contentWindow: { postMessage() {} },
-      setAttribute() {}, addEventListener() {}, focus() {},
-      append(...children) { this.children.push(...children); },
-      replaceChildren() { this.children = []; },
-      replaceWith(next) { elements.set(next.id, next); },
-      showModal() { this.open = true; }, close() { this.open = false; },
-      remove() { this.removed = true; },
-    };
-  }
-  const body = element("body");
-  const document = {
-    body, documentElement: { dataset: {}, style: { setProperty() {} } },
-    createElement: element,
-    getElementById(id) {
-      if (!elements.has(id)) elements.set(id, element());
-      return elements.get(id);
-    },
-  };
+  const { window } = new JSDOM(await readFile(new URL("host.html", assets), "utf8"), {
+    url: "http://127.0.0.1/",
+  });
+  t.after(() => window.close());
+  const { document, crypto, Event: DOMEvent } = window;
+  // jsdom provides the dialog element but does not implement modal presentation.
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const config = { generation: 1, entry: "/app/index.html", model: "Test model", manifest: { name: "Test App", capabilities: ["speech.speak"] } };
   const speechSynthesis = {
     getVoices: () => voices,
@@ -41,7 +31,7 @@ async function fixture() {
     cancel: () => { cancellations++; },
   };
   const context = vm.createContext({
-    document, speechSynthesis, TextEncoder, URLSearchParams, performance,
+    document, crypto, Event: DOMEvent, speechSynthesis, TextEncoder, URLSearchParams, performance,
     SpeechSynthesisUtterance: function(text) { this.text = text; },
     setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
     clearTimeout(id) { timers.delete(id); },
@@ -64,11 +54,11 @@ async function fixture() {
     api: async (_path, request) => { admissions++; return admit(request); }, getConfig: () => config,
   });
   return {
-    context, body, document, create, timers, utterances,
+    context, document, create, timers, utterances,
     cancellations: () => cancellations, admissions: () => admissions,
     emit: (name, event) => { for (const handler of listeners.get(name) ?? []) handler(event); },
-    dialog: () => body.children.findLast(node => node.tag === "dialog" && !node.removed),
-    stop: () => body.children.findLast(node => node.tag === "button" && !node.removed),
+    dialog: () => document.querySelector('dialog[aria-label="App host request"]'),
+    stop: () => document.querySelector("body > button"),
     setVoices(next) { voices = next; voiceEvents.dispatchEvent(new Event("voiceschanged")); },
   };
 }
@@ -79,7 +69,7 @@ function requestSpeech(f, tools, options = {}) {
     result,
     async approve() {
       await flush();
-      f.dialog().children.find(node => node.textContent === "Start reading").onclick();
+      [...f.dialog().children].find(node => node.textContent === "Start reading").click();
       await flush();
     },
   };
@@ -92,8 +82,8 @@ async function startSpeech(f, tools) {
   assert.equal((await result).started, true);
 }
 
-test("preview acknowledges speech only after the device starts", async () => {
-  const f = await fixture(), tools = f.create();
+test("preview acknowledges speech only after the device starts", async t => {
+  const f = await fixture(t), tools = f.create();
   try {
     const first = requestSpeech(f, tools);
     const rejected = assert.rejects(first.result, /could not start/);
@@ -112,8 +102,8 @@ test("preview acknowledges speech only after the device starts", async () => {
   } finally { tools.dispose(); }
 });
 
-test("preview stops an utterance that times out before native start", async () => {
-  const f = await fixture(), tools = f.create();
+test("preview stops an utterance that times out before native start", async t => {
+  const f = await fixture(t), tools = f.create();
   try {
     const first = requestSpeech(f, tools);
     const rejected = assert.rejects(first.result, /did not start/);
@@ -134,8 +124,8 @@ test("preview stops an utterance that times out before native start", async () =
   } finally { tools.dispose(); }
 });
 
-test("preview rejects a queued utterance when the App stops it", async () => {
-  const f = await fixture(), tools = f.create();
+test("preview rejects a queued utterance when the App stops it", async t => {
+  const f = await fixture(t), tools = f.create();
   try {
     const {result, approve} = requestSpeech(f, tools);
     const rejected = assert.rejects(result, /stopped before playback started/);
@@ -147,8 +137,8 @@ test("preview rejects a queued utterance when the App stops it", async () => {
   } finally { tools.dispose(); }
 });
 
-test("preview stops approved speech while waiting for device voices", async () => {
-  const f = await fixture(), tools = f.create();
+test("preview stops approved speech while waiting for device voices", async t => {
+  const f = await fixture(t), tools = f.create();
   try {
     f.setVoices([]);
     const {result, approve} = requestSpeech(f, tools);
@@ -163,8 +153,8 @@ test("preview stops approved speech while waiting for device voices", async () =
   } finally { tools.dispose(); }
 });
 
-test("preview cancels queued speech on disposal", async () => {
-  const f = await fixture(), tools = f.create();
+test("preview cancels queued speech on disposal", async t => {
+  const f = await fixture(t), tools = f.create();
   const {result, approve} = requestSpeech(f, tools);
   const rejected = assert.rejects(result, /cancelled/);
   await approve();
@@ -176,8 +166,8 @@ test("preview cancels queued speech on disposal", async () => {
   assert.equal(f.timers.size, 0);
 });
 
-test("preview cancels voice discovery when the App closes", async () => {
-  const f = await fixture(), tools = f.create();
+test("preview cancels voice discovery when the App closes", async t => {
+  const f = await fixture(t), tools = f.create();
   f.setVoices([]);
   const {result, approve} = requestSpeech(f, tools);
   const rejected = assert.rejects(result, /cancelled/);
@@ -191,8 +181,8 @@ test("preview cancels voice discovery when the App closes", async () => {
   assert.equal(f.timers.size, 0);
 });
 
-test("preview ignores cancelled playback callbacks and preserves the new stop control and timer", async () => {
-  const f = await fixture(), tools = f.create();
+test("preview ignores cancelled playback callbacks and preserves the new stop control and timer", async t => {
+  const f = await fixture(t), tools = f.create();
   try {
     await startSpeech(f, tools);
     const old = f.utterances[0], oldEnd = old.onend, oldError = old.onerror;
@@ -211,8 +201,8 @@ test("preview ignores cancelled playback callbacks and preserves the new stop co
   } finally { tools.dispose(); }
 });
 
-test("preview disposal stops only its active playback and detaches callbacks", async () => {
-  const f = await fixture(), tools = f.create();
+test("preview disposal stops only its active playback and detaches callbacks", async t => {
+  const f = await fixture(t), tools = f.create();
   await startSpeech(f, tools);
   tools.dispose();
   assert.equal(f.cancellations(), 1);
@@ -222,8 +212,8 @@ test("preview disposal stops only its active playback and detaches callbacks", a
   assert.equal(f.cancellations(), 1);
 });
 
-test("preview initializes device voices from the host button before starting speech", async () => {
-  const f = await fixture(), tools = f.create();
+test("preview initializes device voices from the host button before starting speech", async t => {
+  const f = await fixture(t), tools = f.create();
   f.setVoices([]);
   try {
     const {result, approve} = requestSpeech(f, tools);
@@ -237,8 +227,8 @@ test("preview initializes device voices from the host button before starting spe
   } finally { tools.dispose(); }
 });
 
-test("preview page restoration recreates host tools without replaying a cancelled operation", async () => {
-  const f = await fixture(), instances = [];
+test("preview page restoration recreates host tools without replaying a cancelled operation", async t => {
+  const f = await fixture(t), instances = [];
   f.context.createCovePreviewTools = () => {
     const tools = f.create(); instances.push(tools); return tools;
   };
@@ -253,16 +243,16 @@ test("preview page restoration recreates host tools without replaying a cancelle
   f.emit("pageshow", {persisted: true});
   assert.equal(instances.length, 2);
   assert.equal(f.admissions(), 1);
-  assert.equal(f.dialog().open, undefined);
+  assert.equal(f.dialog().open, false);
   const result = instances[1].handle("ui.confirm", {title: "New", message: "Restored request"});
   await flush();
-  f.dialog().children.find(node => node.textContent === "Confirm").onclick();
+  [...f.dialog().children].find(node => node.textContent === "Confirm").click();
   assert.equal((await result).confirmed, true);
   instances[1].dispose();
 });
 
-test("an App-owned playback button receives native start and end without a second Stop button", async () => {
-  const f = await fixture(), states = [], tools = f.create(state => states.push(state));
+test("an App-owned playback button receives native start and end without a second Stop button", async t => {
+  const f = await fixture(t), states = [], tools = f.create(state => states.push(state));
   try {
     const {result, approve} = requestSpeech(f, tools, {controls: "app"});
     await approve();
@@ -274,8 +264,8 @@ test("an App-owned playback button receives native start and end without a secon
   } finally { tools.dispose(); }
 });
 
-test("the preview reports playback timeout as failure and cancels the utterance", async () => {
-  const f = await fixture(), states = [], tools = f.create(state => states.push(state));
+test("the preview reports playback timeout as failure and cancels the utterance", async t => {
+  const f = await fixture(t), states = [], tools = f.create(state => states.push(state));
   try {
     const {result, approve} = requestSpeech(f, tools, {controls: "app"});
     await approve();
@@ -288,8 +278,8 @@ test("the preview reports playback timeout as failure and cancels the utterance"
   } finally { tools.dispose(); }
 });
 
-test("the preview reports a missing voice before playback starts", async () => {
-  const f = await fixture(), tools = f.create();
+test("the preview reports a missing voice before playback starts", async t => {
+  const f = await fixture(t), tools = f.create();
   try {
     f.setVoices([]);
     const {result, approve} = requestSpeech(f, tools, {controls: "app"});
@@ -302,8 +292,8 @@ test("the preview reports a missing voice before playback starts", async () => {
   } finally { tools.dispose(); }
 });
 
-test("preview stops locally while authorization is pending and preserves replacement speech", async () => {
-  const f = await fixture();
+test("preview stops locally while authorization is pending and preserves replacement speech", async t => {
+  const f = await fixture(t);
   let approveStop;
   const authorization = new Promise(resolve => { approveStop = resolve; });
   const tools = f.create(undefined, async ({method}) => {
@@ -322,9 +312,39 @@ test("preview stops locally while authorization is pending and preserves replace
   } finally { tools.dispose(); }
 });
 
-test("developer preview advertises exactly its SDK subset", async () => {
+test("preview choices support keyboard navigation and outside dismissal", async t => {
+  const f = await fixture(t);
+  vm.runInContext(await readFile(new URL("host.js", assets), "utf8"), f.context);
+  await flush();
+  const { document } = f;
+  const { KeyboardEvent, Event } = document.defaultView;
+  const theme = document.getElementById("theme");
+  const menu = document.getElementById(theme.getAttribute("aria-controls"));
+  const key = value => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {
+    key: value, bubbles: true, cancelable: true,
+  }));
+  theme.focus();
+  key("ArrowDown");
+  assert.equal(theme.getAttribute("aria-expanded"), "true");
+  assert.equal(document.activeElement.value, "system");
+  key("End");
+  assert.equal(document.activeElement.value, "dark");
+  key("Escape");
+  assert.equal(document.activeElement, theme);
+  assert.equal(theme.value, "system");
+  theme.click();
+  menu.querySelector('[value="dark"]').click();
+  assert.equal(document.documentElement.dataset.theme, "dark");
+  assert.equal(menu.hidden, true);
+  theme.click();
+  document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  assert.equal(menu.hidden, true);
+  assert.equal(theme.getAttribute("aria-expanded"), "false");
+});
+
+test("developer preview advertises exactly its SDK subset", async t => {
   const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
-  const f = await fixture();
+  const f = await fixture(t);
   vm.runInContext(await readFile(new URL("host.js", assets), "utf8"), f.context);
   await flush();
   const source = f.document.getElementById("app").contentWindow;

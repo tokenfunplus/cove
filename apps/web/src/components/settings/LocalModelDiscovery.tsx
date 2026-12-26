@@ -62,7 +62,7 @@ export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, o
         <div className={styles.searchRow}>
         <div className={styles.search}>
           <Search className={styles.searchIcon} aria-hidden="true" />
-          <Input type="search" aria-label={copy.search} placeholder={copy.searchPlaceholder} value={filters.query} onChange={event => updateFilters({ query: event.target.value })} />
+          <Input type="text" inputMode="search" role="searchbox" autoComplete="off" aria-label={copy.search} placeholder={copy.searchPlaceholder} value={filters.query} onChange={event => updateFilters({ query: event.target.value })} />
           {filters.query && <Button variant="ghost" size="icon-sm" className={styles.clearSearch} aria-label="Clear search" onClick={() => updateFilters({ query: "" })}><X className="size-3.5" aria-hidden="true" /></Button>}
         </div>
           <FrontSelect ariaLabel={copy.purpose} value={filters.purpose} onValueChange={value => updateFilters({ purpose: value as typeof filters.purpose })} options={["all", ...localModelPurposes].map(value => ({value, label:copy.purposes[value as keyof typeof copy.purposes]}))} className={styles.selectTrigger} />

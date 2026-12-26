@@ -1,4 +1,4 @@
-import { Input } from "@/components/ui/input";
+import { SearchField } from "@/components/ui/search-field";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -251,16 +251,14 @@ export function AppSidePanel() {
             <h3>A little room for your apps.</h3>
             <p>Open a workspace beside your conversation.</p>
           </div>
-          <label className="app-panel-search">
+          <div className="app-panel-search">
             <Search size={16} aria-hidden="true" />
-            <span className="sr-only">Find an app</span>
-            <Input
+            <SearchField label="Find an app" className="h-8 border-0 bg-transparent pl-0 focus-visible:ring-0"
               placeholder="Search your apps…"
-              type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onValueChange={setSearch}
             />
-          </label>
+          </div>
           <p className="app-panel-section-label">YOUR APPS</p>
           <div className="grid gap-1">
             {findApps(

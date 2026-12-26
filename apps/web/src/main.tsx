@@ -1,3 +1,4 @@
+import { SharingReview } from "@/components/ui/SharingReview";
 import { App } from "@/App";
 import { initializeSkin } from "@/theme/skin";
 import { initializeChatAppearance } from "@/theme/chat-appearance";
@@ -15,6 +16,7 @@ const queryClient = createLocalServiceQueryClient();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
+      <SharingReview />
       <App />
     </QueryClientProvider>
   </StrictMode>,

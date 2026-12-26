@@ -66,9 +66,12 @@
     if ((method === "speech.record" || method === "speech.stopRecording" || method === "speech.endCall") && !hostContext.methods?.includes(method))
       return Promise.reject(new Error("Open this App in a Cove host with microphone recording."));
     const phoneCamera = port && method === "camera.capture";
+    if (method === "camera.capture" && params?.reference !== undefined && hostContext.cameraReference !== true)
+      return Promise.reject(new Error("This camera host does not support reference frames."));
     if (phoneCamera) {
       const looks = hostContext.cameraLooks === true;
       const keys = looks ? ["count","look","timerSeconds","highResolution"] : ["count"];
+      if (hostContext.cameraReference === true) keys.push("reference");
       if (!params || typeof params !== "object" || Array.isArray(params) ||
           Object.keys(params).some(key => !keys.includes(key)) ||
           ("count" in params && params.count !== 1 && !(looks && params.count === 3)))

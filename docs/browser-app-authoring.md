@@ -659,6 +659,37 @@ user reviews one or three photos and shares the whole set at once.
 Three photos require a live camera. A picker is available only for one
 photo. The App should offer a single-photo fallback on the next tap.
 
+### Align a previous exposure
+
+An installed App can offer an onion skin for stop motion. Render the previous
+exposure to a small local canvas before the camera tap. Preserve the film's
+aspect ratio. Both dimensions must be whole numbers from 1 to 640. Supply
+a complete RGBA `Uint8ClampedArray` with four bytes per pixel and an integer
+opacity of 1 to 90 percent. The host accepts no reference URLs.
+
+```js
+capture.onclick = async () => {
+  if (!cove.supports("camera.capture")) return showImport();
+  const options = {count: 1};
+  if (previous && cove.ui.getContext().cameraReference === true) {
+    const {width, height} = previous;
+    const pixels = previous.getContext("2d").getImageData(0, 0, width, height).data;
+    options.reference = {width, height, pixels, opacity: 32};
+  }
+  const result = await cove.camera.capture(options);
+  if (result) reviewAlignment(result.photos[0]);
+};
+```
+
+The host centers the reference inside the live picture and lets the user
+hide it before shooting. On Mac, **Open camera** starts the preview, then
+**Start** begins the sequence. On a paired phone, the existing review
+still precedes sharing. The reference stays off system pickers, captured
+images and saved media. Only use it when the current context advertises
+`cameraReference`. Phones with only a system photo picker omit the flag.
+The reference can accompany a look. Use portrait effects
+and animated effects in a separate session.
+
 ### One photo on a paired phone
 
 SDK 1.23 and a compatible pairing page support

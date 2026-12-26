@@ -70,6 +70,8 @@ interface CoveContext {
   camera?: boolean;
   /** Live preview controls, optional large stills, timer and three-photo phone review. */
   cameraLooks?: boolean;
+  /** Supports a static, preview-only RGBA reference on this camera surface. */
+  cameraReference?: boolean;
   imageInput?: boolean;
   modelRoles?: readonly string[];
   speechRoles?: ReadonlyArray<{id: string; languages: readonly string[]; model: string; voice: string}>;
@@ -181,7 +183,8 @@ interface CoveSDK {
      * check supports("camera.capture"). On Mac, the user starts one sequence in Cove.
      * On a paired phone, request one reviewed still with {count: 1} or omit options.
      * When cameraLooks is true, phones also accept count: 3, look, timerSeconds and
-     * highResolution. Other options are Mac-only. Saving requires independent approval.
+     * highResolution. Use reference only if cameraReference is true. The remaining
+     * options are Mac-only. Saving requires independent approval.
      * Cancellation returns null. Each JPEG data URL
      * represents up to 1 MiB and 1600 pixels on the longest edge by default.
      */
@@ -190,6 +193,9 @@ interface CoveSDK {
       count?: 1 | 2 | 3 | 4;
       /** Preview only. The App receives the full uncropped frame and final settings. */
       look?: CoveCameraLook;
+      /** Static guide in the live preview. Width and height are 1..640. Supply a
+       * complete RGBA buffer and integer opacity 1..90 percent. */
+      reference?: {width: number; height: number; pixels: Uint8ClampedArray; opacity: number};
       /** Optional delay before the first exposure, in seconds. */
       timerSeconds?: 0 | 3 | 10;
       /** Up to 4 MiB and 4096 pixels per photo, subject to camera availability. */

@@ -9,7 +9,7 @@ import { localSuggestions } from "@/api/local-suggestions";
 import { Button } from "@/components/ui/button";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { SearchField } from "@/components/ui/search-field";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import {
   CorrectionEditor,
@@ -190,7 +190,7 @@ function Suggestions({
     });
   }
 
-  function confirm(item: Review) {
+  function confirmSuggestion(item: Review) {
     setReview(undefined);
     if (item.action === "reset") {
       update(() => localSuggestions.reset(conversationId, projectId), "Training examples cleared.");
@@ -433,13 +433,11 @@ function Suggestions({
                   </p>
                 )}
                 {(data.memories.length > 5 || filter) && (
-                  <Input
-                    type="search"
-                    aria-label="Filter saved memories"
+                  <SearchField label="Filter saved memories"
                     placeholder="Filter saved memories"
                     className="h-9"
                     value={filter}
-                    onChange={(event) => setFilter(event.target.value)}
+                    onValueChange={setFilter}
                   />
                 )}
                 {term && !memories.length && (
@@ -506,7 +504,7 @@ function Suggestions({
           open
           {...reviewCopy(review, scope, destinations)}
           destructive={review.action !== "attach"}
-          onConfirm={() => confirm(review)}
+          onConfirm={() => confirmSuggestion(review)}
           onCancel={() => setReview(undefined)}
         />
       )}

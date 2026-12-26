@@ -33,7 +33,7 @@ import {
   X,
 } from "lucide-react";
 import { appKeys, miniApps } from "@/api/mini-apps";
-import { Input } from "@/components/ui/input";
+import { SearchField } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
 import { AppPractice } from "./AppPractice";
 import { AppRecordSource } from "./AppRecordSource";
@@ -905,21 +905,19 @@ export function AppView({
               Refresh
             </Button>
           </div>
-          <label className="relative block">
-            <span className="sr-only">Filter records</span>
+          <div className="relative block">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute left-3 z-10 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
             />
-            <Input
+            <SearchField label="Filter records"
               className="h-10 rounded-xl pl-9"
-              type="search"
               value={filter}
               maxLength={256}
-              onChange={(event) => setFilter(event.target.value)}
+              onValueChange={setFilter}
               placeholder="Search matching records"
             />
-          </label>
+          </div>
           {selected.length > 0 && (
             <p className="text-sm">
               {selected.length} selected across these results.

@@ -19,6 +19,7 @@ export function ConfirmationDialog({
   cancelLabel,
   confirmDisabled = false,
   destructive = false,
+  focusCancel = false,
   busy = false,
   onCancel,
   onConfirm,
@@ -31,6 +32,7 @@ export function ConfirmationDialog({
   cancelLabel?: string;
   confirmDisabled?: boolean;
   destructive?: boolean;
+  focusCancel?: boolean;
   busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -53,7 +55,7 @@ export function ConfirmationDialog({
           aria-busy={busy}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            (destructive || confirmDisabled ? cancel : confirm).current?.focus();
+            (focusCancel || destructive || confirmDisabled ? cancel : confirm).current?.focus();
           }}
           className={cn(
             dialogStyles.conversationDialog_panel,
