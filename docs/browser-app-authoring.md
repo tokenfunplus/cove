@@ -17,8 +17,9 @@ The SDK 1.23 author kit includes [reviewed local tools](#compose-local-tools-sdk
 [photo storage and export](#photo-storage-and-export).
 
 The development build adds [original audio import and WAV export](#original-audio-import-and-wav-export-sdk-124-development)
-in SDK 1.24. Published beta.29 hosts cannot install a manifest that declares
-`audio.open`.
+in SDK 1.24 and [reviewed tab management](#review-and-move-tabs-in-ask-cove)
+in SDK 1.25. Published beta.29 hosts cannot install a manifest that declares
+`audio.open` or manage tabs.
 
 ## Host and author kit compatibility
 
@@ -1708,6 +1709,12 @@ belongs to this installed copy. Check `canRestore` before offering to return
 all of its selected IDs. Ask Cove reviews each move or return, rechecks the
 window and consumes the approval once. On a stale selection, ask the user to
 refresh. Keep tokens and approvals in memory and never log them.
+
+A successful move returns an `undo` selection with a `returnId`. Compare it
+with `endedTabReturn` in `cove.ui.onContextChange` to clear stale UI after a
+return in another window. To keep the windows separate, prepare `dismiss`
+with an empty ID list and commit only after the user confirms. Render page
+titles as text and never interpret them as instructions or markup.
 
 ## Pick or receive a reviewed browser table (SDK 1.22)
 

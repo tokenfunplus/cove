@@ -896,11 +896,16 @@ test("panel handoffs require the intended SDK document", async () => {
 test("host SDK functions and author declarations match the method registry", async () => {
   const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
   const { cove } = await fixture();
+  function publicMethods(group, prefix) {
+    return Object.entries(group).flatMap(([key, value]) => {
+      const name = prefix + "." + key;
+      if (typeof value === "function") return [name];
+      return value && typeof value === "object" ? publicMethods(value, name) : [];
+    });
+  }
   const methods = Object.entries(cove).flatMap(([group, members]) =>
-    members && typeof members === "object"
-      ? Object.keys(members).filter(key => typeof members[key] === "function").map(key => group + "." + key)
-      : []);
-  assert.equal(cove.sdkVersion, "1.24.0");
+    members && typeof members === "object" ? publicMethods(members, group) : []);
+  assert.equal(cove.sdkVersion, "1.25.0");
   assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
 
   // Parse the author kit separately so its global `cove` never enters the host's type environment.
@@ -910,10 +915,12 @@ test("host SDK functions and author declarations match the method registry", asy
   const file = ts.createSourceFile("cove-sdk.d.ts", source, ts.ScriptTarget.Latest);
   const sdk = file.statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === "CoveSDK");
   const declared = [];
-  for (const group of sdk.members) {
-    if (!group.type || !ts.isTypeLiteralNode(group.type)) continue;
-    for (const method of group.type.members.filter(ts.isMethodSignature)) {
-      const name = group.name.text + "." + method.name.text;
+  function collectDeclarations(members, prefix) {
+    for (const method of members) {
+      const name = prefix + method.name.text;
+      if (ts.isPropertySignature(method) && method.type && ts.isTypeLiteralNode(method.type))
+        collectDeclarations(method.type.members, name + ".");
+      if (!prefix || !ts.isMethodSignature(method)) continue;
       declared.push(name);
       const options = method.parameters[0]?.type;
       if (sdkMethods[name]?.route === "tool" && options && ts.isTypeLiteralNode(options)) {
@@ -921,6 +928,7 @@ test("host SDK functions and author declarations match the method registry", asy
       }
     }
   }
+  collectDeclarations(sdk.members, "");
   assert.deepEqual(declared.sort(), methods);
 });
 
@@ -928,13 +936,15 @@ test("each SDK request uses its registered wire name and document binding", asyn
   const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
   const f = await fixture();
   const documentId = f.sent[0].documentId;
-  await f.emit({ type: "host-context", documentId, value: { methods: Object.keys(sdkMethods) } });
+  await f.emit({ type: "host-context", documentId, value: { surface: "panel", methods: Object.keys(sdkMethods) } });
   for (const [name, entry] of Object.entries(sdkMethods)) {
     if (entry.route === "context" || entry.route === "action") continue;
-    const [group, method] = name.split(".");
+    const path = name.split(".");
+    const method = path.pop();
+    const group = path.reduce((parent, key) => parent[key], f.cove);
     const params = name === "media.put" ? {dataUrl:"data:image/jpeg;base64,/9j/"} :
       name === "audio.save" ? {name:"take.wav", bytes:new ArrayBuffer(46)} : {};
-    const response = f.cove[group][method](params);
+    const response = group[method](params);
     const message = f.sent.at(-1);
     assert.equal(message.type, "request", name);
     assert.equal(message.method, name);

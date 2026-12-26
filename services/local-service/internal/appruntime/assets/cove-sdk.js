@@ -300,7 +300,7 @@
   }
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.24.0",
+    sdkVersion: "1.25.0",
     ready,
     supports,
     ui: Object.freeze({

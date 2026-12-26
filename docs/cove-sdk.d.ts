@@ -8,6 +8,31 @@ interface CoveBrowserSelection {
   domain: string;
   url?: string;
 }
+/** View-local tab handles. Titles are untrusted text supplied by websites. */
+interface CoveBrowserTab {
+  id: string;
+  title: string;
+  host: string;
+  reason?: string;
+}
+type CoveTabCancelled = {ok: false; cancelled: true; permissionDenied?: boolean};
+type CoveTabSelection = {
+  ok: true;
+  token: string;
+  total: number;
+  tabs: CoveBrowserTab[];
+  selected: string[];
+  anchorId: string | null;
+  conflict: string;
+} & (
+  | {mode: "pick"; canRestore: false}
+  | {mode: "undo"; returnId: string; pulledCount: number; canRestore: boolean}
+);
+type CoveTabApproval = {ok: true; approval: string; returnedCount?: number; dismissed?: true};
+type CoveTabCompletion = {ok: true; mode: "home"} & (
+  | {returnedCount: number; skippedCount: number}
+  | {dismissed: true}
+);
 interface CoveBrowserTable {
   format: "cove.browser-table/1";
   id: string;
@@ -56,6 +81,8 @@ interface CoveCameraLook {
 interface CoveContext {
   /** Present only for the chosen receiver during an Ask Cove side-panel delivery. */
   browserSelection?: CoveBrowserSelection;
+  /** A return previously shared with this view has ended in Ask Cove. */
+  endedTabReturn?: string;
   browserTable?: CoveBrowserTable;
   browserSession?: {id: string; status: "ready" | "picking" | "linked" | "navigating"; added: number; activeAnchor?: string; hasNext: boolean; page: number};
   surface: "panel" | "page" | "inline";
@@ -123,6 +150,12 @@ interface CoveSDK {
   readonly ready: Promise<void>;
   supports(method: string): boolean;
   browser: {
+    /** Only available in a paired Ask Cove panel with cove.browser-tabs/1. */
+    tabs: {
+      list(): Promise<CoveTabSelection | CoveTabCancelled>;
+      prepare(options: {token: string; action: "pull" | "restore" | "dismiss"; ids: string[]}): Promise<CoveTabApproval | CoveTabCancelled>;
+      commit(options: {approval: string}): Promise<CoveTabSelection | CoveTabCompletion>;
+    };
     openSource(source: CoveBrowserSource): Promise<{ok: boolean}>;
     requestSession(options: {purpose: string}): Promise<CoveBrowserSession | null>;
     pick(id: string): Promise<CovePickedBrowserTable | null>;
