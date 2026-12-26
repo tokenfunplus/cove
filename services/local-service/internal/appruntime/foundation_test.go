@@ -159,6 +159,33 @@ func TestPhotoStorageNeedsNoCapabilityButExportNeedsFileSave(t *testing.T) {
 	}
 }
 
+func TestAudioRequiresSeparateOpenAndFileSavePermissions(t *testing.T) {
+	base := testPackage(t)
+	files := base.Files
+	files["audio.js"] = []byte(`cove.audio.open(); cove.audio.save({name:"edited.wav",bytes})`)
+	manifest := base.Manifest
+	manifest.Capabilities = []string{"files.open"}
+	files["manifest.json"], _ = json.Marshal(manifest)
+	pkg, err := FromFiles(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkg.Warnings) != 2 || !strings.Contains(pkg.Warnings[0], "cove.audio.open requires manifest capability audio.open") ||
+		!strings.Contains(pkg.Warnings[1], "cove.audio.save requires manifest capability files.save") {
+		t.Fatalf("expected both audio capability warnings, got %v", pkg.Warnings)
+	}
+	manifest.Capabilities = []string{"audio.open", "files.save"}
+	files["manifest.json"], _ = json.Marshal(manifest)
+	if pkg, err = FromFiles(files); err != nil || len(pkg.Warnings) != 0 {
+		t.Fatal("declared audio operations rejected", err)
+	}
+	manifest.Capabilities = []string{"audio.save"}
+	files["manifest.json"], _ = json.Marshal(manifest)
+	if _, err = FromFiles(files); err == nil {
+		t.Fatal("audio.save is a method, not a grant")
+	}
+}
+
 func TestCameraCaptureRequiresItsOwnManifestCapability(t *testing.T) {
 	base := testPackage(t)
 	files := base.Files

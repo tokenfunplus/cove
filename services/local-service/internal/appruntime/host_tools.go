@@ -16,7 +16,7 @@ func hostToolCapability(method string) (string, bool) {
 	switch method {
 	case "ui.confirm", "ui.toast":
 		return "", true
-	case "camera.capture", "web.readPage", "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
+	case "audio.open", "camera.capture", "web.readPage", "files.open", "files.save", "speech.speak", "images.recognize", "images.generate",
 		"speech.transcribe", "speech.record", "images.extractText", "images.removeBackground":
 		return method, true
 	case "speech.read", "speech.stop", "speech.setAutoplay", "speech.autoplay":
@@ -25,7 +25,7 @@ func hostToolCapability(method string) (string, bool) {
 		return "speech.record", true
 	case "images.generatePixel":
 		return "images.generate", true
-	case "media.export":
+	case "audio.save", "media.export":
 		return "files.save", true
 	default:
 		return "", false
@@ -37,7 +37,7 @@ func isHostReview(method string) bool {
 		return true
 	}
 	switch method {
-	case "camera.capture", "media.export", "web.readPage", "images.recognize", "images.generate", "speech.read", "speech.setAutoplay", "speech.autoplay",
+	case "audio.open", "audio.save", "camera.capture", "media.export", "web.readPage", "images.recognize", "images.generate", "speech.read", "speech.setAutoplay", "speech.autoplay",
 		"speech.transcribe", "speech.record", "images.generatePixel", "images.extractText", "images.removeBackground":
 		return true
 	default:

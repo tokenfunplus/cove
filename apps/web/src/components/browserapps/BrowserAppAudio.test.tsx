@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { browserApps, type BrowserApp } from "@/api/browser-apps";
+import { BrowserAppFrame } from "./BrowserAppFrame";
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+// One mono sample at 8 kHz in a canonical PCM16 WAV file.
+const bytes = Uint8Array.from(atob("UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAADAA=="), c => c.charCodeAt(0)).buffer;
+const audio = {name: "take.wav", bytes};
+const file = {name: audio.name, size: bytes.byteLength, arrayBuffer: async () => bytes};
+
+function setup(surface: "page" | "panel" | "inline" = "page", grants = ["audio.open", "files.save"]) {
+  const app = {id: "audio", generation: 1, revision: 2, enabled: true, releaseId: "v1", name: "Recorder",
+    grants, manifest: {entry: "index.html", capabilities: ["audio.open", "files.save"]}} as BrowserApp;
+  const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const view = render(<BrowserAppFrame app={app} attach={vi.fn()} surface={surface} />);
+  const frame = view.container.querySelector("iframe")!.contentWindow!;
+  const reply = vi.spyOn(frame, "postMessage");
+  function emit(event: object) {
+    act(() => window.dispatchEvent(new MessageEvent("message", {source: frame, origin: window.location.origin,
+      data: {namespace: "cove-spike", documentId: "current", ...event}})));
+  }
+  emit({type: "sdk-ready"});
+  function request(method: string, params = {}) {
+    emit({type: "request", id: method, method, params});
+  }
+  function expectReply(id: string, result: object) {
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({type: "response", documentId: "current", id, ...result}), window.location.origin);
+  }
+  return {view, app, authorize, request, emit, reply, expectReply};
+}
+
+test("only the active document receives the selected recording after a fresh review check", async () => {
+  const {view, app, authorize, emit, request, expectReply} = setup("panel");
+  for (const documentId of ["stale", undefined])
+    emit({type: "request", id: "stale", method: "audio.open", documentId});
+  expect(authorize).not.toHaveBeenCalled();
+  request("audio.open");
+  const picker = await view.findByLabelText("Audio file for App");
+  expect(picker.getAttribute("accept")).toBe(".wav,.mp3,.m4a,.flac");
+  expect(view.getByText(/original recording, filename and any embedded metadata/)).toBeTruthy();
+  fireEvent.change(picker, {target: {files: [file]}});
+  await waitFor(() => expectReply("audio.open", {value: {...audio, mime: "audio/wav"}}));
+  expect(authorize.mock.calls).toEqual(Array(3).fill([app, "audio.open"]));
+});
+
+test("revocation after reading withholds the recording and the user can cancel", async () => {
+  const {view, authorize, request, reply, expectReply} = setup();
+  request("audio.open");
+  const picker = await view.findByLabelText("Audio file for App");
+  const arrayBuffer = async () => {
+    authorize.mockRejectedValueOnce(new Error("Permission revoked"));
+    return bytes;
+  };
+  fireEvent.change(picker, {target: {files: [{...file, arrayBuffer}]}});
+  await view.findByText("Permission revoked");
+  expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({id: "audio.open"}), expect.anything());
+  fireEvent(picker, new Event("cancel"));
+  await waitFor(() => expectReply("audio.open", {value: null}));
+});
+
+test("document replacement during the file read discards the recording", async () => {
+  const {view, request, emit, reply} = setup();
+  request("audio.open");
+  const picker = await view.findByLabelText("Audio file for App");
+  let finish!: (buffer: ArrayBuffer) => void;
+  const arrayBuffer = vi.fn(() => new Promise<ArrayBuffer>(resolve => { finish = resolve; }));
+  fireEvent.change(picker, {target: {files: [{...file, arrayBuffer}]}});
+  await waitFor(() => expect(arrayBuffer).toHaveBeenCalledOnce());
+  emit({type: "sdk-ready", documentId: "replacement"});
+  await act(async () => finish(bytes));
+  expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({id: "audio.open"}), expect.anything());
+  expect(view.queryByRole("dialog")).toBeNull();
+});
+
+test("WAV downloads require confirmation and a fresh authorization without sending the name or bytes", async () => {
+  const {view, app, authorize, request, expectReply} = setup();
+  const create = vi.fn().mockReturnValue("blob:download");
+  vi.stubGlobal("URL", class extends URL {static createObjectURL = create; static revokeObjectURL = vi.fn();});
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  request("audio.save", audio);
+  await view.findByText("take.wav");
+  expect(create).not.toHaveBeenCalled();
+  expect(click).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole("button", {name: "Download file"}));
+  await waitFor(() => expectReply("audio.save", {value: {downloaded: true}}));
+  expect(authorize.mock.calls).toEqual(Array(2).fill([app, "audio.save"]));
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: "audio/wav", size: bytes.byteLength}));
+  expect(click).toHaveBeenCalledOnce();
+  expect(click.mock.contexts[0]).toHaveProperty("download", "take.wav");
+});
+
+test("revocation blocks WAV download and hiding a pending review cancels it", async () => {
+  const {view, authorize, request, expectReply} = setup();
+  const create = vi.fn();
+  vi.stubGlobal("URL", class extends URL {static createObjectURL = create;});
+  request("audio.save", audio);
+  const download = await view.findByRole("button", {name: "Download file"});
+  authorize.mockRejectedValueOnce(new Error("Permission revoked"));
+  fireEvent.click(download);
+  await view.findByText("Permission revoked");
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  fireEvent(document, new Event("visibilitychange"));
+  await waitFor(() => expectReply("audio.save", {value: {downloaded: false}}));
+  expect(create).not.toHaveBeenCalled();
+});
+
+test.each(["inline", "page"] as const)("audio requests from %s without grants fail before any service call", async surface => {
+  const {view, authorize, request, expectReply} = setup(surface, ["files.open"]);
+  request("audio.open");
+  request("audio.save", audio);
+  for (const method of ["audio.open", "audio.save"])
+    await waitFor(() => expectReply(method, {error: expect.stringContaining(surface === "inline" ? "read-only" : "Allow")}));
+  expect(authorize).not.toHaveBeenCalled();
+  expect(view.queryByRole("dialog")).toBeNull();
+});
+
+test("audio methods reject unexpected fields and invalid WAV bytes before admission", async () => {
+  const {authorize, request, expectReply} = setup();
+  request("audio.open", {path: "private"});
+  request("audio.save", {name: "take.wav", bytes: new ArrayBuffer(48)});
+  await waitFor(() => expectReply("audio.open", {error: expect.stringContaining("Unexpected")}));
+  await waitFor(() => expectReply("audio.save", {error: expect.stringContaining("PCM WAV")}));
+  expect(authorize).not.toHaveBeenCalled();
+});

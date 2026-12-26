@@ -1,4 +1,5 @@
 import { parseMediaExport, type ReviewedExport } from "./browser-app-export";
+import { parseAudioSave } from "./browser-app-audio";
 import type { BrowserSpeechVoice } from "@/api/browser-apps";
 import { sdkMethods, type HostToolMethod } from "./browser-app-contract";
 import { isLocalToolMethod, parseLocalTool, type LocalToolRequest } from "./local-tools";
@@ -78,6 +79,8 @@ export type HostToolRequest =
   | { method: "web.readPage"; url: string }
   | { method: "files.open" }
   | { method: "files.save"; name: string; text: string }
+  | { method: "audio.open" }
+  | { method: "audio.save"; name: string; bytes: ArrayBuffer }
   | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app"; autoplay?: boolean }
   | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app"; autoplay?: boolean; visualize?: boolean;
       language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[] }
@@ -204,6 +207,8 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       if (mode !== undefined && mode !== "call" && mode !== "continue") throw new Error("Choose a supported recording mode.");
       return mode ? {method, language, mode} : {method, language};
     }
+    case "audio.open": return {method};
+    case "audio.save": return {method, ...parseAudioSave(params)};
     case "media.export": return parseMediaExport(params.name, params.dataUrl);
     case "files.save": {
       if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");

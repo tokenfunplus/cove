@@ -51,20 +51,24 @@ export function createAppRpcDispatcher(host: Host) {
       requestWindow = performance.now();
       requestCount = 0;
     }
-    if (++requestCount > 64) {
-      host.send({ type: "response", id, error: "App request rate exceeded; wait before retrying" });
-      return;
-    }
+    requestCount++;
     const localTool = routesTo(method, "tool") && method.startsWith("local.");
-    const photo = typeof method === "string" && method.startsWith("media.");
-    const requiresDocument = method === "chat.updateReply" || localTool || photo || method === "camera.capture" || method === "ui.openChromeSetup" || routesTo(method, "transfer") ||
+    const media = typeof method === "string" && (method.startsWith("media.") || method.startsWith("audio."));
+    const tagResponse = localTool || media || method === "camera.capture";
+    const requiresDocument = method === "chat.updateReply" || tagResponse || method === "ui.openChromeSetup" || routesTo(method, "transfer") ||
       method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
     const bound = requiresDocument || routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
     // Older SDKs omitted document IDs on some host requests.
     if ((requiresDocument || (bound && documentId !== undefined)) &&
         (typeof documentId !== "string" || documentId !== host.documentId())) return;
+    // The trusted container checks this tag again before forwarding file bytes.
+    const response = { type: "response", id, ...(tagResponse && { documentId }) };
+    if (requestCount > 64) {
+      host.send({ ...response, error: "App request rate exceeded; wait before retrying" });
+      return;
+    }
     if (inflight.size >= 32) {
-      host.send({ type: "response", id, error: "Too many pending app requests" });
+      host.send({ ...response, error: "Too many pending app requests" });
       return;
     }
 
@@ -149,11 +153,10 @@ export function createAppRpcDispatcher(host: Host) {
       } else {
         throw new Error("Unsupported app operation");
       }
-      // The trusted container checks this tag again before forwarding photo bytes.
-      if (isCurrent()) host.send({ type: "response", id, value, ...((localTool || photo || method === "camera.capture") && { documentId }) });
+      if (isCurrent()) host.send({ ...response, value });
     } catch (error) {
       if (isCurrent()) host.send({
-        type: "response", id,
+        ...response,
         error: error instanceof Error ? error.message : "App request failed",
         code: (error as { envelope?: { error?: { code?: string } } })?.envelope?.error?.code,
       });

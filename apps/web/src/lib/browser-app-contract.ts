@@ -28,6 +28,8 @@ export const sdkMethods = {
   "media.get": { route: "service", service: { fields: ["media"] }, preview: true },
   "media.remove": { route: "service", service: { fields: ["media"] }, preview: true },
   "media.export": { route: "tool", params: ["name", "dataUrl"], service: review, grant: "files.save" },
+  "audio.open": { route: "tool", params: [], service: review, grant: "audio.open" },
+  "audio.save": { route: "tool", params: ["name", "bytes"], service: review, grant: "files.save" },
   "sql.query": { route: "service", service: { fields: ["statement"] }, preview: true },
   "sql.execute": { route: "service", service: { fields: ["statement"] }, preview: true },
   "sql.transaction": { route: "service", service: { fields: ["statements"] }, preview: true },
