@@ -19,7 +19,10 @@ vi.mock("@/api/hooks/useSession", () => ({
   useLocalSession: () => ({ status: "success" }),
 }));
 vi.mock("./BrowserAppFrame", () => ({
-  BrowserAppFrame: () => <p>App interface</p>,
+  BrowserAppFrame: ({ openChromeSetup }: { openChromeSetup?: () => void }) => <>
+    <p>App interface</p>
+    {openChromeSetup && <button onClick={openChromeSetup}>Set up Chrome</button>}
+  </>,
 }));
 vi.mock("@/api/client", () => ({
   request: async (path: string) =>
@@ -719,15 +722,14 @@ test("App settings skip disabled AI and retry a denied catalog only on request",
   }
 });
 
-test("A browser receiver opens Chrome setup without leaving the app or issuing a code", async () => {
-  const app = { ...escapedApp, manifest: { ...escapedApp.manifest, accepts: [{ type: "cove.browser-selection/1" }] } };
+test.each([
+  { input: "direct selection", manifest: { ...escapedApp.manifest, accepts: [{ type: "cove.browser-selection/1" }] } },
+  { input: "direct table", manifest: { ...escapedApp.manifest, accepts: [{ type: "cove.browser-table/1" }] } },
+  { input: "optional", manifest: escapedApp.manifest, chromeSetupAvailable: true },
+])("A $input receiver opens Chrome setup without leaving the app or issuing a code", async ({ input, ...fields }) => {
+  const app = { ...escapedApp, ...fields };
   window.history.replaceState(null, "", "/apps/" + app.id);
-  vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps: [app] });
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
-      <BrowserAppsPage attach={vi.fn()} />
-    </QueryClientProvider>,
-  );
+  renderLibrary([app]);
   fireEvent.click(await screen.findByRole("button", { name: "Connect Chrome" }));
   expect(screen.getByRole("button", { name: "Create pairing code" })).toBeTruthy();
   expect(screen.getByText("Extensions → Ask Cove")).toBeTruthy();
@@ -738,4 +740,18 @@ test("A browser receiver opens Chrome setup without leaving the app or issuing a
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.getByText("App interface")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Set up Chrome" }));
+  expect(screen.getByRole("button", { name: "Create pairing code" })).toBeTruthy();
+  expect(screen.queryByLabelText("Pairing code")).toBeNull();
+});
+
+test.each([
+  { ...escapedApp, enabled: false, chromeSetupAvailable: true },
+  escapedApp,
+])("Chrome setup stays hidden for disabled or unrelated copies (enabled: $enabled)", async app => {
+  window.history.replaceState(null, "", "/apps/" + app.id);
+  renderLibrary([app]);
+  await screen.findByRole("button", { name: "App settings" });
+  expect(screen.queryByRole("button", { name: "Connect Chrome" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Set up Chrome" })).toBeNull();
 });

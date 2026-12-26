@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const pending = new Map(), actions = new Map();
-  const documentId = crypto.randomUUID();
+  let documentId = crypto.randomUUID();
   const saveTimeoutMs = 600000;
   const longRequestTimeoutMs = 630000;
   const elapsedNow = () => globalThis.performance?.now() ?? Date.now();
@@ -10,6 +10,11 @@
   interactive.add("media.export");
   interactive.add("audio.open");
   interactive.add("audio.save");
+  const tabMethods = ["browser.tabs.list", "browser.tabs.prepare", "browser.tabs.commit"];
+  for (const method of tabMethods) interactive.add(method);
+  const hasTabContext = value => Object.hasOwn(value, "endedTabReturn") ||
+    (Array.isArray(value.methods) && value.methods.some(method => tabMethods.includes(method)));
+  let pageHidden = false;
   const hostTools = new Set([...interactive, "chat.updateReply", "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -24,10 +29,12 @@
   // A phone view owns a private port that disappears on document navigation.
   const port = typeof MessagePort !== "undefined" && window.covePhonePort instanceof MessagePort ? window.covePhonePort : null;
   const supports = method => {
-    if (typeof method !== "string" || !(hostContext.methods ?? []).includes(method)) return false;
+    if (typeof method !== "string" || !Array.isArray(hostContext.methods) || !hostContext.methods.includes(method)) return false;
     if (method.startsWith("audio."))
       return !port && !hostContext.phone && !hostContext.readOnly &&
         (hostContext.surface === "page" || hostContext.surface === "panel");
+    if (tabMethods.includes(method))
+      return !port && !hostContext.phone && !hostContext.readOnly && hostContext.surface === "panel";
     if (port && method === "camera.capture") {
       // Older pairing pages have no foreground camera review.
       return hostContext.surface === "page" && hostContext.phone === true &&
@@ -43,29 +50,49 @@
     else parent.postMessage(message, "*");
   };
   const announce = () => send({type: "sdk-ready", documentId});
+  function interruptionError(request, message) {
+    if (request.method !== "browser.tabs.commit") return new Error(message);
+    // Chrome may have applied the approved action before the reply was lost.
+    const error = new Error("The tab action's outcome is unknown. Refresh tabs in this copy and check for a pending return before retrying.");
+    error.code = "tab_commit_unknown";
+    return error;
+  }
   addEventListener("pagehide", event => {
     // A cached phone document retains the same private port and host dialog.
     if (port && event.persisted) return;
+    pageHidden = true;
     send({type: "sdk-pagehide", documentId});
+    if (hasTabContext(hostContext)) {
+      const {endedTabReturn, ...remaining} = hostContext;
+      if (Array.isArray(remaining.methods)) remaining.methods = remaining.methods.filter(method => !tabMethods.includes(method));
+      hostContext = Object.freeze(remaining);
+    }
     for (const [id, request] of pending) {
       if (!request.hostTool) continue;
       pending.delete(id);
       clearTimeout(request.timer);
-      request.reject(new Error("App document closed; the host request was cancelled."));
+      request.reject(interruptionError(request, "App document closed; the host request was cancelled."));
     }
   });
-  addEventListener("pageshow", event => { if (event.persisted) announce(); });
+  addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    // Even the first context can be queued across pagehide. Only a phone
+    // keeps its private port and host session while the document is cached.
+    if (!port) documentId = crypto.randomUUID();
+    pageHidden = false;
+    announce();
+  });
   function requestTimer(id, delay) {
     const timer = setTimeout(() => {
       const request = pending.get(id);
       if (!request || request.timer !== timer) return;
       pending.delete(id);
-      request.reject(new Error("Request interrupted. Inspect saved data before retrying."));
+      request.reject(interruptionError(request, "Request interrupted. Inspect saved data before retrying."));
     }, delay);
     return timer;
   }
   function rpc(method, params = {}) {
-    if ((method.startsWith("browser.") || method === "ui.acceptBrowserTable") && !hostContext.methods?.includes(method))
+    if ((method.startsWith("browser.") || method === "ui.acceptBrowserTable") && !supports(method))
       return Promise.reject(new Error("Open a compatible Mini App in the Ask Cove side panel."));
     if ((method === "ai.generate" || method === "speech.read") && params?.role !== undefined && !hostContext.modelRoles?.includes(params.role))
       return Promise.reject(new Error("Unknown model role. Review the roles in App settings."));
@@ -119,7 +146,7 @@
       const startedAt = save ? Date.now() : undefined;
       const nativeSave = save && hostContext.nativeFileDialogs === true;
       const timer = requestTimer(id, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? longRequestTimeoutMs : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
-      pending.set(id, { resolve, reject, timer, hostTool, requireDocument: phoneCamera || audio,
+      pending.set(id, { resolve, reject, timer, method, hostTool, requireDocument: phoneCamera || audio || tabMethods.includes(method),
         ...(save && !nativeSave && {nativeReplyBy: elapsedNow() + longRequestTimeoutMs}) });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}),
         ...(save && {saveExpiresAt: startedAt + saveTimeoutMs}) });
@@ -130,7 +157,10 @@
     if ((!port && event.source !== parent) || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
       if (!data.value || typeof data.value !== "object") return;
-      const needsDocument = data.documentId !== undefined ||
+      // A queued update from the old panel must not restore a closed tab session.
+      const tabContext = hasTabContext(data.value);
+      if (pageHidden && tabContext) return;
+      const needsDocument = data.documentId !== undefined || tabContext ||
         (port && data.value.camera === true) ||
         Object.hasOwn(data.value, "browserTable") || Object.hasOwn(data.value, "browserSession") ||
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
@@ -292,7 +322,7 @@
   }
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.24.0",
+    sdkVersion: "1.25.0",
     ready,
     supports,
     ui: Object.freeze({
@@ -320,6 +350,11 @@
     health: Object.freeze({receive: () => hostContext.methods?.includes("health.receive")
       ? rpc("health.receive") : Promise.reject(new Error("Open this App on a Mac with phone transfers."))}),
     browser: Object.freeze({
+      tabs: Object.freeze({
+        list: () => rpc("browser.tabs.list", {}),
+        prepare: options => rpc("browser.tabs.prepare", options),
+        commit: options => rpc("browser.tabs.commit", options),
+      }),
       async requestSession(options) {
         const session = await rpc("browser.requestSession", options);
         if (!session) return null;
@@ -420,7 +455,7 @@
   addEventListener("error", event => report(event.target && event.target !== window ? "resource_error" : "script_error"), true);
   addEventListener("unhandledrejection", () => report("promise_rejection"));
   const greet = () => {
-    if (contextReceived && themeReceived) return;
+    if (pageHidden || (contextReceived && themeReceived)) return;
     if (++attempts > 40) {
       clearInterval(greeting);
       rejectReady(new Error("Cove did not initialize this App. Reopen it in a compatible Cove build."));

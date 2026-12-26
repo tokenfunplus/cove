@@ -464,17 +464,17 @@ test("desktop and phone review matching MP4 and WebM containers only as single f
   assert.equal((await result).downloaded,false);
 });
 
-test("SDK cancels pending host tools on pagehide and reannounces the document after cache restoration", async () => {
+test("SDK cancels pending host tools on pagehide and starts a new host session after cache restoration", async () => {
  const f = await fixture();
  const documentId = f.sent[0].documentId;
  const pending = f.cove.files.save({name: "notes.txt", text: "Unsaved text"});
- f.listeners.get("pagehide")();
+ f.listeners.get("pagehide")({persisted: true});
  await assert.rejects(pending, /cancelled/);
  assert.equal(f.sent.at(-1).type, "sdk-pagehide");
  assert.equal(f.sent.at(-1).documentId, documentId);
  f.listeners.get("pageshow")({persisted: true});
  assert.equal(f.sent.at(-1).type, "sdk-ready");
- assert.equal(f.sent.at(-1).documentId, documentId);
+ assert.notEqual(f.sent.at(-1).documentId, documentId);
  assert.equal(f.sent.filter(message => message.type === "request").length, 1);
 });
 
@@ -896,11 +896,16 @@ test("panel handoffs require the intended SDK document", async () => {
 test("host SDK functions and author declarations match the method registry", async () => {
   const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
   const { cove } = await fixture();
+  function publicMethods(group, prefix) {
+    return Object.entries(group).flatMap(([key, value]) => {
+      const name = prefix + "." + key;
+      if (typeof value === "function") return [name];
+      return value && typeof value === "object" ? publicMethods(value, name) : [];
+    });
+  }
   const methods = Object.entries(cove).flatMap(([group, members]) =>
-    members && typeof members === "object"
-      ? Object.keys(members).filter(key => typeof members[key] === "function").map(key => group + "." + key)
-      : []);
-  assert.equal(cove.sdkVersion, "1.24.0");
+    members && typeof members === "object" ? publicMethods(members, group) : []);
+  assert.equal(cove.sdkVersion, "1.25.0");
   assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
 
   // Parse the author kit separately so its global `cove` never enters the host's type environment.
@@ -910,10 +915,12 @@ test("host SDK functions and author declarations match the method registry", asy
   const file = ts.createSourceFile("cove-sdk.d.ts", source, ts.ScriptTarget.Latest);
   const sdk = file.statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === "CoveSDK");
   const declared = [];
-  for (const group of sdk.members) {
-    if (!group.type || !ts.isTypeLiteralNode(group.type)) continue;
-    for (const method of group.type.members.filter(ts.isMethodSignature)) {
-      const name = group.name.text + "." + method.name.text;
+  function collectDeclarations(members, prefix) {
+    for (const method of members) {
+      const name = prefix + method.name.text;
+      if (ts.isPropertySignature(method) && method.type && ts.isTypeLiteralNode(method.type))
+        collectDeclarations(method.type.members, name + ".");
+      if (!prefix || !ts.isMethodSignature(method)) continue;
       declared.push(name);
       const options = method.parameters[0]?.type;
       if (sdkMethods[name]?.route === "tool" && options && ts.isTypeLiteralNode(options)) {
@@ -921,6 +928,7 @@ test("host SDK functions and author declarations match the method registry", asy
       }
     }
   }
+  collectDeclarations(sdk.members, "");
   assert.deepEqual(declared.sort(), methods);
 });
 
@@ -928,13 +936,15 @@ test("each SDK request uses its registered wire name and document binding", asyn
   const { sdkMethods } = await import("../apps/web/src/lib/browser-app-contract.ts");
   const f = await fixture();
   const documentId = f.sent[0].documentId;
-  await f.emit({ type: "host-context", documentId, value: { methods: Object.keys(sdkMethods) } });
+  await f.emit({ type: "host-context", documentId, value: { surface: "panel", methods: Object.keys(sdkMethods) } });
   for (const [name, entry] of Object.entries(sdkMethods)) {
     if (entry.route === "context" || entry.route === "action") continue;
-    const [group, method] = name.split(".");
+    const path = name.split(".");
+    const method = path.pop();
+    const group = path.reduce((parent, key) => parent[key], f.cove);
     const params = name === "media.put" ? {dataUrl:"data:image/jpeg;base64,/9j/"} :
       name === "audio.save" ? {name:"take.wav", bytes:new ArrayBuffer(46)} : {};
-    const response = f.cove[group][method](params);
+    const response = group[method](params);
     const message = f.sent.at(-1);
     assert.equal(message.type, "request", name);
     assert.equal(message.method, name);
@@ -994,6 +1004,139 @@ test("browser tools require a live document and bind replies to the requesting f
   await assert.rejects(pick, /cancelled/);
 });
 
+test("tab tools require explicit support in the paired panel document", async () => {
+  const methods = ["browser.tabs.list", "browser.tabs.prepare", "browser.tabs.commit"];
+  for (const [surface, phone, readOnly] of [["page", false], ["inline", false], ["panel", true], ["panel", false, true]]) {
+    const f = await fixture(phone);
+    await f.emit({type:"host-context", documentId:f.sent[0].documentId, value:{surface, methods, readOnly}});
+    for (const method of methods) assert.equal(f.cove.supports(method), false);
+    await assert.rejects(f.cove.browser.tabs.list(), /side panel/);
+    assert.equal(f.sent.length, 1);
+  }
+  const f = await fixture();
+  const {documentId} = f.sent[0];
+  const value = {surface:"panel", methods};
+  await f.emit({type:"host-context", value:{surface:"panel", methods:"browser.tabs.list"}});
+  assert.equal(f.cove.supports("browser.tabs.list"), false);
+  for (const id of [undefined, "other"]) {
+    await f.emit({type:"host-context", documentId:id, value});
+    await assert.rejects(f.cove.browser.tabs.list(), /side panel/);
+  }
+  await f.emit({type:"host-context", documentId, value:{...value, methods:methods.slice(0,1)}});
+  await assert.rejects(f.cove.browser.tabs.commit({approval:"unused"}), /side panel/);
+  await f.emit({type:"host-context", documentId, value});
+  for (const [name, params] of [
+    ["list", {}],
+    ["prepare", {action:"pull", token:"snapshot", ids:["a","b"]}],
+    ["commit", {approval:"once"}],
+  ]) {
+    const method = "browser.tabs." + name;
+    assert.equal(f.cove.supports(method), true);
+    const result = f.cove.browser.tabs[name](name === "list" ? {ignored:true} : params);
+    const request = f.sent.at(-1);
+    assert.equal(request.method, method);
+    assert.equal(request.documentId, documentId);
+    assert.deepEqual({...request.params}, params);
+    await f.emit({type:"response", id:request.id, value:"missing"});
+    await f.emit({type:"response", id:request.id, documentId:"other", value:"stale"});
+    await f.emit({type:"response", id:request.id, documentId, value:"ok"});
+    assert.equal(await result, "ok");
+  }
+  const pending = f.cove.browser.tabs.prepare({action:"restore"});
+  f.listeners.get("pagehide")({});
+  await assert.rejects(pending, /cancelled/);
+  await assert.rejects(f.cove.browser.tabs.list(), /side panel/);
+});
+
+test("tab return notifications require the current document even without a method list", async () => {
+  const f = await fixture();
+  const {documentId} = f.sent[0];
+  const notice = {type:"host-context", value:{endedTabReturn:"return-1"}};
+  await f.emit(notice);
+  await f.emit({...notice, documentId:"other"});
+  assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+  await f.emit({...notice, documentId});
+  assert.equal(f.cove.ui.getContext().endedTabReturn, "return-1");
+});
+
+test("a panel cached before its first tab announcement rejects the delayed announcement on restore", async () => {
+  for (const partial of [false, true]) {
+    const f = await fixture();
+    const {documentId} = f.sent[0];
+    if (partial) await f.emit({type:"host-context", documentId, value:{width:320}});
+    f.listeners.get("pagehide")({persisted:true});
+    f.tick();
+    assert.equal(f.sent.at(-1).type, "sdk-pagehide");
+    f.listeners.get("pageshow")({persisted:true});
+    const restored = f.sent.at(-1);
+    const value = {surface:"panel", methods:["browser.tabs.list"]};
+    await f.emit({type:"host-context", documentId, value:{...value, endedTabReturn:"old"}});
+    assert.equal(f.cove.supports("browser.tabs.list"), false);
+    assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+    await assert.rejects(f.cove.browser.tabs.list(), /Ask Cove/);
+    await f.emit({type:"host-context", documentId:restored.documentId, value});
+    assert.equal(f.cove.supports("browser.tabs.list"), true);
+  }
+});
+
+test("a cached panel drops tab state and waits for a fresh host announcement", async () => {
+  const f = await fixture();
+  const {documentId} = f.sent[0];
+  const methods = ["sql.query", "browser.tabs.list"];
+  const context = {type:"host-context", documentId, value:{surface:"panel", methods}};
+  const previous = {...context, value:{...context.value, endedTabReturn:"old"}};
+  await f.emit(previous);
+  assert.equal(f.cove.supports("browser.tabs.list"), true);
+  f.listeners.get("pagehide")({persisted:true});
+  assert.equal(f.sent.at(-1).documentId, documentId);
+  assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+  assert.equal(f.cove.supports("sql.query"), true);
+  await f.emit(previous);
+  f.listeners.get("pageshow")({persisted:true});
+  const restored = f.sent.at(-1);
+  assert.equal(restored.type, "sdk-ready");
+  // A message queued before pagehide can arrive only after pageshow.
+  await f.emit(previous);
+  assert.equal(f.cove.supports("browser.tabs.list"), false);
+  assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+  assert.notEqual(restored.documentId, documentId);
+  await f.emit({...context, documentId:restored.documentId});
+  assert.equal(f.cove.supports("browser.tabs.list"), true);
+  await f.emit(previous);
+  assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+  const list = f.cove.browser.tabs.list();
+  const request = f.sent.at(-1);
+  assert.equal(request.documentId, restored.documentId);
+  await f.emit({type:"response", id:request.id, documentId, value:"stale"});
+  await f.emit({type:"response", id:request.id, documentId:restored.documentId, value:"current"});
+  assert.equal(await list, "current");
+});
+
+test("only unacknowledged tab commits report an unknown outcome on pagehide or timeout", async () => {
+  for (const reason of ["pagehide", "timeout"]) {
+    const timers = [];
+    const f = await fixture(false, expire => timers.push(expire));
+    const {documentId} = f.sent[0];
+    const methods = ["browser.tabs.list", "browser.tabs.prepare", "browser.tabs.commit"];
+    await f.emit({type:"host-context", documentId, value:{surface:"panel", methods}});
+    const tabs = f.cove.browser.tabs;
+    const list = tabs.list();
+    const review = tabs.prepare({action:"restore", token:"snapshot", ids:["a"]});
+    const commit = tabs.commit({approval:"once"});
+    const {id} = f.sent.at(-1);
+    await f.emit({type:"response", id, documentId:"other", value:{ok:true}});
+    if (reason === "pagehide") f.listeners.get("pagehide")({persisted:true});
+    else for (const expire of timers) expire();
+    const expected = reason === "pagehide" ? /cancelled/ : /interrupted/;
+    await assert.rejects(list, expected);
+    await assert.rejects(review, expected);
+    await assert.rejects(commit, {code:"tab_commit_unknown", message:/unknown.*this copy.*pending return/});
+    await f.emit({type:"response", id, documentId, value:{ok:true}});
+    if (reason === "pagehide") f.listeners.get("pageshow")({persisted:true});
+    assert.equal(f.sent.filter(message => message.method === "browser.tabs.commit").length, 1);
+  }
+});
+
 test("database change tokens are read without parameters or a copy identifier", async()=>{
  const f=await fixture();
  const version=f.cove.sql.dataVersion();
@@ -1013,6 +1156,7 @@ test("phone SDK preserves the same port and pending host request across cache re
  await f.window.covePhonePort.onmessage({data:{namespace:"cove-spike",type:"response",id:request.id,value:true}});
  assert.equal(await pending,true);
  assert.deepEqual(f.sent.map(x=>x.type),["sdk-ready","request","sdk-ready"]);
+ assert.equal(f.sent.at(-1).documentId, f.sent[0].documentId);
 });
 
 test("the host container limits requests and suspends only the noisy document", async () => {
