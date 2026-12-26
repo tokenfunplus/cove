@@ -142,8 +142,12 @@ function PromptTargets({
       const cancel = () => finish(dispatched
         ? "Check the card before retrying. The edit could not be confirmed."
         : "Edit not sent. Review the current selection and permissions.");
-      // Expire stale approvals even while the host is checking the action.
-      timeout = setTimeout(cancel, 10000);
+      // A suspended page may process the authorization response before its timeout.
+      const approvalMs = 10_000;
+      const expires = Date.now() + approvalMs;
+      const elapsedLimit = performance.now() + approvalMs;
+      const expired = () => Date.now() >= expires || performance.now() >= elapsedLimit;
+      timeout = setTimeout(cancel, approvalMs);
       setEditAction({
         name: "chat.edit",
         chatRevision,
@@ -151,9 +155,10 @@ function PromptTargets({
         cancel,
         start(invoke) {
           if (started || !valid()) return;
+          if (expired()) return cancel();
           started = true;
           void invoke({ text }, () => {
-            if (!valid() || dispatched || latest.current !== approved || !approved.consume()) return false;
+            if (!valid() || dispatched || expired() || latest.current !== approved || !approved.consume()) return false;
             clearTimeout(timeout);
             dispatched = true;
             // Dispatch consumes approval. A missing receipt must never trap the composer.

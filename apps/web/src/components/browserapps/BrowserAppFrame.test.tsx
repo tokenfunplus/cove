@@ -714,10 +714,23 @@ test.each(["page", "panel"] as const)("SDK context review on a %s follows the ac
 test.each([
   { name: "receipt.add", chatRevision: undefined },
   { name: "chat.edit", chatRevision: 3 },
-])("reviewing $name checks chat permissions only for live chat", async ({ name, chatRevision }) => {
+  { name: "chat.edit", chatRevision: 3, rollback: true },
+])("reviewing $name checks permissions and expiry (rollback: $rollback)", async ({ name, chatRevision, rollback }) => {
   const { browserApps } = await import("@/api/browser-apps");
   vi.spyOn(browserApps, "activity").mockResolvedValue(undefined);
   const action = vi.spyOn(browserApps, "action").mockRejectedValue(new Error("Stop after validation"));
+  const release = vi.spyOn(browserApps, "finishChatDispatch").mockResolvedValue(undefined);
+  const deliver = vi.fn(() => true);
+  if (rollback) {
+    const now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(now);
+    const wall = vi.spyOn(Date, "now").mockReturnValue(60000);
+    action.mockImplementation(async () => {
+      clock.mockReturnValue(now + 2050);
+      wall.mockReturnValue(1000);
+      return { dispatchId: "expired", windowMs: 2000 };
+    });
+  }
   const app: BrowserApp = {
     id: "copy", generation: 1, revision: 3, releaseId: "release", name: "Notes",
     enabled: true, cloudEnabled: false, grants: chatRevision ? ["chat.attach"] : [],
@@ -728,8 +741,8 @@ test.each([
     },
   };
   const view = render(<BrowserAppFrame app={app} surface="panel" attach={vi.fn()} reviewedAction={{
-    name, chatRevision, cancel: vi.fn(),
-    start: invoke => { void invoke({}, () => true).catch(() => undefined); },
+    name, chatRevision, selectionId: "publication", cancel: vi.fn(),
+    start: invoke => { void invoke({}, deliver).catch(() => undefined); },
   }} />);
   try {
     const frame = view.container.querySelector("iframe")!;
@@ -744,6 +757,10 @@ test.each([
     });
     await waitFor(() => expect(action).toHaveBeenCalled());
     expect(action.mock.calls[0][2]).toStrictEqual(chatRevision ? { input: {}, chatRevision } : { input: {} });
+    if (rollback) {
+      await waitFor(() => expect(release).toHaveBeenCalledWith(app, "expired"));
+      expect(deliver).not.toHaveBeenCalled();
+    }
   } finally {
     cleanup();
     vi.restoreAllMocks();
