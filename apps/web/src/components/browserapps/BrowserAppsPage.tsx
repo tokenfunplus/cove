@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LibraryView } from "@/lib/app-library";
 import { installGrants } from "@/lib/mini-app-grants";
 import { AppModelRoles } from "./AppModelRoles";
+import { Tooltip } from "@/components/ui/tooltip";
 import { AppIcon } from "./AppIcon";
 import {
   appPath,
@@ -25,7 +26,7 @@ import {
   subscribeAddress,
   rememberApp,
 } from "@/lib/browser-app-workspace";
-import { ArrowLeft, ArrowUpRight, ChevronRight, Globe, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2 } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowUpRight, Globe, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   browserApps,
@@ -264,23 +265,67 @@ export function BrowserAppsPage({
       if (mounted.current) setBusy(false);
     }
   }
-  return (
-    <main className={current ? "browser-apps-page browser-apps-detail" : "browser-apps-page"}>
-      <header className={current || !installed.length ? "flex min-w-0 shrink-0 items-center gap-1.5 py-1.5" : "browser-library-heading"}>
-        <TextLink
-          className="inline-flex h-8 shrink-0 items-center gap-1 px-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-          href={current ? "/apps" : "/"}
-          onClick={event => {
-            if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            setSettings(false);
-            navigateWorkspace(current ? "/apps" : "/");
-          }}
-        >
-          <ArrowLeft size={14} aria-hidden="true" />{current ? "My apps" : "Cove Chat"}
-        </TextLink>
+  const library = !route.id && !route.invalid && installed.length > 0 && apps.isSuccess;
+  const backLink = (
+    <TextLink
+      className="browser-apps-back"
+      href={current ? "/apps" : "/"}
+      onClick={event => {
+        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        setSettings(false);
+        navigateWorkspace(current ? "/apps" : "/");
+      }}
+    >
+      <ArrowLeft size={16} aria-hidden="true" />
+      <span className={current ? "max-[480px]:sr-only" : undefined}>{current ? "My apps" : "Cove Chat"}</span>
+    </TextLink>
+  );
+  const options = (
+    <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" size={current ? "icon-sm" : "sm"} variant={current ? "ghost" : "default"}
+          aria-label={current ? "More app options" : "Import app"} title={current ? "More app options" : undefined}>
+          {current ? <Ellipsis aria-hidden="true" /> : <><Plus aria-hidden="true" />Import app</>}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="grid w-56 gap-1 p-1.5">
         {current && <>
-          <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-muted-foreground/60" />
+          <p className="border-b border-border px-2 py-1.5 text-xs text-muted-foreground">v{current.manifest.version} · Saved on this Mac</p>
+          <Button variant="ghost" size="sm" className="justify-start" onClick={() => {
+            setMenuOpen(false);
+            void browserApps.openTab(current).catch(e => setError(String(e)));
+          }}><ExternalLink aria-hidden="true" />Open app in new tab</Button>
+          <Button asChild variant="ghost" size="sm" className="justify-start">
+            <TextLink href="/" onClick={event => {
+              if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              setMenuOpen(false);
+              navigateWorkspace("/");
+            }}>Cove Chat</TextLink>
+          </Button>
+        </>}
+        <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
+          setMenuOpen(false);
+          archive.current?.click();
+        }}>Choose .coveapp file</Button>
+        <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
+          setMenuOpen(false);
+          folder.current?.click();
+        }}>Choose app folder</Button>
+        {!current && !!installed.length && <Button asChild variant="ghost" size="sm" className="justify-start">
+          <TextLink href="https://www.hicove.io/build" target="_blank" rel="noreferrer">Build an app <ArrowUpRight /></TextLink>
+        </Button>}
+      </PopoverContent>
+    </Popover>
+  );
+  return (
+    <main className={"browser-apps-page" + (current ? " browser-apps-detail" : library ? " browser-apps-collection" : "")}>
+      {!library && <header className="browser-apps-bar">
+        {backLink}
+        {current && <>
+          <span className="mx-1 h-4 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+          <AppIcon app={current} />
           <h1 title={current.name} className="min-w-0 truncate text-sm font-semibold">{current.name}</h1>
         </>}
         <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -291,61 +336,23 @@ export function BrowserAppsPage({
               onClick={() => navigateWorkspace("/?app=" + current.id)}>
               <MessageSquare aria-hidden="true" /><span className="max-sm:sr-only">Use in Chat</span>
             </Button>
+            {current.enabled && (
+              <Tooltip content="Open in Mac window">
+                <Button asChild size="icon-sm" variant="ghost">
+                  <TextLink href={miniAppWindowLink(current.id)} aria-label="Open in Mac window">
+                    <AppWindow aria-hidden="true" />
+                  </TextLink>
+                </Button>
+              </Tooltip>
+            )}
             <Button type="button" size="icon-sm" variant="ghost" aria-label="App settings" title="App settings"
               aria-pressed={settings} onClick={() => setSettings(!settings)}>
               <Settings2 aria-hidden="true" />
             </Button>
           </>}
-          {!current && !!installed.length && <Button asChild size="sm" variant="ghost">
-            <TextLink href="https://www.hicove.io/apps" target="_blank" rel="noreferrer">
-              <span>Browse<span className="max-sm:sr-only"> app catalog</span></span><ArrowUpRight aria-hidden="true" />
-            </TextLink>
-          </Button>}
-          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-            <PopoverTrigger asChild>
-              <Button type="button" size={current ? "icon-sm" : "sm"} variant={current ? "ghost" : "default"}
-                aria-label={current ? "More app options" : "Import app"} title={current ? "More app options" : undefined}>
-                {current ? <Ellipsis aria-hidden="true" /> : <><Plus aria-hidden="true" />Import app</>}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="grid w-56 gap-1 p-1.5">
-              {current && <>
-                <p className="border-b border-border px-2 py-1.5 text-xs text-muted-foreground">v{current.manifest.version} · Saved on this Mac</p>
-                <Button variant="ghost" size="sm" className="justify-start" onClick={() => {
-                  setMenuOpen(false);
-                  void browserApps.openTab(current).catch(e => setError(String(e)));
-                }}><ExternalLink aria-hidden="true" />Open app in new tab</Button>
-                {current.enabled && (
-                  <Button asChild variant="ghost" size="sm" className="justify-start">
-                    <TextLink href={miniAppWindowLink(current.id)} onClick={() => setMenuOpen(false)}>
-                      <ArrowUpRight aria-hidden="true" />Open in Mac window
-                    </TextLink>
-                  </Button>
-                )}
-                <Button asChild variant="ghost" size="sm" className="justify-start">
-                  <TextLink href="/" onClick={event => {
-                    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault();
-                    setMenuOpen(false);
-                    navigateWorkspace("/");
-                  }}>Cove Chat</TextLink>
-                </Button>
-              </>}
-              <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
-                setMenuOpen(false);
-                archive.current?.click();
-              }}>Choose .coveapp file</Button>
-              <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
-                setMenuOpen(false);
-                folder.current?.click();
-              }}>Choose app folder</Button>
-              {!current && !!installed.length && <Button asChild variant="ghost" size="sm" className="justify-start">
-                <TextLink href="https://www.hicove.io/build" target="_blank" rel="noreferrer">Build an app <ArrowUpRight /></TextLink>
-              </Button>}
-            </PopoverContent>
-          </Popover>
+          {options}
         </div>
-      </header>
+      </header>}
       <FileInput
         hidden
         ref={archive}
@@ -412,7 +419,7 @@ export function BrowserAppsPage({
             <Button onClick={() => void apps.refetch()}>Try again</Button>
           </div>
         ) : (
-          <AppLibrary installed={installed} busy={busy || !!preview} failed={failed}
+          <AppLibrary backLink={backLink} importMenu={options} installed={installed} busy={busy || !!preview} failed={failed}
             view={libraryView} setView={setLibraryView} searchText={librarySearch} setSearchText={setLibrarySearch}
             open={(app, manage) => { setCurrent(app, manage); setSettings(manage); }}
             choose={() => archive.current?.click()} drop={file => void importFiles([file], false)}

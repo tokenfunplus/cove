@@ -49,23 +49,22 @@ Choose **Chat**, **Workbench**, or **Debate** at the top of the workspace. On na
 Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. Optional permissions start off. Enable only what this copy needs. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
 
 You can also drop one `.coveapp` file onto **My apps** to open the same review.
-Click a card to open it, or choose **Mac window** or **Use in Chat**.
+Click a card to open it. Use the window icon to open a separate Mac window or the speech bubble to use the app in Chat.
 Press `/` to search by name, description, group or publisher. Use the arrow keys to focus an app and press Enter to open it. Press Esc in the search field to clear the query.
 
 ![My apps showing a pinned app, filters and layout controls](images/my-apps-library.png)
 
 Choose **Grid view** to browse descriptions or **List view** to fit more apps on screen.
-Use **All apps**, **Pinned**, **Recent** or **Groups** to narrow your results.
-The counts follow your search. Pin an app directly from its card or row.
+Choose **All apps**, **Pinned**, **Recent** or a group in the sidebar. In narrow windows, select a group from **Groups** above the results.
+The counts follow your search. Pin an app from its card or the **•••** menu.
 Open its **•••** menu to rename, manage, open in a new tab or move the app
 to a group. Drag cards or choose **Earlier** or **Later** to reorder them.
-**Recent** always follows opening time. Choose **Groups → Reset app order**
-to return to pins first, then recent apps. The layout, groups, ordering and pins are
+**Recent** always follows opening time. To return to pins first, then recent apps, open **Manage groups** with the pencil beside **Groups** and choose **Reset app order**. The layout, groups, ordering and pins are
 saved in this browser profile.
 
 **Updates** checks public release metadata from hicove.io when you open a
 nonempty library and hourly while it stays open. Your app list stays on this
-Mac. You can turn automatic checks off or choose **Check now**. Review the
+Mac. You can turn automatic checks off or choose **Check now**. When several updates are available, search by app name or publisher. Expand an entry to review the
 version, feature and permission changes, then open the catalog to download
 the package. Check the source before importing.
 
@@ -76,7 +75,7 @@ backups and current package size. You can back up the database, export the
 app, restore a matching database or recover a previous version when available.
 Restoring a database clears optional permissions.
 
-When an app is open, its toolbar has **My apps**, **Use in Chat**, and **App settings**. Open **More app options** (•••) to see the version, open the app in another tab, or import another app.
+When an app is open, its toolbar has **My apps**, **Use in Chat**, **Open in Mac window** and **App settings**. Open **More app options** (•••) to see the version, open the app in another tab, or import another app.
 
 In browser Chat, type `@` and choose an installed copy to open it beside your conversation. In **Review App context**, you can attach the App guide or choose **Load records for review** if the App offers it. Select the records you want, attach them to the draft and click **Send** when ready. To run a manual action, open **App actions** in the panel. You can also open the App in its own tab.
 
