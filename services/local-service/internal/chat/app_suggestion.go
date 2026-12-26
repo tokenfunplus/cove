@@ -45,6 +45,8 @@ func sharesPanelTerms(terms []appTerm, sample string) bool {
 	return false
 }
 
+var intentLead = regexp.MustCompile(`(?i)^(?:i (?:want|need|could use)|i['’]d like)\s+(?:(?:you\s+)?to\s+)?`)
+
 func quietPanelRequest(text string) bool {
 	if quietAppRequest.MatchString(text) {
 		return true
@@ -52,6 +54,15 @@ func quietPanelRequest(text string) bool {
 	// A conversion may mention a conversation or translation in the source.
 	// Keep the leading operation, so "translate X into Y" still stays quiet.
 	if request := appActionRequest.FindString(text); request != "" {
+		// "I want you to" expresses intent, not the operation. Inspect the
+		// verb before output extraction discards everything up to "into".
+		if lead := intentLead.FindString(text); lead != "" {
+			if operation := appActionRequest.FindString(text[len(lead):]); operation != "" {
+				request = lead + operation
+			} else if at := conversational.FindStringIndex(text[len(lead):]); at != nil && at[0] == 0 {
+				return true
+			}
+		}
 		return conversational.MatchString(request) || conversational.MatchString(appOutput(text[len(request):], request))
 	}
 	return conversational.MatchString(text)

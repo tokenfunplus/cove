@@ -77,5 +77,6 @@ test("reviewed tool admission forwards the host revision and never forwards App 
   expect(browserAppRequest(7, "files.save", {}, 9)).toEqual({ method: "files.save", generation: 7 });
   expect(browserAppRequest(7, "ai.generate", { role: "guide" }, 9)).toHaveProperty("revision", 9);
   expect(browserAppRequest(7, "ai.generate", {}, 9)).not.toHaveProperty("revision");
+  expect(browserAppRequest(7, "ai.generateLocal", { role: "guide" }, 9)).toHaveProperty("revision", 9);
   expect(() => browserAppRequest(7, "ai.generateLocal", { approved: true }, 9)).toThrow("Unexpected");
 });
