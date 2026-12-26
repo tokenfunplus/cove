@@ -1016,6 +1016,8 @@ test("tab tools require explicit support in the paired panel document", async ()
   const f = await fixture();
   const {documentId} = f.sent[0];
   const value = {surface:"panel", methods};
+  await f.emit({type:"host-context", value:{surface:"panel", methods:"browser.tabs.list"}});
+  assert.equal(f.cove.supports("browser.tabs.list"), false);
   for (const id of [undefined, "other"]) {
     await f.emit({type:"host-context", documentId:id, value});
     await assert.rejects(f.cove.browser.tabs.list(), /side panel/);
@@ -1044,6 +1046,36 @@ test("tab tools require explicit support in the paired panel document", async ()
   f.listeners.get("pagehide")({});
   await assert.rejects(pending, /cancelled/);
   await assert.rejects(f.cove.browser.tabs.list(), /side panel/);
+});
+
+test("tab return notifications require the current document even without a method list", async () => {
+  const f = await fixture();
+  const {documentId} = f.sent[0];
+  const notice = {type:"host-context", value:{endedTabReturn:"return-1"}};
+  await f.emit(notice);
+  await f.emit({...notice, documentId:"other"});
+  assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+  await f.emit({...notice, documentId});
+  assert.equal(f.cove.ui.getContext().endedTabReturn, "return-1");
+});
+
+test("a cached panel drops tab state and waits for a fresh host announcement", async () => {
+  const f = await fixture();
+  const {documentId} = f.sent[0];
+  const methods = ["sql.query", "browser.tabs.list"];
+  const context = {type:"host-context", documentId, value:{surface:"panel", methods}};
+  const previous = {...context, value:{...context.value, endedTabReturn:"old"}};
+  await f.emit(previous);
+  assert.equal(f.cove.supports("browser.tabs.list"), true);
+  f.listeners.get("pagehide")({persisted:true});
+  assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
+  assert.equal(f.cove.supports("sql.query"), true);
+  await f.emit(previous);
+  f.listeners.get("pageshow")({persisted:true});
+  assert.equal(f.cove.supports("browser.tabs.list"), false);
+  await f.emit(context);
+  assert.equal(f.cove.supports("browser.tabs.list"), true);
+  assert.equal(f.cove.ui.getContext().endedTabReturn, undefined);
 });
 
 test("only unacknowledged tab commits report an unknown outcome on pagehide or timeout", async () => {

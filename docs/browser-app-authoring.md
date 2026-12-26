@@ -1698,13 +1698,14 @@ The declaration adds no persistent grant. Check all three methods after
 any method is unavailable.
 
 ```js
-const canManageTabs = ["list", "prepare", "commit"].every(method =>
+const canManageTabs = () => ["list", "prepare", "commit"].every(method =>
   cove.supports("browser.tabs." + method)
 );
 
 // Call from a user action. Render the reviewed titles and let the user edit
 // the selection before calling move with IDs from this exact list.
 async function move(list, ids) {
+  if (!canManageTabs()) throw new Error("Reconnect the Ask Cove panel.");
   const action = list.mode === "pick" ? "pull" : "restore";
   const review = await cove.browser.tabs.prepare({token: list.token, action, ids});
   if (review.ok) return cove.browser.tabs.commit({approval: review.approval});
@@ -1721,6 +1722,11 @@ belongs to this installed copy. Check `canRestore` before offering to return
 all of its selected IDs. Ask Cove reviews each move or return, rechecks the
 window and consumes the approval once. On a stale selection, ask the user to
 refresh. Keep tokens and approvals in memory and never log them.
+
+On `pagehide`, discard your selection and any unused approval. The SDK clears
+tab methods and the previous return notification. After a cached page is
+restored, check `canManageTabs()` again in `cove.ui.onContextChange` and let
+the user request a fresh list.
 
 If the document closes or the SDK times out while waiting for a `commit`
 reply, the promise rejects with `error.code === "tab_commit_unknown"`.

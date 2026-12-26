@@ -12,6 +12,9 @@
   interactive.add("audio.save");
   const tabMethods = ["browser.tabs.list", "browser.tabs.prepare", "browser.tabs.commit"];
   for (const method of tabMethods) interactive.add(method);
+  const hasTabContext = value => Object.hasOwn(value, "endedTabReturn") ||
+    (Array.isArray(value.methods) && value.methods.some(method => tabMethods.includes(method)));
+  let pageHidden = false;
   const hostTools = new Set([...interactive, "chat.updateReply", "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
@@ -26,7 +29,7 @@
   // A phone view owns a private port that disappears on document navigation.
   const port = typeof MessagePort !== "undefined" && window.covePhonePort instanceof MessagePort ? window.covePhonePort : null;
   const supports = method => {
-    if (typeof method !== "string" || !(hostContext.methods ?? []).includes(method)) return false;
+    if (typeof method !== "string" || !Array.isArray(hostContext.methods) || !hostContext.methods.includes(method)) return false;
     if (method.startsWith("audio."))
       return !port && !hostContext.phone && !hostContext.readOnly &&
         (hostContext.surface === "page" || hostContext.surface === "panel");
@@ -57,9 +60,12 @@
   addEventListener("pagehide", event => {
     // A cached phone document retains the same private port and host dialog.
     if (port && event.persisted) return;
+    pageHidden = true;
     send({type: "sdk-pagehide", documentId});
-    if (tabMethods.some(supports)) {
-      hostContext = Object.freeze({...hostContext, methods: hostContext.methods.filter(method => !tabMethods.includes(method))});
+    if (hasTabContext(hostContext)) {
+      const {endedTabReturn, ...remaining} = hostContext;
+      if (Array.isArray(remaining.methods)) remaining.methods = remaining.methods.filter(method => !tabMethods.includes(method));
+      hostContext = Object.freeze(remaining);
     }
     for (const [id, request] of pending) {
       if (!request.hostTool) continue;
@@ -68,7 +74,11 @@
       request.reject(interruptionError(request, "App document closed; the host request was cancelled."));
     }
   });
-  addEventListener("pageshow", event => { if (event.persisted) announce(); });
+  addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    pageHidden = false;
+    announce();
+  });
   function requestTimer(id, delay) {
     const timer = setTimeout(() => {
       const request = pending.get(id);
@@ -144,8 +154,10 @@
     if ((!port && event.source !== parent) || !data || data.namespace !== "cove-spike") return;
     if (data.type === "host-context") {
       if (!data.value || typeof data.value !== "object") return;
-      const needsDocument = data.documentId !== undefined ||
-        (Array.isArray(data.value.methods) && data.value.methods.some(method => tabMethods.includes(method))) ||
+      // A queued update from the old panel must not restore a closed tab session.
+      const tabContext = hasTabContext(data.value);
+      if (pageHidden && tabContext) return;
+      const needsDocument = data.documentId !== undefined || tabContext ||
         (port && data.value.camera === true) ||
         Object.hasOwn(data.value, "browserTable") || Object.hasOwn(data.value, "browserSession") ||
         Object.hasOwn(data.value, "browserSelection") || Object.hasOwn(data.value, "suggestedText") ||
