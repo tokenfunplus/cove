@@ -1,4 +1,4 @@
-import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
+import "./prompt-to-app.css";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { getAttachmentSnapshot } from "@/api/generations";
@@ -60,22 +60,16 @@ export function savedSelections(batches: GenerationBatch[], turnByKey?: Readonly
   return result;
 }
 
-function Summary({ name, text, children }: { name: string; text: string; children: ReactNode }) {
+function Summary({ name, text }: { name: string; text: string }) {
   return (
-    <>
-      <div className="chat-live-summary" aria-live="polite" aria-atomic="true">
-        <strong>{name}</strong>
-        <p>{text}</p>
-      </div>
-      <Disclosure className="chat-original">
-        <DisclosureTrigger>Original model response</DisclosureTrigger>
-        <DisclosureContent>{children}</DisclosureContent>
-      </Disclosure>
-    </>
+    <aside className="chat-live-summary" aria-live="polite" aria-atomic="true">
+      <strong>{name} · App selection</strong>
+      <p>{text}</p>
+    </aside>
   );
 }
 
-function SavedSummary({ source, answer, children }: { source: Saved; answer?: string; children: ReactNode }) {
+function SavedSummary({ source, answer }: { source: Saved; answer?: string }) {
   const { batchId, documentId, reference } = source;
   const query = useQuery({
     queryKey: ["app-reference", batchId, documentId],
@@ -92,12 +86,11 @@ function SavedSummary({ source, answer, children }: { source: Saved; answer?: st
     },
   });
   const record = query.data ?? reference;
-  if (record.description !== replyPurpose || record.guide || record.fields?.length) return children;
+  if (record.description !== replyPurpose || record.guide || record.fields?.length) return null;
   const result = record.result;
   const choice = result?.items?.[0];
   const text = result?.text ?? choice?.content;
   // Quote an attributed, local record when a model paraphrases an exact name.
-  // Keep the provider's unmodified answer and verification behind the disclosure.
   if (source.recall) {
     if (
       !choice?.label ||
@@ -105,20 +98,10 @@ function SavedSummary({ source, answer, children }: { source: Saved; answer?: st
       text.length > 1024 ||
       answer?.trim() === choice.label
     )
-      return children;
-    return (
-      <Summary name={reference.name + " · Saved selection"} text={choice.label}>
-        {children}
-      </Summary>
-    );
+      return null;
+    return <Summary name={reference.name} text={choice.label} />;
   }
-  return text && text.length <= 1024 ? (
-    <Summary name={reference.name} text={text}>
-      {children}
-    </Summary>
-  ) : (
-    children
-  );
+  return text && text.length <= 1024 ? <Summary name={reference.name} text={text} /> : null;
 }
 
 export function CurrentReply({
@@ -132,17 +115,11 @@ export function CurrentReply({
   saved?: Saved;
   children: ReactNode;
 }) {
-  if (live)
-    return (
-      <Summary name={live.name} text={live.text}>
-        {children}
-      </Summary>
-    );
-  if (saved)
-    return (
-      <SavedSummary source={saved} answer={answer}>
-        {children}
-      </SavedSummary>
-    );
-  return children;
+  return (
+    <>
+      {children}
+      {live ? <Summary name={live.name} text={live.text} /> :
+        saved ? <SavedSummary source={saved} answer={answer} /> : null}
+    </>
+  );
 }

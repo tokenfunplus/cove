@@ -1,7 +1,8 @@
 import { LoadingStatus } from "@/components/ui/loading-status";
 import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 import { type ComposerDraft } from "@/hooks/chat/use-composer-draft";
-import { memo, lazy, Suspense, type ComponentProps } from "react";
+import type { BrowserApp } from "@/api/browser-apps";
+import { memo, lazy, Suspense, useState, type ComponentProps } from "react";
 import {
   type ConversationView,
   type GenerationBatch,
@@ -102,6 +103,7 @@ export const HistoryArticle = memo(function HistoryArticle({
   setEditError,
   setEditing,
 }: Props) {
+  const [chosen, choose] = useState<BrowserApp>();
   const source = {
     messageId: message.id,
     conversationId: message.conversation_id,
@@ -154,7 +156,8 @@ export const HistoryArticle = memo(function HistoryArticle({
                 ? "interactive"
                 : "text"
           }
-          suggestion={suggestion}
+          suggestion={chosen && sharePrompt ? undefined : suggestion}
+          onOpenLive={sharePrompt && suggestion?.submitted ? choose : undefined}
           source={source}
         >
           {generationTarget?.target.generation.configuration_snapshot.mini_app ? (
@@ -197,7 +200,7 @@ export const HistoryArticle = memo(function HistoryArticle({
         </p>
       )}
       </CurrentReply>
-      {sharePrompt && <PromptToApp text={sharePrompt}
+      {sharePrompt && chosen && <PromptToApp text={sharePrompt} app={chosen} close={() => choose(undefined)}
         slot={stageReply ? { messageId: message.id, stage: stageReply, localOnly } : undefined} />}
       <MiniAppSourceLinks
         userBody={

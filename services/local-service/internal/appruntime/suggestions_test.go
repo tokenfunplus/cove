@@ -57,3 +57,33 @@ func TestSuggestionsFollowInstalledCopies(t *testing.T) {
 		t.Fatal("disabled copy was recommended")
 	}
 }
+
+func TestLivePanelOptIn(t *testing.T) {
+	pkg := fixturePackage(t, "1.0.0")
+	m := pkg.Manifest
+	for _, tc := range []struct {
+		mode                       string
+		accepts, capability, valid bool
+	}{
+		{"", true, false, true},
+		{"edit", true, true, false},
+		{"view", false, false, false},
+		{"view", true, false, true},
+		{"summary", true, false, false},
+		{"summary", true, true, true},
+	} {
+		m.Views = &Views{Panel: m.Entry, Chat: tc.mode}
+		m.Capabilities = []string{}
+		if tc.accepts {
+			m.Views.Accepts = []string{"text/plain"}
+		}
+		if tc.capability {
+			m.Capabilities = []string{"chat.attach"}
+		}
+		pkg.Files["manifest.json"], _ = json.Marshal(m)
+		got, err := FromFiles(pkg.Files)
+		if (err == nil) != tc.valid || (err == nil && got.Manifest.Views.Chat != tc.mode) {
+			t.Errorf("mode %+v: %v", tc, err)
+		}
+	}
+}

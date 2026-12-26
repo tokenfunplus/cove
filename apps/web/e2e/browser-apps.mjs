@@ -1,3 +1,4 @@
+import { runLivePanel } from "./live-chat-panel.mjs";
 import previews from "./fixtures/record-previews.json" with { type: "json" };
 import { chooseFrontOption } from "./controls.mjs";
 import {
@@ -918,6 +919,8 @@ export async function runBrowserAppsAcceptance({
   await waitApp("!window.beforeSuggestionReload && window.cove?.ready.then(() => true)");
   assert.equal(await app("cove.ui.getContext().suggestedText"), undefined);
   await click('[aria-label="Close app panel"]');
+
+  await runLivePanel({ api, cdp, origin, headers, click, evaluate, until, fillInput, loadPage, requests });
 
   const broken = await install("1.0.0", "", true);
   await loadPage("Page.navigate", { url: origin + "/apps/" + broken.id });

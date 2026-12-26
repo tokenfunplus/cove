@@ -6,12 +6,22 @@ inline views retain their read-only contract. Opening a live panel shares the
 displayed user message with one installed copy for that session. Historical
 answers never restore permission or execute App code automatically.
 
+The existing suggestion menu offers the live route only for a matching
+installed copy and an intact submitted request. Named launch uses the same
+menu. The suggestion preference and local suppression still apply. There is
+no second classifier or per-answer inventory lookup. An ordinary text panel
+keeps its side-panel behavior. views.chat can opt into view or summary.
+View disables live publishing and editing even with a Chat grant. Summary
+requires the chat.attach capability and falls back to viewing without a grant.
+A compatible chat.edit action with a grant also opts in without the new field.
+Earlier strict parsers require a separate package without views.chat.
+
 With chat.attach and the user's sharing choice, the first panel document can
 publish a one-line selection with chat.updateReply. It occupies one removable
 draft source. Revisions replace that source and invalidate pending previews.
 A follow-up freezes the current selection and retains the original model
 response separately. An exact-name question can display the attributed saved
-choice when the model changes the names. Provider output stays available.
+choice when the model changes the names. The attributed summary follows the original, visible model response.
 
 Apps opt into live editing with a text panel, the chat.attach grant and a
 declared chat.edit action accepting a single text string. Registration and

@@ -132,3 +132,18 @@ export function suggestedPanels(apps: BrowserApp[]) {
   }
   return Array.from(groups.values());
 }
+
+// A plain-text side panel alone never opts an existing app into live Chat.
+export function chatPanelMode(app: BrowserApp) {
+  const views = app.manifest.views;
+  if (!app.enabled || !views?.panel || !views.accepts?.includes("text/plain")) return;
+  if (views.chat === "view") return "view";
+  if (app.grants?.includes("chat.attach")) {
+    const edit = app.manifest.actions?.find(action => action.name === "chat.edit");
+    const fields = edit?.inputSchema.properties;
+    if (fields?.text?.type === "string" && !fields.text.enum && Object.keys(fields).length === 1)
+      return "edit";
+    if (views.chat === "summary") return "summary";
+  }
+  if (views.chat === "summary") return "view";
+}

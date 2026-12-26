@@ -70,6 +70,20 @@ test.each(["A and C", '{"exact_names":"A and B"}'])(
     );
     expect(screen.getByText("A and B")).toBeTruthy();
     expect(screen.getByText(/Planner/)).toBeTruthy();
-    expect(screen.getByText(raw).closest("[data-slot=disclosure-content]")?.hasAttribute("hidden")).toBe(true);
+    expect(screen.getByText(raw).closest("aside, [hidden]")).toBeNull();
+    expect(screen.getByRole("complementary").textContent).toContain("Planner · App selection");
   },
 );
+
+test("publishing or removing a summary keeps the original answer mounted", () => {
+  const answer = <input aria-label="Answer control" defaultValue="original" />;
+  const { rerender } = render(<CurrentReply>{answer}</CurrentReply>);
+  const control = screen.getByRole("textbox");
+  control.focus();
+  rerender(<CurrentReply live={{ messageId: "m", name: "Reader", text: "Chapter 1" }}>{answer}</CurrentReply>);
+  expect(screen.getByText("Chapter 1")).toBeTruthy();
+  expect(document.activeElement).toBe(control);
+  rerender(<CurrentReply>{answer}</CurrentReply>);
+  expect(screen.queryByText("Chapter 1")).toBeNull();
+  expect(document.activeElement).toBe(control);
+});

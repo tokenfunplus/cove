@@ -578,8 +578,6 @@ export function ConversationPanel({
       generation.verification?.status !== "pending" &&
       !generation.configuration_snapshot.mini_app && !batch.web_search &&
       !batch.attachments?.some((source) => source.app_context);
-    // A model-generated interactive answer may not render. The user can
-    // still explicitly share their own unmodified, visible question.
     const question = batch?.submitted_prompt;
     const savedSelection = message.role === "assistant" && batch ? selections.get(batch.id) : undefined;
     const liveSelection = attachmentDraft?.attachments.find(item =>

@@ -8,10 +8,11 @@ import {
   AppWorkspaceProvider,
   useAppWorkspace,
 } from "@/components/browserapps/AppWorkspaceContext";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import type { BrowserAppFrame } from "@/components/browserapps/BrowserAppFrame";
 import type { LiveAppEditor } from "@/components/browserapps/AppWorkspaceContext";
 import type { AppReference } from "@cove/api-contract";
+import { chatPanelMode } from "@/lib/chat/app-suggestions";
 import { PromptToApp } from "./PromptToApp";
 import { setupControlTests } from "@/test/control-helpers";
 
@@ -51,11 +52,17 @@ function mount(next: BrowserApp, prompt = text, initial = app) {
     const workspace = useAppWorkspace()!;
     return <output>{JSON.stringify(workspace.panel?.handoff ?? null)}</output>;
   }
+  function Choose() {
+    const [open, setOpen] = useState(false);
+    return open
+      ? <PromptToApp app={initial} close={() => setOpen(false)} text={prompt} />
+      : <button onClick={() => setOpen(true)}>Open Notebook in chat</button>;
+  }
   render(
     <QueryClientProvider client={cache}>
       <AppWorkspaceProvider>
         <AppDraftScope value={bind}>
-          <PromptToApp text={prompt} />
+          <Choose />
           <Panel />
         </AppDraftScope>
       </AppWorkspaceProvider>
@@ -63,17 +70,6 @@ function mount(next: BrowserApp, prompt = text, initial = app) {
   );
   return { list, bind };
 }
-test("no installed apps leaves the response unchanged", () => {
-  const cache = new QueryClient();
-  cache.setQueryData(["browser-apps"], { enabled: true, apps: [] });
-  const bind = vi.fn();
-  const { container } = render(<QueryClientProvider client={cache}><AppWorkspaceProvider>
-    <AppDraftScope value={bind}><PromptToApp text={text} /></AppDraftScope>
-  </AppWorkspaceProvider></QueryClientProvider>);
-  expect(container.childElementCount).toBe(0);
-  expect(bind).not.toHaveBeenCalled();
-});
-
 test("sharing hands off exactly the submitted passage after a click", async () => {
   const { list, bind } = mount(app);
   expect(bind).not.toHaveBeenCalled();
@@ -98,25 +94,25 @@ test.each([
   await screen.findByText(/unavailable or changed/);
   expect(bind).not.toHaveBeenCalled();
 });
-test("does not truncate or transfer oversized prompts", () => {
-  const { list } = mount(app, "x".repeat(12001));
-  expect(screen.queryByRole("button")).toBeNull();
+test("oversized prompts never reach the app", () => {
+  const { bind, list } = mount(app, "x".repeat(12001));
+  fireEvent.click(screen.getByText("Open Notebook in chat"));
+  expect(screen.queryByText("Allow once in chat")).toBeNull();
+  expect(bind).not.toHaveBeenCalled();
   expect(list).not.toHaveBeenCalled();
 });
+
 test.each([
   { ...app, grants: [] },
   { ...app, enabled: false },
   { ...app, manifest: { ...app.manifest, actions: [] } },
   { ...app, manifest: { ...app.manifest, actions: [{ ...app.manifest.actions![0]!, name: "notes.delete" }] } },
 ])("ordinary panels cannot opt into chat implicitly", initial => {
-  const { bind } = mount(app, text, initial);
-  expect(screen.queryByRole("button")).toBeNull();
-  expect(bind).not.toHaveBeenCalled();
+  expect(chatPanelMode(initial)).toBeUndefined();
 });
 
 test("other apps never receive a prompt", () => {
-  mount(app, text, { ...app, manifest: { ...app.manifest, views: { panel: "p.html" } } });
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(chatPanelMode({ ...app, manifest: { ...app.manifest, views: { panel: "p.html" } } })).toBeUndefined();
 });
 
 test("the app receives nothing until approval and the panel closes without retaining consent", async () => {
@@ -171,7 +167,7 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   let editor: LiveAppEditor | undefined;
   function Card() {
     editor = useAppWorkspace()?.liveAppEditor;
-    return <PromptToApp text={text} slot={{ messageId: "m", stage: async (selection, capture) => {
+    return <PromptToApp app={copy} close={vi.fn()} text={text} slot={{ messageId: "m", stage: async (selection, capture) => {
       await capture();
       return { selection, consume };
     } }} />;
@@ -179,7 +175,6 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   render(<QueryClientProvider client={client}><AppWorkspaceProvider>
     <AppDraftScope value={() => vi.fn()}><Card /></AppDraftScope>
   </AppWorkspaceProvider></QueryClientProvider>);
-  fireEvent.click(screen.getByText("Open Notebook in chat"));
   fireEvent.click(screen.getByText("Allow once in chat"));
   await screen.findByTestId("live");
   const publish = () => act(async () => { await frame.updateReply!("Two chapters", () => true); });
@@ -224,4 +219,55 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   await act(async () => reject());
   expect(screen.getByText(/check it before repeating the edit/)).toBeTruthy();
   expect(editor).toBeUndefined();
+});
+
+test.each([
+  ["view", true, false],
+  ["summary", false, false],
+  ["summary", true, true],
+] as const)("chat panel %s with grant %s limits sharing", async (mode, granted, shares) => {
+  const sample: BrowserApp = { ...app, grants: granted ? ["chat.attach"] : [],
+    manifest: { ...app.manifest, actions: [], views: { ...app.manifest.views, chat: mode } } };
+  const data = { enabled: true, apps: [sample] };
+  const client = new QueryClient();
+  client.setQueryData(["browser-apps"], data);
+  vi.spyOn(browserApps, "list").mockResolvedValue(data);
+  let editor: LiveAppEditor | undefined;
+  const consume = vi.fn();
+  const stage = vi.fn(async selection => ({ selection, consume }));
+  function Example() {
+    editor = useAppWorkspace()?.liveAppEditor;
+    return <PromptToApp app={sample} close={vi.fn()} text={text} slot={{ messageId: "m", stage }} />;
+  }
+  render(<QueryClientProvider client={client}><AppWorkspaceProvider>
+    <AppDraftScope value={() => vi.fn()}><Example /></AppDraftScope>
+  </AppWorkspaceProvider></QueryClientProvider>);
+  expect(!!screen.queryByRole("checkbox")).toBe(shares);
+  expect(screen.queryByText(/Use Edit in/)).toBeNull();
+  fireEvent.click(screen.getByText("Allow once in chat"));
+  await screen.findByTestId("live");
+  expect(!!frame.updateReply).toBe(shares);
+  if (shares) {
+    await act(async () => { await frame.updateReply!("Chapter one", () => true); });
+    expect(stage).toHaveBeenCalledOnce();
+  }
+  expect(editor).toBeUndefined();
+});
+
+test("declining summary sharing also withholds the editor", async () => {
+  const data = { enabled: true, apps: [app] };
+  const client = new QueryClient();
+  client.setQueryData(["browser-apps"], data);
+  vi.spyOn(browserApps, "list").mockResolvedValue(data);
+  render(<QueryClientProvider client={client}><AppWorkspaceProvider>
+    <AppDraftScope value={() => vi.fn()}>
+      <PromptToApp app={app} close={vi.fn()} text={text} slot={{ messageId: "m", stage: vi.fn() }} />
+    </AppDraftScope>
+  </AppWorkspaceProvider></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(screen.queryByText(/Use Edit in/)).toBeNull();
+  fireEvent.click(screen.getByText("Allow once in chat"));
+  await screen.findByTestId("live");
+  expect(frame.updateReply).toBeUndefined();
+  expect(screen.getByText(/Sharing off/)).toBeTruthy();
 });

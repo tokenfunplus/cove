@@ -1,15 +1,18 @@
-.chat-live-summary, .chat-original {
+.chat-live-summary {
+  margin: 8px 0;
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--border);
+  background: var(--muted);
+  border-radius: 8px;
   width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.chat-live-summary strong, .chat-original [data-slot="disclosure-trigger"] {
+.chat-live-summary strong {
   color: var(--muted-foreground);
   font-size: 12px;
 }
 .chat-live-summary p { margin: 4px 0; line-height: 1.6; }
-.chat-original [data-slot="disclosure-trigger"] { cursor: pointer; }
-.chat-original[data-state="open"] { padding-bottom: 10px; }
 .chat-live-app {
   flex: 1 0 100%;
   min-width: 0;

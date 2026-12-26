@@ -56,12 +56,14 @@ export const AnswerToolsContext = createContext<
 export function AnswerActions({
   source,
   suggestion,
+  onOpenLive,
   actions,
   copyMode = "text",
   children,
 }: {
   source: AnswerSource;
   suggestion?: AppSuggestionInput;
+  onOpenLive?: React.ComponentProps<typeof SuggestedAppAction>["onOpenLive"];
   actions?: ReactNode;
   copyMode?: "text" | "interactive" | "app";
   children: ReactNode;
@@ -187,7 +189,7 @@ export function AnswerActions({
               </Button>
             </>
           )}
-          {suggestion && !tools?.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} />}
+          {suggestion && !tools?.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} onOpenLive={onOpenLive} />}
           {actions}
         </div>
       )}

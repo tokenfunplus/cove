@@ -109,6 +109,141 @@ The handoff belongs to the panel document that first connects to the SDK.
 Navigation within that panel ends the handoff. Choose the suggestion again to
 share it with a new panel.
 
+### Live panels under a Chat answer (preview)
+
+Use the preview author kit from the same revision as the host. A release
+number alone does not establish support. A live panel uses the normal panel
+runtime and its existing permissions. Saved inline views stay read-only.
+
+| Desired behavior | Manifest | What the user can do |
+| --- | --- | --- |
+| Existing side panel | Keep the existing manifest | Open the panel or share the indicated source as before. |
+| View in Chat | Set `views.panel`, `views.accepts: ["text/plain"]` and `views.chat: "view"` | Review the question and open an interactive panel without publishing summaries or editing from the composer. |
+| Share a selection | Change `views.chat` to `"summary"` and request `chat.attach` | With the grant and per-card sharing enabled, maintain one removable draft source. |
+| Edit the selection | Add the `chat.edit` action below and register it in the panel | Use **Edit in App** on a reviewed selection. Normal Send and Enter still go to Chat. |
+
+A text panel with a compatible `chat.edit` action and the Chat grant already
+opts into editing when `views.chat` is absent. An explicit `"view"` always
+disables both live operations. A summary panel without the grant can still
+open for viewing. These choices govern the Chat integration only. Opening a
+panel can run App code with its existing permissions.
+
+**Try a small reading planner.** Save these two files in an empty directory,
+validate the directory with the matching `coveapp` and install it in Cove.
+This example keeps its selection in the current document only.
+
+`manifest.json`
+
+```json
+{
+  "format": "cove.browser-app/1",
+  "publisher": "example",
+  "app": "reading-plan",
+  "name": "Reading Plan",
+  "version": "1.0.0",
+  "entry": "index.html",
+  "capabilities": ["chat.attach"],
+  "views": {
+    "panel": "index.html",
+    "accepts": ["text/plain"],
+    "chat": "summary",
+    "suggestFor": ["Plan my reading for this week."]
+  },
+  "actions": [{
+    "name": "chat.edit",
+    "description": "Set a reading target from 1 to 50 chapters.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 80 } },
+      "required": ["text"],
+      "additionalProperties": false
+    }
+  }]
+}
+```
+
+`index.html`
+
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Reading Plan</title>
+<script src="/cove-sdk.js"></script>
+<h1>Reading Plan</h1>
+<p id="request"></p>
+<p id="target"></p>
+<p id="status" role="status"></p>
+<script type="module">
+  await cove.ready;
+  const source = cove.ui.getContext().suggestedText;
+  const status = document.querySelector("#status");
+  document.querySelector("#request").textContent = source?.text ?? "";
+  let chapters = 2;
+  async function publish() {
+    const label = chapters + (chapters === 1 ? " chapter" : " chapters");
+    const summary = "Reading target: " + label;
+    document.querySelector("#target").textContent = summary;
+    if (source?.placement !== "chat" || !cove.supports?.("chat.updateReply")) {
+      status.textContent = "Local preview only.";
+      return false;
+    }
+    try {
+      await cove.chat.updateReply(summary, label);
+      status.textContent = "Review the target in Chat.";
+      return true;
+    } catch {
+      status.textContent = "Sharing failed. Check the draft before sending.";
+      return false;
+    }
+  }
+  if (source?.placement === "chat" && cove.supports?.("chat.updateReply")) {
+    cove.actions.register("chat.edit", async ({ text }) => {
+      const match = /^(?:set )?([1-9]|[1-4][0-9]|50)(?: chapters?)?$/i.exec(text.trim());
+      if (match) chapters = Number(match[1]);
+      if (!await publish()) return { text: "Check the target in the panel." };
+      return { text: match ? "Target updated." : "Unchanged. Enter 1 to 50 chapters." };
+    });
+  }
+  await publish();
+</script>
+</html>
+```
+
+1. With App suggestions enabled, submit `Open Reading Plan` in a normal
+   single-model chat. Named launch works without a semantic match. An eligible
+   intact question can also match locally through `suggestFor`. Suggestions
+   can be suppressed. Search, comparisons, attachments, long requests and
+   interactive answers may have no live option.
+2. Choose **Open Reading Plan in chat** in the answer's App menu. Review the
+   exact message and choose **Allow once in chat**. Only the first connected
+   panel document gets `{ origin: "passage", placement: "chat", text }`.
+   Account for missing context on the page, in the side panel or after reload.
+3. With sharing enabled, type `Set 4 chapters` and click **Edit in Reading Plan**.
+   The host requires one current selection, the matching copy and revision,
+   one active model and no web search or other sources. Validate input in the
+   App. Confirm consequential operations separately. The action result is a
+   receipt. Republish after every edit, including a rejected or unchanged edit.
+4. Review the new summary, then send a follow-up. Chat freezes the attached
+   snapshot on submission. The original model answer remains visible alongside
+   the attributed selection. Reopening history never starts the App automatically.
+
+**Limits and recovery.** Publish one nonempty line of at most 1,024 UTF-16
+code units without controls, bidirectional controls or line separators. An
+optional exact label must occur in that line and fit in 480 UTF-8 bytes.
+An invalid label is ignored. Keep private records out of both fields.
+Resolution means the draft is staged, with no model call. Serialize updates.
+A removed source, changed App, replaced document or superseding publication
+can invalidate a request. Check the visible state before retrying. Never
+replay an unconfirmed edit automatically. Closing ends live updates, so
+review or remove any remaining draft source separately.
+
+Older strict manifest parsers reject the new `views.chat` field. For a
+compatible side-panel package omit that field and the reserved edit action,
+keep the ordinary panel path and feature-test methods after `cove.ready`.
+Use the first verified supporting release as `min_host_version` when shipping
+a package that requires this preview feature.
+
 ## Build and deliver
 
 After dragging Cove to Applications, run this in each new Terminal session where

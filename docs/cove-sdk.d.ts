@@ -269,7 +269,10 @@ interface CoveSDK {
   ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; generateLocal(prompt: string): Promise<string>; cancel(): Promise<unknown> };
   chat: {
     addToDraft(text: string): Promise<{ok: boolean}>;
-    /** For live edits, declare a text/plain panel and a chat.edit action with
+    /** Preview. A text/plain panel with views.chat set to "summary" can share
+     * one line (up to 1024 UTF-16 units) after chat.attach and user approval.
+     * An optional exact label must occur in that line and fit in 480 UTF-8 bytes.
+     * For live edits, declare a chat.edit action with
      * a single string input named text. Register it in the panel. On each
      * explicit edit publish the current selection again, even if unchanged.
      * Check supports first. Resolves once Chat has staged the removable summary.

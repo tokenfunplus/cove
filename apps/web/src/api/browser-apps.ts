@@ -38,7 +38,7 @@ export interface Manifest {
     fields?: { name: string; description: string }[];
   };
   accepts?: { type: string }[];
-  views?: { suggestFor?: string[]; accepts?: string[]; inline?: string; panel?: string; page?: string };
+  views?: { chat?: "view" | "summary"; suggestFor?: string[]; accepts?: string[]; inline?: string; panel?: string; page?: string };
 }
 export interface BrowserModelRole {
   id: string;
