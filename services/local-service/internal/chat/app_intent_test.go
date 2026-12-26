@@ -172,8 +172,10 @@ func TestPanelQuestionRequiresMatchingInputs(t *testing.T) {
 }
 
 func TestPanelOperationAfterIntentLead(t *testing.T) {
-	panels := [][]string{{"Translate text into English."}, {"Create flashcards from study notes."}}
+	panels := [][]string{{"Translate text into English."}, {"Create flashcards from study notes."}, {"I want to just chat."}}
 	for _, query := range []string{
+		"I want to just chat.",
+		"I'd like you to please just chat.",
 		"I want you to translate this sentence into English.",
 		"I need to translate this into English.",
 		"I'd like you to please translate this into English.",
