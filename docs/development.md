@@ -61,9 +61,10 @@ through a private pipe. Keep the URL and comparison code out of logs.
 Before release, try a synthetic photo on iPhone Safari and Android Chrome
 in both pairing modes. Verify camera denial, cancellation, switching
 cameras, review and retake, the native picker, and disconnect during review.
-Confirm **Allow All** leaves camera access off and a camera-only grant
-cannot save a record. Pair again with **Add and edit records** to test
-a save and reopen the copy on the Mac.
+Confirm **Allow All** checks camera access for eligible copies, editing
+and deletion. Clear all and select just the copy and camera. Check that a
+camera-only grant cannot save a record. Pair again with **Add photos and
+edit records** to test a save and reopen the copy on the Mac.
 
 ## Brand assets
 

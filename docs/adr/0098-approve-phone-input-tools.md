@@ -5,8 +5,9 @@ Date: 2026-12-16
 ## Decision
 
 Extend [interactive phone access](0095-scope-phone-access-to-one-channel.md)
-with three independent approvals per copy and channel. Each defaults off,
-including under **Allow All**. The Mac offers only installed, ready local
+with three independent approvals per copy and channel. Each defaults off.
+[ADR 0123](0123-select-all-mini-app-permissions.md) includes available tools
+in **Allow All**. The Mac offers only installed, ready local
 models for granted capabilities. Check the approved copy and pinned model
 before processing and before returning text. A phone cannot select a model
 or provider. [Shortcut transfers](0097-review-foreground-phone-transfers.md)

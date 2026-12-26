@@ -110,6 +110,20 @@ public struct PhoneAccessSelection {
         public var allowVision = false, allowOCR = false, allowTranscription = false
         public var allowGeneration = false
         public var allowSpeech = false
+
+        // Include collapsed children so Allow All works before any copy is selected.
+        package var permissionKeyPaths: [WritableKeyPath<Self, Bool>] {
+            var paths: [WritableKeyPath<Self, Bool>] = [\.selected, \.allowEdit, \.allowDelete]
+            if canReceive { paths.append(\.allowHealth) }
+            if canCapture { paths.append(\.allowCamera) }
+            if generationModel != nil { paths.append(\.allowGeneration) }
+            if vision != nil { paths.append(\.allowVision) }
+            if ocr != nil { paths.append(\.allowOCR) }
+            if transcription != nil { paths.append(\.allowTranscription) }
+            if canSpeak { paths.append(\.allowSpeech) }
+            return paths
+        }
+
         public var selected = false {
             didSet {
                 if !selected {
@@ -132,14 +146,18 @@ public struct PhoneAccessSelection {
 
     // Freeze the list shown with this code. Allow All changes only these checkboxes.
     public init(comparison: PhoneStatus? = nil) {
+        func availableModel(_ name: String?) -> String? {
+            name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? name : nil
+        }
         attempt = comparison?.attempt ?? ""
         code = comparison?.code ?? ""
         model = comparison?.models?.first?.id ?? ""
         apps = (comparison?.apps ?? []).map { choice in
             let model = choice.generation?.trimmingCharacters(in: .whitespacesAndNewlines)
             return App(id: choice.id, name: choice.name, generationModel: model?.isEmpty == false ? model : nil,
-                       canSpeak: choice.speech == true, canReceive: choice.health == true, canCapture: choice.camera == true,
-                       vision: choice.vision, ocr: choice.ocr, transcription: choice.transcription)
+                       canSpeak: choice.speech == true, canReceive: comparison?.mode == .local && choice.health == true,
+                       canCapture: choice.camera == true, vision: availableModel(choice.vision),
+                       ocr: availableModel(choice.ocr), transcription: availableModel(choice.transcription))
         }
     }
 

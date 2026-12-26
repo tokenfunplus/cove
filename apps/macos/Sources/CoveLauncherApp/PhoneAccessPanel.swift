@@ -525,6 +525,12 @@ private struct PhoneAccessView: View {
         }
     }
 
+    private var appPermissionBindings: [Binding<Bool>] {
+        $panel.selection.apps.flatMap { app in
+            app.wrappedValue.permissionKeyPaths.map { app[dynamicMember: $0] }
+        }
+    }
+
     private var appPermissions: some View {
         GroupBox {
             if panel.selection.apps.isEmpty {
@@ -532,7 +538,7 @@ private struct PhoneAccessView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Selected apps can read their saved records and photos. Editing can overwrite data. Approve each extra permission separately. Disconnect to revoke access.")
+                    Text("Selected apps can read their saved records and photos. Allow All also enables editing, record deletion and every available tool. Disconnect to revoke access.")
                         .fixedSize(horizontal: false, vertical: true)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
@@ -590,8 +596,8 @@ private struct PhoneAccessView: View {
                 Text("Mini Apps").font(.headline)
                 Spacer()
                 if !panel.selection.apps.isEmpty {
-                    Toggle("Allow All", sources: $panel.selection.apps, isOn: \.selected)
-                        .accessibilityHint("Select or clear listed apps. Editing, camera access and other tools need separate approval.")
+                    Toggle("Allow All", sources: appPermissionBindings, isOn: \.self)
+                        .accessibilityHint("Select or clear every listed app and permission, including record deletion.")
                 }
             }
         }

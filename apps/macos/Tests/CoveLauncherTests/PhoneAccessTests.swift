@@ -198,14 +198,23 @@ final class PhoneAccessTests: XCTestCase {
         XCTAssertNil(ineligible.approval(for: comparison))
     }
 
+    private func setAll(_ value: Bool, in selection: inout PhoneAccessSelection) {
+        for index in selection.apps.indices {
+            for path in selection.apps[index].permissionKeyPaths {
+                selection.apps[index][keyPath: path] = value
+            }
+        }
+    }
+
     func testAllowAllWithChatIsLimitedToTheDisplayedCopies() throws {
         let comparison = status()
         var selection = PhoneAccessSelection(comparison: comparison)
-        for index in selection.apps.indices { selection.apps[index].selected = true }
+        setAll(true, in: &selection)
         let later = status(apps: ["a", "b", "new"])
         let body = try request(selection.approval(for: later))
         XCTAssertEqual(body["model"] as? String, "local")
         XCTAssertEqual(body["apps"] as? [String], ["a", "b"])
+        XCTAssertEqual(body["deleteApps"] as? [String], ["a", "b"])
         selection.apps[0].selected = false
         XCTAssertEqual(try request(selection.approval(for: later))["apps"] as? [String], ["b"])
         XCTAssertNil(selection.approval(for: status(models: nil)))
@@ -224,7 +233,48 @@ final class PhoneAccessTests: XCTestCase {
         return try JSONDecoder().decode(PhoneStatus.self, from: Data(input.utf8))
     }
 
-    func testAllowAllNeverEnablesGenerationOrSpeech() throws {
+    func testAllowAllIncludesNestedPermissionsOnlyWhereAvailable() throws {
+        let comparison = try appChoices()
+        var selection = PhoneAccessSelection(comparison: comparison)
+        setAll(true, in: &selection)
+        let body = try request(selection.approval(for: comparison))
+        for field in ["apps", "editApps", "deleteApps"] {
+            XCTAssertEqual(body[field] as? [String], ["both", "voice", "text", "neither"], field)
+        }
+        XCTAssertEqual(body["generationApps"] as? [String], ["both", "text"])
+        XCTAssertEqual(body["speechApps"] as? [String], ["both", "voice"])
+        for field in ["cameraApps", "visionApps", "ocrApps", "transcriptionApps"] {
+            XCTAssertEqual(body[field] as? [String], ["both"], field)
+        }
+        XCTAssertNil(body["healthApps"])
+        XCTAssertNil(try selection.approval(for: appChoices(model: "Changed")))
+
+        selection.apps[0].allowEdit = false
+        XCTAssertFalse(selection.apps[0].allowDelete)
+        XCTAssertEqual(try request(selection.approval(for: comparison))["deleteApps"] as? [String], ["voice", "text", "neither"])
+        setAll(false, in: &selection)
+        XCTAssertNil(selection.approval(for: comparison))
+        for app in selection.apps {
+            XCTAssertTrue(app.permissionKeyPaths.allSatisfy { !app[keyPath: $0] })
+        }
+    }
+
+    func testAllowAllOnlyOffersShortcutsOverLocalHTTPS() throws {
+        for mode in ["local", "standard"] {
+            let data = """
+            {"attempt":"one","state":"compare","mode":"\(mode)","code":"123456","conversation":"","url":"","expires":0,
+             "apps":[{"id":"food","name":"Food","health":true,"vision":"","ocr":" ","transcription":""}]}
+            """
+            let comparison = try JSONDecoder().decode(PhoneStatus.self, from: Data(data.utf8))
+            var selection = PhoneAccessSelection(comparison: comparison)
+            setAll(true, in: &selection)
+            let fields = try request(selection.approval(for: comparison))
+            XCTAssertEqual(fields["healthApps"] as? [String], mode == "local" ? ["food"] : nil)
+            XCTAssertNil(fields["ocrApps"])
+        }
+    }
+
+    func testSelectingCopiesIndividuallyKeepsOptionalPermissionsOff() throws {
         let comparison = try appChoices()
         var selection = PhoneAccessSelection(comparison: comparison)
         XCTAssertEqual(selection.apps[0].generationModel, "Local Model")
@@ -234,6 +284,8 @@ final class PhoneAccessTests: XCTestCase {
         for index in selection.apps.indices { selection.apps[index].selected = true }
         let body = try request(selection.approval(for: comparison))
         XCTAssertEqual(body["apps"] as? [String], ["both", "voice", "text", "neither"])
+        XCTAssertNil(body["editApps"])
+        XCTAssertNil(body["deleteApps"])
         XCTAssertNil(body["generationApps"])
         XCTAssertNil(body["speechApps"])
         XCTAssertNil(body["cameraApps"])

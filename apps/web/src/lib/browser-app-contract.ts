@@ -51,7 +51,7 @@ export const sdkMethods = {
   "files.save": { route: "tool", params: ["name", "text"], service: admission, grant: "files.save", preview: true },
   "speech.speak": { route: "tool", params: ["text", "language", "rate", "controls", "autoplay"],
     requires: "deviceSpeech", service: admission, grant: "speech.speak", preview: true },
-  "speech.read": { route: "tool", params: ["text", "rate", "controls", "role", "autoplay", "visualize", "language", "tone", "continuation"],
+  "speech.read": { route: "tool", params: ["text", "rate", "controls", "role", "autoplay", "visualize", "language", "tone", "continuation", "bitcrusher"],
     requires: "managedSpeech", service: review, grant: "speech.speak" },
   "speech.stop": { route: "tool", params: [], requires: "speech", service: admission, grant: "speech.speak", preview: true },
   "speech.setAutoplay": { route: "tool", params: ["enabled"], requires: "speech", service: review, grant: "speech.speak" },

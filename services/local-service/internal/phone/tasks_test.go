@@ -14,7 +14,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
 )
 
-func TestModelSelectionIsPerCopyAndSeparateFromAllowAll(t *testing.T) {
+func TestModelSelectionRequiresExplicitPerCopyGrants(t *testing.T) {
 	s := notesFixture(t)
 	s.status.Apps[0].PhoneModels = appruntime.PhoneModels{Generation: "Local", Speech: true, Vision: "Vision", OCR: "OCR", Transcription: "Whisper"}
 	s.status.Apps[1].Speech = true
@@ -36,11 +36,11 @@ func TestModelSelectionIsPerCopyAndSeparateFromAllowAll(t *testing.T) {
 	c := connection{session: s, out: io.Discard}
 	var all response
 	if !c.grantApps(Control{Apps: []string{a, b, s.copies[2].ID}}, &all) {
-		t.Fatal("allow all failed")
+		t.Fatal("selecting all copies failed")
 	}
 	for _, app := range all.Apps {
 		if app.Generation || app.Speech || app.Vision || app.OCR || app.Transcription {
-			t.Fatal("Allow All included model access")
+			t.Fatal("copy IDs alone granted model access")
 		}
 	}
 	var approved response

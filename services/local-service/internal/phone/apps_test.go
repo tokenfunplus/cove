@@ -350,7 +350,7 @@ func TestPhoneCameraIsOptInForOneCopyAndChannel(t *testing.T) {
 	var msg response
 	if !c.grantApps(all, &msg) || msg.Apps[0].Camera || msg.Apps[1].Camera || msg.Apps[0].CameraLooks || msg.Apps[1].CameraLooks ||
 		msg.Apps[0].CameraReference || msg.Apps[1].CameraReference {
-		t.Fatal("Allow All included camera access")
+		t.Fatal("copy IDs alone granted camera access")
 	}
 	for _, bad := range []Control{
 		{Apps: []string{b}, CameraApps: []string{a}},

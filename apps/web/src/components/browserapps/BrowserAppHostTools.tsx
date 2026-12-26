@@ -772,6 +772,7 @@ export function useBrowserAppHostTools(
           if (alive.current && version === epoch.current) onSpeechOutputLevel(level);
         } : undefined, {
           calm: request.tone === "calm",
+          bitcrusher: request.bitcrusher,
           continuation: (request.continuation ?? []).map(loadPassage),
         });
       setPlayback("preparing", hostControls);

@@ -5,7 +5,8 @@ Date: 2026-12-16
 This extends [foreground transfers](0097-review-foreground-phone-transfers.md)
 to the trusted Local HTTPS phone host. The Mac can authorize a specific local-only
 copy to open five-minute Wi-Fi transfers for this connection. The grant is
-separate from database and model access. Allow All leaves it off. The single-copy
+separate from database and model access. **Allow All** includes the grant when
+available under [ADR 0123](0123-select-all-mini-app-permissions.md). The single-copy
 shortcut in the local-only Launcher lists every additional permission before
 approval and leaves Chat off.
 
