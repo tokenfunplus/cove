@@ -90,7 +90,9 @@
     }
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal" || method.startsWith("media.");
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
+      // Give the native save sheet time to report its ten-minute deadline first.
+      const nativeSave = hostContext.nativeFileDialogs && (method === "files.save" || method === "media.export");
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, nativeSave || method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
       pending.set(id, { resolve, reject, timer, hostTool, phoneCamera });
       send({ type: "request", id, method, params, ...(hostTool ? {documentId} : {}) });
     });

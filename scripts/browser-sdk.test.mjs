@@ -212,6 +212,27 @@ test("a phone transfer cannot resume across a connection change", async () => {
   assert.equal(f.sent.at(-1),request);
 });
 
+test("only reviewed Mac downloads wait for the ten-minute save sheet plus reply time", async () => {
+  for (const nativeFileDialogs of [false, true]) {
+    const delays = [];
+    const f = await fixture(false, (_, ms) => { delays.push(ms); });
+    await f.emit({type:"host-context", value:{surface:"page", nativeFileDialogs, methods:["media.export", "files.save", "files.open"]}});
+    for (const [method, start] of [
+      ["media.export", () => f.cove.media.export({name:"photo.png", dataUrl:"data:image/png;base64,iVBORw0KGgo="})],
+      ["files.save", () => f.cove.files.save({name:"notes.txt", text:"notes"})],
+      ["files.open", () => f.cove.files.open()]
+    ]) {
+      const pending = start();
+      const request = f.sent.at(-1);
+      assert.equal(request.method, method);
+      const value = method === "files.open" ? null : {downloaded:false};
+      await f.emit({type:"response", id:request.id, documentId:request.documentId, value});
+      assert.deepEqual(await pending, value);
+    }
+    assert.deepEqual(delays, nativeFileDialogs ? [630000, 630000, 120000] : [120000, 120000, 120000]);
+  }
+});
+
 test("SDK albums export only flat, matching photo entries under review", async () => {
   const f = await fixture(true);
   await f.emit({type:"host-context",value:{phone:true,connected:true,methods:["media.export"]}});

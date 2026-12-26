@@ -12,4 +12,8 @@ Terminal draft input accepts up to 60,000 UTF-8 bytes from standard input. The b
 
 An independent macOS Mini App window hosts the same installed copy under its own authenticated web surface. The Launcher keeps one window per copy and remembers its frame. The host validates the copy and its grants through the existing App runtime.
 
+The file picker also accepts a request from the installed entry that matches the container mounted by the trusted page. This gives the sandbox no window bridge access. The window advertises `nativeFileDialogs` in the App context. For reviewed exports in this window, the Launcher reports success after moving the staged download to the chosen destination. Cancelling the system sheet returns `downloaded: false`. Paths stay in the Launcher. Ordinary browser exports retain the download initiation semantics of [ADR 0079](0079-add-user-mediated-app-host-tools.md).
+
+The host and the native sheet share one ten-minute deadline from the start of the export review. The SDK allows a further thirty seconds for the host response. Teardown and expiry cancel the individual download by its unique blob URL. A late callback cannot commit a cancelled file or settle a later request.
+
 The Quick Panel can analyze a selected screenshot attachment on this Mac. Vision text recognition outlines a single matching label in the screenshot preview and reports ambiguity for multiple matches. On macOS 26 or later, Vision recognizes one table and displays editable cells. The native save dialog writes the reviewed CSV. The caption and table tools operate on a captured image and the user acts in the original application.

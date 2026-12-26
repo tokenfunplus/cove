@@ -11,6 +11,7 @@ import { recordMicrophone, type MicrophoneRecording } from "@/lib/microphone-rec
 import type { VoiceActivity } from "@/lib/voice-turn";
 import { readFileBase64 } from "@/lib/read-file-base64";
 import { useWorkspaceActive } from "@/lib/workspace-active";
+import { nativeDownloadBridge } from "./browser-app-context";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { browserApps, resolveModelRole, type BrowserApp, type BrowserSpeechVoice } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ type Pending = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  expiresAt: number;
   pixelApprovalRevision: number;
   imageReviewChanged?: (open: boolean) => void;
   busy?: boolean;
@@ -358,10 +360,15 @@ export function useBrowserAppHostTools(
     return new Promise((resolve, reject) => {
       const method = request.method;
       const isImageReview = method.startsWith("images.") || isBrowserFileTool(method) || isLocalToolMethod(method);
-      const timeout = method === "camera.capture" ? 115000 : isImageReview ? 600000 : 90000;
-      const timer = setTimeout(() => settle(undefined, new Error("Host request expired. Try again.")), timeout);
+      const nativeSave = (method === "media.export" || method === "files.save") && !!nativeDownloadBridge();
+      const timeout = method === "camera.capture" ? 115000 : isImageReview || nativeSave ? 600000 : 90000;
+      const expiresAt = Date.now() + timeout;
+      const timer = setTimeout(() => {
+        if (pending.current === item) settle(undefined, new Error(nativeSave
+          ? "The save request expired. Choose Save to try again." : "Host request expired. Try again."));
+      }, timeout);
       const imageReviewChanged = isImageReview || method === "web.readPage" || method === "camera.capture" ? onImageReviewChange : undefined;
-      const item: Pending = {request, app: frozen, resolve, reject, timer, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
+      const item: Pending = {request, app: frozen, resolve, reject, timer, expiresAt, imageReviewChanged, pixelApprovalRevision: pixelApproval.current.revision};
       pending.current = item;
       imageReviewChanged?.(true);
       setError("");
@@ -462,6 +469,38 @@ export function useBrowserAppHostTools(
         setError(failure instanceof Error ? failure.message : "Host operation failed.");
       }
     }
+  }
+  async function saveReviewedFile(request: HostToolRequest, item: Pending) {
+    if (request.method !== "files.save" && request.method !== "media.export") throw new Error("Export request changed.");
+    const url = URL.createObjectURL(request.method === "media.export" ? request.file : new Blob([request.text], {type: "text/plain;charset=utf-8"}));
+    const bridge = nativeDownloadBridge();
+    if (bridge) {
+      setSavingApproval(item);
+      const controller = new AbortController();
+      item.controller = controller;
+      const abort = () => {
+        // A blob URL identifies exactly one reviewed save, including retries.
+        URL.revokeObjectURL(url);
+        void bridge.postMessage({action: "cancel-download", url}).catch(() => {});
+      };
+      controller.signal.addEventListener("abort", abort, {once: true});
+      try {
+        const saved = await bridge.postMessage({action: "save-download", url, name: request.name, expiresAt: item.expiresAt});
+        if (typeof saved !== "boolean") throw new Error("Invalid save result.");
+        return {downloaded: saved};
+      } catch {
+        throw new Error("Could not save this file on your Mac. Try again.");
+      } finally {
+        controller.signal.removeEventListener("abort", abort);
+        if (!controller.signal.aborted) URL.revokeObjectURL(url);
+        item.controller = undefined;
+        setSavingApproval(saving => saving === item ? undefined : saving);
+      }
+    }
+    const link = document.createElement("a"); link.href = url; link.download = request.name;
+    document.body.append(link);
+    try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    return {downloaded: true};
   }
   function cancel() {
     pending.current?.controller?.abort();
@@ -628,6 +667,7 @@ export function useBrowserAppHostTools(
     return {started: true};
   }
   const title = dialog?.method === "images.generatePixel" ? "Remember a pixel model?" : dialog?.method === "speech.setAutoplay" ? "Allow automatic reading?" : dialog?.method === "web.readPage" ? "Read a public webpage" : dialog?.method === "images.generate" ? "Generate an image" : dialog?.method === "images.recognize" ? "Recognize an image" : dialog?.method === "ui.confirm" ? dialog.title : dialog?.method === "files.open" ? "Import a text file" : dialog?.method === "media.export" ? "Save media from this App?" : dialog?.method === "files.save" ? "Export a text file" : "Read aloud on this device";
+  const saveLocation = nativeDownloadBridge() ? "Choose a save location on this Mac." : "Your browser controls the save location.";
   const fileMethod = dialog && isBrowserFileTool(dialog.method) ? dialog.method : undefined;
   const cameraSpeaker = dialog?.method === "camera.capture" && dialog.voiceLanguage &&
     app.grants.includes("speech.speak") && dialogItem?.app.grants.includes("speech.speak") ? dialogItem.app : undefined;
@@ -688,8 +728,8 @@ export function useBrowserAppHostTools(
               if (file) void act(() => readTextFile(file));
             }} />
           </div>}
-          {dialog?.method === "media.export" && <><p className="my-3 break-all text-sm">{dialog.name}</p><p className="text-sm text-muted-foreground">{dialog.file.type} · {(dialog.file.size / 1048576).toFixed(2)} MiB. Your browser controls the save location.</p></>}
-          {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. Your browser controls the save location.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
+          {dialog?.method === "media.export" && <><p className="my-3 break-all text-sm">{dialog.name}</p><p className="text-sm text-muted-foreground">{dialog.file.type} · {(dialog.file.size / 1048576).toFixed(2)} MiB. {saveLocation}</p></>}
+          {dialog?.method === "files.save" && <><p className="my-3 text-sm">Download {dialog.name} from this App. {saveLocation}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{dialog.text.slice(0, 4000)}{dialog.text.length > 4000 ? "\n… Preview shortened; the download contains the complete text." : ""}</pre></>}
           {dialog?.method === "speech.speak" && <><p className="my-3 text-sm">Language: {dialog.language}. Uses an available local device voice. No remote voice fallback.</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{dialog.text}</pre></>}
           {dialog?.method === "speech.read" && <><p className="my-3 text-sm">{dialog.role ? `Read on this Mac using the speech settings for ${dialog.role}.` : dialog.language ? "Cove will read this on your Mac using a voice for the selected language." : "Japanese audio is generated on this Mac with Supertonic 3."}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm" lang={dialog.language ?? (dialog.role ? undefined : "ja")}>{[dialog.text, ...(dialog.continuation ?? [])].join("\n\n")}</pre></>}
           {dialog?.method === "speech.setAutoplay" && <p className="my-3 text-sm">Allow {app.name} to play local speech automatically when you use this App copy. Cove remembers your choice. Turn off automatic reading in the App to revoke it.</p>}
@@ -703,14 +743,7 @@ export function useBrowserAppHostTools(
               return browserApps.readWebpage(item.app, dialog.url, item.controller.signal);
             })}>{readingPage ? "Reading…" : "Read and share"}</Button>}
             {dialog?.method === "ui.confirm" && <Button onClick={() => void act(() => ({confirmed: true}))}>Confirm</Button>}
-            {(dialog?.method === "files.save" || dialog?.method === "media.export") && <Button onClick={() => void act(request => {
-              if (request.method !== "files.save" && request.method !== "media.export") throw new Error("Export request changed.");
-              const url = URL.createObjectURL(request.method === "media.export" ? request.file : new Blob([request.text], {type: "text/plain;charset=utf-8"}));
-              const link = document.createElement("a"); link.href = url; link.download = request.name;
-              document.body.append(link);
-              try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
-              return {downloaded: true};
-            })}>Download file</Button>}
+            {(dialog?.method === "files.save" || dialog?.method === "media.export") && <Button disabled={Boolean(savingApproval)} onClick={() => void act(saveReviewedFile)}>Download file</Button>}
             {(dialog?.method === "speech.speak" || dialog?.method === "speech.read") && <Button onClick={() => void act(startReading)}>Start reading</Button>}
             {dialog?.method === "speech.setAutoplay" && <Button disabled={Boolean(savingApproval)} onClick={() => void act(approveAutoplay)}>{savingApproval ? "Saving approval…" : "Allow automatic reading"}</Button>}
           </div>

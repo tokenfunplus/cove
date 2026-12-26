@@ -49,6 +49,7 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
     private var launchAddress: URL?
     private var origin: URL?
     private var downloads: [ObjectIdentifier: DownloadDestination] = [:]
+    private var reviewedSave: ReviewedSave?
 
     init(
         id: UUID,
@@ -108,6 +109,7 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
 
     func discard() {
         stopCamera()
+        cancelReviewedSave()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: Self.bridge, contentWorld: .page)
         webView.stopLoading()
         webView.navigationDelegate = nil
@@ -155,6 +157,56 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
             return
         }
         switch action {
+        case "save-download":
+            guard window.isVisible, window.isKeyWindow, window.attachedSheet == nil, reviewedSave == nil,
+                  let raw = payload["url"] as? String, let url = URL(string: raw), isLocalBlob(url),
+                  let expiresAt = payload["expiresAt"] as? Double, expiresAt.isFinite,
+                  let name = payload["name"] as? String, !name.isEmpty, name.utf8.count <= 512,
+                  name != ".", name != "..", !name.contains("/") else {
+                replyHandler(nil, "The download could not be started.")
+                return
+            }
+            // Only the trusted host page can send this after its grant check and review.
+            // Keep the reply pending through the system sheet and final file move.
+            let remaining = min(600, expiresAt / 1000 - Date().timeIntervalSince1970)
+            guard remaining > 0 else { replyHandler(false, nil); return }
+            let save = ReviewedSave(url: raw, remaining: remaining, reply: replyHandler)
+            reviewedSave = save
+            // JavaScript timers can be suspended while the Mac sheet is open.
+            save.expiration = Task { @MainActor [weak self, weak save] in
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                guard let self, let save, self.reviewedSave === save else { return }
+                self.cancelReviewedSave()
+            }
+            // Wait for the user before starting WebKit's download. Its destination
+            // callback should never have to wait for an open system sheet.
+            let panel = NSSavePanel()
+            save.panel = panel
+            panel.nameFieldStringValue = name
+            panel.beginSheetModal(for: window) { [weak self] result in
+                guard let self, self.reviewedSave === save else { return }
+                save.panel = nil
+                guard result == .OK, let destination = panel.url, window.isVisible, save.deadline > .now else {
+                    cancelReviewedSave()
+                    return
+                }
+                save.destination = destination
+                webView.startDownload(using: URLRequest(url: url)) { [weak self] download in
+                    guard let self, self.reviewedSave === save else {
+                        download.cancel(nil)
+                        return
+                    }
+                    save.download = download
+                    download.delegate = self
+                }
+            }
+        case "cancel-download":
+            guard let save = reviewedSave, payload["url"] as? String == save.url else {
+                replyHandler(false, nil)
+                return
+            }
+            cancelReviewedSave()
+            replyHandler(true, nil)
         case "title":
             guard let title = payload["title"] as? String, !title.isEmpty, title.utf8.count <= 512 else {
                 replyHandler(nil, "The Mini App title is unavailable.")
@@ -226,6 +278,14 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         reportLoadFailure()
     }
 
+    func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        cancelReviewedSave()
+    }
+
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        cancelReviewedSave()
+    }
+
     private func reportLoadFailure() {
         guard window.attachedSheet == nil else { return }
         let alert = NSAlert()
@@ -250,19 +310,44 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
             && securityOrigin.port == origin?.port && frame.request.url.map(isAppPage) == true
     }
 
+    // The file input belongs to the opaque App frame. Check its exact entry
+    // against the host's mounted container without granting it bridge access.
+    private func canChooseFiles(in frame: WKFrameInfo) async -> Bool {
+        guard let origin, let page = webView.url, isAppPage(page),
+              window.isVisible, !window.isMiniaturized else { return false }
+        if frame.isMainFrame { return isTrusted(frame) }
+        guard let document = frame.request.url,
+              let src = try? await webView.callAsyncJavaScript(
+                "return document.querySelector('.browser-app-frame > iframe')?.src",
+                arguments: [:], in: nil, contentWorld: .defaultClient
+              ) as? String,
+              let container = URL(string: src), webView.url == page, window.isVisible
+        else { return false }
+        return MiniAppFileInput.matches(document: document, container: container, service: origin)
+    }
+
     func webView(
         _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
         initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void
     ) {
-        guard webView === self.webView, isTrusted(frame), window.isKeyWindow, window.attachedSheet == nil else {
+        guard webView === self.webView, window.isKeyWindow, window.attachedSheet == nil else {
             completionHandler(nil)
             return
         }
-        let picker = NSOpenPanel()
-        picker.canChooseDirectories = false
-        picker.allowsMultipleSelection = parameters.allowsMultipleSelection
-        picker.beginSheetModal(for: window) { response in
-            completionHandler(response == .OK ? picker.urls : nil)
+        Task { @MainActor in
+            guard await canChooseFiles(in: frame), window.isKeyWindow, window.attachedSheet == nil else {
+                completionHandler(nil)
+                return
+            }
+            let picker = NSOpenPanel()
+            picker.canChooseDirectories = false
+            picker.allowsMultipleSelection = parameters.allowsMultipleSelection
+            let response = await picker.beginSheetModal(for: window)
+            guard response == .OK, await canChooseFiles(in: frame) else {
+                completionHandler(nil)
+                return
+            }
+            completionHandler(picker.urls)
         }
     }
 
@@ -275,6 +360,44 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         guard address.scheme == "http", address.host == "127.0.0.1", let port = address.port,
               (1...65535).contains(port), address.user == nil, address.password == nil else { return nil }
         return URL(string: "http://127.0.0.1:\(port)")
+    }
+
+    private final class ReviewedSave {
+        let url: String
+        let deadline: ContinuousClock.Instant
+        let reply: (Any?, String?) -> Void
+        var destination: URL?
+        var download: WKDownload?
+        var panel: NSSavePanel?
+        var expiration: Task<Void, Never>?
+
+        init(url: String, remaining: Double, reply: @escaping (Any?, String?) -> Void) {
+            self.url = url
+            self.deadline = .now + .seconds(remaining)
+            self.reply = reply
+        }
+    }
+
+    private func cancelReviewedSave() {
+        guard let save = reviewedSave else { return }
+        reviewedSave = nil
+        save.expiration?.cancel()
+        save.panel?.cancel(nil)
+        if let download = save.download {
+            download.delegate = nil
+            download.cancel(nil)
+            if let item = downloads.removeValue(forKey: ObjectIdentifier(download)) {
+                try? FileManager.default.removeItem(at: item.directory)
+            }
+        }
+        save.reply(false, nil)
+    }
+
+    private func finishSave(_ download: WKDownload, saved: Bool, error: String? = nil) {
+        guard let save = reviewedSave, save.download === download else { return }
+        reviewedSave = nil
+        save.expiration?.cancel()
+        save.reply(saved, error)
     }
 
     private struct DownloadDestination {
@@ -294,40 +417,68 @@ private final class MiniAppWindowController: NSObject, NSWindowDelegate, WKNavig
         suggestedFilename: String,
         completionHandler: @escaping (URL?) -> Void
     ) {
-        guard window.attachedSheet == nil else { completionHandler(nil); return }
+        guard window.isVisible, window.attachedSheet == nil else {
+            finishSave(download, saved: false)
+            completionHandler(nil)
+            return
+        }
+        if let save = reviewedSave, save.download === download {
+            guard save.deadline > .now, let destination = save.destination else {
+                finishSave(download, saved: false)
+                completionHandler(nil)
+                return
+            }
+            stage(download, at: destination, completionHandler: completionHandler)
+            return
+        }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = URL(fileURLWithPath: suggestedFilename).lastPathComponent
         panel.beginSheetModal(for: window) { [weak self] result in
-            guard let self, result == .OK, let destination = panel.url else { completionHandler(nil); return }
-            do {
-                let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                                            appropriateFor: destination.deletingLastPathComponent(), create: true)
-                let staged = directory.appendingPathComponent("download")
-                downloads[ObjectIdentifier(download)] = DownloadDestination(download: download, directory: directory,
-                                                                           staged: staged, destination: destination)
-                completionHandler(staged)
-            } catch {
+            guard let self, self.window.isVisible, result == .OK, let destination = panel.url else {
                 completionHandler(nil)
-                NSApp.presentError(error)
+                return
             }
+            stage(download, at: destination, completionHandler: completionHandler)
+        }
+    }
+
+    private func stage(_ download: WKDownload, at destination: URL, completionHandler: (URL?) -> Void) {
+        do {
+            let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                                        appropriateFor: destination.deletingLastPathComponent(), create: true)
+            let staged = directory.appendingPathComponent("download")
+            downloads[ObjectIdentifier(download)] = DownloadDestination(download: download, directory: directory,
+                                                                       staged: staged, destination: destination)
+            completionHandler(staged)
+        } catch {
+            finishSave(download, saved: false, error: "The destination could not be prepared.")
+            completionHandler(nil)
+            NSApp.presentError(error)
         }
     }
 
     func downloadDidFinish(_ download: WKDownload) {
         guard let item = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
         defer { try? FileManager.default.removeItem(at: item.directory) }
+        if let save = reviewedSave, save.download === download, save.deadline <= .now {
+            finishSave(download, saved: false)
+            return
+        }
         do {
             if FileManager.default.fileExists(atPath: item.destination.path) {
                 _ = try FileManager.default.replaceItemAt(item.destination, withItemAt: item.staged)
             } else {
                 try FileManager.default.moveItem(at: item.staged, to: item.destination)
             }
+            finishSave(download, saved: true)
         } catch {
+            finishSave(download, saved: false, error: "The file could not be saved.")
             NSApp.presentError(error)
         }
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        finishSave(download, saved: false, error: "The download did not finish.")
         if let item = downloads.removeValue(forKey: ObjectIdentifier(download)) {
             try? FileManager.default.removeItem(at: item.directory)
         }

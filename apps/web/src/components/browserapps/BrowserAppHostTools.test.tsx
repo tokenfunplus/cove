@@ -52,6 +52,9 @@ test("media export keeps file contents in the workspace until reviewed", async (
       data:{namespace:"cove-spike",documentId:"current",...event}}));
   });
   emit({type:"sdk-ready"});
+  expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+    type:"host-context", value:expect.not.objectContaining({nativeFileDialogs:true}),
+  }), location.origin);
   const req = {type:"request",id:"media.export",method:"media.export",params:{name:"proof.pdf",dataUrl}};
   emit({...req, documentId:"stale"});
   expect(authorize).not.toHaveBeenCalled();
@@ -64,6 +67,127 @@ test("media export keeps file contents in the workspace until reviewed", async (
   expect(download).toHaveBeenCalledOnce();
   expect(authorize).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(authorize.mock.calls)).not.toContain(dataUrl);
+});
+test.each([
+  {method:"files.save", params:{name:"notes.txt", text:"notes"}, saved:true},
+  {method:"media.export", params:{name:"proof.pdf", dataUrl:"data:application/pdf;base64," + btoa("%PDF-1.7\n")}, saved:false},
+])("Mac $method waits for the save panel before reporting a download", async ({method, params, saved}) => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:reviewed"; static revokeObjectURL = revoke; });
+    const anchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    let finish!: (saved: boolean) => void;
+    const postMessage = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+    const frame = view.container.querySelector("iframe")!.contentWindow!;
+    const reply = vi.spyOn(frame, "postMessage");
+    const emit = (event: object) => act(() => {
+      window.dispatchEvent(new MessageEvent("message", {source:frame, origin:location.origin,
+        data:{namespace:"cove-spike", documentId:"current", ...event}}));
+    });
+    emit({type:"sdk-ready"});
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+      type:"host-context", value:expect.objectContaining({nativeFileDialogs:true}),
+    }), location.origin);
+    emit({type:"request", id:method, method, params});
+    const button = await view.findByRole("button", {name:"Download file"});
+    expect(postMessage).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(postMessage).toHaveBeenCalledWith({
+      action:"save-download", url:"blob:reviewed", name:params.name, expiresAt:expect.any(Number),
+    }));
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(view.getByRole("button", {name:"Cancel"}).hasAttribute("disabled")).toBe(true);
+    expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response"}), expect.anything());
+    expect(revoke).not.toHaveBeenCalled();
+    await act(async () => finish(saved));
+    await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:method, value:{downloaded:saved}}), location.origin));
+    expect(revoke).toHaveBeenCalledWith("blob:reviewed");
+    expect(postMessage).toHaveBeenCalledOnce();
+    expect(anchor).not.toHaveBeenCalled();
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+test("a failed Mac save releases its blob and can be retried in the same review", async () => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+    const create = vi.fn().mockReturnValueOnce("blob:first").mockReturnValueOnce("blob:retry");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = revoke; });
+    const postMessage = vi.fn().mockRejectedValueOnce(new Error("Write failed")).mockResolvedValueOnce(true);
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+    const reply = request(view, "files.save", {name:"notes.txt", text:"notes"});
+    const button = await view.findByRole("button", {name:"Download file"});
+    fireEvent.click(button);
+    await view.findByText("Could not save this file on your Mac. Try again.");
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:first");
+    expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response"}), expect.anything());
+    fireEvent.click(button);
+    await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+      id:"files.save", value:{downloaded:true},
+    }), location.origin));
+    expect(postMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({action:"save-download", url:"blob:retry"}));
+    expect(revoke).toHaveBeenNthCalledWith(2, "blob:retry");
+    expect(authorize).toHaveBeenCalledTimes(3);
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+test.each(["timeout", "pagehide"])("a pending Mac export cancels exactly once on %s", async reason => {
+  vi.useFakeTimers();
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+    const revoke = vi.fn();
+    const url = "blob:long-save";
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => url; static revokeObjectURL = revoke; });
+    const sheet = deferred<boolean>();
+    const postMessage = vi.fn().mockResolvedValue(true).mockReturnValueOnce(sheet.promise);
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    const view = render(<HostTools app={app} />);
+    const done = vi.fn();
+    const expiresAt = Date.now() + 600_000;
+    await act(async () => {
+      void handle("media.export", {name:"proof.pdf", dataUrl:"data:application/pdf;base64," + btoa("%PDF-1.7\n")})
+        .then(done, error => done(error.message));
+    });
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await advance(3_000);
+    await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({action:"save-download", url, name:"proof.pdf", expiresAt});
+    await advance(95_000);
+    expect(done).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+    expect(view.getByRole("dialog")).toBeTruthy();
+    if (reason === "pagehide") {
+      await act(async () => { window.dispatchEvent(new PageTransitionEvent("pagehide", {persisted:true})); });
+    } else {
+      await advance(expiresAt - Date.now() - 1);
+      expect(done).not.toHaveBeenCalled();
+      expect(revoke).not.toHaveBeenCalled();
+      await advance(1);
+    }
+    expect(done).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason === "pagehide" ? "cancelled" : "save request expired"));
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(postMessage).toHaveBeenNthCalledWith(2, {action:"cancel-download", url});
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(url);
+    await act(async () => sheet.resolve(true));
+    await advance(600_000);
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(done).toHaveBeenCalledOnce();
+  } finally {
+    history.replaceState(null, "", original);
+  }
 });
 test("closed frames cancel dialogs and inline snapshots cannot invoke host tools", async () => {
   const authorize=vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
