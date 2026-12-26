@@ -17,7 +17,7 @@ async function launcherLinkArguments(directory) {
   const source = path.join(root, "apps/macos/Sources/CoveLauncher");
   const files = (await readdir(source)).filter(file => file.endsWith(".swift")).map(file => path.join(source, file));
   const result = spawnSync("swiftc", ["-target", "arm64-apple-macosx13.0", "-emit-library", "-static", "-emit-module",
-    "-module-name", "CoveLauncher", "-emit-module-path", path.join(directory, "CoveLauncher.swiftmodule"),
+    "-module-name", "CoveLauncher", "-package-name", "macos", "-emit-module-path", path.join(directory, "CoveLauncher.swiftmodule"),
     "-o", path.join(directory, "libCoveLauncher.a"), ...files], { encoding: "utf8", timeout: 60_000 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
