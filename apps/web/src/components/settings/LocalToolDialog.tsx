@@ -209,9 +209,10 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
     if (!value.length) setExclude(false);
   }
 
+  const lines = (result?.segments ?? result?.regions)?.map(item => item.text).filter(Boolean);
   const draft = result?.cells ? tableCSV(result.cells) :
     result?.ranking?.map(item => passages[item.index]).join("\n\n") ??
-    (result?.segments ?? result?.regions)?.map(item => item.text).filter(Boolean).join(timed ? "" : "\n").trim();
+    (timed ? lines?.join("").trim() : lines?.join("\n"));
   const missingWords = timed && !result?.segments?.every(segment => segment.text?.trim());
   const nextSteps = methods.filter(m => m !== method && m !== "local.rerank" && isAudio(m) === audio);
   return <>

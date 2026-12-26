@@ -10,16 +10,17 @@ import { LocalToolResults } from "./LocalToolResults";
 
 vi.mock("@/api/hooks/useLocalModels", () => ({
   useWordTimingLocales: (enabled: boolean) => ({data: enabled ? ["fr_FR", "en_US"] : []}),
-  useLocalModels: () => ({data:["slanet-plus","pp-lcnet-doc-ori","pp-ocrv6-small","siglip2-base","qwen3-reranker-06b","gtcrn","sam21-tiny"]
-    .map(id => ({id,name:id,state:"installed",runtime_ready:true}))}),
+  useLocalModels: () => ({data:["slanet-plus","pp-lcnet-doc-ori","pp-ocrv6-small","siglip2-base","qwen3-reranker-06b","gtcrn","sam21-tiny",...extraModels]
+    .map(id => ({id,name:id,state:"installed",runtime_ready:true,role:id==="whisper-small-int8"?"transcription":undefined}))}),
 }));
 vi.mock("@/api/local-models", () => ({ runLocalTool: vi.fn() }));
 vi.mock("./LocalModelControl", () => ({LocalModelControl: ({id}: {id: string}) => <span>Install {id}</span>}));
 const copy = {id:"copy1",name:"Test App", generation:3,revision:5} as BrowserApp;
 const image = "data:image/png;base64,AAAA";
 const run = vi.mocked(runLocalTool);
+const extraModels: string[] = [];
 setupControlTests();
-afterEach(() => { cleanup(); run.mockReset(); });
+afterEach(() => { cleanup(); run.mockReset(); extraModels.length = 0; });
 
 function mockAudioPreview() {
   vi.stubGlobal("URL", class extends URL {
@@ -47,6 +48,27 @@ test("Find speech can add timed text to a draft with no Mini App or managed mode
   await user.type(word,"First one");
   await user.click(await screen.findByRole("button",{name:"Add to draft"}));
   expect(useText).toHaveBeenCalledWith("First one two.");
+});
+
+test.each(["local.layout","local.segments"] as const)("%s preserves indentation and trailing newlines in drafts", async method => {
+  const user = userEvent.setup();
+  const useText = vi.fn(() => true);
+  const speech = method === "local.segments";
+  extraModels.push("pp-doclayout-v3","silero-vad","whisper-small-int8");
+  mockAudioPreview();
+  const lines = ["    First","    Second\n"];
+  run.mockResolvedValueOnce(speech
+    ? {segments:lines.map((text,i) => ({text,start:i,end:i+1}))}
+    : {regions:lines.map(text => ({text,label:"Text",score:1,box:[0,0,1,1]}))});
+  render(<LocalToolDialog onClose={vi.fn()} initialMethod={method} onUseText={useText}/>);
+  await user.click(screen.getByRole("checkbox",{name:speech ? /Include a transcript/ : /Include recognized text/}));
+  await user.upload(screen.getByLabelText("Local input"),new File(["input"],speech ? "recording.wav" : "page.png"));
+  const button = screen.getByRole("button",{name:"Run locally"});
+  await vi.waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  await user.click(button);
+  if (speech) expect(run.mock.calls[0]?.[1].transcriber).toBe("whisper-small-int8");
+  await user.click(await screen.findByRole("button",{name:"Add to draft"}));
+  expect(useText).toHaveBeenCalledWith(lines.join("\n"));
 });
 
 test("only a successful empty transcript can be shared when no words are returned", async () => {

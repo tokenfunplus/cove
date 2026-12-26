@@ -107,6 +107,7 @@ export function useBrowserAppHostTools(
   const lastToast = useRef(-Infinity);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [readingPage, setReadingPage] = useState(false);
+  const [readingAudio, setReadingAudio] = useState(false);
   const [savingApproval, setSavingApproval] = useState<Pending>();
   const [dialogItem, setDialogItem] = useState<Pending>();
   const dialog = dialogItem?.request;
@@ -130,12 +131,14 @@ export function useBrowserAppHostTools(
     clearTimeout(item.timer);
     item.imageReviewChanged?.(false);
     if (dialogOwner === owner.current) dialogOwner = undefined;
+    setReadingAudio(false);
     setReadingPage(false); setSavingApproval(undefined); setDialogItem(undefined); setError("");
     if (failure || item.request.method === "camera.capture") item.controller?.abort();
     if (failure) item.reject(failure);
     else item.resolve(value);
   }
   function clearView() {
+    setReadingAudio(false);
     setReadingPage(false); setSavingApproval(undefined); setDialogItem(undefined); setNotice(""); setError("");
     if (playback.current !== "idle") setPlayback("idle");
   }
@@ -504,6 +507,10 @@ export function useBrowserAppHostTools(
     const item = pending.current;
     if (!item || item.busy) return;
     item.busy = true;
+    if (item.request.method === "audio.open") {
+      setReadingAudio(true);
+      setError("");
+    }
     try {
       if (item.request.method === "speech.speak") {
         item.controller = new AbortController();
@@ -523,6 +530,7 @@ export function useBrowserAppHostTools(
       if (pending.current === item) {
         item.busy = false;
         item.controller = undefined;
+        setReadingAudio(false);
         setReadingPage(false);
         setError(failure instanceof Error ? failure.message : "Host operation failed.");
       }
@@ -754,10 +762,11 @@ export function useBrowserAppHostTools(
           {dialog?.method === "ui.confirm" && <p className="my-4 whitespace-pre-wrap">{dialog.message}</p>}
           {dialog?.method === "audio.open" && <div className="my-4 grid gap-2 text-sm">
             Choose a WAV, MP3, M4A or FLAC file up to {MAX_AUDIO_OPEN_BYTES / 1048576} MiB. {app.name} will receive the original recording, filename and any embedded metadata.
-            <FilePicker label="Audio file for App" buttonLabel="Choose audio file" accept={AUDIO_ACCEPT}
-              onPickerCancel={() => { if (pending.current === dialogItem) settle(null); }}
+            <FilePicker label="Audio file for App" buttonLabel={readingAudio ? "Reading audio…" : "Choose audio file"}
+              accept={AUDIO_ACCEPT} disabled={readingAudio}
+              onPickerCancel={() => { if (pending.current === dialogItem && !dialogItem?.busy) settle(null); }}
               onChange={event => {
-                if (pending.current !== dialogItem) return;
+                if (pending.current !== dialogItem || dialogItem?.busy) return;
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
                 if (file) void act(() => readAudioFile(file));

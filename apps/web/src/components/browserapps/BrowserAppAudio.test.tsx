@@ -46,6 +46,43 @@ test("only the active document receives the selected recording after a fresh rev
   expect(authorize.mock.calls).toEqual([[app, "audio.open", {}, expect.any(AbortSignal)], [app, "audio.open"], [app, "audio.open"]]);
 });
 
+test("an audio selection stays locked through authorization and reading, with cancel still available", async () => {
+  const {view, authorize, request, expectReply} = setup();
+  request("audio.open");
+  const picker = await view.findByLabelText("Audio file for App");
+  const choose = view.getByRole("button", {name: "Choose audio file"});
+  let approve!: () => void, finish!: (buffer: ArrayBuffer) => void;
+  authorize.mockImplementationOnce(() => new Promise(resolve => { approve = () => resolve({ok: true}); }));
+  const arrayBuffer = vi.fn(() => new Promise<ArrayBuffer>(resolve => { finish = resolve; }));
+  fireEvent.change(picker, {target: {files: [{...file, arrayBuffer}]}});
+  expect(choose.hasAttribute("disabled")).toBe(true);
+  expect(picker.hasAttribute("disabled")).toBe(true);
+  await act(async () => approve());
+  expect(arrayBuffer).toHaveBeenCalledOnce();
+  expect(choose.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(view.getByRole("button", {name: "Cancel"}));
+  await waitFor(() => expectReply("audio.open", {value: null}));
+  request("audio.open");
+  const next = await view.findByLabelText("Audio file for App");
+  expect(next.hasAttribute("disabled")).toBe(false);
+  await act(async () => finish(bytes));
+  fireEvent.change(next, {target: {files: [{...file, name: "next.wav"}]}});
+  await waitFor(() => expectReply("audio.open", {value: {name: "next.wav", mime: "audio/wav", bytes}}));
+});
+
+test("a failed audio read unlocks the picker for a retry", async () => {
+  const {view, request, expectReply} = setup();
+  request("audio.open");
+  const picker = await view.findByLabelText("Audio file for App");
+  const arrayBuffer = vi.fn().mockRejectedValue(new Error("Read interrupted"));
+  fireEvent.change(picker, {target: {files: [{...file, arrayBuffer}]}});
+  await view.findByText("Read interrupted");
+  expect(view.getByRole("button", {name: "Choose audio file"}).hasAttribute("disabled")).toBe(false);
+  expect(picker.hasAttribute("disabled")).toBe(false);
+  fireEvent.change(picker, {target: {files: [file]}});
+  await waitFor(() => expectReply("audio.open", {value: {...audio, mime: "audio/wav"}}));
+});
+
 test("revocation after reading withholds the recording and the user can cancel", async () => {
   const {view, authorize, request, reply, expectReply} = setup();
   request("audio.open");
