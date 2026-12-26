@@ -299,7 +299,7 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
           }}/>
         {missingWords && !!result.segments?.length &&
           <p role="alert">Fill in the missing word before sharing the transcript.</p>}
-        {app ? <Button disabled={busy || (timed && (!result.segments?.length || missingWords))} onClick={share}>Share result with {app.copy.name}</Button> : <>
+        {app ? <Button disabled={busy || missingWords} onClick={share}>Share result with {app.copy.name}</Button> : <>
           {result.dataUrl && <FrontSelect label="Use result in" placeholder="Choose the next step" value=""
             options={nextSteps.map(value => ({value,label:localTools[value].title}))}
             onValueChange={m => next(m as LocalToolMethod,result.dataUrl)} />}

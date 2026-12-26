@@ -43,7 +43,7 @@ test("only the active document receives the selected recording after a fresh rev
   expect(view.getByText(/original recording, filename and any embedded metadata/)).toBeTruthy();
   fireEvent.change(picker, {target: {files: [file]}});
   await waitFor(() => expectReply("audio.open", {value: {...audio, mime: "audio/wav"}}));
-  expect(authorize.mock.calls).toEqual(Array(3).fill([app, "audio.open"]));
+  expect(authorize.mock.calls).toEqual([[app, "audio.open", {}, expect.any(AbortSignal)], [app, "audio.open"], [app, "audio.open"]]);
 });
 
 test("revocation after reading withholds the recording and the user can cancel", async () => {
@@ -75,6 +75,22 @@ test("document replacement during the file read discards the recording", async (
   expect(view.queryByRole("dialog")).toBeNull();
 });
 
+test("leaving and returning during authorization cannot reopen an audio review", async () => {
+  const {view, authorize, request, expectReply} = setup();
+  let complete!: () => void;
+  authorize.mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve({ok: true}); }));
+  request("audio.open");
+  await waitFor(() => expect(authorize).toHaveBeenCalledOnce());
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  fireEvent(document, new Event("visibilitychange"));
+  expect(authorize.mock.calls[0]?.[3]?.aborted).toBe(true);
+  visibility.mockReturnValue("visible");
+  fireEvent(document, new Event("visibilitychange"));
+  await act(async () => complete());
+  expect(view.queryByRole("dialog")).toBeNull();
+  expectReply("audio.open", {value: null});
+});
+
 test("WAV downloads require confirmation and a fresh authorization without sending the name or bytes", async () => {
   const {view, app, authorize, request, expectReply} = setup();
   const create = vi.fn().mockReturnValue("blob:download");
@@ -86,7 +102,7 @@ test("WAV downloads require confirmation and a fresh authorization without sendi
   expect(click).not.toHaveBeenCalled();
   fireEvent.click(view.getByRole("button", {name: "Download file"}));
   await waitFor(() => expectReply("audio.save", {value: {downloaded: true}}));
-  expect(authorize.mock.calls).toEqual(Array(2).fill([app, "audio.save"]));
+  expect(authorize.mock.calls).toEqual([[app, "audio.save", {}, expect.any(AbortSignal)], [app, "audio.save"]]);
   expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: "audio/wav", size: bytes.byteLength}));
   expect(click).toHaveBeenCalledOnce();
   expect(click.mock.contexts[0]).toHaveProperty("download", "take.wav");

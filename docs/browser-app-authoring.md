@@ -759,8 +759,11 @@ macOS 26 or later with a supported Speech language already installed.
 The user chooses the recognizer and language in Cove and can replay
 or correct text before sharing it. The App receives the same reviewed
 `segments` structure. Expect intervals of varying lengths. A recognizer
-can group words together or return no words. Never assume a timestamp
-marks a safe cut. Keep playback and manual confirmation available.
+can group words together or return no words. Sharing an empty result
+returns `{segments: []}`. Canceling the review returns `null`. Word text
+can include leading or trailing whitespace that separates adjacent words.
+Never assume a timestamp marks a safe cut. Keep playback and manual
+confirmation available.
 
 Use one to twenty non-empty passages up to 1,024 characters each and a
 query up to 400 characters. SigLIP descriptions use up to 64 tokens.

@@ -38,6 +38,19 @@ describe("original recording import", () => {
       expect(result.bytes).toBe(bytes);
     }
   });
+  it("accepts ID3v2.4 with or without a matching footer and rejects broken footers", async () => {
+    const tag = (flags: number) => [73,68,51,4,0,flags,0,0,0,1,0];
+    const footer = [51,68,73,4,0,16,0,0,0,1];
+    const frame = [255,251,144,100,0];
+    for (const [flags, tail] of [[0, []], [16, footer]] as const) {
+      const bytes = Uint8Array.of(...tag(flags), ...tail, ...frame).buffer;
+      expect((await readAudioFile(selected("song.mp3",bytes))).bytes).toBe(bytes);
+    }
+    for (const tail of [[], footer.slice(0,4), [0,...footer.slice(1)], [...footer.slice(0,9),2]]) {
+      const bytes = Uint8Array.of(...tag(16),...tail,...frame).buffer;
+      await expect(readAudioFile(selected("song.mp3",bytes))).rejects.toThrow(/format/);
+    }
+  });
   it("rejects paths, unsupported and oversized files before reading", async () => {
     for (const name of ["recording.exe", "../memo.wav", "a\\b.wav", "a\u202ewav.mp3", ".wav", "mp3", "a\uff0fb.wav"]) {
       const file = selected(name, wave());

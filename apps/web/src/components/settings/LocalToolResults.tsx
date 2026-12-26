@@ -94,17 +94,25 @@ function TimedWords({words, busy, seek, change}: {
   change: (words: Words) => void;
 }) {
   const [index, setIndex] = useState(0);
+  // Preserve the recognizer's separators even when a user clears the input
+  // and then retypes a word. Some languages have no spaces between words.
+  const [separators] = useState(() => words.map(({text = ""}) => ({
+    before: text.slice(0, text.length - text.trimStart().length),
+    after: text.slice(text.trimEnd().length),
+  })));
   const size = 72;
   const selected = Math.min(index,words.length-1);
   const word = words[selected];
-  if (!word) return <p>No words detected. Check the recording and language.</p>;
+  if (!word) return <p role="status">No words detected. Check the recording and language.</p>;
+  const {before, after} = separators[selected]!;
+  const text = word.text ?? "";
   const first = Math.floor(selected / size)*size;
   const end = Math.min(first+size,words.length);
   return <div className="grid min-w-0 gap-2">
     <p>Select a word to listen from there or correct its text. Times are approximate.</p>
     {words.length>size && <div className="flex items-center justify-between gap-2">
       <Button variant="ghost" size="sm" disabled={busy||!first} onClick={()=>setIndex(first-size)}>Previous</Button>
-      <span>{first+1}–{end} of {words.length}</span>
+      <span role="status">{first+1}–{end} of {words.length}</span>
       <Button variant="ghost" size="sm" disabled={busy||end===words.length} onClick={()=>setIndex(end)}>Next</Button>
     </div>}
     <div className="flex max-h-48 flex-wrap gap-y-1 overflow-y-auto p-1">
@@ -117,8 +125,8 @@ function TimedWords({words, busy, seek, change}: {
     </div>
     <label className="flex items-center gap-3">
       <span className="shrink-0 tabular-nums">{word.start.toFixed(2)} – {word.end.toFixed(2)} s</span>
-      <Input aria-label="Selected word" value={word.text ?? ""} disabled={busy}
-        onChange={event=>change(words.map((w,i)=>i===selected?{...w,text:event.target.value}:w))}/>
+      <Input aria-label="Selected word" value={text.slice(before.length, text.length - after.length)} disabled={busy}
+        onChange={event=>change(words.map((w,i)=>i===selected?{...w,text:before + event.target.value + after}:w))}/>
     </label>
   </div>;
 }

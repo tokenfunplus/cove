@@ -38,6 +38,15 @@ function matchesAudio(bytes: ArrayBuffer, mime: string) {
         if (size < 10 || view.getUint32(6) & 0x80808080) return false;
         for (let i = 6; i < 10; i++) pos = pos * 128 + view.getUint8(i);
         pos += 10;
+        // ID3v2.4 excludes the optional footer from the tag size. Its fields
+        // mirror the header except for the reversed identifier ("3DI").
+        if (view.getUint8(3) === 4 && (view.getUint8(5) & 0x10)) {
+          if (pos + 10 > size || view.getUint32(pos) >>> 8 !== 0x334449) return false;
+          for (let i = 3; i < 10; i++) {
+            if (view.getUint8(pos + i) !== view.getUint8(i)) return false;
+          }
+          pos += 10;
+        }
       }
       if (pos + 4 > size) return false;
       const header = view.getUint16(pos), info = view.getUint8(pos + 2);

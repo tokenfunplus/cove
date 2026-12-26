@@ -32,7 +32,7 @@ test("Find speech can add timed text to a draft with no Mini App or managed mode
   const user = userEvent.setup();
   mockAudioPreview();
   const useText = vi.fn(() => true);
-  run.mockResolvedValueOnce({segments:[{text:"One",start:0,end:0.3},{text:" two.",start:0.4,end:0.8}]});
+  run.mockResolvedValueOnce({segments:[{text:"One ",start:0,end:0.3},{text:"two.",start:0.4,end:0.8}]});
   render(<LocalToolDialog onClose={vi.fn()} initialMethod="local.segments" onUseText={useText}/>);
   expect(screen.getByText("Install silero-vad")).toBeTruthy();
   await user.click(screen.getByRole("checkbox",{name:/Include a transcript/}));
@@ -41,15 +41,43 @@ test("Find speech can add timed text to a draft with no Mini App or managed mode
   await vi.waitFor(() => expect(screen.getByRole("button",{name:"Run locally"}).hasAttribute("disabled")).toBe(false));
   expect(run).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button",{name:"Run locally"}));
+  const word = await screen.findByRole("textbox",{name:"Selected word"});
+  expect((word as HTMLInputElement).value).toBe("One");
+  await user.clear(word);
+  await user.type(word,"Uno");
   await user.click(await screen.findByRole("button",{name:"Add to draft"}));
-  expect(useText).toHaveBeenCalledWith("One two.");
+  expect(useText).toHaveBeenCalledWith("Uno two.");
+});
+
+test("an empty word timing result can be reviewed and explicitly shared", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  const share = vi.fn();
+  run.mockResolvedValueOnce({segments:[]});
+  render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share}}/>);
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  expect((await screen.findByRole("status")).textContent).toContain("No words detected");
+  expect(share).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button",{name:"Share result with Test App"}));
+  expect(share).toHaveBeenCalledExactlyOnceWith({segments:[]});
+});
+
+test("running again resets the selected word and its separators", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  run.mockResolvedValueOnce({segments:[{text:"One ",start:0,end:0.3},{text:"two",start:0.3,end:0.6}]})
+    .mockResolvedValueOnce({segments:[{text:"Again",start:0,end:0.5}]});
+  render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share:vi.fn()}}/>);
+  await user.click(screen.getByRole("button",{name:"Run locally"}));
+  await user.click(await screen.findByRole("button",{name:"Run again"}));
+  expect((await screen.findByRole("textbox",{name:"Selected word"}) as HTMLInputElement).value).toBe("Again");
 });
 
 test("a reviewed transcript can use installed system speech without a model download", async () => {
   const user = userEvent.setup();
   mockAudioPreview();
   const share = vi.fn();
-  const segments = [{text:"Hello", start:0, end:0.42}];
+  const segments = [{text:" Hello\n", start:0, end:0.42}];
   run.mockResolvedValueOnce({segments});
   render(<LocalToolDialog onClose={vi.fn()} app={{copy,request:{method:"local.segments",transcribe:true,audio:"data:audio/wav;base64,AAAA"},share}}/>);
   expect(screen.queryByText("Install silero-vad")).toBeNull();
@@ -63,7 +91,7 @@ test("a reviewed transcript can use installed system speech without a model down
   expect(send.hasAttribute("disabled")).toBe(true);
   fireEvent.change(word,{target:{value:"Hello!"}});
   await user.click(send);
-  expect(share).toHaveBeenCalledWith({segments:[{text:"Hello!",start:0,end:0.42}]});
+  expect(share).toHaveBeenCalledWith({segments:[{text:" Hello!\n",start:0,end:0.42}]});
 });
 
 test("time-aligned words support local playback, paging and corrections without moving boundaries", async () => {
@@ -76,6 +104,7 @@ test("time-aligned words support local playback, paging and corrections without 
   fireEvent.change(screen.getByRole("textbox",{name:"Selected word"}), {target:{value:"um"}});
   expect(update).toHaveBeenCalledWith({segments:segments.map((s,i)=>i===7?{...s,text:"um"}:s)});
   await user.click(screen.getByRole("button",{name:"Next"}));
+  expect(screen.getByRole("status").textContent).toBe("73–73 of 73");
   expect(screen.getByRole("button",{name:"word 72"}).getAttribute("aria-pressed")).toBe("true");
   expect(seek).toHaveBeenCalledTimes(1);
 });

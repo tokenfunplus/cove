@@ -289,26 +289,39 @@ export function useBrowserAppHostTools(
     };
   }, [app.id, app.generation, app.revision, reload, surface]);
 
+  function requireGrant(method: HostToolMethod | "speech.autoplay") {
+    const capability = hostGrant(method);
+    if (capability && !current.current.grants.includes(capability))
+      throw new Error(`Allow ${capability} in App settings first.`);
+  }
+  function requireActiveAudioView() {
+    if (!current.current.enabled || !activeWorkspace.current || document.visibilityState !== "visible" ||
+        (surface !== "page" && surface !== "panel"))
+      throw new Error("Open this App in an active page or panel.");
+  }
   async function authorize(method: HostToolMethod | "speech.autoplay", signal?: AbortSignal) {
     const version = epoch.current;
     const frozen = current.current;
-    const capability = hostGrant(method);
-    if (capability && !frozen.grants.includes(capability))
-      throw new Error(`Allow ${capability} in App settings first.`);
+    requireGrant(method);
     if (signal) await browserApps.rpc(frozen, method, {}, signal);
     else await browserApps.rpc(frozen, method);
     if (!alive.current || version !== epoch.current || frozen.id !== current.current.id ||
         frozen.generation !== current.current.generation || frozen.revision !== current.current.revision)
       throw new Error("App changed before the host request completed.");
-    if (method.startsWith("audio.") && (!current.current.enabled || !activeWorkspace.current ||
-        document.visibilityState !== "visible" || (surface !== "page" && surface !== "panel")))
-      throw new Error("Open this App in an active page or panel.");
+    if (method.startsWith("audio.")) requireActiveAudioView();
   }
   async function handle(method: HostToolMethod, params: unknown, onImageReviewChange?: (open: boolean) => void) {
     if (surface === "inline") throw new Error("Saved App views cannot use host tools.");
     const request = parseHostTool(method, params);
     const version = epoch.current;
     if (!alive.current) throw new Error("App closed.");
+    if (request.method === "audio.open" || request.method === "audio.save") {
+      requireGrant(request.method);
+      requireActiveAudioView();
+      // Reserve the review before awaiting permission so leaving the view
+      // invalidates the request even if the user returns before it resolves.
+      return reviewTool(request, current.current, onImageReviewChange);
+    }
     if (request.method === "camera.capture") {
       if ((surface !== "page" && surface !== "panel") || !current.current.enabled || !canCapturePhotos())
         throw new Error("Open an enabled App in a Cove page or panel with camera support.");
@@ -414,6 +427,12 @@ export function useBrowserAppHostTools(
       if (method === "camera.capture") {
         item.controller = new AbortController();
         void checkCamera(item);
+      } else if (method === "audio.open" || method === "audio.save") {
+        item.controller = new AbortController();
+        void authorize(method, item.controller.signal).then(
+          () => { if (pending.current === item) setDialogItem(item); },
+          error => { if (pending.current === item) settle(undefined, error); },
+        );
       } else setDialogItem(item);
     });
   }
