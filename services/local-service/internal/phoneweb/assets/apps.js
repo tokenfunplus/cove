@@ -578,7 +578,7 @@ const phoneApps = (() => {
       canvas.height = height;
     }
     const ctx = canvas.getContext("2d", {willReadFrequently:true,alpha:false});
-    if (!ctx) return;
+    if (!ctx) throw Error("Preview canvas unavailable");
     ctx.drawImage(video,(w-w/zoom)/2,(h-h/zoom)/2,w/zoom,h/zoom,0,0,width,height);
     if (!look) return;
     const { saturation, contrast, warmth, exposure, fade, grain, vignette } = look;
@@ -643,7 +643,7 @@ const phoneApps = (() => {
     const maxEdge = highResolution ? 4096 : 1600;
     const maxBytes = highResolution ? 4*1024*1024 : 1024*1024;
     overlay(view,layer,signal,cancel);
-    const livePreview = !!(look || reference);
+    let livePreview = !!(look || reference);
     dialog.toggleAttribute("data-film",livePreview);
     film.setAttribute("aria-label",reference ? "Live preview with optional app reference" : "Live preview with the requested look");
     const disclose = "This Mini App can use shared photos and send them to your Mac with its granted permissions.";
@@ -654,9 +654,9 @@ const phoneApps = (() => {
     node("Take").textContent = (count === 3 ? "Take 3 photos" : "Take photo")+(timerSeconds ? " · "+timerSeconds+"s" : "");
     node("Share").textContent = count === 3 ? "Share all 3" : "Share photo";
     node("Choose").hidden = count !== 1;
-    let showReference = !!reference;
+    let showReference = !!reference, toggle;
     if (reference) {
-      const toggle = document.createElement("button");
+      toggle = document.createElement("button");
       toggle.type = "button";
       const update = () => {
         toggle.setAttribute("aria-pressed",String(showReference));
@@ -713,22 +713,42 @@ const phoneApps = (() => {
       for (const type of ["pointerup","lostpointercapture","pointercancel","keyup","blur"])
         hold.addEventListener(type,() => reveal(false),{signal});
     }
+    function dropReference() {
+      showReference = false;
+      toggle.remove();
+      reference.canvas.width = reference.canvas.height = 0;
+      node("Status").textContent = "Reference unavailable. Camera still active.";
+      if (look) {
+        film.setAttribute("aria-label","Live preview with the requested look");
+        return;
+      }
+      livePreview = false;
+      dialog.removeAttribute("data-film");
+      film.hidden = true;
+      film.width = film.height = 0;
+      video.classList.remove("preview-source");
+    }
     function paint() {
       if (!active() || !stream || !livePreview) return;
       try {
         renderCameraLook(video,film,original ? undefined : look);
-        if (reference && showReference && !original && film.width && film.height && video.readyState >= 2) {
+      } catch {
+        if (!look) return dropReference();
+        return failed();
+      }
+      if (reference && showReference && !original && film.width && film.height && video.readyState >= 2) {
+        try {
           const ctx = film.getContext("2d"), {canvas,opacity} = reference;
           const scale = Math.min(film.width/canvas.width,film.height/canvas.height);
           const w = canvas.width*scale, h = canvas.height*scale;
           ctx.save();
-          ctx.globalAlpha = opacity/100;
-          ctx.drawImage(canvas,(film.width-w)/2,(film.height-h)/2,w,h);
-          ctx.restore();
-        }
+          try {
+            ctx.globalAlpha = opacity/100;
+            ctx.drawImage(canvas,(film.width-w)/2,(film.height-h)/2,w,h);
+          } finally { ctx.restore(); }
+        } catch { dropReference(); }
       }
-      catch { return failed(); }
-      frameTimer = setTimeout(paint, 45);
+      if (livePreview) frameTimer = setTimeout(paint, 45);
     }
     function stopCamera() {
       clearTimeout(frameTimer);
@@ -842,7 +862,9 @@ const phoneApps = (() => {
       });
       button.setAttribute("aria-pressed",String(index === count-1));
     }
-    async function preview(source,w,h) {
+    // Discard replaces the array even if the camera dialog stays open.
+    // An old encoder must never modify a later attempt or advance its timer.
+    async function preview(source,w,h,group) {
       if (!w || !h) throw Error();
       const scale = Math.min(1,maxEdge/Math.max(w,h));
       const width = canvas.width = Math.max(1,Math.round(w*scale));
@@ -858,7 +880,7 @@ const phoneApps = (() => {
       const mimeType = "image/jpeg";
       for (const quality of (highResolution ? [.97,.91,.82,.69,.54,.4] : [.9,.76,.56])) {
         const blob = await new Promise(resolve => canvas.toBlob(resolve,mimeType,quality));
-        if (!active()) return;
+        if (group !== photos || !active()) return;
         if (!blob?.size || blob.type !== mimeType) break;
         if (blob.size > maxBytes) continue;
         const reader = new FileReader();
@@ -867,10 +889,10 @@ const phoneApps = (() => {
           reader.onerror = reject;
           reader.readAsDataURL(blob);
         });
-        if (!active()) return;
+        if (group !== photos || !active()) return;
         const still = await createImageBitmap(blob);
         try {
-          if (!active()) return;
+          if (group !== photos || !active()) return;
           context.drawImage(still,0,0);
           if (count === 3) thumbnail(still,blob,photos.length);
         } finally { still.close(); }
@@ -880,21 +902,22 @@ const phoneApps = (() => {
       }
       throw Error();
     }
-    async function expose() {
+    async function expose(group) {
       const pause = ms => new Promise(resolve => { delayTimer = setTimeout(resolve,ms); });
       show("shooting");
       for (let s = timerSeconds; s > 0; s--) {
         node("Status").textContent = "Starting in "+s+"…";
         await pause(1000);
-        if (!active()) return;
+        if (group !== photos || !active()) return;
       }
       for (let i=0;i<count;i++) {
         if (i) await pause(850);
-        if (!active()) return;
+        if (group !== photos || !active()) return;
         const [track] = stream.getVideoTracks();
         if (video.readyState < 2 || track.muted || track.readyState !== "live") return failed();
         node("Status").textContent = "Photo "+(i+1)+" of "+count;
-        await preview(video,video.videoWidth,video.videoHeight);
+        await preview(video,video.videoWidth,video.videoHeight,group);
+        if (group !== photos) return;
       }
     }
     function failed() {
@@ -909,12 +932,13 @@ const phoneApps = (() => {
       clearPicker();
       if (file.size > 32*1024*1024 || !/^image\/(jpeg|png|webp|heic|heif|avif|gif)$/i.test(file.type)) return failed();
       show("preparing","Preparing photo…");
+      const group = photos;
       try {
         const bitmap = await createImageBitmap(file);
         try {
-          if (active()) await preview(bitmap,bitmap.width,bitmap.height);
+          if (group === photos && active()) await preview(bitmap,bitmap.width,bitmap.height,group);
         } finally { bitmap.close(); }
-      } catch { failed(); }
+      } catch { if (group === photos) failed(); }
     }
     function pick(camera) {
       // Create a fresh input so a late result cannot enter a later request.
@@ -955,7 +979,10 @@ const phoneApps = (() => {
         if (stream?.getVideoTracks()[0] === track) light.disabled = false;
       }
     });
-    tap("Take","live",() => { void expose().catch(failed); });
+    tap("Take","live",() => {
+      const group = photos;
+      void expose(group).catch(() => { if (group === photos) failed(); });
+    });
     tap("Retake","review",() => {
       discard();
       show("sources");
