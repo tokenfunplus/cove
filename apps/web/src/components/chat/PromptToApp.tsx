@@ -13,7 +13,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useWorkspaceActive } from "@/lib/workspace-active";
-import { mealCommand } from "./meal-command";
 import "./prompt-to-app.css";
 
 const BrowserAppFrame = lazy(async () => ({
@@ -22,7 +21,7 @@ const BrowserAppFrame = lazy(async () => ({
 
 // Consent is scoped to this mounted message and one installed release.
 // No grant, app data or live view is serialized into conversation history.
-type ReplySlot = { messageId: string; stage: AttachmentDraft["stageReply"] };
+type ReplySlot = { localOnly?: boolean; messageId: string; stage: AttachmentDraft["stageReply"] };
 export function PromptToApp({ text, slot }: { text: string; slot?: ReplySlot }) {
   const cache = useContext(QueryClientContext);
   const workspace = useAppWorkspace();
@@ -57,14 +56,16 @@ export function PromptToApp({ text, slot }: { text: string; slot?: ReplySlot }) 
 }
 
 function accepts(app: BrowserApp) {
-  return app.enabled && app.manifest.views?.panel && app.manifest.views.accepts?.includes("text/plain");
+  return app.enabled && app.grants?.includes("chat.attach") && supportsChatEdit(app) &&
+    app.manifest.views?.panel && app.manifest.views.accepts?.includes("text/plain");
 }
 
 type Target = { app: BrowserApp; attach?: AppReferenceTarget; sync?: boolean };
 type EditAction = NonNullable<React.ComponentProps<typeof BrowserAppFrame>["reviewedAction"]>;
-function editsMeals(app: BrowserApp) {
+function supportsChatEdit(app: BrowserApp) {
   return app.manifest.actions?.some(
-    (a) => a.name === "meals.edit" && a.inputSchema.properties?.text?.type === "string",
+    (a) => a.name === "chat.edit" && a.inputSchema.properties?.text?.type === "string" &&
+      !a.inputSchema.properties.text.enum && Object.keys(a.inputSchema.properties).length === 1,
   );
 }
 function PromptTargets({
@@ -99,7 +100,7 @@ function PromptTargets({
       a.releaseId === target.app.releaseId &&
       a.generation === target.app.generation,
   );
-  const setEditor = useAppWorkspace()?.setMealEditor;
+  const setEditor = useAppWorkspace()?.setLiveAppEditor;
   const [editAction, setEditAction] = useState<EditAction>();
   const editing = useRef(false);
   const editSequence = useRef(0);
@@ -109,7 +110,7 @@ function PromptTargets({
   const [receipt, setReceipt] = useState<{ request: string; result?: string }>();
   const messageId = slot?.messageId;
   const editable = !!target?.sync && !!active?.grants.includes("chat.attach") &&
-    active.revision === target.app.revision && editsMeals(active) && !removed && !inventory.isError;
+    active.revision === target.app.revision && supportsChatEdit(active) && !removed && !inventory.isError;
   useEffect(() => {
     if (!editable || !messageId || !target || !setEditor) return;
     const session = attempt.current;
@@ -142,11 +143,11 @@ function PromptTargets({
       }
       const cancel = () => finish(dispatched
         ? "Check the card before retrying. The edit could not be confirmed."
-        : "Edit not sent. Review the current menu and permissions.");
+        : "Edit not sent. Review the current selection and permissions.");
       // Expire stale approvals even while the host is checking the action.
       timeout = setTimeout(cancel, 10000);
       setEditAction({
-        name: "meals.edit",
+        name: "chat.edit",
         chatRevision,
         cancel,
         start(invoke) {
@@ -167,7 +168,7 @@ function PromptTargets({
       });
       return true;
     }
-    const editor = { messageId, name: target.app.name, app: target.app, busy: false, matches: mealCommand, submit };
+    const editor = { messageId, name: target.app.name, app: target.app, busy: false, submit };
     setEditor(editor);
     return () => {
       open = false;
@@ -206,8 +207,8 @@ function PromptTargets({
   function cancel() {
     if (receipt && sync !== "ready") {
       setNotice(sync
-        ? "The menu may have changed. Reopen the app to check it before repeating the edit."
-        : "Edit not sent. Review the menu before trying again.");
+        ? "The selection may have changed. Reopen the app to check it before repeating the edit."
+        : "Edit not sent. Review the selection before trying again.");
     }
     attempt.current++;
     setTarget(undefined);
@@ -341,6 +342,7 @@ function PromptTargets({
                 allowContextReview
                 attach={target.attach}
                 reviewedAction={editAction}
+                localOnly={slot?.localOnly}
                 updateReply={updateReply}
                 onPanelReplaced={target.sync ? stopSharing : undefined}
                 suggestedText={{ origin: "passage", text, placement: "chat" }}
@@ -349,10 +351,10 @@ function PromptTargets({
             {receipt && (
               <div className="chat-edit-receipt" role="status">
                 <span>{receipt.request}</span>
-                <p>{receipt.result || "Updating the menu…"}</p>
+                <p>{receipt.result || "Updating the selection…"}</p>
                 {sync === "ready" && <p>Chat has the latest shared selection.</p>}
                 {(sync === "failed" || (sync === "waiting" && receipt.result)) &&
-                  <p>Chat has no confirmed update. Check the menu and share it again before sending.</p>}
+                  <p>Chat has no confirmed update. Check the selection and share it again before sending.</p>}
               </div>
             )}
           </>
@@ -376,8 +378,7 @@ function PromptTargets({
                 <span>
                   Keep the card’s latest summary in this chat. Review or remove it before sending your next
                   message to the model.
-                  {editsMeals(active) &&
-                    " While this card is open, Send can update dishes, servings and meal preferences directly in the app. Check the destination above the input."}
+                  {" "}Use Edit in {name} to send an instruction to this app. Send and Enter use Chat.
                 </span>
               </label>
             )}

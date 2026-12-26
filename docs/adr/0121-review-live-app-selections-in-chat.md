@@ -13,13 +13,14 @@ A follow-up freezes the current selection and retains the original model
 response separately. An exact-name question can display the attributed saved
 choice when the model changes the names. Provider output stays available.
 
-The composer labels direct meal edits and offers ordinary Chat as an alternative.
-Send invokes the registered meals.edit action on the visible copy. The App owns
-drafts, inventory, preparation and cooking state. A model can suggest a bounded
-command through the existing App model approval flow. Only an explicit Apply
-invokes that suggestion. Unrecognized responses leave the draft untouched.
+Apps opt into live editing with a text panel, the chat.attach grant and a
+declared chat.edit action accepting a single text string. Registration and
+dispatch run on the visible panel. Only the separate Edit in App button sends
+the input to that action. Enter and Send still use normal Chat. The host
+neither classifies draft text nor forwards typing to an app. The app owns
+interpretation, model requests, domain validation and confirmation.
 
-A meal edit is tied to the exact draft selection and installed copy reviewed
+An edit is tied to the exact draft selection and installed copy reviewed
 by the user. Chat requests include the copy's revision. The service rechecks
 the revision and chat.attach before issuing the action. A newer selection,
 a removed attachment or a closed panel cancels an edit awaiting dispatch.

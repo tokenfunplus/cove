@@ -9,6 +9,7 @@ import { canRecordMicrophone } from "@/lib/microphone-recording";
 import type { useBrowserAppHostTools } from "./BrowserAppHostTools";
 
 export type AppSessionProps = {
+  localOnly?: boolean;
   app: BrowserApp;
   attach: AppReferenceTarget;
   surface: "page" | "panel" | "inline";

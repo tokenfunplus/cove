@@ -5,38 +5,13 @@ import { getAttachmentSnapshot } from "@/api/generations";
 import type { AppReference, GenerationBatch } from "@cove/api-contract";
 import { replyFilename, replyPurpose, type LiveSelection } from "@/hooks/chat/use-attachment-draft";
 
-// Only direct requests to repeat the selection qualify. Questions about
-// substitutions, quantities or instructions still use the ordinary answer.
+// A direct request to repeat the current selection can quote its exact label.
+// Other follow-ups keep the model response in the foreground.
 export function asksForSelection(question: string) {
-  const query = question
-    .trim()
-    .toLowerCase()
-    .replace(/[?!.\u3002\uff1f\uff01]+$/u, "");
+  const query = question.trim().toLowerCase().replace(/[?!.\u3002\uff1f\uff01]+$/u, "");
   if (!query || query.length > 120) return false;
-  if (
-    /^what did (?:i|we) (?:finally )?(?:choose|pick|select)$/u.test(query) ||
-    /^what(?:'s| is| was) (?:on )?(?:my |our |the )?(?:final |current )?(?:choice|selection|menu)$/u.test(
-      query,
-    ) ||
-    /^which (?:items|dishes) did (?:we|i) (?:pick|choose|select)$/u.test(query)
-  )
-    return true;
-  const request = query
-    .replace(
-      /[\uff1f?\uff0c,\u3002]?(?:\u8bf7)?\u53ea(?:\u56de\u590d|\u5217\u51fa|\u8bf4|\u544a\u8bc9\u6211)(?:[\u4e00\u4e24\u4e8c\u4e09\u56db]\u4e2a)?(?:\u4e2d\u6587)?\u83dc\u540d$/u,
-      "",
-    )
-    .replace(
-      /^(?:\u6211|\u6211\u4eec)?(?:\u521a\u624d|\u521a\u521a)?(?:\u6362\u4e86|\u8c03\u4e86|\u8c03\u8fc7|\u6539\u4e86|\u8c03\u6574\u4e86)(?:\u4e00\u684c|\u53e3\u5473)[\uff0c,]/u,
-      "",
-    )
-    .replace(
-      /^(?:\u6211\u4eec?)?(?:\u73b0\u5728|\u521a\u624d|\u521a\u521a|\u6700\u540e|\u6700\u7ec8|\u4eca\u665a|\u4eca\u5929|\u8fd9\u6b21|\u8fd9\u987f|\u5df2\u7ecf|\u5230\u5e95|\u786e\u8ba4|\u51b3\u5b9a){0,3}/u,
-      "",
-    );
-  return /^(?:(?:\u9009|\u9009\u5b9a|\u6311|\u8981\u5403|\u5403|\u70b9|\u5b9a)(?:\u4e86|\u7684\u662f|\u7684)?|(?:\u7684)?\u83dc\u5355(?:\u4e0a|\u91cc)?(?:\u6709|\u662f)?)(?:\u4ec0\u4e48\u83dc?|\u54ea\u4e9b\u83dc|\u54ea[\u51e0\u4e00\u4e24\u4e8c\u4e09\u56db]\u9053\u83dc)$/u.test(
-    request,
-  );
+  return /^(?:what did (?:i|we) (?:finally )?(?:choose|pick|select)|what(?:'s| is| was) (?:my |our |the )?(?:final |current )?(?:choice|selection)|which items did (?:we|i) (?:pick|choose|select))$/u.test(query) ||
+    /^(?:\u6211\u4eec?)?(?:\u73b0\u5728|\u521a\u624d|\u6700\u540e|\u6700\u7ec8)?(?:\u9009\u62e9?|\u9009\u5b9a|\u6311)(?:\u4e86|\u7684\u662f|\u7684)?(?:\u4ec0\u4e48|\u54ea\u4e9b|\u54ea[\u51e0\u4e00\u4e24\u4e8c\u4e09\u56db][\p{L}]{1,4})$/u.test(query);
 }
 
 type Saved = { recall?: boolean; batchId: string; documentId: string; reference: AppReference };

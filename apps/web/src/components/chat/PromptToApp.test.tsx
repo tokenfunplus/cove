@@ -10,9 +10,8 @@ import {
 } from "@/components/browserapps/AppWorkspaceContext";
 import type { ComponentProps } from "react";
 import type { BrowserAppFrame } from "@/components/browserapps/BrowserAppFrame";
-import type { MealEditor } from "@/components/browserapps/AppWorkspaceContext";
+import type { LiveAppEditor } from "@/components/browserapps/AppWorkspaceContext";
 import type { AppReference } from "@cove/api-contract";
-import { mealCommand } from "./meal-command";
 import { PromptToApp } from "./PromptToApp";
 import { setupControlTests } from "@/test/control-helpers";
 
@@ -26,71 +25,22 @@ vi.mock("@/components/browserapps/BrowserAppFrame", () => ({
 }));
 setupControlTests();
 
-test("meal edits understand everyday wording and keep uncertain requests in Chat", () => {
-  const summary =
-    "\u4eca\u665a\u63a8\u8350\u849c\u6ce5\u9ec4\u74dc\u3001\u725b\u8089\u7092\u996d\uff0c2 \u4eba\u4efd\u3002";
-  for (const request of [
-    "\u8fd9\u6b21\u6539\u6210 3 \u4eba\u4efd",
-    "\u6539\u6210\u4e09\u4e2a\u4eba\u5403\u5427",
-    "\u6211\u4eec\u4eca\u5929\u6709\u4e09\u4e2a\u4eba\u5403\u3002",
-    "\u6211\u670b\u53cb\u4e5f\u8981\u6765\uff0c\u4ed6\u4e0d\u5403\u725b\u8089\uff0c\u6362\u4e00\u9053\u5427\u3002",
-    "\u6539\u6210\u4e09\u4e2a\u4eba\u5403\uff0c\u5c11\u6cb9\u5c11\u76d0",
-    "\u6362\u6389\u9ec4\u74dc\u5427",
-    "there are three of us",
-    "make it three and less oil and salt",
-  ]) {
-    expect(mealCommand(request, summary), request).toBe(true);
-  }
-  for (const request of [
-    "\u670b\u53cb\u8981\u6765",
-    "\u6211\u5bf9\u725b\u8089\u8fc7\u654f",
-    "\u5982\u679c\u670b\u53cb\u6765\uff0c\u6539\u62103\u4eba\u4efd",
-    "\u6211\u4eec\u4eca\u5929\u6709\u4e09\u4e2a\u4eba\u5403\u5417",
-    "\u6539\u6210\u4e09\u4e2a\u4eba\u5403\uff0c\u522b\u7684\u83dc\u8fd8\u80fd\u9009\u4ec0\u4e48",
-    "\u6362\u4e00\u9053\u5427",
-    "change password to three",
-  ]) {
-    expect(mealCommand(request, summary), request).toBe(false);
-  }
-});
-
-test("only explicit edits to the visible meal take the local path", () => {
-  const summary =
-    "\u4eca\u665a\u63a8\u8350\u7cd6\u918b\u9ec4\u74dc\u7247\u3001\u86cb\u7092\u996d\uff0c2 \u4eba\u4efd\u3002";
-  for (const text of [
-    "\u628a\u9ec4\u74dc\u6362\u6210\u522b\u7684\u83dc",
-    "\u6539\u6210\u4e09\u4e2a\u4eba\u5403",
-    "\u628a\u9ec4\u74dc\u6362\u6210\u756a\u8304\uff0c\u6539\u62103\u4efd\uff0c\u5141\u8bb8\u8865\u8d2d",
-    "\u6362\u6389\u86cb\u7092\u996d",
-  ]) {
-    expect(mealCommand(text, summary)).toBe(true);
-  }
-  for (const text of [
-    "\u628a\u7f8e\u5143\u6362\u6210\u6b27\u5143",
-    "\u5982\u679c\u6539\u6210\u4e09\u4e2a\u4eba\u5403",
-    "\u9ec4\u74dc\u6362\u6210\u522b\u7684\u83dc\u53ef\u4ee5\u5417\uff1f",
-    "\u4e0d\u8981\u6362\u6389\u9ec4\u74dc",
-    "\u6539\u6210\u4e09\u4e2a\u4eba\u5403\uff0c\u9884\u7b97\u591a\u5c11",
-    "replace my password with another one",
-    "make it three?",
-  ]) {
-    expect(mealCommand(text, summary)).toBe(false);
-  }
-  expect(mealCommand("swap cucumber for something else and make it three", "Cucumber ribbons")).toBe(true);
-});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 const app = {
-  name: "Pantry",
+  name: "Notebook",
   id: "one",
   releaseId: "r1",
   generation: 1,
   enabled: true,
-  manifest: { views: { panel: "index.html", accepts: ["text/plain"] } },
-} as BrowserApp;
-const text = "I have two eggs. No shopping.";
+  grants: ["chat.attach"],
+  manifest: { actions: [{ name: "chat.edit", description: "Revise the list", inputSchema: {
+    type: "object", properties: { text: { type: "string" } },
+  } }], views: { panel: "index.html", accepts: ["text/plain"] } },
+} as unknown as BrowserApp;
+const text = "Organize my reading list.";
 
 function mount(next: BrowserApp, prompt = text, initial = app) {
   const cache = new QueryClient();
@@ -113,10 +63,21 @@ function mount(next: BrowserApp, prompt = text, initial = app) {
   );
   return { list, bind };
 }
+test("no installed apps leaves the response unchanged", () => {
+  const cache = new QueryClient();
+  cache.setQueryData(["browser-apps"], { enabled: true, apps: [] });
+  const bind = vi.fn();
+  const { container } = render(<QueryClientProvider client={cache}><AppWorkspaceProvider>
+    <AppDraftScope value={bind}><PromptToApp text={text} /></AppDraftScope>
+  </AppWorkspaceProvider></QueryClientProvider>);
+  expect(container.childElementCount).toBe(0);
+  expect(bind).not.toHaveBeenCalled();
+});
+
 test("sharing hands off exactly the submitted passage after a click", async () => {
   const { list, bind } = mount(app);
   expect(bind).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Open Pantry in chat" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open Notebook in chat" }));
   fireEvent.click(screen.getByText("Use side panel"));
   await waitFor(() => expect(bind).toHaveBeenCalledTimes(1));
   expect(list).toHaveBeenCalledTimes(1);
@@ -142,6 +103,17 @@ test("does not truncate or transfer oversized prompts", () => {
   expect(screen.queryByRole("button")).toBeNull();
   expect(list).not.toHaveBeenCalled();
 });
+test.each([
+  { ...app, grants: [] },
+  { ...app, enabled: false },
+  { ...app, manifest: { ...app.manifest, actions: [] } },
+  { ...app, manifest: { ...app.manifest, actions: [{ ...app.manifest.actions![0]!, name: "notes.delete" }] } },
+])("ordinary panels cannot opt into chat implicitly", initial => {
+  const { bind } = mount(app, text, initial);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(bind).not.toHaveBeenCalled();
+});
+
 test("other apps never receive a prompt", () => {
   mount(app, text, { ...app, manifest: { ...app.manifest, views: { panel: "p.html" } } });
   expect(screen.queryByRole("button")).toBeNull();
@@ -149,7 +121,7 @@ test("other apps never receive a prompt", () => {
 
 test("the app receives nothing until approval and the panel closes without retaining consent", async () => {
   const { list, bind } = mount(app);
-  const open = () => fireEvent.click(screen.getByText("Open Pantry in chat"));
+  const open = () => fireEvent.click(screen.getByText("Open Notebook in chat"));
   open();
   expect(screen.queryByTestId("live")).toBeNull();
   fireEvent.click(screen.getByText("Cancel"));
@@ -175,17 +147,17 @@ test("cancelling a pending inventory check prevents late delivery", async () => 
         complete = () => resolve({ enabled: true, apps: [app] });
       }),
   );
-  fireEvent.click(screen.getByText("Open Pantry in chat"));
+  fireEvent.click(screen.getByText("Open Notebook in chat"));
   fireEvent.click(screen.getByText("Allow once in chat"));
   fireEvent.click(screen.getByText("Cancel"));
   complete();
-  await waitFor(() => expect(screen.getByText("Open Pantry in chat")).toBeTruthy());
+  await waitFor(() => expect(screen.getByText("Open Notebook in chat")).toBeTruthy());
   expect(bind).not.toHaveBeenCalled();
 });
 
 test("an edit is bound to the reviewed selection and its receipt cannot confirm a missing publication", async () => {
   const copy = { ...app, revision: 3, grants: ["chat.attach"],
-    manifest: { ...app.manifest, actions: [{ name: "meals.edit", description: "Edit a meal", inputSchema: {
+    manifest: { ...app.manifest, actions: [{ name: "chat.edit", description: "Revise a list", inputSchema: {
       type: "object", properties: { text: { type: "string" } },
     } }] },
   } as BrowserApp;
@@ -196,9 +168,9 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   vi.spyOn(browserApps, "context").mockImplementation(async (_app, result) =>
     ({ instance: copy.id, release: copy.releaseId, result }) as AppReference);
   const consume = vi.fn().mockReturnValue(true);
-  let editor: MealEditor | undefined;
+  let editor: LiveAppEditor | undefined;
   function Card() {
-    editor = useAppWorkspace()?.mealEditor;
+    editor = useAppWorkspace()?.liveAppEditor;
     return <PromptToApp text={text} slot={{ messageId: "m", stage: async (selection, capture) => {
       await capture();
       return { selection, consume };
@@ -207,12 +179,12 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   render(<QueryClientProvider client={client}><AppWorkspaceProvider>
     <AppDraftScope value={() => vi.fn()}><Card /></AppDraftScope>
   </AppWorkspaceProvider></QueryClientProvider>);
-  fireEvent.click(screen.getByText("Open Pantry in chat"));
+  fireEvent.click(screen.getByText("Open Notebook in chat"));
   fireEvent.click(screen.getByText("Allow once in chat"));
   await screen.findByTestId("live");
-  const publish = () => act(async () => { await frame.updateReply!("Rice, 2 servings", () => true); });
+  const publish = () => act(async () => { await frame.updateReply!("Two chapters", () => true); });
   await publish();
-  act(() => { expect(editor!.submit("serve 3")).toBe(true); });
+  act(() => { expect(editor!.submit("Add a chapter")).toBe(true); });
   expect(frame.reviewedAction!.chatRevision).toBe(copy.revision);
   let dispatch!: () => boolean;
   let reject!: () => void;
@@ -227,21 +199,21 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   await act(async () => reject());
   expect(screen.getByText(/Edit not sent/)).toBeTruthy();
 
-  act(() => { expect(editor!.submit("serve 3")).toBe(true); });
+  act(() => { expect(editor!.submit("Add a chapter")).toBe(true); });
   await act(async () => {
     frame.reviewedAction!.start(async (_, admit) => {
       expect(admit()).toBe(true);
       expect(admit()).toBe(false);
-      return { text: "Menu changed." };
+      return { text: "List changed." };
     });
   });
   expect(consume).toHaveBeenCalledOnce();
   expect(screen.getByText(/Chat has no confirmed update/)).toBeTruthy();
-  expect(editor!.submit("serve 3")).toBe(false);
+  expect(editor!.submit("Add a chapter")).toBe(false);
   await publish();
   expect(screen.getByText(/latest shared selection/)).toBeTruthy();
 
-  act(() => { expect(editor!.submit("serve 4")).toBe(true); });
+  act(() => { expect(editor!.submit("Add two chapters")).toBe(true); });
   act(() => {
     frame.reviewedAction!.start((_, admit) => new Promise((_resolve, fail) => {
       expect(admit()).toBe(true);

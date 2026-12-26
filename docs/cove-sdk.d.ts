@@ -269,7 +269,10 @@ interface CoveSDK {
   ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; generateLocal(prompt: string): Promise<string>; cancel(): Promise<unknown> };
   chat: {
     addToDraft(text: string): Promise<{ok: boolean}>;
-    /** Check supports first. Resolves once Chat has staged the removable summary.
+    /** For live edits, declare a text/plain panel and a chat.edit action with
+     * a single string input named text. Register it in the panel. On each
+     * explicit edit publish the current selection again, even if unchanged.
+     * Check supports first. Resolves once Chat has staged the removable summary.
      * Rejects if the user removes it or another update replaces it before staging finishes. */
     updateReply(text: string, label?: string): Promise<{ok: boolean}>;
   };

@@ -64,6 +64,7 @@ type Props = {
   onContinue?: CardContinue;
   appSource?: string;
   sharePrompt?: string;
+  localOnly?: boolean;
   stageReply?: AttachmentDraft["stageReply"];
   liveSelection?: ComponentProps<typeof CurrentReply>["live"];
   savedSelection?: ComponentProps<typeof CurrentReply>["saved"];
@@ -95,7 +96,7 @@ export const HistoryArticle = memo(function HistoryArticle({
   destination,
   onContinue,
   appSource,
-  sharePrompt, stageReply, liveSelection, savedSelection,
+  sharePrompt, stageReply, localOnly, liveSelection, savedSelection,
   editable,
   hasDraft,
   setEditError,
@@ -197,7 +198,7 @@ export const HistoryArticle = memo(function HistoryArticle({
       )}
       </CurrentReply>
       {sharePrompt && <PromptToApp text={sharePrompt}
-        slot={stageReply ? { messageId: message.id, stage: stageReply } : undefined} />}
+        slot={stageReply ? { messageId: message.id, stage: stageReply, localOnly } : undefined} />}
       <MiniAppSourceLinks
         userBody={
           message.role === "user"

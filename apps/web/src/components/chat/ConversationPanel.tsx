@@ -605,6 +605,7 @@ export function ConversationPanel({
         appSource={appSourceByBatch.get(message.generation_batch_id ?? batch?.id ?? "")}
         savedSelection={savedSelection}
         liveSelection={liveSelection}
+        localOnly={retryLocalOnly}
         stageReply={message.id === lastAnswer?.id && activeModelSet.length === 1
           ? attachmentDraft?.stageReply : undefined}
         sharePrompt={canEnhance && !savedSelection && showComposer && question && message.id === lastAnswer?.id &&

@@ -138,7 +138,7 @@ export function createAppRpcDispatcher(host: Host) {
         value = { ok: true };
       } else if (routesTo(method, "model")) {
         value = await generateForApp({
-          app, method, params, signal, ask: host.ask, reportError: host.reportError,
+          app, method: props.localOnly ? "ai.generateLocal" : method, params, signal, ask: host.ask, reportError: host.reportError,
           isCurrent: () => isCurrent() && app.revision === host.current().app.revision,
         });
       } else if (routesTo(method, "service")) {

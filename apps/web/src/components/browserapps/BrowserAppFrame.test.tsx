@@ -707,7 +707,7 @@ test.each(["page", "panel"] as const)("SDK context review on a %s follows the ac
 
 test.each([
   { name: "receipt.add", chatRevision: undefined },
-  { name: "meals.edit", chatRevision: 3 },
+  { name: "chat.edit", chatRevision: 3 },
 ])("reviewing $name checks chat permissions only for live chat", async ({ name, chatRevision }) => {
   const { browserApps } = await import("@/api/browser-apps");
   vi.spyOn(browserApps, "activity").mockResolvedValue(undefined);

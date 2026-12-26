@@ -52,18 +52,17 @@ type Panel = {
   activation: number;
   review: boolean;
 };
-export type MealEditor = {
+export type LiveAppEditor = {
   app: BrowserApp;
   busy: boolean;
   messageId: string;
   name: string;
   selection?: LiveSelection;
-  matches: (draft: string, summary: string) => boolean;
   submit: (text: string) => boolean;
 };
 type Workspace = {
-  mealEditor?: MealEditor;
-  setMealEditor?: React.Dispatch<React.SetStateAction<MealEditor | undefined>>;
+  liveAppEditor?: LiveAppEditor;
+  setLiveAppEditor?: React.Dispatch<React.SetStateAction<LiveAppEditor | undefined>>;
   panel?: Panel;
   expanded: boolean;
   expand: (value: boolean) => void;
@@ -81,7 +80,7 @@ const Context = createContext<Workspace | undefined>(undefined);
 export const useAppWorkspace = () => useContext(Context);
 
 export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
-  const [mealEditor, setMealEditor] = useState<MealEditor>();
+  const [liveAppEditor, setLiveAppEditor] = useState<LiveAppEditor>();
   const [panel, setPanel] = useState<Panel>();
   const [expanded, expand] = useState(false);
   const open = useCallback(
@@ -130,8 +129,8 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
     [],
   );
   const value = useMemo(
-    () => ({ panel, open, select, close, expanded, expand, review, mealEditor, setMealEditor }),
-    [panel, open, select, close, expanded, review, mealEditor],
+    () => ({ panel, open, select, close, expanded, expand, review, liveAppEditor, setLiveAppEditor }),
+    [panel, open, select, close, expanded, review, liveAppEditor],
   );
   return <Context value={value}>{children}</Context>;
 }

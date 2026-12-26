@@ -211,7 +211,7 @@ test("removal revokes a pending selection and stale callbacks cannot modify anot
   expect(result.current.attachments).toEqual([]);
 });
 
-test("a dispatched menu edit cannot leave a sendable stale attachment", async () => {
+test("a dispatched app edit cannot leave a sendable stale attachment", async () => {
   const { result } = renderHook(() => useAttachmentDraft("chat"));
   preview.mockResolvedValue(snapshot);
   const stage = () => result.current.stageReply(

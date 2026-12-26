@@ -32,7 +32,7 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	defer core.Close()
 	runtime := appruntime.New(store, nil, nil, nil)
 	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach", "camera.capture"}, Assistant: &appruntime.Assistant{Guide: "agent.md"}, Views: &appruntime.Views{Inline: "inline.html"}}
-	manifest.Actions = []appruntime.Action{{Name: "meals.edit", Description: "Apply the reviewed edit.", InputSchema: appruntime.InputSchema{
+	manifest.Actions = []appruntime.Action{{Name: "chat.edit", Description: "Apply the reviewed edit.", InputSchema: appruntime.InputSchema{
 		Type: "object", Properties: map[string]appruntime.InputProperty{"text": {Type: "string"}}, Required: []string{"text"},
 	}}}
 	raw, _ := json.Marshal(manifest)
@@ -101,13 +101,13 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 		t.Fatal("context without chat.attach grant admitted")
 	}
 	edit := func(revision uint64) int {
-		data, _ := json.Marshal(map[string]any{"generation": app.Generation, "chatRevision": revision, "input": map[string]string{"text": "serve 3"}})
-		return call("POST", prefix+"/actions/meals.edit", host, string(data)).Code
+		data, _ := json.Marshal(map[string]any{"generation": app.Generation, "chatRevision": revision, "input": map[string]string{"text": "add a chapter"}})
+		return call("POST", prefix+"/actions/chat.edit", host, string(data)).Code
 	}
 	if edit(app.Revision) != http.StatusBadRequest {
 		t.Fatal("reviewed edit without chat.attach was admitted")
 	}
-	if w := call("POST", prefix+"/actions/meals.edit", host, "{\"generation\":1,\"input\":{\"text\":\"serve 3\"}}"); w.Code != http.StatusOK {
+	if w := call("POST", prefix+"/actions/chat.edit", host, "{\"generation\":1,\"input\":{\"text\":\"add a chapter\"}}"); w.Code != http.StatusOK {
 		t.Fatal("ordinary manual action incorrectly required chat.attach")
 	}
 	review, err := runtime.Preview(token, pkg)
@@ -121,7 +121,7 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if edit(app.Revision) != http.StatusConflict || edit(updated.Revision) != http.StatusOK {
 		t.Fatal("reviewed edit ignored settings revision")
 	}
-	if w := call("POST", prefix+"/context", host, "{\"generation\":1,\"revision\":0,\"result\":{\"text\":\"Menu\"}}"); w.Code != http.StatusConflict {
+	if w := call("POST", prefix+"/context", host, "{\"generation\":1,\"revision\":0,\"result\":{\"text\":\"List\"}}"); w.Code != http.StatusConflict {
 		t.Fatal("stale Chat context accepted")
 	}
 	// Only admission crosses HTTP. The trusted browser retains options and photos.
