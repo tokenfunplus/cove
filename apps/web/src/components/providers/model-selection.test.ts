@@ -212,7 +212,7 @@ test("TrustedRouter test defaults to a routing preset instead of a NearAI model"
 test("MartLLM test keeps the shared default instead of the first catalog entry", () => {
   expect(
     defaultModelAfterTest(
-      ["abliteration-ai/arlen-1", "aion-labs/aion-2.0", "z-ai/glm-5.3-flash"],
+      ["abliteration-ai/arlen-1", "Qwen/Qwen3.8-27B", "aion-labs/aion-2.0", "z-ai/glm-5.3-flash"],
       "",
       "martllm",
     ),

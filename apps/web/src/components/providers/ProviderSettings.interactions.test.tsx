@@ -289,6 +289,16 @@ test("a rejected TrustedRouter catalog refresh keeps the saved selection", async
   expect(screen.queryByText("Connection verified")).toBeNull();
 });
 
+test("a saved MartLLM Provider can refresh its model list to replace a removed model", async () => {
+  const profile = { ...createWorkspaceFixture().profile, endpoint: "https://api.martllm.com/v1" };
+  const probe = vi.fn().mockResolvedValue({ models: ["z-ai/glm-5.3-flash", "fixture/replacement"] });
+  render(<ProviderSettings profiles={[profile]} onTest={probe} onSave={vi.fn()} onDelete={vi.fn()} onDeleteKey={vi.fn()} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Refresh model list" }));
+  await screen.findByText(/Model list refreshed/);
+  expect(probe).toHaveBeenCalledTimes(1);
+  expect(probe.mock.calls[0][0].secret).toBeUndefined();
+});
+
 function deferredResult<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;

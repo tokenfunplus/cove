@@ -2180,6 +2180,8 @@ try {
         const e=[...document.querySelectorAll('[role=option]')].find(e=>(e.querySelector("[data-model-id]")?.dataset.modelId===${JSON.stringify(label)} || e.textContent.trim()===${JSON.stringify(label)}) && e.getBoundingClientRect().width>0);
         if(!e)throw Error('Option missing');
         e.setAttribute('data-fixture-option','yes');
+        // A long option list scrolls; keep the option clear of the Select's scroll buttons.
+        e.scrollIntoView({block:'center'});
         let previous=e.getBoundingClientRect(),stable=0;
         for(let i=0;i<20 && stable<2;i++){
           await new Promise(requestAnimationFrame);
