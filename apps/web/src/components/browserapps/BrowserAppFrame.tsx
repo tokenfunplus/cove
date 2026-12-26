@@ -20,7 +20,7 @@ export function BrowserAppFrame({
   requestExpand, openChromeSetup,
   actionsOpen,
   onActionsClose,
-  suggestedText,
+  suggestedText, updateReply, onPanelReplaced, localOnly,
   contextOpen = false,
   allowContextReview,
   handoff,
@@ -34,6 +34,8 @@ export function BrowserAppFrame({
   onContextClose?: () => void;
   reviewedAction?: {
     name: string;
+    chatRevision?: number;
+    selectionId?: string;
     start: (invoke: (values: Record<string, string>, current: () => boolean) => Promise<ActionResult>) => void;
     cancel: () => void;
   };
@@ -56,14 +58,14 @@ export function BrowserAppFrame({
     registered, canSendPanelContext, invokeAction, attachReference, error, setError,
     reviewRequested, setReviewRequested,
   } = useBrowserAppSession({
-    app, attach, surface, suggestedText, snapshot, requestExpand, openPanel, openChromeSetup,
+    app, attach, surface, suggestedText, updateReply, onPanelReplaced, localOnly, snapshot, requestExpand, openPanel, openChromeSetup,
     allowContextReview, handoff, setInlineHeight,
   });
   // A composer confirmation opens the panel. Deliver it only to the first
   // visible SDK document, never to a reloaded or navigated App.
   useEffect(() => {
     if (!reviewedAction) return;
-    const { name, start, cancel } = reviewedAction;
+    const { name, start, cancel, chatRevision, selectionId } = reviewedAction;
     if (surface !== "panel" || reload || runtimeIssue || startup === "failed" || document.hidden) {
       cancel();
       return;
@@ -74,7 +76,7 @@ export function BrowserAppFrame({
       cancel();
       return;
     }
-    start((values, current) => invokeAction(name, values, () => visible() && current()));
+    start((values, current) => invokeAction(name, values, () => visible() && current(), chatRevision, selectionId));
   }, [reviewedAction, surface, reload, runtimeIssue, startup, registered, canSendPanelContext, frame, invokeAction]);
   const submitted = useRef(false);
   async function confirmTask() {

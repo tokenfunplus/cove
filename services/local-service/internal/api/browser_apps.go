@@ -319,7 +319,7 @@ func (s *Server) browserCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Operation == "recover" {
-		srt.Store.Changes.Lock()
+		srt.LockCopyChange(id)
 		defer srt.Store.Changes.Unlock()
 		value, err := srt.Store.RecoverUpgrade(r.Context(), id, in.BrowserDatabaseVersion)
 		if err == nil && srt.Chat != nil {
@@ -350,14 +350,28 @@ func (s *Server) browserAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Generation uint64
-		Input      map[string]any
-		Result     json.RawMessage
+		Generation   uint64
+		ChatRevision *uint64
+		Posted       string
+		Input        map[string]any
+		Result       json.RawMessage
 	}
 	if !appInput(w, r, &in) {
 		return
 	}
-	app, err := s.browserAppsRuntime.Check(r.PathValue("copy"), in.Generation, "")
+	copyID := r.PathValue("copy")
+	if (in.Posted != "" || in.ChatRevision != nil) && r.PathValue("action") != "chat.edit" {
+		browserReply(w, nil, errors.New("only chat.edit accepts a reviewed selection"))
+		return
+	}
+	if in.Posted != "" {
+		s.browserAppsRuntime.EndChatDispatch(copyID, in.Posted)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	// A receipt validates the already executed action against its release.
+	// A settings change after delivery cannot retract the action.
+	app, err := s.browserAppsRuntime.Check(copyID, in.Generation, "")
 	if err != nil {
 		browserReply(w, nil, err)
 		return
@@ -369,6 +383,11 @@ func (s *Server) browserAction(w http.ResponseWriter, r *http.Request) {
 				browserReply(w, result, err)
 			} else {
 				err := appruntime.ValidateInputs(action, in.Input)
+				if err == nil && in.ChatRevision != nil {
+					id, err := s.browserAppsRuntime.BeginChatDispatch(copyID, in.Generation, *in.ChatRevision)
+					browserReply(w, map[string]any{"ok": err == nil, "dispatchId": id, "windowMs": appruntime.ChatDispatchWindow.Milliseconds()}, err)
+					return
+				}
 				browserReply(w, map[string]bool{"ok": err == nil}, err)
 			}
 			return
@@ -557,9 +576,10 @@ func (s *Server) browserImportDatabase(w http.ResponseWriter, r *http.Request) {
 		browserReply(w, nil, err)
 		return
 	}
-	rt.Store.Changes.Lock()
+	copyID := r.PathValue("copy")
+	rt.LockCopyChange(copyID)
 	defer rt.Store.Changes.Unlock()
-	value, err := rt.Store.ImportDatabase(r.Context(), r.PathValue("copy"), expected, raw)
+	value, err := rt.Store.ImportDatabase(r.Context(), copyID, expected, raw)
 	browserReply(w, value, err)
 }
 
@@ -571,12 +591,16 @@ func (s *Server) browserContext(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Generation uint64
+		Revision   *uint64
 		Result     apprefs.Result
 	}
 	if !appInput(w, r, &in) {
 		return
 	}
 	app, err := s.browserAppsRuntime.Check(r.PathValue("copy"), in.Generation, "chat.attach")
+	if err == nil && in.Revision != nil && *in.Revision != app.Revision {
+		err = appruntime.ErrReviewChanged
+	}
 	if err != nil {
 		browserReply(w, nil, err)
 		return

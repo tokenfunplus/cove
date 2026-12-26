@@ -1,9 +1,10 @@
+import { isReplyReference } from "@/hooks/chat/use-attachment-draft";
 import { SavedVisualRecord } from "./SavedVisualRecord";
 import { AppReferenceRecord } from "./AppReferenceRecord";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { AppReference } from "@cove/api-contract";
-import { getAttachmentSnapshot } from "@/api/generations";
+import { useSavedAppReference } from "@/hooks/chat/use-saved-app-reference";
 import { browserApps } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,7 @@ import { BrowserAppFrame } from "./BrowserAppFrame";
 import { useAppDraftScope, useAppWorkspace } from "./AppWorkspaceContext";
 import "./browser-apps.css";
 
-type SavedReference = AppReference & { savedSource?: { batchId: string; documentId: string } };
+type SavedReference = AppReference & { savedSource?: { batchId: string; documentId: string; selectionCandidate?: boolean } };
 
 export function BrowserAppReplyViews({
   references,
@@ -38,22 +39,9 @@ export function BrowserAppReplyViews({
 // A comparison shares one read across all visible copies of the same reference.
 function SavedReferenceView({ reference }: { reference: SavedReference }) {
   const source = reference.savedSource;
-  const query = useQuery({
-    queryKey: ["app-reference", source?.batchId, source?.documentId],
-    enabled: !!source,
-    staleTime: Infinity,
-    gcTime: 0,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      if (!source) throw new Error("Missing App source");
-      const doc = await getAttachmentSnapshot(source.batchId, source.documentId, signal);
-      const app = doc.app_context;
-      if (!app || app.instance !== reference.instance || app.release !== reference.release)
-        throw new Error("App reference unavailable");
-      return app;
-    },
-  });
+  const query = useSavedAppReference(reference, source);
   if (!source) return <ReplyView reference={reference} />;
+  if (query.data && source.selectionCandidate && isReplyReference(query.data)) return null;
   if (query.data) return <ReplyView reference={query.data} />;
   if (query.isError) return <p role="alert">Saved App view unavailable.{" "}
     <Button size="xs" variant="outline" onClick={() => void query.refetch()}>Retry</Button>

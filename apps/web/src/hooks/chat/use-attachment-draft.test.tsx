@@ -172,3 +172,77 @@ test("switching chats drops four MiB PDF and PNG input buffers", async () => {
     preview.mockClear();
   }
 });
+
+test("a live selection reserves one slot and the latest edit wins across late previews", async () => {
+  const { result } = renderHook(() => useAttachmentDraft("chat"));
+  let finish!: (source: AttachmentSnapshot) => void;
+  preview.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ ...snapshot, id: "new" });
+  const select = (text: string) => result.current.stageReply(
+    { name: "Notes", messageId: "m", text },
+    async () => ({ ...appReference, result: { text } }), () => true, vi.fn(),
+  );
+  let pending!: Promise<unknown>;
+  await act(async () => { pending = select("old"); });
+  expect(result.current.invalid).toBe(true);
+  await act(async () => { await select("new"); });
+  await act(async () => { finish(snapshot); await expect(pending).rejects.toThrow("removed or replaced"); });
+  expect(result.current.invalid).toBe(false);
+  expect(result.current.attachments).toHaveLength(1);
+  expect(result.current.attachments[0]?.snapshot?.id).toBe("new");
+  expect(result.current.attachments[0]?.selection?.text).toBe("new");
+});
+
+test("removal revokes a pending selection and stale callbacks cannot modify another chat", async () => {
+  const { result, rerender } = renderHook(({id}) => useAttachmentDraft(id), { initialProps: {id:"one"} });
+  const stop = vi.fn();
+  const stage = result.current.stageReply;
+  const selection = {messageId:"m",name:"Notes",text:"My choice"};
+  let resolve!: (reference: AppReference) => void;
+  let pending!: Promise<unknown>;
+  act(() => { pending = stage(selection, () => new Promise(done => {resolve=done;}), () => true, stop); });
+  act(() => result.current.removeAttachment(result.current.attachments[0]!.key));
+  await act(async () => { resolve(appReference); await expect(pending).rejects.toThrow("removed or replaced"); });
+  expect(stop).toHaveBeenCalledOnce();
+  expect(result.current.attachments).toEqual([]);
+  rerender({id:"two"});
+  await expect(stage(selection, async () => appReference, () => true, stop)).rejects.toThrow("Card closed");
+  expect(preview).not.toHaveBeenCalled();
+  expect(result.current.attachments).toEqual([]);
+});
+
+test("a dispatched app edit cannot leave a sendable stale attachment", async () => {
+  const { result } = renderHook(() => useAttachmentDraft("chat"));
+  preview.mockResolvedValue(snapshot);
+  const stage = () => result.current.stageReply(
+    { name: "Notes", messageId: "m", text: "Choice" },
+    async () => appReference, () => true, vi.fn(),
+  );
+  let first!: Awaited<ReturnType<typeof stage>>;
+  let next!: typeof first;
+  await act(async () => { first = await stage(); });
+  await act(async () => { next = await stage(); });
+  expect(first.consume()).toBe(false);
+  expect(result.current.invalid).toBe(false);
+  act(() => { expect(next.consume()).toBe(true); });
+  expect(next.consume()).toBe(false);
+  expect(result.current.invalid).toBe(false);
+  expect(result.current.attachments).toEqual([]);
+  await act(async () => { await stage(); });
+  expect(result.current.invalid).toBe(false);
+});
+
+test("a failed publication leaves other draft sources and normal Chat available", async () => {
+  const { result } = renderHook(() => useAttachmentDraft("chat"));
+  preview.mockResolvedValue(snapshot);
+  await act(() => result.current.addAttachments([new File(["ok"], "source.txt")]));
+  const original = result.current.attachments;
+  await act(async () => {
+    await expect(result.current.stageReply(
+      { messageId: "m", name: "Notes", text: "Pending" },
+      async () => { throw new Error("offline"); }, () => true, vi.fn(),
+    )).rejects.toThrow("offline");
+  });
+  expect(result.current.attachments).toEqual(original);
+  expect(result.current.invalid).toBe(false);
+});

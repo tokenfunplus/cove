@@ -1,3 +1,5 @@
+import type { LiveSelection } from "@/hooks/chat/use-attachment-draft";
+import type { BrowserApp } from "@/api/browser-apps";
 import type { SuggestedText } from "@/lib/chat/app-suggestions";
 import {
   createContext,
@@ -14,7 +16,7 @@ export type AppReferenceTarget = (
   text: string,
   reference?: AppReference,
 ) => void | Promise<void>;
-export type AppTextHandoff = { instanceId: string; releaseId: string; generation?: number; revision?: number; source: SuggestedText };
+export type AppTextHandoff = { instanceId: string; releaseId: string; generation?: number; revision?: number; localOnly?: boolean; source: SuggestedText };
 export type AppHandoff = {
   snapshot: AppReference["result"];
   text?: string;
@@ -50,7 +52,17 @@ type Panel = {
   activation: number;
   review: boolean;
 };
+export type LiveAppEditor = {
+  app: BrowserApp;
+  busy: boolean;
+  messageId: string;
+  name: string;
+  selection?: LiveSelection;
+  submit: (text: string) => boolean;
+};
 type Workspace = {
+  liveAppEditor?: LiveAppEditor;
+  setLiveAppEditor?: React.Dispatch<React.SetStateAction<LiveAppEditor | undefined>>;
   panel?: Panel;
   expanded: boolean;
   expand: (value: boolean) => void;
@@ -68,6 +80,7 @@ const Context = createContext<Workspace | undefined>(undefined);
 export const useAppWorkspace = () => useContext(Context);
 
 export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
+  const [liveAppEditor, setLiveAppEditor] = useState<LiveAppEditor>();
   const [panel, setPanel] = useState<Panel>();
   const [expanded, expand] = useState(false);
   const open = useCallback(
@@ -116,8 +129,8 @@ export function AppWorkspaceProvider({ children }: { children: ReactNode }) {
     [],
   );
   const value = useMemo(
-    () => ({ panel, open, select, close, expanded, expand, review }),
-    [panel, open, select, close, expanded, review],
+    () => ({ panel, open, select, close, expanded, expand, review, liveAppEditor, setLiveAppEditor }),
+    [panel, open, select, close, expanded, review, liveAppEditor],
   );
   return <Context value={value}>{children}</Context>;
 }

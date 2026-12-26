@@ -308,6 +308,12 @@ test.each([true, false])("external model approval belongs to the requesting docu
     expect(rpc).not.toHaveBeenCalled();
     send({ type: "sdk-ready", documentId: "second" });
     ask("second");
+    await view.findByRole("dialog", { name: "Send prompt to Test provider?" });
+    view.rerender(createElement(BrowserAppFrame, { app, attach: vi.fn(), localOnly: true }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(rpc).not.toHaveBeenCalled();
+    view.rerender(createElement(BrowserAppFrame, { app, attach: vi.fn(), localOnly: false }));
+    ask("second");
     fireEvent.click(await view.findByRole("button", { name: "Send prompt" }));
     await waitFor(() => expect(rpc).toHaveBeenCalledExactlyOnceWith(app, "ai.generate",
       expect.objectContaining({ approved: true, expectedTarget, destination: "https://model.example", prompt: "Review this prompt." })));
@@ -405,16 +411,17 @@ test("a ready panel receives and clears a recovered text handoff in the same doc
 test.each(["ready first", "load first", "load without pagehide"])("navigation cannot replay a text handoff when the replacement is %s", (order) => {
   const app: BrowserApp = {
     id: "notes", releaseId: "release", generation: 1, revision: 1, name: "Notes",
-    enabled: true, cloudEnabled: false, grants: [],
+    enabled: true, cloudEnabled: false, grants: ["chat.attach"],
     manifest: {
       format: "cove.browser-app/1", publisher: "test", app: "notes", name: "Notes",
-      version: "1.0.0", capabilities: [], entry: "panel.html",
+      version: "1.0.0", capabilities: ["chat.attach"], entry: "panel.html",
       views: { panel: "panel.html", accepts: ["text/plain"] },
     },
   };
   const initial = {
     app, surface: "panel" as const, attach: vi.fn(),
-    suggestedText: { origin: "passage" as const, text: "The selected meeting notes." },
+    updateReply: vi.fn(), onPanelReplaced: vi.fn(),
+    suggestedText: { placement: "chat" as const, origin: "passage" as const, text: "The selected meeting notes." },
   };
   const view = render(createElement(BrowserAppFrame, initial));
   const source = view.container.querySelector("iframe")!.contentWindow!;
@@ -430,7 +437,7 @@ test.each(["ready first", "load first", "load without pagehide"])("navigation ca
     send({ type: "sdk-ready", documentId: "recipient" });
     expect(reply).toHaveBeenCalledWith(expect.objectContaining({
       type: "host-context", documentId: "recipient",
-      value: expect.objectContaining({ suggestedText: initial.suggestedText }),
+      value: expect.objectContaining({ suggestedText: initial.suggestedText, methods: expect.arrayContaining(["chat.updateReply"]) }),
     }), window.location.origin);
     reply.mockClear();
 
@@ -449,7 +456,9 @@ test.each(["ready first", "load first", "load without pagehide"])("navigation ca
     expect(reply).toHaveBeenCalledWith(expect.objectContaining({
       type: "host-context", documentId: "replacement",
     }), window.location.origin);
+    expect(initial.onPanelReplaced).toHaveBeenCalledOnce();
     for (const [message] of reply.mock.calls) {
+      if (message.value?.methods) expect(message.value.methods).not.toContain("chat.updateReply");
       if (message.type === "host-context") expect(message.value).not.toHaveProperty("suggestedText");
     }
   } finally {
@@ -697,6 +706,45 @@ test.each(["page", "panel"] as const)("SDK context review on a %s follows the ac
   } finally {
     if (old) Object.defineProperty(navigator, "userActivation", old);
     else Reflect.deleteProperty(navigator, "userActivation");
+    cleanup();
+    vi.restoreAllMocks();
+  }
+});
+
+test.each([
+  { name: "receipt.add", chatRevision: undefined },
+  { name: "chat.edit", chatRevision: 3 },
+])("reviewing $name checks chat permissions only for live chat", async ({ name, chatRevision }) => {
+  const { browserApps } = await import("@/api/browser-apps");
+  vi.spyOn(browserApps, "activity").mockResolvedValue(undefined);
+  const action = vi.spyOn(browserApps, "action").mockRejectedValue(new Error("Stop after validation"));
+  const app: BrowserApp = {
+    id: "copy", generation: 1, revision: 3, releaseId: "release", name: "Notes",
+    enabled: true, cloudEnabled: false, grants: chatRevision ? ["chat.attach"] : [],
+    manifest: {
+      format: "cove.browser-app/1", publisher: "test", app: "notes", version: "1.0.0",
+      name: "Notes", entry: "index.html", capabilities: chatRevision ? ["chat.attach"] : [],
+      actions: [{ name, description: "Test action", inputSchema: { type: "object", properties: {} } }],
+    },
+  };
+  const view = render(<BrowserAppFrame app={app} surface="panel" attach={vi.fn()} reviewedAction={{
+    name, chatRevision, cancel: vi.fn(),
+    start: invoke => { void invoke({}, () => true).catch(() => undefined); },
+  }} />);
+  try {
+    const frame = view.container.querySelector("iframe")!;
+    vi.spyOn(frame, "getClientRects").mockReturnValue({ length: 1 } as DOMRectList);
+    act(() => {
+      for (const type of ["sdk-ready", "registered"]) {
+        window.dispatchEvent(new MessageEvent("message", {
+          source: frame.contentWindow, origin: window.location.origin,
+          data: { namespace: "cove-spike", type, documentId: "first", names: [name] },
+        }));
+      }
+    });
+    await waitFor(() => expect(action).toHaveBeenCalled());
+    expect(action.mock.calls[0][2]).toStrictEqual(chatRevision ? { input: {}, chatRevision } : { input: {} });
+  } finally {
     cleanup();
     vi.restoreAllMocks();
   }

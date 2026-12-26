@@ -2561,7 +2561,7 @@ test("editing a saved prompt runs selected models in a new branch and adopts its
  feed.close();feed=createBatchEventFeed(branchPending);
  const {user}=await openWorkspace();
  await user.click(await screen.findByRole("button",{name:"Edit and resend"}));
- const edited=screen.getByRole("textbox",{name:"Edited prompt"});await user.clear(edited);await user.type(edited,"Edited question");
+ const edited=await screen.findByRole("textbox",{name:"Edited prompt"});await user.clear(edited);await user.type(edited,"Edited question");
  await user.click(screen.getByRole("checkbox",{name:"Test Provider · model-two"}));
  await user.click(screen.getByRole("button",{name:"Send in new branch"}));
  await waitFor(()=>expect(transport.createGenerationBatch).toHaveBeenCalledWith(source.id,expect.objectContaining({body:"Edited question",editOfBatchId:fixture.completedBatch.id,expectedTargets:[{provider_id:fixture.profile.id,model_id:"model-one",require_private_tee:false}]})));
@@ -2577,7 +2577,7 @@ test("a rejected edited submission keeps its editor and branch intent for anothe
  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
  vi.mocked(transport.createGenerationBatch).mockRejectedValue(new transport.LocalServiceError({error:{code:"generation_selection_changed",message:"Selection changed",details:null,request_id:"fixture"}}));
  const {user}=await openWorkspace();await user.click(await screen.findByRole("button",{name:"Edit and resend"}));
- const text=screen.getByRole("textbox",{name:"Edited prompt"});await user.clear(text);await user.type(text,"Keep this edited question");
+ const text=await screen.findByRole("textbox",{name:"Edited prompt"});await user.clear(text);await user.type(text,"Keep this edited question");
  await user.click(screen.getByRole("button",{name:"Send in new branch"}));
  await waitFor(()=>expect(screen.getByRole("button",{name:"Send in new branch"}).hasAttribute("disabled")).toBe(false));
  expect(screen.getByRole("dialog",{name:"Edit prompt and branch"})).toBeTruthy();
@@ -2598,7 +2598,7 @@ test("a newly created private branch is owned by this window and is not cancelle
  vi.mocked(transport.createGenerationBatch).mockResolvedValue(branchBatch);
  vi.mocked(transport.getGenerationBatch).mockResolvedValue(completed);
  const {user}=await openWorkspace();await user.click(await screen.findByRole("button",{name:"Edit and resend"}));
- const text=screen.getByRole("textbox",{name:"Edited prompt"});await user.clear(text);await user.type(text,"Edited private question");
+ const text=await screen.findByRole("textbox",{name:"Edited prompt"});await user.clear(text);await user.type(text,"Edited private question");
  await user.click(screen.getByRole("button",{name:"Send in new branch"}));
  await waitFor(()=>expect(transport.settleSecureGeneration).toHaveBeenCalled());
  expect(privateInference.generate).toHaveBeenCalledWith(expect.objectContaining({message:"Edited private question"}),expect.any(AbortSignal),expect.any(Object));

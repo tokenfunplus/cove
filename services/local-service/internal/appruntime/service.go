@@ -33,6 +33,7 @@ type Service struct {
 	previews       map[string]packagePreview
 	activity       libraryActivity
 	catalog        updateCatalog
+	chatDispatches sync.Map // copy ID -> *chatDispatch
 	tablePositions sync.Map // immutable release ID -> index of a direct table declaration, or -1
 }
 type Installed struct {
@@ -128,7 +129,7 @@ func validGrants(manifest Manifest, grants []string) error {
 	return nil
 }
 func (s *Service) Install(ctx context.Context, owner, preview, target, name string, grants []string, cloud *bool) (Installed, error) {
-	s.Store.Changes.Lock()
+	s.LockCopyChange(target)
 	defer s.Store.Changes.Unlock()
 	pending, err := s.pendingPreview(owner, preview)
 	if err != nil {
@@ -233,7 +234,7 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 	return s.Describe(row)
 }
 func (s *Service) Configure(id string, revision uint64, name string, enabled bool, grants []string, cloud bool, providerID, modelID string, roles []persistence.BrowserModelRole) (Installed, error) {
-	s.Store.Changes.Lock()
+	s.LockCopyChange(id)
 	defer s.Store.Changes.Unlock()
 	row, err := s.Store.Instance(id)
 	if err != nil {
@@ -553,7 +554,7 @@ func (s *Service) releaseFile(releaseID, name string) ([]byte, error) {
 // Delete cancels and settles in Chat before removing host-owned task data and
 // the instance files. The lifecycle fence rejects a concurrent new admission.
 func (s *Service) Delete(ctx context.Context, id string) error {
-	s.Store.Changes.Lock()
+	s.LockCopyChange(id)
 	defer s.Store.Changes.Unlock()
 	if _, err := s.Store.Instance(id); err != nil && !errors.Is(err, persistence.ErrBrowserAppMissing) {
 		return err

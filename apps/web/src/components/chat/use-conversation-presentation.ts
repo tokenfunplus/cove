@@ -37,7 +37,7 @@ export function useConversationPresentation({
     !view.archived && !view.debate_id ? completedPrompt(lastBatch, lastAnswer) : undefined;
   const appSuggestion = useMemo(() => {
     if (!prompt || !view || !lastBatch || !lastAnswer) return;
-    const input = appSuggestionInput(prompt, lastAnswer.body, lastBatch.attachments ?? [], lastBatch.id);
+    const input = appSuggestionInput(prompt, lastAnswer.body, lastBatch.attachments ?? [], lastBatch.id, lastBatch.interactive);
     // Only an intact submitted request can supply reviewed fields. An answer
     // or attached passage remains available solely for explicit panel sharing.
     if (input && input.instruction === prompt && !lastBatch.attachments?.length &&

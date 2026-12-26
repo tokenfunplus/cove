@@ -1,7 +1,9 @@
+import { isReplyReference, replyFilename } from "@/hooks/chat/use-attachment-draft";
 import { FileText, Globe, Image, Layers, LayoutGrid } from "lucide-react";
 import { messagesStyles } from "@/styles/messages";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
-import type { AttachmentSnapshot, GenerationBatch, Message } from "@cove/api-contract";
+import { useSavedAppReference } from "@/hooks/chat/use-saved-app-reference";
+import type { AppReference, AttachmentSnapshot, GenerationBatch, Message } from "@cove/api-contract";
 import { hasSection } from "@/lib/chat/source-sections";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import { Button } from "@/components/ui/button";
@@ -102,6 +104,39 @@ function attachmentLabel(document: AttachmentSnapshot) {
   return `${type} · ${document.characters.toLocaleString()} ${copy.characters}`;
 }
 
+type SourceButtonProps = { document: AttachmentSnapshot; open: () => void };
+
+function DeferredSelection({ document, open, batchId, reference }: SourceButtonProps & {
+  batchId: string;
+  reference: AppReference;
+}) {
+  const { data } = useSavedAppReference(reference, { batchId, documentId: document.id });
+  return <SourceButton document={document} open={open}
+    label={data && isReplyReference(data) ? "Current selection" : document.name} />;
+}
+
+function SourceButton({ document, open, label }: SourceButtonProps & { label: string }) {
+  const Icon = document.image ? Image : document.app_context ? LayoutGrid : document.web ? Globe : FileText;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className={messagesStyles.message_file}
+      onClick={open}
+      aria-label={label}
+      title={label}
+    >
+      <span className={messagesStyles.message_fileIcon}>
+        <Icon aria-hidden="true" className="size-5" />
+      </span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <span className="line-clamp-2">{label}</span>
+        <small className="mt-0.5 block font-normal">{attachmentLabel(document)}</small>
+      </span>
+    </Button>
+  );
+}
+
 export function BatchSources({ batch }: { batch: GenerationBatch }) {
   const [selected, setSelected] = useState<AttachmentSnapshot>();
   if (!batch.attachments?.length) return null;
@@ -110,27 +145,13 @@ export function BatchSources({ batch }: { batch: GenerationBatch }) {
       className={messagesStyles.message_files}
       aria-label={copy.sources}
     >
-      {batch.attachments.map((document) => {
-        const Icon = document.image ? Image : document.app_context ? LayoutGrid : document.web ? Globe : FileText;
-        return (
-          <Button
-            key={document.id}
-            type="button"
-            variant="outline"
-            className={messagesStyles.message_file}
-            onClick={() => setSelected(document)}
-            aria-label={document.name}
-            title={document.name}
-          >
-            <span className={messagesStyles.message_fileIcon}>
-              <Icon aria-hidden="true" className="size-5" />
-            </span>
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              <span className="line-clamp-2">{document.name}</span>
-              <small className="mt-0.5 block font-normal">{attachmentLabel(document)}</small>
-            </span>
-          </Button>
-        );
+      {batch.attachments.map(document => {
+        const props = { document, open: () => setSelected(document) };
+        if (document.name === replyFilename && document.app_context && document.deferred)
+          return <DeferredSelection key={document.id} {...props} batchId={batch.id} reference={document.app_context} />;
+        const label = document.name === replyFilename && document.app_context && isReplyReference(document.app_context)
+          ? "Current selection" : document.name;
+        return <SourceButton key={document.id} {...props} label={label} />;
       })}
       {selected && (
         <DocumentPreview

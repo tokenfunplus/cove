@@ -8,6 +8,7 @@ import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { richCandidate } from "@/lib/chat/rich-candidate";
 import { isLetterRequest, nextDraft } from "./reply-suggestions";
 import { splitReasoning } from "@/lib/chat/reasoning";
+import { savedSelections } from "./CurrentReply";
 import { HistoryArticle } from "./HistoryArticle";
 import { ArenaContext } from "../studio/ArenaState";
 import { ContinueCard } from "../studio/ContinueCard";
@@ -215,6 +216,7 @@ export function ConversationPanel({
   } = useConversationPresentation({
     view, generationBatches, generationBatch, history, quickPanel, isSending, navigationBusy,
   });
+  const selections = useMemo(() => savedSelections(allGenerationBatches, turnByKey), [allGenerationBatches, turnByKey]);
   const verify = useCommittedEvent((id:string,kind:"model"|"gateway")=>onVerifyAgain?.(id,kind));
   const continueCard = useCommittedEvent((...args:Parameters<CardContinue>)=>interactive?.onContinue(...args));
   const destination = activeModelSet.map(t=>`${profiles.find(p=>p.id===t.providerId)?.name??t.providerId} / ${t.modelId}`).join(", ");
@@ -584,6 +586,10 @@ export function ConversationPanel({
       generation.verification?.status !== "pending" &&
       !generation.configuration_snapshot.mini_app && !batch.web_search &&
       !batch.attachments?.some((source) => source.app_context);
+    const question = batch?.submitted_prompt;
+    const savedSelection = message.role === "assistant" && batch ? selections.get(batch.id) : undefined;
+    const liveSelection = attachmentDraft?.attachments.find(item =>
+      item.snapshot && !item.error && item.selection?.messageId === message.id)?.selection;
     const canSuggest = canEnhance && followUpSuggestions &&
       showComposer && message.id === lastAnswer?.id && batch?.id === lastBatch?.id &&
       !batch?.context_skipped && !isSending && !generationActive && !liveTurn &&
@@ -603,6 +609,16 @@ export function ConversationPanel({
         singleModel={activeModelSet.length===1} destination={destination}
         onContinue={cardGenerationId && !view.archived && lastBatch?.selected_answer?.generation_id===cardGenerationId && interactive?.onContinue ? continueCard : undefined}
         appSource={appSourceByBatch.get(message.generation_batch_id ?? batch?.id ?? "")}
+        savedSelection={savedSelection}
+        liveSelection={liveSelection}
+        localOnly={retryLocalOnly}
+        stageReply={message.id === lastAnswer?.id && activeModelSet.length === 1
+          ? attachmentDraft?.stageReply : undefined}
+        sharePrompt={canEnhance && !savedSelection && showComposer && question && message.id === lastAnswer?.id &&
+          batch?.id === lastBatch?.id && !batch?.attachments?.length && !batch?.context_skipped &&
+          !view.archived && !view.debate_id && !isSending && !navigationBusy && !contextChangePending &&
+          question === userPrompts.get(batch?.user_message_id ?? "") && !question.includes("cove://open/")
+            ? question : undefined}
         editable={!!onEditPrompt && !!userBatch && isTerminalBatch(userBatch)}
         hasDraft={!!userBatch && (draftPresence === "text" || !!attachmentDraft?.attachments.length)}
         setEditError={setEditError} setEditing={setEditing} />

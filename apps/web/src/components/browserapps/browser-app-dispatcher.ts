@@ -1,7 +1,7 @@
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { routesTo, type HostToolMethod } from "@/lib/browser-app-contract";
 import type { AppReferenceTarget } from "./AppWorkspaceContext";
-import { canReviewContext, chromeSetupFor, type AppSessionProps } from "./browser-app-context";
+import { canUpdateReply, canReviewContext, chromeSetupFor, type AppSessionProps } from "./browser-app-context";
 import { generateForApp, type ModelApproval } from "./browser-app-model";
 
 type Host = {
@@ -57,7 +57,7 @@ export function createAppRpcDispatcher(host: Host) {
     }
     const localTool = routesTo(method, "tool") && method.startsWith("local.");
     const photo = typeof method === "string" && method.startsWith("media.");
-    const requiresDocument = localTool || photo || method === "camera.capture" || method === "ui.openChromeSetup" || routesTo(method, "transfer") ||
+    const requiresDocument = method === "chat.updateReply" || localTool || photo || method === "camera.capture" || method === "ui.openChromeSetup" || routesTo(method, "transfer") ||
       method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
     const bound = requiresDocument || routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
     // Older SDKs omitted document IDs on some host requests.
@@ -122,14 +122,27 @@ export function createAppRpcDispatcher(host: Host) {
           ? await host.receive(app, signal) : null;
       } else if (routesTo(method, "tool")) {
         value = await host.handleTool(method, params);
+      } else if (method === "chat.updateReply") {
+        const current = () => isCurrent() && host.current().app.releaseId === app.releaseId &&
+          app.revision === host.current().app.revision && canUpdateReply(host.current()) && host.documentId() === documentId;
+        if (!current() || !props.updateReply || document.hidden ||
+            (params.editable !== undefined && typeof params.editable !== "boolean") || typeof params.text !== "string" ||
+            !params.text.trim() || params.text.length > 1024 || /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(params.text))
+          throw new Error("A live reply requires a visible, authorized card and one short line of text.");
+        const label = typeof params.label === "string" ? params.label.trim() : "";
+        const validLabel = label && params.text.includes(label) && new TextEncoder().encode(label).length <= 480;
+        await props.updateReply(params.text.trim(), current, validLabel ? label : undefined, id, params.editable);
+        value = { ok: true, selectionId: id };
       } else if (routesTo(method, "draft")) {
         if (!app.grants.includes("chat.attach")) throw new Error("Allow chat.attach in this app's settings");
         await attachAppReference(app, attach, params.text, isCurrent);
         value = { ok: true };
       } else if (routesTo(method, "model")) {
+        const modelMethod = props.localOnly ? "ai.generateLocal" : method;
         value = await generateForApp({
-          app, method, params, signal, ask: host.ask, reportError: host.reportError,
-          isCurrent: () => isCurrent() && app.revision === host.current().app.revision,
+          app, method: modelMethod, params, signal, ask: host.ask, reportError: host.reportError,
+          isCurrent: () => isCurrent() && app.revision === host.current().app.revision &&
+            (modelMethod === "ai.generateLocal" || !host.current().localOnly),
         });
       } else if (routesTo(method, "service")) {
         value = await browserApps.rpc(app, method, params);

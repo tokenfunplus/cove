@@ -22,3 +22,13 @@ test("hand off a single bounded source, leaving ambiguous and oversized input ou
   expect(appSuggestionInput(q, "A".repeat(12001), [])).toEqual({instruction:q});
   expect(appSuggestionInput(q, "Answer.", [])?.source).toEqual({origin:"answer",text:"Answer."});
 });
+
+test("a generated card leaves only the original standalone request eligible", () => {
+  const request = "Plan 3 reading sessions.";
+  const card = 'Prose\n```cove-ui\n{"title":"Private card content"}\n```';
+  for (const answer of [card, card.slice(0, -3)]) {
+    expect(appSuggestionInput(request, answer, [], "batch", true)).toEqual({ instruction: request });
+    expect(appSuggestionInput(request, answer, [{} as AttachmentSnapshot], "batch", true)).toBeUndefined();
+    expect(appSuggestionInput("Make a timeline.\nSome notes", answer, [], "batch", true)).toBeUndefined();
+  }
+});

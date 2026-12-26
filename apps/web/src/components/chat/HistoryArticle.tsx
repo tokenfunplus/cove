@@ -1,6 +1,8 @@
 import { LoadingStatus } from "@/components/ui/loading-status";
+import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 import { type ComposerDraft } from "@/hooks/chat/use-composer-draft";
-import { memo, lazy, Suspense, type ComponentProps } from "react";
+import type { BrowserApp } from "@/api/browser-apps";
+import { memo, lazy, Suspense, useState, type ComponentProps } from "react";
 import {
   type ConversationView,
   type GenerationBatch,
@@ -19,6 +21,7 @@ import type { CardContinue } from "@/components/interactive/InteractiveAnswer";
 import { BatchSources, ContextSnapshotButton } from "./SourceDocuments";
 import { AssistantMessage } from "./AssistantMessage";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
+import { CurrentReply } from "./CurrentReply";
 import { MessageMeta } from "./MessageMeta";
 import { SavedReply } from "./SavedReply";
 import { WebSearchTrace } from "./WebSearchTrace";
@@ -26,6 +29,12 @@ import { WebSearchTrace } from "./WebSearchTrace";
 const InteractiveAnswer = lazyPanel(
   "interactive reply",
   async () => (await import("@/components/interactive/InteractiveAnswer")).InteractiveAnswer,
+);
+const PromptToApp = lazyPanel(
+  "live app",
+  async () => (await import("./PromptToApp")).PromptToApp,
+  undefined,
+  () => null,
 );
 const AppTurnAnswer = lazy(() => import("./AppTurnAnswer"));
 
@@ -55,6 +64,11 @@ type Props = {
   destination: string;
   onContinue?: CardContinue;
   appSource?: string;
+  sharePrompt?: string;
+  localOnly?: boolean;
+  stageReply?: AttachmentDraft["stageReply"];
+  liveSelection?: ComponentProps<typeof CurrentReply>["live"];
+  savedSelection?: ComponentProps<typeof CurrentReply>["saved"];
   editable: boolean;
   hasDraft: boolean;
   setEditError: (error?: string) => void;
@@ -83,11 +97,13 @@ export const HistoryArticle = memo(function HistoryArticle({
   destination,
   onContinue,
   appSource,
+  sharePrompt, stageReply, localOnly, liveSelection, savedSelection,
   editable,
   hasDraft,
   setEditError,
   setEditing,
 }: Props) {
+  const [chosen, choose] = useState<BrowserApp>();
   const source = {
     messageId: message.id,
     conversationId: message.conversation_id,
@@ -105,6 +121,7 @@ export const HistoryArticle = memo(function HistoryArticle({
       data-quick-panel-question={quickPanel && message.role === "user" ? "" : undefined}
       key={message.id}
     >
+      <CurrentReply live={liveSelection} saved={savedSelection} answer={message.body}>
       {message.role === "user" ? (
         <>
           <span className="sr-only" data-message-meta="user">
@@ -139,7 +156,8 @@ export const HistoryArticle = memo(function HistoryArticle({
                 ? "interactive"
                 : "text"
           }
-          suggestion={suggestion}
+          suggestion={chosen && sharePrompt ? undefined : suggestion}
+          onOpenLive={sharePrompt && suggestion?.submitted ? choose : undefined}
           source={source}
         >
           {generationTarget?.target.generation.configuration_snapshot.mini_app ? (
@@ -181,6 +199,9 @@ export const HistoryArticle = memo(function HistoryArticle({
           {message.body}
         </p>
       )}
+      </CurrentReply>
+      {sharePrompt && chosen && <PromptToApp text={sharePrompt} app={chosen} close={() => choose(undefined)}
+        localOnly={localOnly} slot={stageReply ? { messageId: message.id, stage: stageReply } : undefined} />}
       <MiniAppSourceLinks
         userBody={
           message.role === "user"

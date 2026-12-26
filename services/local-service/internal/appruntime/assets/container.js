@@ -28,6 +28,7 @@ addEventListener("message", event => {
   const data = event.data;
   if (data?.namespace !== "cove-spike") return;
   if (event.source === frame.contentWindow && event.origin === "null" && data.type !== "loaded" && data.type !== "host-suspended") {
+    if (data.type === "chat-dispatched") return;
     if (data.type === "sdk-ready" && typeof data.documentId === "string" && data.documentId) {
       if (hasLoadedDocument && loadedDocument === undefined && documentId === undefined)
         loadedDocument = data.documentId;
@@ -37,6 +38,15 @@ addEventListener("message", event => {
     }
     parent.postMessage(data, parentOrigin);
   } else if (event.source === parent && event.origin === parentOrigin) {
+    // Only the trusted container acknowledges delivery. Never expose the
+    // service reservation to the application or forward an expired edit.
+    if (data.type === "invoke" && data.dispatchId) {
+      const { dispatchId, expires, ...edit } = data;
+      const rejected = !documentId || data.documentId !== documentId || !(Date.now() < expires);
+      if (!rejected) frame.contentWindow.postMessage(edit, "*");
+      parent.postMessage({ namespace: "cove-spike", type: "chat-dispatched", id: data.id, dispatchId, rejected }, parentOrigin);
+      return;
+    }
     // Navigation can reach the container before the parent receives its notice.
     if (((data.type === "host-context" && (data.value?.suggestedText !== undefined ||
         data.value?.handoff !== undefined || data.value?.browserTable || data.value?.browserSelection ||

@@ -1,5 +1,5 @@
 import { LoadingStatus } from "@/components/ui/loading-status";
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Button } from "./button";
 
 // Share the in-flight import across instances (e.g. multiple saved cards).
@@ -26,19 +26,48 @@ export function lazyPanel<P extends object>(
   function DeferredPanel(props: P) {
     const [Panel, setPanel] = useState(() => loaded);
     const cancel = useRef<HTMLButtonElement>(null);
+    const restoreFocus = useRef<(() => void) | null>(null);
     const [failed, setFailed] = useState(false);
     // A controlled dialog can stay mounted after closing to retain its draft.
     // Defer its first import until it actually opens.
     const closed = "open" in props && props.open === false;
+    // The dialog has not mounted yet. Keep Escape on the notice through
+    // loading and failure, and hand focus back before the dialog takes over.
+    useLayoutEffect(() => {
+      const button = cancel.current;
+      if (Panel || closed || !button) return;
+      const trigger = document.activeElement;
+      const notice = button.parentElement;
+      button.focus({ preventScroll: true });
+      restoreFocus.current = () => {
+        if (trigger instanceof HTMLElement && notice?.contains(document.activeElement)) {
+          trigger.focus({ preventScroll: true });
+        }
+      };
+      return () => {
+        restoreFocus.current?.();
+        restoreFocus.current = null;
+      };
+    }, [Panel, closed]);
     useEffect(() => {
       if (Panel || failed || closed) return;
       let current = true;
       request().then(
-        component => { if (current) setPanel(() => component); },
+        component => {
+          if (!current) return;
+          // Restore before React removes the notice and the dialog captures its opener.
+          restoreFocus.current?.();
+          setPanel(() => component);
+        },
         () => { if (current) setFailed(true); },
       );
       return () => { current = false; };
     }, [Panel, failed, closed]);
+
+    function closeNotice() {
+      restoreFocus.current?.();
+      dismiss?.(props);
+    }
 
     if (Panel) return <Panel {...props} />;
     if (closed) return null;
@@ -49,7 +78,7 @@ export function lazyPanel<P extends object>(
           if (event.key !== "Escape" || event.defaultPrevented) return;
           event.preventDefault();
           event.stopPropagation();
-          dismiss(props);
+          closeNotice();
         } : undefined}
         className={dismiss
         ? "fixed left-1/2 top-4 z-[120] flex w-max max-w-[95vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-[var(--control-radius)] border bg-popover p-3 text-sm text-popover-foreground shadow-popover"
@@ -66,7 +95,7 @@ export function lazyPanel<P extends object>(
             </Button>
           </>
         ) : <LoadingStatus>Opening {name}…</LoadingStatus>}
-        {dismiss && <Button ref={cancel} type="button" size="sm" variant="ghost" onClick={() => dismiss(props)}>Cancel</Button>}
+        {dismiss && <Button ref={cancel} type="button" size="sm" variant="ghost" onClick={closeNotice}>Cancel</Button>}
       </div>
     );
   }

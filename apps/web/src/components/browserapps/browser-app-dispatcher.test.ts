@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import * as client from "@/api/client";
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import type { AppSessionProps } from "./browser-app-context";
 import { routesTo, sdkMethods } from "@/lib/browser-app-contract";
@@ -20,12 +21,13 @@ function setup() {
   const rpc = vi.spyOn(browserApps, "rpc").mockResolvedValue({ state: "running" });
   const task = vi.spyOn(browserApps, "task").mockResolvedValue({ state: "completed", result: "Done" });
   const props: AppSessionProps = { app, surface: "page", attach };
+  const ask = vi.fn().mockResolvedValue(true);
   const dispatcher = createAppRpcDispatcher({
     current: () => props,
     documentId: () => "current",
-    ask: vi.fn(), reportError: vi.fn(), requestReview: vi.fn(), handleTool, send,
+    ask, reportError: vi.fn(), requestReview: vi.fn(), handleTool, send,
   });
-  return { app, dispatcher, rpc, task, send, attach, handleTool, props };
+  return { app, dispatcher, rpc, task, send, attach, handleTool, props, ask };
 }
 
 afterEach(() => {
@@ -137,6 +139,35 @@ test("legacy host tools work without a document ID and stale requests stay silen
   expect(handleTool).toHaveBeenCalledExactlyOnceWith("ui.toast", request.params);
 });
 
+test.each(["lookup", "approval"])("enabling local-only during external %s stops model admission", async phase => {
+  const { dispatcher, app, props, rpc, send, ask } = setup();
+  app.providerId = "external";
+  app.cloudEnabled = true;
+  const lookup = vi.spyOn(client, "request").mockResolvedValue({ name: "External", endpoint: "https://example.invalid" });
+  let approve!: () => void;
+  ask.mockImplementation(() => new Promise(resolve => { approve = () => resolve(true); }));
+  const pending = dispatcher.dispatch({ id: "model", method: "ai.generate", params: { prompt: "Test" } });
+  if (phase === "approval") await vi.waitFor(() => expect(ask).toHaveBeenCalled());
+  props.localOnly = true;
+  if (phase === "approval") approve();
+  await pending;
+  expect(lookup).toHaveBeenCalled();
+  expect(ask).toHaveBeenCalledTimes(phase === "lookup" ? 0 : 1);
+  expect(rpc).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({error: expect.stringContaining("App changed")}));
+});
+
+test("a local model request remains local after the restriction is lifted", async () => {
+  const { dispatcher, props, rpc, ask } = setup();
+  props.localOnly = true;
+  rpc.mockResolvedValue({ state: "completed", result: "Done" });
+  const pending = dispatcher.dispatch({ id: "local", method: "ai.generate", params: { prompt: "Test" } });
+  props.localOnly = false;
+  await pending;
+  expect(rpc.mock.calls[0][1]).toBe("ai.generateLocal");
+  expect(ask).not.toHaveBeenCalled();
+});
+
 test.each(["replaceDocument", "close"] as const)("model observation ends on %s without cancelling or replaying the task", async change => {
   vi.useFakeTimers();
   const { dispatcher, rpc, task, send } = setup();
@@ -162,4 +193,34 @@ test("transient observation failure retries only the read of the admitted task",
   expect(id).toEqual(expect.any(String));
   expect(task.mock.calls).toEqual([[app, id], [app, id]]);
   expect(send).toHaveBeenCalledExactlyOnceWith({ type: "response", id: "model", value: "Done" });
+});
+
+test("only the authorized foreground card may replace its own visible selection", async () => {
+  vi.stubGlobal("document", {hidden:false});
+  const {dispatcher, props, app, rpc, attach} = setup();
+  const update = vi.fn().mockResolvedValue(undefined);
+  props.updateReply = update;
+  const request = {method:"chat.updateReply", id:"select", documentId:"current", params:{text:"Choice A",label:"A"}};
+  await dispatcher.dispatch(request);
+  props.surface="panel";
+  props.suggestedText={origin:"passage",text:"Pick",placement:"chat"};
+  await dispatcher.dispatch(request);
+  app.grants.push("chat.attach");
+  await dispatcher.dispatch({...request,documentId:"old"});
+  for(const text of ["", "a\nb", "x".repeat(1025)]) await dispatcher.dispatch({...request,params:{text}});
+  expect(update).not.toHaveBeenCalled();
+  await dispatcher.dispatch(request);
+  expect(update).toHaveBeenCalledWith("Choice A",expect.any(Function),"A", "select", undefined);
+  const valid = update.mock.calls[0]![1];
+  expect(valid()).toBe(true);
+  await dispatcher.dispatch({...request,params:{text:"Choice B",label:"hidden data"}});
+  expect(update).toHaveBeenLastCalledWith("Choice B",expect.any(Function),undefined, "select", undefined);
+  await dispatcher.dispatch({...request,params:{text:"Draft",editable:false}});
+  expect(update).toHaveBeenLastCalledWith("Draft",expect.any(Function),undefined,"select",false);
+  await dispatcher.dispatch({...request,params:{text:"Draft",editable:"false"}});
+  expect(update).toHaveBeenCalledTimes(3);
+  dispatcher.replaceDocument();
+  expect(valid()).toBe(false);
+  expect(attach).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
 });

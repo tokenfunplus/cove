@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { AttachmentSnapshot } from "@cove/api-contract";
+import { replyFilename, replyPurpose } from "@/hooks/chat/use-attachment-draft";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
@@ -10,6 +13,24 @@ import { createWorkspaceFixture } from "@/test/workspace-fixture";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+test.each([true, false])("compact history checks the saved selection before relabeling (%s)", async valid => {
+  const batch = createWorkspaceFixture().completedBatch;
+  const app = { name: "Planner", instance: "copy", release: "release" };
+  const header = { id: "a".repeat(64), name: replyFilename, deferred: true, app_context: app } as AttachmentSnapshot;
+  batch.attachments = [header];
+  const client = new QueryClient();
+  const fetchMock = vi.fn(async () => Response.json({
+    ...header, deferred: false, sections: [],
+    app_context: { ...app, description: valid ? replyPurpose : "Notes", result: { text: "Choice" } },
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<QueryClientProvider client={client}><BatchSources batch={batch} /></QueryClientProvider>);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(fetchMock).toHaveBeenCalledOnce();
+  const label = valid ? "Current selection" : replyFilename;
+  expect((await screen.findByRole("button", { name: label })).title).toBe(label);
 });
 
 test("a saved screenshot is read from its batch on preview and shown as a PNG", async () => {
