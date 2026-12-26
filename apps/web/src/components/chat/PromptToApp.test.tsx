@@ -271,3 +271,9 @@ test("declining summary sharing also withholds the editor", async () => {
   expect(frame.updateReply).toBeUndefined();
   expect(screen.getByText(/Sharing off/)).toBeTruthy();
 });
+
+test("explicit view mode overrides a compatible edit action and an existing grant", () => {
+  expect(chatPanelMode({ ...app, manifest: { ...app.manifest,
+    views: { ...app.manifest.views, chat: "view" },
+  } })).toBe("view");
+});

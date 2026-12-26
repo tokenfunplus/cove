@@ -105,3 +105,16 @@ func TestCurrentSelectionIsBoundedAndKeepsNamesWithoutRoutingData(t *testing.T) 
 		t.Fatal("ordinary references need the complete projection")
 	}
 }
+
+func TestUnlabeledSelectionUsesOnlyItsSummary(t *testing.T) {
+	line := "Reading target is four chapters."
+	ref := apprefs.Reference{
+		Name: "Planner", Description: "Current selection in this chat. It supersedes earlier suggestions.",
+		Result: apprefs.Result{Text: &line},
+	}
+	source := Prepared{Snapshot: Snapshot{Name: "Current app selection.covecontext", AppContext: &ref}}
+	got := Prompt("What did I choose?", []Prepared{source})
+	if !strings.Contains(got, line) || strings.Contains(got, "exact_names") {
+		t.Fatal("a summary without a label must not request an absent field")
+	}
+}
