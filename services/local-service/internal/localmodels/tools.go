@@ -243,6 +243,10 @@ func validBox(box []float64) bool {
 }
 
 func parseToolOutput(id string, data []byte) (ToolResult, error) {
+	return parseToolOutputWithSegmentLimit(id, data, 1500)
+}
+
+func parseToolOutputWithSegmentLimit(id string, data []byte, maxSegments int) (ToolResult, error) {
 	var out ToolResult
 	invalid := errors.New("The local tool returned an invalid result.")
 	if id == DenoiseID {
@@ -275,7 +279,7 @@ func parseToolOutput(id string, data []byte) (ToolResult, error) {
 	if (id == LayoutID) != (out.Regions != nil) || (id == TableID) != (out.Cells != nil) || (id == SegmentsID) != (out.Segments != nil) || (id == EmbedID) != (out.Vector != nil) {
 		return ToolResult{}, invalid
 	}
-	if len(out.Regions) > 1000 || len(out.Cells) > 512 || len(out.Segments) > 1500 {
+	if len(out.Regions) > 1000 || len(out.Cells) > 512 || len(out.Segments) > maxSegments {
 		return ToolResult{}, invalid
 	}
 	for _, r := range out.Regions {

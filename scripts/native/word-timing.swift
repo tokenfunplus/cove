@@ -16,6 +16,10 @@ struct Result: Codable {
 
 enum TimingError: Error { case unavailable, invalid }
 
+// Match maxWordIntervals in the local service. A time range can be a single
+// character, so five minutes of speech can exceed the voice activity limit.
+private let maxWordIntervals = 6_000
+
 #if compiler(>=6.2)
 @available(macOS 26, *)
 func languages() async -> [String] {
@@ -60,7 +64,7 @@ func recognize(_ file: URL, locale: String) async throws -> Result {
                 } else {
                     intervals.append(Interval(start: max(start, intervals.last?.end ?? 0), end: end, text: word))
                 }
-                guard intervals.count <= 1500 else { throw TimingError.invalid }
+                guard intervals.count <= maxWordIntervals else { throw TimingError.invalid }
             }
         }
         return Result(segments: intervals)

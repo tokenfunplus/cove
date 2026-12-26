@@ -70,12 +70,16 @@ func (m *Manager) WordTimingLocales(ctx context.Context) []string {
 	return locales
 }
 
+// Allow 20 word or character intervals per second over five minutes, matching
+// the native companion. Managed voice activity segments keep their own limit.
+const maxWordIntervals = 6_000
+
 func (m *Manager) runWordTiming(ctx context.Context, locale, source string) (ToolResult, error) {
 	data, err := processingOutput(ctx, m.timingExecutable, []string{locale, source}, 2<<20)
 	if err != nil {
 		return ToolResult{}, err
 	}
-	result, err := parseToolOutput(SegmentsID, data)
+	result, err := parseToolOutputWithSegmentLimit(SegmentsID, data, maxWordIntervals)
 	if err != nil {
 		return ToolResult{}, err
 	}

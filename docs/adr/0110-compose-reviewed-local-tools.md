@@ -60,7 +60,10 @@ word intervals. This option also works without any Mini Apps installed.
 The foreground tool requests available languages separately from ordinary
 model discovery. A bundled helper checks installed languages again before
 analyzing the selected file on device. This path uses the existing tool
-lease, private temporary input, cancellation and output limits. It requires
+lease, private temporary input, cancellation and 2 MiB output limit.
+System speech can time individual characters, so a five-minute recording
+allows up to 6,000 word intervals. Managed voice activity detection keeps
+its 1,500-segment limit. System word timing requires
 macOS 26 and does not download language assets or fall back to a network
 service. Older systems retain the managed transcription choices.
 

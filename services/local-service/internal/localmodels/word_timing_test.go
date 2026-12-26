@@ -74,6 +74,40 @@ esac`)
 	}
 }
 
+func TestWordTimingDenseSpeech(t *testing.T) {
+	// A system recognizer can return a separate time range for each character.
+	m := timingManager(t, `cat "$0.json"`)
+	in := ToolInput{Transcriber: "word-timing-zh_CN", File: documents.Input{Name: "sample.wav", Data: []byte{1}}}
+	for _, count := range []int{1500, 1501, 6000, 6001} {
+		words := make([]Interval, count)
+		for i := range words {
+			words[i] = Interval{
+				Start: float64(i*300) / float64(count),
+				End:   float64((i+1)*300) / float64(count),
+				Text:  []string{"\u6211", "\u55ef", "\u60f3"}[i%3],
+			}
+		}
+		data, err := json.Marshal(ToolResult{Segments: words})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := parseToolOutput(SegmentsID, data); (err == nil) != (count <= 1500) {
+			t.Fatalf("unexpected managed segment limit at %d: %v", count, err)
+		}
+		if err := os.WriteFile(m.timingExecutable+".json", data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		result, err := m.RunTool(t.Context(), "local.segments", in)
+		if count > 6000 {
+			if err == nil {
+				t.Fatal("accepted an oversized word timing result")
+			}
+		} else if err != nil || !slices.Equal(result.Segments, words) {
+			t.Fatalf("expected %d unchanged word intervals, got %d: %v", count, len(result.Segments), err)
+		}
+	}
+}
+
 func TestWordTimingUnavailableOrInvalid(t *testing.T) {
 	in := ToolInput{Transcriber: "word-timing-en_US", File: documents.Input{Name: "sample.wav", Data: []byte{1}}}
 	m := timingManager(t, `
