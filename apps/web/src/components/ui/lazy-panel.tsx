@@ -26,6 +26,7 @@ export function lazyPanel<P extends object>(
   function DeferredPanel(props: P) {
     const [Panel, setPanel] = useState(() => loaded);
     const cancel = useRef<HTMLButtonElement>(null);
+    const restoreFocus = useRef<(() => void) | null>(null);
     const [failed, setFailed] = useState(false);
     // A controlled dialog can stay mounted after closing to retain its draft.
     // Defer its first import until it actually opens.
@@ -38,17 +39,26 @@ export function lazyPanel<P extends object>(
       const trigger = document.activeElement;
       const notice = button.parentElement;
       button.focus({ preventScroll: true });
-      return () => {
+      restoreFocus.current = () => {
         if (trigger instanceof HTMLElement && notice?.contains(document.activeElement)) {
           trigger.focus({ preventScroll: true });
         }
+      };
+      return () => {
+        restoreFocus.current?.();
+        restoreFocus.current = null;
       };
     }, [Panel, closed]);
     useEffect(() => {
       if (Panel || failed || closed) return;
       let current = true;
       request().then(
-        component => { if (current) setPanel(() => component); },
+        component => {
+          if (!current) return;
+          // Restore before React removes the notice and the dialog captures its opener.
+          restoreFocus.current?.();
+          setPanel(() => component);
+        },
         () => { if (current) setFailed(true); },
       );
       return () => { current = false; };
