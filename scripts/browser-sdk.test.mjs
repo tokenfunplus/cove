@@ -30,6 +30,85 @@ test("SDK requests context before load, retries and resolves only after context 
  assert.equal(ready,false);assert.equal(f.cove.supports("sql.query"),false);assert.equal(f.cove.supports("ui.openPanel"),true);
  await f.emit({type:"theme",value:"dark"});await f.cove.ready;assert.equal(ready,true);assert.equal(f.document.documentElement.dataset.coveTheme,"dark");
 });
+test("reviewed edits bind to a single publication in the current document", async () => {
+  const f = await fixture();
+  await f.emit({type: "host-context", value: {surface: "panel", methods: ["chat.updateReply"]}});
+  await f.emit({type: "theme", value: "dark"});
+  await f.cove.ready;
+  const calls = [];
+  f.cove.actions.register("chat.edit", async ({text}, reviewed) => {
+    calls.push({text, reviewed});
+    return {text: "Applied"};
+  });
+  const publish = options => {
+    const result = f.cove.chat.updateReply(" Two chapters ", " Two ", options);
+    const {id, documentId} = f.sent.at(-1);
+    return {id, documentId, async ack() {
+      await f.emit({type: "response", id, documentId, value: {ok: true, selectionId: id}});
+      assert.equal((await result).selectionId, id);
+    }};
+  };
+  const first = publish();
+  await first.ack();
+  const second = publish();
+  const invoke = (selectionId, documentId = second.documentId) =>
+    f.emit({type: "invoke", id: randomUUID(), name: "chat.edit", input: {text: "Set three"}, documentId, selectionId});
+  // The host has not acknowledged the identically worded replacement yet.
+  await invoke(first.id);
+  assert.match(f.sent.at(-1).error, /selection changed/);
+  await second.ack();
+  await invoke(second.id, "another document");
+  assert.equal(calls.length, 0);
+  await invoke(second.id);
+  assert.equal(f.sent.at(-1).value.text, "Applied");
+  assert.equal(calls[0].reviewed.id, second.id);
+  assert.equal(calls[0].reviewed.text, "Two chapters");
+  assert.equal(calls[0].reviewed.label, "Two");
+  assert.ok(Object.isFrozen(calls[0].reviewed));
+  await invoke(second.id);
+  assert.equal(calls.length, 1);
+  await invoke(undefined);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].reviewed, undefined);
+  const draft = publish({ editable: false });
+  assert.equal(f.sent.at(-1).params.editable, false);
+  await draft.ack();
+  await invoke(draft.id);
+  assert.match(f.sent.at(-1).error, /selection changed/);
+  assert.equal(calls.length, 2);
+  const confirmed = publish({ editable: true });
+  await confirmed.ack();
+  await invoke(confirmed.id);
+  assert.equal(calls[2].reviewed.id, confirmed.id);
+});
+
+test("only the container acknowledges delivery of a reviewed edit to its intended document", async () => {
+  const source = await readFile(new URL("../services/local-service/internal/appruntime/assets/container.js", import.meta.url), "utf8");
+  const events = [];
+  const origin = "http://127.0.0.1:19520";
+  const parent = {postMessage: data => events.push(data)};
+  const contentWindow = {postMessage: data => events.push(data)};
+  const frame = {contentWindow, addEventListener() {}};
+  const document = {querySelector: () => frame, documentElement: {dataset: {}}};
+  let onMessage;
+  vm.runInNewContext(source, {performance, document, location: {origin}, parent, addEventListener: (_, listener) => { onMessage = listener; }});
+  const message = (source, data) => onMessage({source, origin: source === parent ? origin : "null", data: {namespace: "cove-spike", ...data}});
+  message(contentWindow, {type: "sdk-ready", documentId: "active"});
+  events.length = 0;
+  message(contentWindow, {type: "chat-dispatched", id: "forged"});
+  assert.equal(events.length, 0);
+  const edit = {type: "invoke", name: "chat.edit", id: "edit", documentId: "active", dispatchId: "hold", selectionId: "publication", expires: Date.now() + 2000};
+  message(parent, {...edit, documentId: "replaced"});
+  message(parent, {...edit, expires: Date.now() - 1});
+  assert.deepEqual(events.map(x => x.rejected), [true, true]);
+  message(parent, edit);
+  assert.deepEqual(events.slice(2).map(x => x.type), ["invoke", "chat-dispatched"]);
+  assert.equal(events[2].selectionId, edit.selectionId);
+  assert.equal("dispatchId" in events[2] || "expires" in events[2], false);
+  assert.equal(events[3].dispatchId, edit.dispatchId);
+  assert.equal(events[3].rejected, false);
+});
+
 test("SDK ignores foreign messages and reports no user content from uncaught errors",async()=>{
  const f=await fixture();await f.emit({type:"host-context",value:{methods:["sql.query"]}},{});
  assert.equal(f.cove.supports("sql.query"),false);
@@ -719,7 +798,7 @@ test("each SDK request uses its registered wire name and document binding", asyn
     const message = f.sent.at(-1);
     assert.equal(message.type, "request", name);
     assert.equal(message.method, name);
-    const bound = ["tool", "extension", "review", "inline", "transfer"].includes(entry.route) || name.startsWith("media.") || name === "ai.generateLocal" || name === "ui.openChromeSetup";
+    const bound = ["tool", "extension", "review", "inline", "transfer"].includes(entry.route) || name.startsWith("media.") || name === "ai.generateLocal" || name === "chat.updateReply" || name === "ui.openChromeSetup";
     assert.equal(message.documentId, bound ? documentId : undefined, name);
     if (entry.route === "service") {
       assert.deepEqual(Object.keys(message.params), entry.service.fields, name);

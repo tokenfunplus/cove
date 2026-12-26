@@ -39,6 +39,7 @@ function renderIdeas(
   const list = vi.spyOn(browserApps, "list").mockResolvedValue({enabled: true, apps});
   const inline = vi.spyOn(localSuggestions, "inline").mockResolvedValue(result);
   const match = vi.spyOn(browserApps, "suggestPanels").mockResolvedValue(semantic);
+  const onOpenLive = vi.fn();
   const bind = vi.fn(() => vi.fn());
   function CurrentPanel() {
     const workspace = useAppWorkspace()!;
@@ -46,12 +47,12 @@ function renderIdeas(
   }
   render(<QueryClientProvider client={cache}><AppWorkspaceProvider><AppDraftScope value={bind}>
     <textarea aria-label="Draft" />
-    <AnswerActions source={{ messageId: "answer", conversationId: "chat", body: "Answer." }} suggestion={suggestion}>
+    <AnswerActions onOpenLive={onOpenLive} source={{ messageId: "answer", conversationId: "chat", body: "Answer." }} suggestion={suggestion}>
       <p>Answer.</p>
     </AnswerActions>
     <CurrentPanel />
   </AppDraftScope></AppWorkspaceProvider></QueryClientProvider>);
-  return { cache, match, bind, list, inline };
+  return { cache, match, bind, list, inline, onOpenLive };
 }
 
 test("the conversation stays quiet without a compatible installed panel", () => {
@@ -233,4 +234,47 @@ test("a casual purchase remains quiet after Send even when a panel would match",
   });
   await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+const reader: BrowserApp = { ...receiver, name: "Reader", manifest: {
+  ...receiver.manifest, views: { ...receiver.manifest.views, chat: "view" },
+} };
+
+test("no apps or an unrelated live panel leave an ordinary answer alone", async () => {
+  const { match, onOpenLive } = renderIdeas([reader], { instruction: "How far is the moon?" }, undefined, []);
+  await act(async () => { await Promise.resolve(); });
+  expect(match).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(onOpenLive).not.toHaveBeenCalled();
+});
+
+test("disabled suggestions skip matching and live controls", () => {
+  setAppSuggestionsPreference(false);
+  const { match, list } = renderIdeas([reader]);
+  expect(match).not.toHaveBeenCalled();
+  expect(list).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("named launch offers a manual reviewed route without changing side panel delivery", async () => {
+  const { match, bind, onOpenLive } = renderIdeas([reader], { instruction: "Open Reader" });
+  fireEvent.click(await screen.findByRole("button", { name: "Choose an app" }));
+  expect(screen.getByRole("button", { name: "Open Reader" })).toBeTruthy();
+  expect(onOpenLive).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Open Reader in chat" }));
+  expect(onOpenLive).toHaveBeenCalledWith(reader);
+  expect(match).not.toHaveBeenCalled();
+  expect(bind).not.toHaveBeenCalled();
+});
+
+test("a locally matched panel stays separate from unrelated semantic matches", async () => {
+  const other = { ...receiver, manifest: { ...receiver.manifest,
+    views: { ...receiver.manifest.views, panel: "other.html", suggestFor: ["Track an unrelated project"] },
+  } };
+  const { match } = renderIdeas([panel, other], { ...input, submitted }, {
+    matches: [{ kind: "app", id: panel.id, name: panel.name }], proposals: [], memory_count: 0,
+  }, [1]);
+  expect(await screen.findByRole("button", { name: "Open Pantry" })).toBeTruthy();
+  expect(match).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Send to Recipe notes" })).toBeNull();
 });

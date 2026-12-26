@@ -103,6 +103,13 @@ Cove can show an enabled panel by its installed name after an ordinary Chat answ
 }
 ```
 
+Choose specific examples that name both the operation and its subject. Include
+localized variants for your users. Generic requests such as `I need a plan`
+can match many panels. Cove can omit the suggestion when the evidence is weak
+or ambiguous. A matching reviewed task takes precedence over panel suggestions.
+Explicitly requesting an installed copy by name remains available with App
+suggestions enabled. Multiple copies still require a choice.
+
 Selecting the name opens that installed copy. With `accepts: ["text/plain"]`, the button also identifies the source the reader will share. In the panel, read `cove.ui.getContext().suggestedText` after `cove.ready`. When present, it contains `{origin: "passage" | "answer", text: string}` with up to 12,000 characters from one pasted passage, one plain-text attachment, or the current answer. Treat this as user content. A panel without this declaration opens on its own. Opening through the normal App picker also leaves this field empty. App code owns processing, editing, and sharing its results through the existing chat cards.
 
 ### Optional host features in development builds
@@ -115,6 +122,170 @@ Selecting the name opens that installed copy. With `accepts: ["text/plain"]`, th
 The handoff belongs to the panel document that first connects to the SDK.
 Navigation within that panel ends the handoff. Choose the suggestion again to
 share it with a new panel.
+
+### Live panels under a Chat answer (preview)
+
+Use the preview author kit from the same revision as the host. A release
+number alone does not establish support. A live panel uses the normal panel
+runtime and its existing permissions. Saved inline views stay read-only.
+
+| Desired behavior | Manifest | What the user can do |
+| --- | --- | --- |
+| Existing side panel | Keep the existing manifest | Open the panel or share the indicated source as before. |
+| View in Chat | Set `views.panel`, `views.accepts: ["text/plain"]` and `views.chat: "view"` | Review the question and open an interactive panel without publishing summaries or editing from the composer. |
+| Share a selection | Change `views.chat` to `"summary"` and request `chat.attach` | With the grant and per-card sharing enabled, maintain one removable draft source. |
+| Edit the selection | Add the `chat.edit` action below and register it in the panel | Use **Edit in App** on a reviewed selection. Normal Send and Enter still go to Chat. |
+
+A text panel with a compatible `chat.edit` action and the Chat grant already
+opts into editing when `views.chat` is absent. An explicit `"view"` always
+disables both live operations. A summary panel without the grant can still
+open for viewing. These choices govern the Chat integration only. Opening a
+panel can run App code with its existing permissions.
+
+**Try a small reading planner.** Save these two files in an empty directory,
+validate the directory with the matching `coveapp` and install it in Cove.
+This example keeps its selection in the current document only.
+
+`manifest.json`
+
+```json
+{
+  "format": "cove.browser-app/1",
+  "publisher": "example",
+  "app": "reading-plan",
+  "name": "Reading Plan",
+  "version": "1.0.0",
+  "entry": "index.html",
+  "capabilities": ["chat.attach"],
+  "views": {
+    "panel": "index.html",
+    "accepts": ["text/plain"],
+    "chat": "summary",
+    "suggestFor": ["Plan my reading for this week."]
+  },
+  "actions": [{
+    "name": "chat.edit",
+    "description": "Set a reading target from 1 to 50 chapters.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 80 } },
+      "required": ["text"],
+      "additionalProperties": false
+    }
+  }]
+}
+```
+
+`index.html`
+
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Reading Plan</title>
+<script src="/cove-sdk.js"></script>
+<h1>Reading Plan</h1>
+<p id="request"></p>
+<p id="target"></p>
+<p id="status" role="status"></p>
+<script type="module">
+  await cove.ready;
+  const source = cove.ui.getContext().suggestedText;
+  const status = document.querySelector("#status");
+  document.querySelector("#request").textContent = source?.text ?? "";
+  let chapters = 2;
+  let published;
+  async function publish() {
+    const label = chapters + (chapters === 1 ? " chapter" : " chapters");
+    const summary = "Reading target: " + label;
+    document.querySelector("#target").textContent = summary;
+    if (source?.placement !== "chat" || !cove.supports?.("chat.updateReply")) {
+      status.textContent = "Local preview only.";
+      return false;
+    }
+    try {
+      const { selectionId } = await cove.chat.updateReply(summary, label);
+      published = { selectionId, chapters };
+      status.textContent = "Review the target in Chat.";
+      return true;
+    } catch {
+      status.textContent = "Sharing failed. Check the draft before sending.";
+      return false;
+    }
+  }
+  if (source?.placement === "chat" && cove.supports?.("chat.updateReply")) {
+    cove.actions.register("chat.edit", async ({ text }, reviewed) => {
+      if (!reviewed || reviewed.id !== published?.selectionId || chapters !== published.chapters) {
+        await publish();
+        return { text: "The target changed. Review it again." };
+      }
+      const match = /^(?:set )?([1-9]|[1-4][0-9]|50)(?: chapters?)?$/i.exec(text.trim());
+      if (match) chapters = Number(match[1]);
+      if (!await publish()) return { text: "Check the target in the panel." };
+      return { text: match ? "Target updated." : "Unchanged. Enter 1 to 50 chapters." };
+    });
+  }
+  await publish();
+</script>
+</html>
+```
+
+Each successful `updateReply` returns a document-scoped `selectionId`.
+The SDK rejects a superseded edit before invoking its handler, including
+when two publications have identical text. For a live `chat.edit`, the
+second argument identifies the reviewed publication and includes its text
+and optional label. Compare the ID and your own current state immediately
+before mutation, including after any asynchronous work. Ordinary manual
+actions have no reviewed selection. Keep these IDs in memory only.
+
+1. With App suggestions enabled, submit `Open Reading Plan` in a normal
+   single-model chat. Named launch works without a semantic match. An eligible
+   intact question can also match locally through `suggestFor`. Suggestions
+   can be suppressed. Search, comparisons, attachments, long requests and
+   interactive answers may have no live option.
+2. Choose **Open Reading Plan in chat** in the answer's App menu. Review the
+   exact message and choose **Allow once in chat**. Only the first connected
+   panel document gets `{ origin: "passage", placement: "chat", text }`.
+   Account for missing context on the page, in the side panel or after reload.
+3. With sharing enabled, type `Set 4 chapters` and click **Edit in Reading Plan**.
+   The host requires one current selection, the matching copy and revision,
+   one active model and no web search or other sources. Validate input in the
+   App. Confirm consequential operations separately. The action result is a
+   receipt. Republish after every edit, including a rejected or unchanged edit.
+4. Review the new summary, then send a follow-up. Chat freezes the attached
+   snapshot on submission. The original model answer remains visible alongside
+   the attributed selection. Reopening history never starts the App automatically.
+
+**Control editing per publication.** While a selection is awaiting review,
+publish `await cove.chat.updateReply(summary, label, { editable: false })`.
+The summary remains a removable Chat source. After confirmation publish again
+with `{ editable: true }`, even if the text has not changed. Omit the label
+with `undefined`. The default preserves existing edit-capable panels. This flag
+can only narrow access. Older hosts may ignore the option, so the App must
+still validate readiness inside its action handler.
+
+Dispatch detaches the reviewed source. An unsuccessful edit leaves normal
+Chat available without that source. Publish a fresh selection after checking
+the actual state, including when a declined edit leaves it unchanged.
+A receipt alone cannot replace the selection. Chat waits up to 10 seconds
+for dispatch and 30 seconds after dispatch for a receipt. A missing receipt
+does not prove the action failed. Check the App before repeating an edit.
+
+**Limits and recovery.** Publish one nonempty line of at most 1,024 UTF-16
+code units without controls, bidirectional controls or line separators. An
+optional exact label must occur in that line and fit in 480 UTF-8 bytes.
+An invalid label is ignored. Keep private records out of both fields.
+Resolution means the draft is staged, with no model call. Serialize updates.
+A removed source, changed App, replaced document or superseding publication
+can invalidate a request. Check the visible state before retrying. Never
+replay an unconfirmed edit automatically. Closing ends live updates, so
+review or remove any remaining draft source separately.
+
+Older strict manifest parsers reject the new `views.chat` field. For a
+compatible side-panel package omit that field and the reserved edit action,
+keep the ordinary panel path and feature-test methods after `cove.ready`.
+Use the first verified supporting release as `min_host_version` when shipping
+a package that requires this preview feature.
 
 ## Build and deliver
 

@@ -3,7 +3,7 @@ import { availableMethods, hostGrant, routesTo, sdkMethods, serviceRule } from "
 
 const features = {
   deviceSpeech: true, managedSpeech: true, recording: true, camera: true, expand: true, panel: true,
-  chromeSetup: true, reviewContext: true, inlineHeight: true, panelDraft: true,
+  liveReply: true, chromeSetup: true, reviewContext: true, inlineHeight: true, panelDraft: true,
 };
 
 test("installed and inline contexts never advertise internal or Chrome-only operations", () => {
@@ -15,6 +15,8 @@ test("installed and inline contexts never advertise internal or Chrome-only oper
   ]);
   expect(availableMethods(true, { ...features, panel: false, panelDraft: false, inlineHeight: false }))
     .toEqual(["ui.getContext", "ui.onContextChange"]);
+  expect(availableMethods(false, { ...features, liveReply: false })).not.toContain("chat.updateReply");
+  expect(serviceRule("chat.updateReply")).toBeUndefined();
   expect(availableMethods(false, { ...features, reviewContext: false })).not.toContain("ui.reviewContext");
   expect(availableMethods(false, { ...features, chromeSetup: false })).not.toContain("ui.openChromeSetup");
   for (const method of ["ui.openChromeSetup", "ui.reviewContext", "ui.setInlineHeight", "ui.openPanelWithDraft"]) {

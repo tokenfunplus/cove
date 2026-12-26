@@ -1,4 +1,5 @@
-import { useContext } from "react";
+import { chatPanelMode } from "@/lib/chat/app-suggestions";
+import { useContext, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { SuggestionLight } from "./SuggestionLight";
 import { ArrowUpRight, Send } from "lucide-react";
@@ -17,6 +18,7 @@ import { declaredAction } from "../tasks/task-capabilities";
 import { useSubmittedTask } from "../tasks/use-submitted-task";
 
 interface Props {
+  onOpenLive?: (app: BrowserApp) => void;
   messageId: string;
   input: AppSuggestionInput;
 }
@@ -47,6 +49,7 @@ export function SuggestedAppAction(props: Props) {
 function MatchingPanels({
   messageId,
   input,
+  onOpenLive,
   open,
 }: Props & {
   open: (app: BrowserApp, source?: AppSuggestionInput["source"]) => void;
@@ -59,6 +62,7 @@ function MatchingPanels({
     hidden,
     automatic,
   } = useAppSuggestions(messageId, input, open);
+  const [menu, setMenu] = useState(false);
   const task = useSubmittedTask(
     messageId,
     input,
@@ -73,13 +77,14 @@ function MatchingPanels({
     </span>
   );
   const choices = candidates
-    .filter(({ app }) => !task.step || !declaredAction(app, task.step))
+    .filter(({ app }) => !task.content && (!task.step || !declaredAction(app, task.step)))
     .map(({ app, source }) => {
       const duplicate = candidates.some((other) => other.app.id !== app.id && other.app.name === app.name);
       const displayName = duplicate ? `${app.name} · ${app.id.slice(-6)}` : app.name;
       return {
         app,
         source,
+        displayName,
         label: source ? copy.sendToApp(displayName) : copy.openApp(displayName),
         description: source
           ? copy.sendAppDescription(displayName, source.origin)
@@ -103,7 +108,8 @@ function MatchingPanels({
     );
   }
   const bulb = <SuggestionLight />;
-  const single = !task.content && choices.length === 1 ? choices[0] : undefined;
+  const live = onOpenLive ? choices.filter(({ app }) => chatPanelMode(app)) : [];
+  const single = !live.length && !task.content && choices.length === 1 ? choices[0] : undefined;
   const title = task.title ?? copy.chooseApp;
   return (
     <>
@@ -122,7 +128,7 @@ function MatchingPanels({
           </Button>
         </Tooltip>
       ) : (
-        <Popover>
+        <Popover open={menu} onOpenChange={setMenu}>
           <PopoverTrigger asChild>
             <Button
               type="button"
@@ -151,6 +157,23 @@ function MatchingPanels({
             {task.content ?? (
               <p className="px-2 py-1.5 text-xs font-medium text-muted-foreground">{copy.chooseApp}</p>
             )}
+            {live.map(({ app, displayName }) => (
+              <Button
+                key={"live-" + app.id}
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-auto min-h-8 w-full justify-start whitespace-normal text-left"
+                onClick={() => {
+                  setMenu(false);
+                  onOpenLive?.(app);
+                }}
+              >
+                <span className="wrap-anywhere">
+                  Open {displayName} in chat
+                </span>
+              </Button>
+            ))}
             {choices.map((choice) => {
               const Icon = choice.source ? Send : ArrowUpRight;
               return (

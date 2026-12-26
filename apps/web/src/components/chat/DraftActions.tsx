@@ -41,7 +41,7 @@ export function DraftActions({
     : writingActions;
   const [inserted, setInserted] = useState("");
   const prefix = inserted && draft.startsWith(inserted) ? inserted : "";
-  if (disabled || (!attachments?.attachments.length && !draft.trim()))
+  if (disabled || (attachments?.attachments.length === 1 && attachments.attachments[0]?.selection) || (!attachments?.attachments.length && !draft.trim()))
     return null;
   return (
     <div

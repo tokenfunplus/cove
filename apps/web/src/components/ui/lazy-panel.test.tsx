@@ -72,6 +72,41 @@ test("preload shares work and a failed speculative load leaves the next open usa
   expect(load).toHaveBeenCalledTimes(2);
 });
 
+test.each([false, true])("Escape dismisses the first keyboard open and restores focus (failed %s)", async failed => {
+  const user = userEvent.setup();
+  const close = vi.fn();
+  const Panel = lazyPanel("prompt editor", () => failed
+    ? Promise.reject(new Error("Offline")) : new Promise<never>(() => {}), close);
+  const view = render(<button>Edit and resend</button>);
+  const trigger = screen.getByRole("button");
+  trigger.focus();
+  view.rerender(<><button>Edit and resend</button><Panel /></>);
+  if (failed) await screen.findByRole("alert");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+  await user.keyboard("{Escape}");
+  expect(close).toHaveBeenCalledOnce();
+  view.rerender(<button>Edit and resend</button>);
+  expect(document.activeElement).toBe(trigger);
+});
+
+test.each(["Escape", "Cancel"])("controlled close restores focus on %s", async method => {
+  const user = userEvent.setup();
+  const close = vi.fn();
+  const Panel = lazyPanel<{ open: boolean }>("tool", () => new Promise<never>(() => {}), close);
+  const view = render(<><button>Open</button><Panel open={false} /></>);
+  const trigger = screen.getByRole("button");
+  trigger.focus();
+  view.rerender(<><button>Open</button><Panel open /></>);
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  expect(document.activeElement).toBe(cancel);
+  if (method === "Escape") await user.keyboard("{Escape}");
+  else await user.click(cancel);
+  expect(close).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(trigger);
+  view.rerender(<><button>Open</button><Panel open={false} /></>);
+  expect(document.activeElement).toBe(trigger);
+});
+
 test("keyboard retry retains focus on Cancel and Escape dismisses only the notice", async () => {
   const close = vi.fn();
   const parent = vi.fn();

@@ -75,7 +75,11 @@ func (s *Service) SuggestInline(ctx context.Context, scope SuggestionScope, quer
 			}
 			names[item.Kind][item.ID] = item.Name
 		}
+		quiet := quietPanelRequest(strings.TrimSpace(query)) || rejectsAppUse.MatchString(query)
 		for _, match := range matches {
+			if match.Kind == intent.App && quiet {
+				continue
+			}
 			if match.Kind == intent.Memory {
 				out.MemoryCount++
 			} else if name, ok := names[match.Kind][match.ID]; ok {

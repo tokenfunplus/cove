@@ -7,6 +7,7 @@ import {
 import type { BrowserApp } from "@/api/browser-apps";
 
 export interface SuggestedText {
+  placement?: "chat";
   origin: "passage" | "answer";
   text: string;
 }
@@ -34,6 +35,7 @@ export function appSuggestionInput(
   answer: string,
   attachments: AttachmentSnapshot[],
   batchId?: string,
+  interactive = false,
 ): AppSuggestionInput | undefined {
   if (attachments.some((doc) => doc.app_context)) return;
   const body = userBody.trim();
@@ -60,6 +62,10 @@ export function appSuggestionInput(
   )
     return;
   const input: AppSuggestionInput = { instruction };
+  // A generated UI block is never a shareable answer or a reason to
+  // suppress a suggestion based solely on an intact user instruction.
+  if (interactive && cardBlock(answer))
+    return !attachments.length && pasted === undefined ? input : undefined;
   let passage = answer;
   let origin: SuggestedText["origin"] = "answer";
   if (attachments.length) {
@@ -98,8 +104,7 @@ export function completedPrompt(
     batch.state !== "completed" ||
     batch.context_skipped ||
     batch.web_search ||
-    answer.role !== "assistant" ||
-    (batch.interactive && cardBlock(answer.body))
+    answer.role !== "assistant"
   )
     return;
   const generation = batch.targets[0]!.generation;
@@ -130,4 +135,19 @@ export function suggestedPanels(apps: BrowserApp[]) {
     else groups.set(key, { examples, apps: [app] });
   }
   return Array.from(groups.values());
+}
+
+// A plain-text side panel alone never opts an existing app into live Chat.
+export function chatPanelMode(app: BrowserApp) {
+  const views = app.manifest.views;
+  if (!app.enabled || !views?.panel || !views.accepts?.includes("text/plain")) return;
+  if (views.chat === "view") return "view";
+  if (app.grants?.includes("chat.attach")) {
+    const edit = app.manifest.actions?.find(action => action.name === "chat.edit");
+    const fields = edit?.inputSchema.properties;
+    if (fields?.text?.type === "string" && !fields.text.enum && Object.keys(fields).length === 1)
+      return "edit";
+    if (views.chat === "summary") return "summary";
+  }
+  if (views.chat === "summary") return "view";
 }

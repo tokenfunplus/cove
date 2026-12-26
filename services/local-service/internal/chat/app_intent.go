@@ -131,6 +131,9 @@ func requestedAppTerms(text string) []appTerm {
 		return nil
 	}
 	clause := text[request[1]:]
+	// A leading request verb can translate to the same word as the
+	// requested output. Keep the output and its subject for ranking.
+	clause = strings.TrimPrefix(clause, "\u5b89\u6392")
 	if end := appSentenceEnd.FindStringIndex(clause); end != nil {
 		clause = clause[:end[0]]
 	}
@@ -179,6 +182,10 @@ func matchAppOutput(request []appTerm, output string) float64 {
 		literal = append(literal, term[0])
 		for _, form := range term {
 			available[form] = true
+			// Match activity nouns to base verbs in translated output terms.
+			if len(form) > 5 && strings.HasSuffix(form, "ing") {
+				available[strings.TrimSuffix(form, "ing")] = true
+			}
 			for word := range strings.FieldsSeq(form) {
 				available[word] = true
 			}
@@ -186,12 +193,15 @@ func matchAppOutput(request []appTerm, output string) float64 {
 	}
 	phrase := " " + strings.Join(literal, " ") + " "
 	hits, literalHits := 0, 0
+	used := make(map[string]bool)
 	for _, term := range request {
 		if strings.Contains(phrase, " "+term[0]+" ") {
 			literalHits++
 		}
 		for _, form := range term {
-			if available[form] || strings.Contains(phrase, " "+form+" ") {
+			// Two translated terms can collapse to the same broad verb.
+			if !used[form] && (available[form] || strings.Contains(phrase, " "+form+" ")) {
+				used[form] = true
 				hits++
 				break
 			}

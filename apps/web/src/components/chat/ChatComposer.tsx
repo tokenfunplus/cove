@@ -245,7 +245,16 @@ export function ChatComposer({
     !navigationBusy &&
     !isSending &&
     appDiscoveryIntent(draft, availableApps).discover;
-  const canSubmit = canSend || canDiscover;
+  const source = attachmentDraft?.attachments.length === 1 ? attachmentDraft.attachments[0] : undefined;
+  const selection = source?.selection;
+  const editor = appWorkspace?.liveAppEditor;
+  const edit = mainComposer && !selectedApp && !webSearch?.enabled && activeModelSet.length === 1 &&
+    selection && editor?.selection === selection && editor.messageId === selection.messageId && view.messages.at(-1)?.id === selection.messageId &&
+    source.snapshot?.app_context?.instance === editor.app.id &&
+    source.snapshot.app_context.release === editor.app.releaseId ? editor : undefined;
+  const canSubmit = !editor?.busy && (canSend || canDiscover);
+  const textRule = edit?.app.manifest.actions?.find(action => action.name === "chat.edit")?.inputSchema.properties.text;
+  const editLength = edit ? Array.from(draft.trim()).length : 0;
   const actionLabel = isSending ? copy.stopGeneration : copy.sendMessage;
   function renderInput(attach?: AttachmentAction, webpage?: AttachmentAction) {
     const groupTools = !quickPanel && (compact || narrow);
@@ -420,6 +429,17 @@ export function ChatComposer({
           />
         )}
         {!belowComposer && <div ref={setSuggestionHost} className="min-w-0 basis-full empty:hidden" />}
+        {edit && textRule && editLength > 0 && (
+          <div className="flex items-center gap-2 text-xs">
+            <Button size="xs" type="button" variant="outline"
+              disabled={!canSend || edit.busy || editLength < (textRule.minLength ?? 1) ||
+                editLength > (textRule.maxLength ?? 12000)}
+              onClick={() => { if (edit.submit(draft.trim())) useText(""); }}>
+              <span className="truncate">Edit in {edit.name}</span>
+            </Button>
+            <span className="text-muted-foreground">Send continues the conversation.</span>
+          </div>
+        )}
         <label htmlFor={composerId}>{copy.sendMessage}</label>
         {mentionVisible && mention && (
           <AppMentionMenu

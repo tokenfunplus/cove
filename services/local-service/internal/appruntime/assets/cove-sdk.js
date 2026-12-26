@@ -2,9 +2,10 @@
   "use strict";
   const pending = new Map(), actions = new Map();
   const documentId = crypto.randomUUID();
+  let latestSelection;
   const interactive = new Set(["local.orient", "local.table", "local.denoise", "local.segments", "local.cutout", "local.layout", "local.unwarp", "local.depth", "local.embed", "local.rerank", "browser.requestSession", "browser.pick", "browser.extend", "browser.nextPage", "browser.openSource", "health.receive", "camera.capture", "web.readPage", "ui.confirm", "files.open", "files.save", "speech.speak", "speech.read", "speech.setAutoplay", "speech.transcribe", "speech.record", "images.recognize", "images.generate", "images.generatePixel", "images.extractText", "images.removeBackground"]);
   interactive.add("media.export");
-  const hostTools = new Set([...interactive, "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
+  const hostTools = new Set([...interactive, "chat.updateReply", "ui.openChromeSetup", "browser.locate", "browser.highlight", "browser.annotate", "browser.close", "ui.acceptBrowserTable", "ui.reviewContext", "ui.openPanelWithDraft", "ui.setInlineHeight", "ui.acceptBrowserSelection", "ui.toast", "speech.stop", "speech.stopRecording", "speech.endCall", "images.clearPixelModel"]);
   let hostContext = Object.freeze({surface: "page", width: 0, height: 0});
   const contextListeners = new Set();
   let contextReceived = false, themeReceived = false, attempts = 0;
@@ -81,6 +82,12 @@
     }
     if (pending.size >= 32) return Promise.reject(new Error("Too many pending App requests."));
     const id = crypto.randomUUID();
+    if (method === "chat.updateReply") {
+      const text = typeof params.text === "string" ? params.text.trim() : "";
+      const label = typeof params.label === "string" ? params.label.trim() : "";
+      latestSelection = params.editable === false ? undefined : Object.freeze({ id, text, label: label && text.includes(label) &&
+        new TextEncoder().encode(label).length <= 480 ? label : undefined });
+    }
     return new Promise((resolve, reject) => {
       const hostTool = hostTools.has(method) || method === "ai.generateLocal" || method.startsWith("media.");
       const timer = setTimeout(() => { pending.delete(id); reject(new Error("Request interrupted. Inspect saved data before retrying.")); }, method.startsWith("local.") || method.startsWith("images.") || method === "speech.transcribe" || method === "speech.record" || method === "health.receive" ? 630000 : method === "browser.nextPage" ? 210000 : (method === "ai.generate" || method === "ai.generateLocal") ? 180000 : interactive.has(method) ? 120000 : port && (method.startsWith("sql.") || method.startsWith("media.")) ? 50000 : 10000);
@@ -112,8 +119,23 @@
       send({ type: "registered", names: [...actions.keys()] }); return;
     }
     if (data.type === "invoke") {
-      try { const handler=actions.get(data.name);if (!handler) throw new Error("This action is not registered. Wait for app startup or reopen it."); const value=await handler(data.input);send({type:"action-result",id:data.id,value}); }
-      catch(error) { send({type:"action-result",id:data.id,error:error instanceof Error?error.message:"App action failed"}); } return;
+      try {
+        const handler = actions.get(data.name);
+        if (!handler) throw new Error("This action is not registered. Wait for app startup or reopen it.");
+        let selection;
+        if (data.selectionId !== undefined) {
+          if (data.name !== "chat.edit" || data.documentId !== documentId ||
+              !latestSelection || data.selectionId !== latestSelection.id)
+            throw new Error("The selection changed. Review it again in Chat.");
+          selection = latestSelection;
+          latestSelection = undefined;
+        }
+        const value = await (selection ? handler(data.input, selection) : handler(data.input));
+        send({ type: "action-result", id: data.id, value });
+      } catch (error) {
+        send({ type: "action-result", id: data.id, error: error instanceof Error ? error.message : "App action failed" });
+      }
+      return;
     }
     if (data.type !== "response" || typeof data.id !== "string") return;
     if (data.documentId !== undefined && data.documentId !== documentId) return;
@@ -338,7 +360,12 @@
       migrate: steps => rpc("sql.migrate", { steps }),
     }),
     ai: Object.freeze({ generate: (prompt, options) => rpc("ai.generate", { prompt, ...(options?.role !== undefined && {role: options.role}) }), generateLocal: prompt => rpc("ai.generateLocal", {prompt}), cancel: () => rpc("ai.cancel") }),
-    chat: Object.freeze({ addToDraft: text => rpc("chat.addToDraft", { text }) }),
+    chat: Object.freeze({
+      addToDraft: text => rpc("chat.addToDraft", { text }),
+      updateReply: (text, label, options) => supports("chat.updateReply")
+        ? rpc("chat.updateReply", { text, label, editable: options?.editable })
+        : Promise.reject(new Error("Open an authorized live reply in Chat.")),
+    }),
     actions: Object.freeze({
       thumbnailLimits: Object.freeze({ maxBytes: 49152, maxSide: 768, totalURLBytes: 163840, maxPreviews: 2, maxPreviewBytes: 163840, maxPreviewSide: 2560, totalPreviewURLBytes: 917504, totalPixels: 25165824 }),
       register(name,handler) {if (typeof name!=="string"||typeof handler!=="function"||actions.has(name)) throw new Error("Register each action once with a function");actions.set(name,handler);send({type:"registered",names:[...actions.keys()]});}}),
