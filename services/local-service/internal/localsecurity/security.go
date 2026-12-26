@@ -119,6 +119,13 @@ func (manager *Manager) Session(id string) (Session, error) {
 	return session, nil
 }
 
+// DiscardSession removes an unused session when a launch fails before redirect.
+func (manager *Manager) DiscardSession(id string) {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	delete(manager.sessions, id)
+}
+
 func (manager *Manager) InvalidateSessions() {
 	manager.mu.Lock()
 	defer manager.mu.Unlock()

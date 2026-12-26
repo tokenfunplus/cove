@@ -39,7 +39,7 @@ type ProjectChat interface {
 	GetProject(context.Context, string) (persistence.Project, error)
 	SetProjectLocal(context.Context, string, bool) error
 	SaveProject(context.Context, string, persistence.ProjectInput) (persistence.Project, error)
-	AddProjectSource(context.Context, string, int64, documents.Input, string, string) (persistence.Project, error)
+	AddProjectSource(context.Context, string, int64, documents.Input, string, string, ...bool) (persistence.Project, error)
 	RemoveProjectSource(context.Context, string, string, int64) (persistence.Project, error)
 	CreateProjectConversation(context.Context, string, string, string) (persistence.Conversation, error)
 	MoveProjectConversation(context.Context, string, string, int64, ...bool) error
@@ -91,7 +91,7 @@ func (s *Service) SaveProject(ctx context.Context, id string, in persistence.Pro
 	}
 	return s.projectWithPolicy(p.SaveProject(ctx, id, in))
 }
-func (s *Service) AddProjectSource(ctx context.Context, id string, rev int64, input documents.Input, owner, token string) (persistence.Project, error) {
+func (s *Service) AddProjectSource(ctx context.Context, id string, rev int64, input documents.Input, owner, token string, reviewedLocalOnly ...bool) (persistence.Project, error) {
 	p, e := s.projectStore()
 	if e != nil {
 		return persistence.Project{}, e
@@ -113,6 +113,15 @@ func (s *Service) AddProjectSource(ctx context.Context, id string, rev int64, in
 		source, e = s.parseAttachment(ctx, input)
 		if e != nil {
 			return persistence.Project{}, e
+		}
+	}
+	// Privacy policy changes do not bump the project revision. Serialize
+	// reviewed additions with SetProjectLocal through the source write.
+	if len(reviewedLocalOnly) > 0 {
+		s.startMu.Lock()
+		defer s.startMu.Unlock()
+		if len(reviewedLocalOnly) != 1 || reviewedLocalOnly[0] != s.privacy.Local(id) {
+			return persistence.Project{}, persistence.ErrProjectChanged
 		}
 	}
 	result, e := p.AddProjectSource(ctx, id, rev, source)

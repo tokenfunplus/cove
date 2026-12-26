@@ -71,6 +71,26 @@ test("the full-chat handoff retains only the validated conversation ID", async (
   expect(window.location.hash).toBe(`#conversation=${id}`);
 });
 
+test("a Chrome task retrieves the reviewed text only in a separate authenticated request", async () => {
+  const id = "12345678-1234-4234-9234-123456789abc";
+  window.history.replaceState(null, "", `/#cove-session=fixture-session&intent=extension-task&conversation_id=${id}&text=untrusted`);
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ csrf_token: "csrf" }))
+    .mockResolvedValueOnce(Response.json({ conversation_id: id, text: "Reviewed selection" }))
+    .mockResolvedValueOnce(Response.json({ conversation_id: "unrelated", text: "Wrong chat" }));
+  vi.stubGlobal("fetch", fetch);
+  const { claimExtensionTask } = await import("./chrome-extension");
+  expect(window.location.hash).toBe("#extension-task=" + id);
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(claimExtensionTask(id)).resolves.toEqual({ conversationId: id, text: "Reviewed selection" });
+  const [path, init] = fetch.mock.calls[1];
+  expect(path).toBe("/api/chrome-extension/task");
+  expect(init.method).toBe("POST");
+  expect(init.headers.get("X-Cove-Session-Token")).toBe("fixture-session");
+  expect(init.headers.get("X-Cove-CSRF-Token")).toBe("csrf");
+  await expect(claimExtensionTask(id)).rejects.toThrow("unavailable");
+});
+
 test("Quick Panel authorization replaces the session and its CSRF proof in place", async () => {
   window.history.replaceState(
     null,

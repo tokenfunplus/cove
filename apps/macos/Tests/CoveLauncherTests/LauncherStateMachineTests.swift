@@ -3,6 +3,61 @@ import XCTest
 
 @MainActor
 final class LauncherStateMachineTests: XCTestCase {
+    func testExtensionHandoffOnlyForwardsAnOpaqueIDWithAnIndependentLaunch() throws {
+        let id = UUID().uuidString.lowercased()
+        let address = "cove://handoff/" + id
+        for value in [
+            "https://handoff/" + id, "cove://user@handoff/" + id, "cove://handoff:42/" + id,
+            "cove://handoff/not-an-id", address + "/extra", address + "?token=invalid", address + "#draft"
+        ] {
+            XCTAssertNil(ExtensionHandoffLink(try XCTUnwrap(URL(string: value))))
+        }
+        let link = try XCTUnwrap(ExtensionHandoffLink(try XCTUnwrap(URL(string: address))))
+        let readiness = try ServiceReadiness.parse(
+            #"{"url":"http://127.0.0.1:47123","launch_token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#
+        )
+        let service = FakeService(readiness: readiness)
+        let browser = RecordingBrowser()
+        let launcher = LauncherStateMachine(service: service, browser: browser)
+        try launcher.start()
+        XCTAssertTrue(launcher.openExtensionHandoff(link))
+        XCTAssertEqual(service.startCount, 1)
+        XCTAssertEqual(service.mintLaunchTokenCount, 1)
+        XCTAssertEqual(browser.openedURLs.count, 1)
+        let parts = try XCTUnwrap(URLComponents(url: try XCTUnwrap(browser.openedURLs.first), resolvingAgainstBaseURL: false))
+        XCTAssertEqual(parts.host, "127.0.0.1")
+        XCTAssertEqual(parts.port, 47123)
+        XCTAssertEqual(parts.path, "/launch")
+        XCTAssertEqual(parts.queryItems?.map(\.name), ["token", "intent", "handoff_id"])
+        XCTAssertEqual(parts.queryItems?.last?.value, id)
+        XCTAssertEqual(parts.queryItems?[1].value, "extension-handoff")
+    }
+
+    func testExtensionHandoffNeverStartsOrRecoversTheService() throws {
+        let url = try XCTUnwrap(URL(string: "cove://handoff/" + UUID().uuidString.lowercased()))
+        let link = try XCTUnwrap(ExtensionHandoffLink(url))
+        let readiness = try ServiceReadiness.parse(
+            #"{"url":"http://127.0.0.1:47123","launch_token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#
+        )
+        let service = FakeService(readiness: readiness)
+        let browser = RecordingBrowser()
+        let launcher = LauncherStateMachine(service: service, browser: browser)
+
+        XCTAssertFalse(launcher.openExtensionHandoff(link))
+        XCTAssertEqual(launcher.state, .stopped)
+        XCTAssertEqual(service.startCount, 0)
+
+        try launcher.start()
+        launcher.serviceExited()
+        let failed = launcher.state
+        XCTAssertFalse(launcher.openExtensionHandoff(link))
+        XCTAssertEqual(launcher.state, failed)
+        XCTAssertEqual(service.startCount, 1)
+        XCTAssertEqual(service.stopCount, 0)
+        XCTAssertEqual(service.mintLaunchTokenCount, 0)
+        XCTAssertTrue(browser.openedURLs.isEmpty)
+    }
+
     func testBackupStopsServiceAndFencesSessionIssuanceUntilRestart() async throws {
         let process = StubProcess()
         let control = StubControlRequester()
