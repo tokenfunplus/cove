@@ -41,8 +41,9 @@ addEventListener("message", event => {
     // Only the trusted container acknowledges delivery. Never expose the
     // service reservation to the application or forward an expired edit.
     if (data.type === "invoke" && data.dispatchId) {
-      const { dispatchId, expires, ...edit } = data;
-      const rejected = !documentId || data.documentId !== documentId || !(Date.now() < expires);
+      const { dispatchId, expires, monotonicExpires, ...edit } = data;
+      const rejected = !documentId || data.documentId !== documentId ||
+        !(Date.now() < expires && performance.timeOrigin + performance.now() < monotonicExpires);
       if (!rejected) frame.contentWindow.postMessage(edit, "*");
       parent.postMessage({ namespace: "cove-spike", type: "chat-dispatched", id: data.id, dispatchId, rejected }, parentOrigin);
       return;

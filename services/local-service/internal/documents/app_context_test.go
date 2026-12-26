@@ -90,6 +90,9 @@ func TestCurrentSelectionIsBoundedAndKeepsNamesWithoutRoutingData(t *testing.T) 
 		!strings.Contains(got, items[0].Content) || strings.Contains(got, ref.Instance) || strings.Contains(got, ref.Release) {
 		t.Fatal("missing or overbroad selection")
 	}
+	if !strings.Contains(got, "exact_names value unchanged as plain text only") {
+		t.Fatal("recalling an existing selection should not invite another choice card")
+	}
 	items[0].Content += "\u2028"
 	if currentSelection(source) != "" {
 		t.Fatal("hidden lines must not be projected")

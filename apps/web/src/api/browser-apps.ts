@@ -306,11 +306,13 @@ export const browserApps = {
     app: BrowserApp,
     name: string,
     values: { input: Record<string, unknown>; chatRevision?: number } | { result: unknown },
+    signal?: AbortSignal,
   ) =>
     request<ActionResult & { dispatchId?: string; windowMs?: number }>(
       base + "/instances/" + app.id + "/actions/" + encodeURIComponent(name),
       {
         method: "POST",
+        signal,
         body: JSON.stringify({ generation: app.generation, ...values }),
       },
     ),

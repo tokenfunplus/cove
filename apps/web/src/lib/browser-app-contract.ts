@@ -35,7 +35,7 @@ export const sdkMethods = {
   "ai.generate": { route: "model", preview: true, service: {
     fields: ["prompt", "id", "approved", "destination", "expectedTarget", "role"], revision: "role",
   } },
-  "ai.generateLocal": { route: "model", preview: true, service: { fields: ["prompt", "id", "expectedTarget"] } },
+  "ai.generateLocal": { route: "model", preview: true, service: { fields: ["prompt", "id", "expectedTarget", "role"], revision: "role" } },
   "ai.cancel": { route: "service", service: admission, preview: true },
   "chat.updateReply": { route: "draft", requires: "liveReply" },
   "chat.addToDraft": { route: "draft", preview: true },

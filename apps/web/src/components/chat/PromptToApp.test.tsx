@@ -202,6 +202,28 @@ test("an edit is bound to the reviewed selection and its receipt cannot confirm 
   await act(async () => reject());
   expect(screen.getByText(/Edit not sent/)).toBeTruthy();
 
+  // A suspended page can resume and process a response before its timeout callback.
+  const wall = vi.spyOn(Date, "now").mockReturnValue(60_000);
+  const elapsed = vi.spyOn(performance, "now").mockReturnValue(100);
+  try {
+    act(() => { expect(editor!.submit("Delayed edit")).toBe(true); });
+    let admitted: boolean | undefined;
+    await act(async () => {
+      frame.reviewedAction!.start(async (_, admit) => {
+        wall.mockReturnValue(1_000);
+        elapsed.mockReturnValue(10_100);
+        admitted = admit();
+        throw new Error("Expired");
+      });
+    });
+    expect(admitted).toBe(false);
+    expect(consume).not.toHaveBeenCalled();
+    expect(editor!.busy).toBe(false);
+  } finally {
+    elapsed.mockRestore();
+    wall.mockRestore();
+  }
+
   act(() => { expect(editor!.submit("Add a chapter")).toBe(true); });
   await act(async () => {
     frame.reviewedAction!.start(async (_, admit) => {
