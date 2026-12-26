@@ -1,4 +1,5 @@
 import { LoadingStatus } from "@/components/ui/loading-status";
+import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 import { type ComposerDraft } from "@/hooks/chat/use-composer-draft";
 import { memo, lazy, Suspense, type ComponentProps } from "react";
 import {
@@ -63,7 +64,7 @@ type Props = {
   onContinue?: CardContinue;
   appSource?: string;
   sharePrompt?: string;
-  replySlot?: ComponentProps<typeof PromptToApp>["slot"];
+  stageReply?: AttachmentDraft["stageReply"];
   liveSelection?: ComponentProps<typeof CurrentReply>["live"];
   savedSelection?: ComponentProps<typeof CurrentReply>["saved"];
   editable: boolean;
@@ -94,7 +95,7 @@ export const HistoryArticle = memo(function HistoryArticle({
   destination,
   onContinue,
   appSource,
-  sharePrompt, replySlot, liveSelection, savedSelection,
+  sharePrompt, stageReply, liveSelection, savedSelection,
   editable,
   hasDraft,
   setEditError,
@@ -195,7 +196,8 @@ export const HistoryArticle = memo(function HistoryArticle({
         </p>
       )}
       </CurrentReply>
-      {sharePrompt && <PromptToApp text={sharePrompt} slot={replySlot} />}
+      {sharePrompt && <PromptToApp text={sharePrompt}
+        slot={stageReply ? { messageId: message.id, stage: stageReply } : undefined} />}
       <MiniAppSourceLinks
         userBody={
           message.role === "user"
