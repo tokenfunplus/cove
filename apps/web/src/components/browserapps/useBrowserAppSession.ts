@@ -7,7 +7,7 @@ import { BrowserAppActions } from "@/lib/browser-app-actions";
 import type { SuggestedText } from "@/lib/chat/app-suggestions";
 import { useBrowserAppHostTools } from "./BrowserAppHostTools";
 import { attachAppReference, createAppRpcDispatcher } from "./browser-app-dispatcher";
-import { appMethods, canReviewContext, publishAppContext, type AppSessionProps } from "./browser-app-context";
+import { appMethodContext, canReviewContext, publishAppContext, type AppSessionProps } from "./browser-app-context";
 
 export function useBrowserAppSession(props: AppSessionProps) {
   const { app, attach, surface, suggestedText } = props;
@@ -127,8 +127,8 @@ export function useBrowserAppSession(props: AppSessionProps) {
   useEffect(() => {
     if (!canReview) setReviewRequested(false);
     if (hostDocument.current)
-      send({ type: "host-context", value: { methods: appMethods(documentProps()) } });
-  }, [canReview, !!props.updateReply, documentProps, send]);
+      send({ type: "host-context", value: appMethodContext(documentProps()) });
+  }, [canReview, !!props.updateReply, documentProps, send, surface]);
   const [registered, setRegistered] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [actionRequests] = useState(() => new BrowserAppActions());

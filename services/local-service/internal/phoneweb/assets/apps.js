@@ -435,16 +435,19 @@ const phoneApps = (() => {
     return pos < bytes.length && segment > 0 && (segment === Infinity || segment <= bytes.length - pos);
   }
 
+  const exportTypes = {
+    jpg:["image/jpeg","/9j/"], jpeg:["image/jpeg","/9j/"], png:["image/png","iVBORw0KGgo"],
+    pdf:["application/pdf","JVBERi0"], zip:["application/zip","UEsDB"],
+    mp4:["video/mp4",""], webm:["video/webm",""],
+  };
+  const mediaExportFormats = [...new Set(Object.values(exportTypes).map(([type]) => type))];
+
   function exportFile(params) {
     const {name,dataUrl} = params ?? {};
     if (typeof name !== "string" || typeof dataUrl !== "string" || name !== name.trim() ||
         !name || /^[. ]/.test(name.normalize("NFKC")) || new TextEncoder().encode(name).length > 180 ||
         /[\\/\u0000-\u001f\u007f:\u202a-\u202e\u2066-\u2069]/.test(name.normalize("NFKC"))) return;
-    const format = {
-      jpg:["image/jpeg","/9j/"], jpeg:["image/jpeg","/9j/"], png:["image/png","iVBORw0KGgo"],
-      pdf:["application/pdf","JVBERi0"], zip:["application/zip","UEsDB"],
-      mp4:["video/mp4",""], webm:["video/webm",""],
-    }[name.slice(name.lastIndexOf(".")+1).toLowerCase()];
+    const format = exportTypes[name.slice(name.lastIndexOf(".")+1).toLowerCase()];
     if (!name.includes(".") || !Array.isArray(format)) return;
     const [type,magic] = format;
     const prefix = "data:"+type+";base64,";
@@ -1029,6 +1032,7 @@ const phoneApps = (() => {
         ...(view.grants.camera === true && {camera:true}),
         ...(view.grants.cameraLooks === true && {cameraLooks:true}),
         ...(view.grants.cameraReference === true && {cameraReference:true}),
+        ...(view.grants.photoExport === true && {mediaExportFormats}),
         ...view.tools.context([...methods,
           ...(view.grants.photoStore === true ? ["media.get","media.usage",...(view.grants.edit === true ? ["media.put"] : [])] : []),
           ...(view.grants.photoExport === true ? ["media.export"] : []),

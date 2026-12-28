@@ -93,6 +93,8 @@ interface CoveContext {
   connected?: boolean;
   /** The Mac approved Add photos and edit records for this paired copy. Does not grant deletion. */
   phoneCanEdit?: boolean;
+  /** Bare MIME types accepted for reviewed export. Older hosts can omit this list. */
+  readonly mediaExportFormats?: readonly string[];
   /** The paired page supports capture. Check supports("camera.capture") before use. */
   camera?: boolean;
   /** Live preview controls, optional large stills, timer and three-photo phone review. */
@@ -208,8 +210,11 @@ interface CoveSDK {
     get(options: {id: string}): Promise<{dataUrl: string} | null>;
     /** Mac only. Delete after removing the final reference to this deduplicated photo. */
     remove(options: {id: string}): Promise<{removed: boolean}>;
+    /** SDK 1.26. Check a bare MIME type, e.g. video/mp4. False if unadvertised or disconnected.
+     * This local query neither requests permission nor tests the browser encoder. */
+    supportsExport(mimeType: string): boolean;
     /** Reviewed download via files.save. One JPEG, PNG, PDF, MP4 or WebM up to 32 MiB, or a ZIP of up to 36 photos and 96 MiB.
-     * Video export requires Mac or Local HTTPS pairing. Standard pairing does not yet support video.
+     * Check supportsExport for each format on the current surface.
      * The downloaded flag follows the same rules as files.save. */
     export(options: {name: string; dataUrl: string} | {name: string; files: {name: string; dataUrl: string}[]}): Promise<{downloaded: boolean}>;
   };

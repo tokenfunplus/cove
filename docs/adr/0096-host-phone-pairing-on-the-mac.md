@@ -20,4 +20,4 @@ The helper binds TCP and WebRTC UDP to the selected private Wi-Fi address and in
 
 The phone still checks the encrypted offer and pinned peer fingerprint and the Mac still requires a six-digit comparison and explicit grants. Local HTTPS changes only client delivery and signaling. All desktop HTTP routes remain on loopback.
 
-The embedded phone client is a reviewed snapshot of Cove Web. Run `node services/local-service/internal/phoneweb/sync.mjs --check` with a matching sibling checkout to detect drift. Run the script without the flag to refresh the assets and per-document policies together. Mac builds use the checked-in snapshot and work without that checkout. Website updates do not patch shipped local clients. Ship a new Mac build to update the offline surface.
+[ADR 0124](0124-version-the-phone-runtime.md) supersedes the original sibling-checkout sync procedure. Mac builds use a reviewed, pinned phone runtime offline. Website updates do not patch shipped local clients. Ship a new Mac build to update the offline surface.

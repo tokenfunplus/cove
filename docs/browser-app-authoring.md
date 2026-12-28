@@ -37,7 +37,7 @@ in SDK 1.25. Published beta.29 hosts cannot install a manifest that declares
 | beta.26 | Phone connection state, reviewed Shortcut transfers, approved local input tools and database change detection (SDK 1.18). |
 | beta.27 | Reviewed browser tables and foreground sessions in compatible extensions, plus camera sequences, local cues and portrait previews on Mac (SDK 1.22). |
 | beta.28 | Reviewed local tools, paired phone capture, live camera looks, per-copy photo storage and reviewed export (SDK 1.23). |
-| beta.29 | Reviewed MP4 and WebM export on Mac and the Local HTTPS phone page. Standard pairing does not yet support video export. |
+| beta.29 | Reviewed MP4 and WebM export on Mac and the bundled phone page. Hosted phone pages update independently. |
 | beta.30 | Original audio import and WAV export (SDK 1.24), reviewed Ask Cove tab operations (SDK 1.25), live Chat selections, camera references and managed speech effects. |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
@@ -972,11 +972,33 @@ use `video/mp4` or `video/webm` without codec parameters and standard
 padded base64. Export a complete file after rendering finishes. The host
 checks the container structure without decoding the video or testing playback.
 MP4 needs a supported file type, movie metadata and media data. WebM needs a
-WebM document type and a nonempty segment. Video export is available on
-Mac and on the bundled phone page for **Local HTTPS** pairing. **Standard**
-pairing uses a hosted page that does not yet support video export, even if
-`media.export` is available. Offer still frames as a fallback on that page
-and older hosts.
+WebM document type and a nonempty segment.
+
+### Check export formats
+
+Both phone pairing modes use the same runtime. Installed Macs and hosted
+pages can update at different times. After `cove.ready`, check the current
+surface for each format before rendering a video. SDK 1.26 adds the local
+`cove.media.supportsExport(mimeType)` query. Earlier SDKs can read the list
+when a newer phone page sends it.
+
+```js
+function canExport(type) {
+  const context = cove.ui.getContext();
+  if (context.phone && !context.connected) return false;
+  return cove.media?.supportsExport?.(type) ??
+    (cove.supports("media.export") && context.mediaExportFormats?.includes(type) === true);
+}
+await cove.ready;
+const canSaveMP4 = canExport("video/mp4");
+const canSaveWebM = canExport("video/webm");
+```
+
+The optional `mediaExportFormats` list contains bare MIME types such as
+`image/jpeg`, `image/png`, `application/pdf`, `application/zip`, `video/mp4`
+and `video/webm`. Refresh the controls on `cove.ui.onContextChange`.
+An absent list leaves format support unknown. Offer still frames on older
+hosts with `media.export`. Check browser encoder support separately.
 Video export does not grant camera access or add videos to the photo library.
 A ZIP can contain 1 to 36 named
 JPEG or PNG photos up to 32 MiB each and 96 MiB total. Each name must

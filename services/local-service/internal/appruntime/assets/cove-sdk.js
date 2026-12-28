@@ -29,6 +29,7 @@
   // A phone view owns a private port that disappears on document navigation.
   const port = typeof MessagePort !== "undefined" && window.covePhonePort instanceof MessagePort ? window.covePhonePort : null;
   const supports = method => {
+    if (method === "media.supportsExport") return hostContext.mediaExportFormats !== undefined;
     if (typeof method !== "string" || !Array.isArray(hostContext.methods) || !hostContext.methods.includes(method)) return false;
     if (method.startsWith("audio."))
       return !port && !hostContext.phone && !hostContext.readOnly &&
@@ -176,7 +177,19 @@
           delete request.nativeReplyBy;
         }
       }
-      hostContext = Object.freeze({...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value});
+      const next = {...hostContext, ...(data.value.speechPlayback && {speechError: undefined, speechVoice: undefined}), ...data.value};
+      // A method announcement replaces the format list. Keep it across unrelated
+      // updates such as playback and connection state, including on older hosts.
+      if (Object.hasOwn(data.value, "methods") || Object.hasOwn(data.value, "mediaExportFormats")) {
+        const formats = data.value.mediaExportFormats;
+        if (Array.isArray(next.methods) && next.methods.includes("media.export") &&
+            Array.isArray(formats) && formats.every(type => typeof type === "string")) {
+          next.mediaExportFormats = Object.freeze([...formats]);
+        } else {
+          delete next.mediaExportFormats;
+        }
+      }
+      hostContext = Object.freeze(next);
       contextReceived = true; finishReady();
       document.documentElement.dataset.coveSurface = hostContext.surface;
       for (const listener of contextListeners) { try { listener(hostContext); } catch { /* One listener cannot block protocol responses. */ } }
@@ -322,7 +335,7 @@
   }
   const cove = {
     version: "__COVE_HOST_VERSION__",
-    sdkVersion: "1.25.0",
+    sdkVersion: "1.26.0-dev",
     ready,
     supports,
     ui: Object.freeze({
@@ -381,6 +394,9 @@
     }),
     web: Object.freeze({readPage: options => rpc("web.readPage", options)}),
     media: Object.freeze({
+      supportsExport: type => typeof type === "string" && supports("media.export") &&
+        (!port || hostContext.connected === true) &&
+        hostContext.mediaExportFormats?.includes(type.toLowerCase()) === true,
       usage: async () => { mediaAccess("media.usage"); return rpc("media.usage"); },
       put: putPhoto, get: getPhoto,
       remove: async ({id}) => { mediaAccess("media.remove"); return rpc("media.remove",{media:{id}}); },

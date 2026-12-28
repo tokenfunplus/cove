@@ -34,6 +34,17 @@ function validArchive(bytes: Uint8Array) {
 
 export type ReviewedExport = {method: "media.export"; name: string; file: Blob};
 
+const exportTypes = new Map([
+  [".jpg", "image/jpeg"], [".jpeg", "image/jpeg"], [".png", "image/png"],
+  [".pdf", "application/pdf"], [".zip", "application/zip"],
+  [".mp4", "video/mp4"], [".webm", "video/webm"],
+]);
+export const mediaExportFormats = Object.freeze([...new Set(exportTypes.values())]);
+
+function mediaType(name: string) {
+  return exportTypes.get(name.slice(name.lastIndexOf(".")).toLowerCase());
+}
+
 // Match the paired phone's container checks. Never decode App video in the host.
 function validVideo(bytes: Uint8Array, type: string) {
   if (bytes.length < 20) return false;
@@ -102,15 +113,12 @@ function validVideo(bytes: Uint8Array, type: string) {
 // The host downloads these bytes only after review. Never navigate to an
 // App-supplied URL or render an untrusted PDF/archive in the parent page.
 export function parseMediaExport(name: unknown, dataUrl: unknown): ReviewedExport {
-  const normalized = typeof name === "string" && name.normalize("NFKC").toLowerCase();
-  if (typeof name !== "string" || !normalized || new TextEncoder().encode(name).length > 180 ||
-      /^[. ]|[\\/:\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(normalized) ||
-      !/\.(png|jpe?g|zip|pdf|mp4|webm)$/.test(normalized) || !/\.(png|jpe?g|zip|pdf|mp4|webm)$/i.test(name))
+  const normalized = typeof name === "string" ? name.normalize("NFKC").toLowerCase() : "";
+  const type = mediaType(normalized);
+  if (typeof name !== "string" || !type || mediaType(name) !== type || new TextEncoder().encode(name).length > 180 ||
+      /^[. ]|[\\/:\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(normalized))
     throw new Error("Choose a plain JPEG, PNG, ZIP, PDF, MP4 or WebM filename.");
-  const archive = normalized.endsWith(".zip");
-  const type = archive ? "application/zip" : normalized.endsWith(".pdf") ? "application/pdf" :
-    normalized.endsWith(".mp4") ? "video/mp4" : normalized.endsWith(".webm") ? "video/webm" :
-    normalized.endsWith(".png") ? "image/png" : "image/jpeg";
+  const archive = type === "application/zip";
   const limit = archive ? 96 * 1048576 + 20480 : 32 * 1048576;
   const prefix = "data:" + type + ";base64,";
   if (typeof dataUrl !== "string" || !dataUrl.startsWith(prefix) ||

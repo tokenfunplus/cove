@@ -42,6 +42,27 @@ When updating `modernc.org/sqlite`, match `modernc.org/libc` to the exact versio
 
 For project-specific browser acceptance, use `COVE_BROWSER_SCENARIO=projects make test-web-browser`. The scenario checks creation, fixed-file upload, conversation moves, comparison inputs, immutable snapshots, preserved revision-conflict drafts, and reference-safe deletion with disposable data.
 
+## Phone runtime
+
+Edit the seven assets under `public/phone/` and the document policies in
+`lib/phone-policy.mjs` in CoveWeb. Run `pnpm phone:build` there. Review the
+changes and the version in `phone-runtime.json`. The build prints the path
+to a standalone bundle under `out/phone-runtime/<version>/`.
+Use that exact directory for both commands in Cove.
+
+```sh
+node services/local-service/internal/phoneweb/sync.mjs "$BUNDLE"
+node services/local-service/internal/phoneweb/sync.mjs "$BUNDLE" --check
+node --test scripts/phone-runtime.test.mjs scripts/browser-sdk.test.mjs scripts/phone-camera.test.mjs
+```
+
+Keep the imported assets, manifest and generated policies together.
+Run `pnpm check:phone` for an offline check. Both `make check` and
+`pnpm build:web` run it automatically. To compare a candidate website
+against the Mac, run `pnpm phone:check` in CoveWeb and pass its root
+directory as `$BUNDLE` with `--check` in Cove. See
+[ADR 0124](adr/0124-version-the-phone-runtime.md).
+
 ## Paired phone camera checks
 
 Run `node --test scripts/browser-sdk.test.mjs` from the repository root,

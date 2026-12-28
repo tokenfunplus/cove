@@ -27,6 +27,7 @@ export const sdkMethods = {
   "media.put": { route: "service", service: { fields: ["media"] }, preview: true },
   "media.get": { route: "service", service: { fields: ["media"] }, preview: true },
   "media.remove": { route: "service", service: { fields: ["media"] }, preview: true },
+  "media.supportsExport": { route: "context" },
   "media.export": { route: "tool", params: ["name", "dataUrl"], service: review, grant: "files.save" },
   "audio.open": { route: "tool", params: [], service: review, grant: "audio.open" },
   "audio.save": { route: "tool", params: ["name", "bytes"], service: review, grant: "files.save" },
@@ -135,6 +136,7 @@ export function availableMethods(inline: boolean, features: Record<Exclude<Featu
   return names.filter(name => {
     const entry: Method = sdkMethods[name];
     if (entry.route === "extension") return false;
+    if (inline && !name.startsWith("ui.")) return false;
     if (inline && entry.route !== "context" && entry.route !== "inline" && name !== "ui.openPanel") return false;
     if (!inline && entry.route === "inline") return false;
     if (entry.requires === "speech") return features.deviceSpeech || features.managedSpeech;

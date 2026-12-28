@@ -4,6 +4,7 @@ import type { AppHandoff, AppReferenceTarget } from "./AppWorkspaceContext";
 import type { BrowserApp, BrowserSpeechRole } from "@/api/browser-apps";
 import { inlineSnapshot } from "@/lib/app-inline-snapshot";
 import { availableMethods } from "@/lib/browser-app-contract";
+import { mediaExportFormats } from "@/lib/browser-app-export";
 import { canCapturePhotos } from "@/lib/browser-app-host-tools";
 import { canRecordMicrophone } from "@/lib/microphone-recording";
 import type { useBrowserAppHostTools } from "./BrowserAppHostTools";
@@ -67,6 +68,12 @@ export function appMethods(props: AppSessionProps) {
   });
 }
 
+export function appMethodContext(props: AppSessionProps) {
+  const methods = appMethods(props);
+  // The SDK merges updates, so clear the previous list on read-only surfaces.
+  return { methods, mediaExportFormats: methods.includes("media.export") ? mediaExportFormats : undefined };
+}
+
 export function publishAppContext({
   frame, props, tools, speechRoles, send, includeSuggestion, selection,
 }: {
@@ -80,11 +87,12 @@ export function publishAppContext({
 }) {
   const { surface, app, snapshot } = props;
   const dark = document.documentElement.dataset.theme === "dark";
-  const methods = appMethods(props);
+  const capabilities = appMethodContext(props);
+  const { methods } = capabilities;
   send({
     type: "host-context",
     value: {
-      methods,
+      ...capabilities,
       ...(methods.includes("camera.capture") && {cameraLooks: true, cameraReference: true}),
       ...(methods.includes("speech.read") && {
         speechOutputLevelAvailable: true, speechNarrationAvailable: true, speechBitcrusherAvailable: true,

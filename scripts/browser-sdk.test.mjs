@@ -4,7 +4,7 @@ import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createRequire} from "node:module";
 import vm from "node:vm";
-import {parseMediaExport} from "../apps/web/src/lib/browser-app-export.ts";
+import {mediaExportFormats, parseMediaExport} from "../apps/web/src/lib/browser-app-export.ts";
 
 async function fixture(phone = false, schedule = setTimeout, clock = undefined, wallClock = clock ?? Date) {
  const source=await readFile(new URL("../services/local-service/internal/appruntime/assets/cove-sdk.js",import.meta.url),"utf8");
@@ -350,6 +350,51 @@ test("only reviewed Mac downloads wait for the ten-minute save sheet plus reply 
   }
 });
 
+test("export format queries follow the active host without guessing from method support", async () => {
+  for (const phone of [true, false]) {
+    const {cove, emit, sent} = await fixture(phone);
+    const update = value => emit({type:"host-context", value});
+    const methods = ["media.export"];
+    const supports = cove.media.supportsExport;
+    assert.equal(supports("video/mp4"), false);
+    await update({phone, connected:true, methods});
+    await emit({type:"theme", value:"light"});
+    await cove.ready;
+    assert.equal(cove.supports("media.export"), true);
+    assert.equal(cove.supports("media.supportsExport"), false);
+    assert.equal(supports("video/mp4"), false);
+    assert.equal(cove.ui.getContext().mediaExportFormats, undefined);
+    const formats = ["image/png", "video/mp4"];
+    await update({methods, mediaExportFormats:formats});
+    formats.push("video/webm");
+    const list = cove.ui.getContext().mediaExportFormats;
+    assert.equal(cove.supports("media.supportsExport"), true);
+    assert.ok(Object.isFrozen(list));
+    assert.deepEqual([...list], ["image/png", "video/mp4"]);
+    assert.equal(supports("image/png"), true);
+    assert.equal(supports("VIDEO/MP4"), true);
+    for (const value of ["video/webm", "mp4", "video/mp4;codecs=avc1", "video/", undefined]) {
+      assert.equal(supports(value), false);
+    }
+    await update({speechPlayback:"idle"});
+    assert.equal(supports("video/mp4"), true);
+    if (phone) {
+      await update({connected:false});
+      assert.equal(supports("video/mp4"), false);
+      await update({connected:true});
+      assert.equal(supports("video/mp4"), true);
+    }
+    await update({methods});
+    assert.equal(supports("video/mp4"), false);
+    await update({methods, mediaExportFormats:"video/mp4"});
+    assert.equal(supports("video/mp4"), false);
+    await update({methods:[], mediaExportFormats:formats});
+    assert.equal(cove.ui.getContext().mediaExportFormats, undefined);
+    assert.equal(supports("video/mp4"), false);
+    assert.equal(sent.some(message => message.type === "request"), false);
+  }
+});
+
 test("SDK albums export only flat, matching photo entries under review", async () => {
   const f = await fixture(true);
   await f.emit({type:"host-context",value:{phone:true,connected:true,methods:["media.export"]}});
@@ -398,10 +443,11 @@ test("a paired phone offers reference frames only with a live camera and a grant
 
 test("desktop and phone review matching MP4 and WebM containers only as single files", async () => {
   const asset = file => readFile(new URL("../services/local-service/internal/phoneweb/assets/"+file,import.meta.url),"utf8");
-  // Expose the private parser in this isolated fixture only.
-  const phone = vm.runInNewContext((await asset("tasks.js")) + "\n" +
-    (await asset("apps.js")).replace("return {open,close,receive,", "return {exportFile,open,close,receive,") +
-    "\nphoneApps.exportFile", {File, TextEncoder, TextDecoder, atob});
+  // Compare both the advertised formats and the actual validators.
+  const {exportFile: phone, formats} = vm.runInNewContext((await asset("tasks.js")) + "\n" +
+    (await asset("apps.js")).replace("return {open,close,receive,", "return {exportFile,formats:mediaExportFormats,open,close,receive,") +
+    "\nphoneApps", {File, TextEncoder, TextDecoder, atob});
+  assert.deepEqual([...formats].sort(), [...mediaExportFormats].sort());
   const ftyp = "000000186674797069736f6d0000020069736f6d6d703431";
   const moov = "000000106d6f6f76000000086d766864";
   const mp4 = ftyp + moov + "000000096d64617401";
@@ -905,7 +951,7 @@ test("host SDK functions and author declarations match the method registry", asy
   }
   const methods = Object.entries(cove).flatMap(([group, members]) =>
     members && typeof members === "object" ? publicMethods(members, group) : []);
-  assert.equal(cove.sdkVersion, "1.25.0");
+  assert.equal(cove.sdkVersion, "1.26.0-dev");
   assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
 
   // Parse the author kit separately so its global `cove` never enters the host's type environment.

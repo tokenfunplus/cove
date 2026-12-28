@@ -1,0 +1,15 @@
+{
+  "format": "cove.phone-runtime/1",
+  "phonePolicy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "appPolicy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src blob:; media-src blob:; connect-src 'none'; worker-src 'none'; frame-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+  "files": {
+    "app.html": "8464fb85b394185d1eef80ac5189ca9551899f27d68b49c8c1d08a9dddf19c54",
+    "apps.js": "494f0e8c0cefa623586f7c91145f50031247c17d3ac8b34bf5f9669c68deea71",
+    "index.html": "1d1c3011a82cfa7286e5f0dcf9fe4b4da667d5e64beeba74e5bc576ff19d2184",
+    "markdown.js": "7894a4ee25f4e94ede78de9964c82a2130245935d02a54a1f007887fbca85543",
+    "phone.css": "b5cedc87f7888ec3a2ab56bd4f2258d2c396304d693abb8e898106207651d328",
+    "phone.js": "169252a596a99508af97fcac9c88fd130665893191b0141fb328147565096ee0",
+    "tasks.js": "b04627b41b3342643329d02b0655358d127f15ab6d4bf90ddd036ab40e9c0ff0"
+  },
+  "version": "147a0d62a8490f0c342af9fa61c35332a43238366c66ad5b7fd8bb2f09cd50f5"
+}

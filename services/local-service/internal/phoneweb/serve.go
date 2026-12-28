@@ -8,9 +8,9 @@ import (
 	"strconv"
 )
 
-// The assets and policies are vendored together from Cove Web. See sync.mjs.
+// A reviewed CoveWeb runtime pins these assets and policies together.
 //
-//go:generate node sync.mjs
+//go:generate node sync.mjs --check
 var (
 	//go:embed assets/index.html
 	indexHTML string

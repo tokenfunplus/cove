@@ -39,7 +39,7 @@ With Beta 28 or later and a compatible phone page, **Phone camera** lets an inst
 
 To save a print on your phone, use a compatible App's export control. Check the filename and App in Cove, then choose **Download** or **Share** where available. This requires file saving permission in the installed copy's settings. Once the system share sheet opens, closing Cove's review cannot cancel that transfer. If the review times out or the connection drops, check the destination before retrying.
 
-Beta 29 also supports a single MP4 or WebM export up to 32 MiB on Mac and on phones paired through **Local HTTPS**. **Standard** pairing does not yet support video export.
+With a compatible Mini App and browser, both **Standard** and **Local HTTPS** let you review and export a single MP4 or WebM up to 32 MiB. Older pairing pages may offer only still images, PDF or ZIP. If you connected before an update, start a new pairing to load the current page.
 
 [See the phone review screen with a sample image](images/paired-phone-photo-review.png).
 

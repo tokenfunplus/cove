@@ -38,6 +38,33 @@ test("file export waits for host approval and cannot proceed after grant rejecti
   await view.findByText("Permission revoked");
   expect(create).not.toHaveBeenCalled();
 });
+test("media export formats follow the current surface on initial and updated method announcements", () => {
+  vi.spyOn(browserApps, "activity").mockResolvedValue({});
+  const formats = ["image/jpeg", "image/png", "application/pdf", "application/zip", "video/mp4", "video/webm"];
+  const attach = vi.fn();
+  const view = render(<BrowserAppFrame app={app} attach={attach} />);
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const reply = vi.spyOn(source, "postMessage");
+  const ready = () => act(() => {
+    window.dispatchEvent(new MessageEvent("message", {source, origin: location.origin,
+      data: {namespace: "cove-spike", type: "sdk-ready", documentId: "current"}}));
+  });
+  const context = () => reply.mock.calls.find(([data]) => data.type === "host-context" && data.value.methods)![0].value;
+  ready();
+  expect(context().methods).toContain("media.export");
+  expect(context().mediaExportFormats).toEqual(formats);
+  reply.mockClear();
+  view.rerender(<BrowserAppFrame app={app} attach={attach} surface="inline" />);
+  expect(context().methods).not.toContain("media.export");
+  expect(context()).toHaveProperty("mediaExportFormats", undefined);
+  reply.mockClear();
+  ready();
+  expect(context().mediaExportFormats).toBeUndefined();
+  reply.mockClear();
+  view.rerender(<BrowserAppFrame app={app} attach={attach} surface="panel" />);
+  expect(context().methods).toContain("media.export");
+  expect(context().mediaExportFormats).toEqual(formats);
+});
 test("media export keeps file contents in the workspace until reviewed", async () => {
   const authorize = vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
   const create = vi.fn().mockReturnValue("blob:download");

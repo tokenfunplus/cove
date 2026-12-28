@@ -28,6 +28,13 @@ test("installed and inline contexts never advertise internal or Chrome-only oper
   }
 });
 
+test("media export support is a local context query on export surfaces", () => {
+  expect(routesTo("media.supportsExport", "context")).toBe(true);
+  expect(serviceRule("media.supportsExport")).toBeUndefined();
+  expect(availableMethods(false, features)).toContain("media.supportsExport");
+  expect(availableMethods(true, features)).not.toContain("media.supportsExport");
+});
+
 test("camera requests require a supported live surface and a reviewed copy grant", () => {
   expect(availableMethods(false, features)).toContain("camera.capture");
   expect(availableMethods(false, { ...features, camera: false })).not.toContain("camera.capture");
