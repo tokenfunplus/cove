@@ -14,10 +14,11 @@ export default defineConfig({
     assetsInlineLimit: (file) => /\.(woff2?|ttf|otf)$/i.test(file) ? false : undefined,
     outDir: path.resolve(import.meta.dirname, "../../services/local-service/internal/webassets/content/dist"),
     rollupOptions: {
+      input: ["index.html", "assets/diagram.html"],
       output: {
         assetFileNames: "assets/[name][extname]",
         chunkFileNames: "assets/chunk-[name].js",
-        entryFileNames: "assets/app.js"
+        entryFileNames: (entry) => entry.name === "diagram" ? "assets/diagram.js" : "assets/app.js"
       }
     }
   }

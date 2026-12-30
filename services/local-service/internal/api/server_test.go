@@ -844,7 +844,7 @@ func TestAuthorizedBrowserLoadsEmbeddedReactShell(t *testing.T) {
 	for _, directive := range []string{
 		"connect-src 'self' https://pccs.phala.network https://kdsintf.amd.com https://nras.attestation.nvidia.com;",
 		"script-src 'self' 'wasm-unsafe-eval';",
-		"frame-src https://cloud-stg.near.ai;",
+		"frame-src https://cloud-stg.near.ai http://127.0.0.1:47123/assets/diagram.html;",
 		"frame-ancestors 'none'",
 	} {
 		if !strings.Contains(response.Header().Get("Content-Security-Policy"), directive) {
@@ -904,6 +904,23 @@ func TestLauncherControlRejectsAnEmptyConfiguredToken(t *testing.T) {
 	}
 	if code := responseErrorCode(t, response); code != "invalid_control_token" {
 		t.Fatalf("empty control token error = %q, want invalid_control_token", code)
+	}
+}
+
+func TestDiagramFrameIsIsolatedFromTheApplication(t *testing.T) {
+	server := NewServer(Config{LaunchToken: "launch-token", ControlToken: "control-token"})
+	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47123/assets/diagram.html", nil)
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+
+	policy := response.Header().Get("Content-Security-Policy")
+	for _, directive := range []string{"sandbox allow-scripts;", "default-src 'none';", "script-src 'self';", "frame-ancestors 'self'"} {
+		if !strings.Contains(policy, directive) {
+			t.Fatalf("diagram CSP missing %q", directive)
+		}
+	}
+	if strings.Contains(policy, "allow-same-origin") || response.Header().Get("X-Frame-Options") != "" {
+		t.Fatal("diagram must load in an opaque frame")
 	}
 }
 

@@ -66,6 +66,11 @@ const interactiveFixtures = JSON.parse(
     "utf8",
   ),
 );
+const diagramFixtures = [
+  "~~~mermaid\nflowchart LR\nA --> B\n~~~",
+  "~~~mermaid\nsequenceDiagram\nA->>B: Hello\n~~~",
+  "~~~mermaid\ninvalid diagram\n~~~",
+];
 const mathAnswer = [
   String.raw`Density \(\rho\), energy $E=mc^2$, and **Markdown**.`,
   "\u5BC6\u5EA6 and fluid mechanics remain readable together.",
@@ -78,6 +83,7 @@ const mathAnswer = [
 \end{aligned}$$`,
   "$$" + Array.from({length: 16}, (_, i) => `\\frac{a_{${i}}+b_{${i}}}{1+c_{${i}}^2}`).join(" + ") + "$$",
   "Code `$x_i$`, escaped \\$5, ordinary $5 and $10.",
+  ...diagramFixtures,
 ].join("\n\n");
 const taskChat = process.env.COVE_BROWSER_SCENARIO === "tasks" && !process.env.COVE_BROWSER_TASK_PACKAGES;
 const renderSingle = process.env.COVE_BROWSER_SCENARIO === "stream-render-single";
@@ -2636,6 +2642,8 @@ try {
   await until(`document.querySelectorAll('.model-answer-card .katex').length===10 && !document.querySelector('button[aria-label="Stop generation"]')`);
   await evaluate("document.fonts.ready");
   assert(await evaluate(`(()=>{const e=[...document.querySelectorAll('[data-math="inline"]')][1],base=[...e.querySelectorAll('.mathnormal')].at(-1),sup=e.querySelector('.msupsub .mtight');return sup.getBoundingClientRect().top<base.getBoundingClientRect().top})()`), "Superscripts must typeset above their base under the production CSP");
+  await until(`document.querySelectorAll('.model-answer-card iframe[title="Mermaid diagram"][aria-hidden="false"]').length===4`);
+  assert.equal(await evaluate(`[...document.querySelectorAll('.model-answer-card code')].filter(e=>e.textContent==='invalid diagram').length`), 2);
   const mathRecord = (await api("/api/conversations"))[0];
   const mathView = await api(`/api/conversations/${mathRecord.id}`);
   assert.deepEqual(mathView.messages.filter(message => message.role === "assistant").map(message => message.body), [mathAnswer, mathAnswer]);
@@ -2652,6 +2660,8 @@ try {
   assert.deepEqual(await evaluate(`globalThis.mathPolicyViolations`), [], "Math must respect the production CSP");
   await reloadPage();
   await until(`document.querySelectorAll('.model-answer-card .katex').length===10`);
+  await cdp("Emulation.setDeviceMetricsOverride", {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false});
+  await until(`document.querySelectorAll('.model-answer-card iframe[title="Mermaid diagram"][aria-hidden="false"]').length===4`);
   await evaluate(axe);
   const mathFindings = await evaluate(`
     axe.run(document.querySelector('.message-list'), {
@@ -2677,6 +2687,9 @@ try {
   await until(`document.querySelectorAll('[data-answer-source] .katex').length===5 && !document.querySelector('button[aria-label="Stop generation"]')`);
   await evaluate(`document.querySelector('[data-math="display"]').scrollIntoView({block:'start'})`);
   await snapshot("math-single-1440");
+  await until(`document.querySelectorAll('[data-answer-source] iframe[title="Mermaid diagram"][aria-hidden="false"]').length===2`);
+  await evaluate(`document.querySelector('iframe[title="Mermaid diagram"]').scrollIntoView({block:'start'})`);
+  await snapshot("mermaid-single-1440");
   assert.equal(exceptions.length, 0);
   socket.close();
   console.log(

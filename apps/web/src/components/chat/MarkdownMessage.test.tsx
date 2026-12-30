@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
+import * as clipboard from "@/lib/clipboard";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { renderToStaticMarkup } from "react-dom/server";
-import { render, cleanup, waitFor } from "@testing-library/react";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { render, cleanup, waitFor, fireEvent } from "@testing-library/react";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 // Exercise the first local module load before the synchronous stream fixtures.
 beforeAll(async () => {
@@ -237,4 +238,67 @@ test("keeps paths with a trailing backslash in an inline code table cell", () =>
   const { container } = render(<MarkdownMessage content={"Path | Status\n--- | ---\n`C:\\` | ready"} />);
   expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
   expect(container.querySelector("td code")?.textContent).toBe("C:\\");
+});
+
+test("a completed Mermaid fence offers a diagram and preserves the source", async () => {
+  const source = "flowchart LR\nA --> B";
+  const content = "~~~mermaid\n" + source;
+  const { container, rerender, findByRole } = render(<MarkdownMessage content={content} streaming />);
+  expect(container.querySelector("code")?.textContent).toBe(source);
+  rerender(<MarkdownMessage content={content + "\n~~~"} streaming />);
+  const frame = container.querySelector("iframe")!;
+  expect(frame.getAttribute("aria-hidden")).toBe("true");
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+  const send = vi.spyOn(frame.contentWindow!, "postMessage");
+  fireEvent.load(frame);
+  expect(send).toHaveBeenCalledWith({ content: source, theme: "light" }, "*");
+  reportHeight(frame, 600);
+  expect(await findByRole("img", { name: "Mermaid diagram" })).toBe(frame);
+  expect(frame.height).toBe("480");
+  fireEvent.click(container.querySelector("button")!);
+  expect(container.querySelector("code")?.textContent).toBe(source);
+  expect(frame.hidden).toBe(true);
+  const copy = vi.spyOn(clipboard, "copyText").mockResolvedValue(true);
+  try {
+    fireEvent.click(container.querySelector('button[aria-label="Copy code"]')!);
+    await waitFor(() => expect(copy).toHaveBeenCalledWith(source));
+  } finally {
+    copy.mockRestore();
+  }
+});
+
+function reportHeight(frame: HTMLIFrameElement, diagramHeight: number) {
+  fireEvent.load(frame);
+  fireEvent(window, new MessageEvent("message", {
+    source: frame.contentWindow, origin: "null", data: { diagramHeight },
+  }));
+}
+
+test("diagram errors and oversized blocks keep readable source", () => {
+  const content = "```mermaid\ninvalid\n```\n\nAfter";
+  const { container, rerender } = render(<MarkdownMessage content={content} />);
+  reportHeight(container.querySelector("iframe")!, 0);
+  expect(container.querySelector("iframe")).toBeNull();
+  expect(container.querySelector("code")?.textContent).toBe("invalid");
+  expect(container.querySelector("p")?.textContent).toBe("After");
+  rerender(<MarkdownMessage content={content.replace("invalid", "x".repeat(12_001))} />);
+  expect(container.querySelector("iframe")).toBeNull();
+  expect(container.querySelector("code")?.textContent).toHaveLength(12_001);
+});
+
+test("theme changes request a fresh sequence diagram", async () => {
+  const content = "~~~mermaid\nsequenceDiagram\nA->>B: Hello\n~~~";
+  const { container } = render(<MarkdownMessage content={content} />);
+  const frame = container.querySelector("iframe")!;
+  reportHeight(frame, 180);
+  document.documentElement.dataset.theme = "dark";
+  try {
+    await waitFor(() => expect(container.querySelector("iframe")).not.toBe(frame));
+    const next = container.querySelector("iframe")!;
+    const send = vi.spyOn(next.contentWindow!, "postMessage");
+    fireEvent.load(next);
+    expect(send).toHaveBeenCalledWith({ content: "sequenceDiagram\nA->>B: Hello", theme: "dark" }, "*");
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
 });
