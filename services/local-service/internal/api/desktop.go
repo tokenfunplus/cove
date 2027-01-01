@@ -148,6 +148,9 @@ func (s *Server) desktopHandler() http.Handler {
 	mux.HandleFunc("POST "+desktopPrefix+"generate", s.desktopOperation("", s.desktopGenerate))
 	mux.HandleFunc("POST "+desktopPrefix+"ocr", s.desktopOperation("ocr", s.desktopOCR))
 	mux.HandleFunc("POST "+desktopPrefix+"transcribe", s.desktopOperation("transcribe", s.desktopTranscribe))
+	mux.HandleFunc("POST "+desktopPrefix+"speech", s.desktopOperation("speech", s.desktopSpeech))
+	mux.HandleFunc("POST "+desktopPrefix+"vision", s.desktopOperation("vision", s.desktopVision))
+	mux.HandleFunc("POST "+desktopPrefix+"timing", s.desktopOperation("timing", s.desktopTiming))
 	mux.HandleFunc("POST "+desktopPrefix+"image", s.desktopOperation("image", s.desktopImage))
 	mux.HandleFunc("POST "+desktopPrefix+"search", s.desktopOperation("search", s.desktopSearch))
 	mux.HandleFunc("DELETE "+desktopPrefix+"connection", func(w http.ResponseWriter, r *http.Request) {

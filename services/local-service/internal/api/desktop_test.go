@@ -130,7 +130,7 @@ func TestDesktopHTTP(t *testing.T) {
 	token := paired.Token
 	call("POST", desktopPrefix+"pair", "", "", body, 401)
 	call("GET", desktopPrefix+"models", code, "", "", 401)
-	for _, capability := range []string{"image", "transcribe", "ocr", "search"} {
+	for _, capability := range []string{"image", "transcribe", "ocr", "search", "speech", "vision", "timing"} {
 		call("POST", desktopPrefix+capability, token, "", "{}", 403)
 	}
 	tools := call("GET", desktopPrefix+"tools", token, "", "", 200)
@@ -420,7 +420,7 @@ func TestDesktopPairConfirmation(t *testing.T) {
 	for _, route := range []string{"models", "tools"} {
 		call("GET", route, token, "", "", 401)
 	}
-	for _, route := range []string{"generate", "search", "ocr", "transcribe", "image"} {
+	for _, route := range []string{"generate", "search", "ocr", "transcribe", "image", "speech", "vision", "timing"} {
 		call("POST", route, token, "{}", "", 401)
 	}
 	call("POST", "confirm", token, "", "", 204)

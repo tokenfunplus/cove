@@ -51,7 +51,10 @@ test("tools are independent, shown per grant and cleared for the next app", asyn
   const user = userEvent.setup();
   const expires_at = new Date(Date.now() + 300000).toISOString();
   const other: DesktopConnection = { id: "a", label: "Reader", expires_at, pending: false, capabilities: ["search", "image"] };
-  const draft: DesktopConnection = { id: "b", label: "Draft", expires_at, pending: true, capabilities: ["ocr", "transcribe"] };
+  const draft: DesktopConnection = {
+    id: "b", label: "Draft", expires_at, pending: true,
+    capabilities: ["ocr", "transcribe", "speech", "vision", "timing"],
+  };
   vi.mocked(desktopConnections).mockResolvedValue([other]);
   vi.mocked(pairDesktopApp).mockImplementation(async () => {
     vi.mocked(desktopConnections).mockResolvedValue([other, draft]);
@@ -60,18 +63,24 @@ test("tools are independent, shown per grant and cleared for the next app", asyn
   render(<DesktopAppSettings />);
   await screen.findByText("Local chat · Document search · Image generation");
   const unchecked = () => {
-    expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(4);
+    expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(7);
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
   };
   unchecked();
   await user.click(screen.getByRole("checkbox", { name: "Text recognition (OCR)" }));
   await user.click(screen.getByRole("checkbox", { name: "Audio transcription" }));
+  await user.click(screen.getByRole("checkbox", { name: "Local voice synthesis" }));
+  await user.click(screen.getByRole("checkbox", { name: "Local image understanding" }));
+  await user.click(screen.getByRole("checkbox", { name: "On-device word timing (installed languages)" }));
   const search = screen.getByRole("checkbox", { name: "Document search" });
   await user.click(search);
   await user.click(search);
   await user.type(screen.getByLabelText("Connection name"), "Draft");
   await user.click(screen.getByRole("button", { name: "Create desktop code" }));
-  expect(pairDesktopApp).toHaveBeenCalledWith("Draft", ["ocr", "transcribe"]);
-  await screen.findByText("Local chat · Text recognition (OCR) · Audio transcription");
+  expect(pairDesktopApp).toHaveBeenCalledWith("Draft", ["ocr", "transcribe", "speech", "vision", "timing"]);
+  await screen.findByText(
+    "Local chat · Text recognition (OCR) · Audio transcription · Local voice synthesis · Local image understanding · On-device word timing (installed languages)",
+  );
   vi.mocked(desktopConnections).mockResolvedValue([other, { ...draft, pending: false }]);
   await user.click(screen.getByRole("button", { name: "Refresh connections" }));
   await screen.findByText("Desktop app connected.");

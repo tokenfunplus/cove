@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -44,7 +45,7 @@ type desktopToolModel struct {
 	Capability string `json:"capability"`
 }
 
-func (s *Server) desktopModels(capabilities []string) ([]desktopToolModel, error) {
+func (s *Server) desktopModels(ctx context.Context, capabilities []string) ([]desktopToolModel, error) {
 	options := []desktopToolModel{}
 	if len(capabilities) == 0 {
 		return options, nil
@@ -64,6 +65,12 @@ func (s *Server) desktopModels(capabilities []string) ([]desktopToolModel, error
 			continue
 		}
 		capability := desktopMediaCapability(m.Model)
+		if m.Role == "tts" {
+			capability = "speech"
+		}
+		if m.Model.Projector != nil {
+			capability = "vision"
+		}
 		if desktopSearchModel(m.Model) {
 			capability = "search"
 		}
@@ -71,11 +78,20 @@ func (s *Server) desktopModels(capabilities []string) ([]desktopToolModel, error
 			options = append(options, desktopToolModel{ID: m.ID, Name: m.Name, Capability: capability})
 		}
 	}
+	if slices.Contains(capabilities, "timing") {
+		if available, ok := s.chat.(interface {
+			WordTimingLocales(context.Context) []string
+		}); ok {
+			for _, locale := range available.WordTimingLocales(ctx) {
+				options = append(options, desktopToolModel{ID: "word-timing-" + locale, Name: "Word timing (" + locale + ")", Capability: "timing"})
+			}
+		}
+	}
 	return options, nil
 }
 
 func (s *Server) requireDesktopModel(w http.ResponseWriter, r *http.Request, grant localsecurity.DesktopGrant, id, capability string) bool {
-	options, err := s.desktopModels([]string{capability})
+	options, err := s.desktopModels(r.Context(), []string{capability})
 	if !desktopRequestActive(w, r, grant) {
 		return false
 	}
@@ -105,7 +121,7 @@ func (s *Server) desktopToolReply(w http.ResponseWriter, r *http.Request, grant 
 }
 
 func (s *Server) desktopTools(w http.ResponseWriter, r *http.Request, grant localsecurity.DesktopGrant) {
-	models, err := s.desktopModels(grant.Capabilities)
+	models, err := s.desktopModels(r.Context(), grant.Capabilities)
 	if !desktopRequestActive(w, r, grant) {
 		return
 	}

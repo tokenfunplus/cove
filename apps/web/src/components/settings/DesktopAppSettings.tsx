@@ -12,6 +12,9 @@ const toolLabels: Record<DesktopCapability, string> = {
   transcribe: "Audio transcription",
   image: "Image generation",
   search: "Document search",
+  speech: "Local voice synthesis",
+  vision: "Local image understanding",
+  timing: "On-device word timing (installed languages)",
 };
 const tools = Object.keys(toolLabels) as DesktopCapability[];
 // Catch short-lived clients without indefinitely renewing the browser session.

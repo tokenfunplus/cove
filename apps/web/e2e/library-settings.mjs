@@ -63,7 +63,14 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   await until(`document.activeElement.matches('[data-setting="desktop-apps"]')`);
   assert(await evaluate(`document.querySelector('[data-settings-search]').getBoundingClientRect().top >= 0`),
     "Jumping to desktop pairing should keep the Settings header visible");
-  assert.equal(await evaluate(`document.querySelectorAll('[aria-labelledby="desktop-apps-heading"] [role="checkbox"][aria-checked="false"]').length`), 4);
+  const desktopTools = await evaluate(`Array.from(
+    document.querySelectorAll('[aria-labelledby="desktop-apps-heading"] [role="checkbox"]'),
+    box => [box.closest("label").textContent.trim(), box.getAttribute("aria-checked")]
+  )`);
+  assert.deepEqual(desktopTools, [
+    "Text recognition (OCR)", "Audio transcription", "Image generation", "Document search",
+    "Local voice synthesis", "Local image understanding", "On-device word timing (installed languages)",
+  ].map(label => [label, "false"]), "Every desktop tool must be opt-in");
   await capture("settings-desktop-apps");
   await fill(search, "unknownSetting");
   await until("document.body.textContent.includes('No matching settings')");
