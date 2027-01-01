@@ -158,6 +158,42 @@ func TestTrustedRouterChecksTheKeyBeforeItsPublicCatalog(t *testing.T) {
 	}
 }
 
+func TestAIAPINetworkCatalogAuthenticatesTheKeyAndListsTextModels(t *testing.T) {
+	profile, err := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: "https://api.aiapi.network/v1", AuthMethod: AuthBearer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	adapter := NewHTTPAdapter(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		calls++
+		if request.Method != http.MethodGet || request.URL.String() != "https://api.aiapi.network/v1/models" {
+			t.Fatal("AI API validation did not request its catalog")
+		}
+		if request.Header.Get("Authorization") != "Bearer fixture-key" {
+			return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":[
+			{"id":"deepseek-v4.1-flash","type":"text","context_length":1048576},
+			{"id":"fixture-without-type"},
+			{"id":"z-image-turbo","type":"image"},
+			{"id":"text-embedding-3-small","type":"embedding"}
+		]}`))}, nil
+	})})
+	if _, err := adapter.Validate(context.Background(), ValidateInput{Profile: profile, Secret: credentials.Secret{Value: "rejected-fixture-key"}}); !errors.Is(err, ErrAuthenticationFailed) || calls != 1 {
+		t.Fatal("AI API Validate accepted an invalid key", err)
+	}
+	if _, err := adapter.ListModelMetadata(context.Background(), profile, credentials.Secret{Value: "rejected-fixture-key"}); !errors.Is(err, ErrAuthenticationFailed) || calls != 2 {
+		t.Fatal("AI API ListModelMetadata accepted an invalid key", err)
+	}
+	models, err := adapter.ListModelMetadata(context.Background(), profile, credentials.Secret{Value: "fixture-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := modelIDs(models); strings.Join(ids, ",") != "deepseek-v4.1-flash,fixture-without-type" {
+		t.Fatalf("unexpected AI API chat models: %v", ids)
+	}
+}
+
 func TestTrustedRouterCatalogDecodesLargeResponsesAndFiltersNonChatModels(t *testing.T) {
 	profile, err := NewProfile(ProfileInput{Kind: KindOpenAICompatible, Endpoint: "https://api.trustedrouter.com/v1", AuthMethod: AuthBearer})
 	if err != nil {
@@ -421,5 +457,45 @@ func TestOpenAIExplicitDefaultPortUsesCompletionTokenLimits(t *testing.T) {
 	stream.Close()
 	if posts != 2 {
 		t.Fatal("validation and streaming were not both exercised")
+	}
+}
+
+func TestAIAPINetworkTurnsThinkingOffForShortAnswers(t *testing.T) {
+	const ours = "https://api.aiapi.network/v1"
+	limit := func(n int) *int { return &n }
+	for _, tc := range []struct {
+		name, endpoint, model string
+		maxTokens             *int
+		want                  any
+	}{
+		{"debate turn", ours, "deepseek-v4.1-flash", limit(1024), "none"},
+		{"debate summary", ours, "glm-5.3-flash", limit(2048), "none"},
+		{"gpt", ours, "gpt-6.1-terra", limit(512), "none"},
+		{"larger limit", ours, "deepseek-v4.1-flash", limit(8192), nil},
+		{"no limit", ours, "deepseek-v4.1-flash", nil, nil},
+		{"other model", ours, "another-model", limit(1024), nil},
+		{"other endpoint", "https://api.trustedrouter.com/v1", "deepseek-v4.1-flash", limit(1024), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var payload map[string]any
+			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Fatal(err)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("data: [DONE]\n\n"))}, nil
+			})}
+			stream, err := NewHTTPAdapter(client).Stream(t.Context(), CompletionInput{
+				Profile:              Profile{Kind: KindOpenAICompatible, Name: "Fixture", Endpoint: tc.endpoint, Model: tc.model, AuthMethod: AuthBearer},
+				Secret:               credentials.Secret{Value: "fixture"},
+				GenerationParameters: GenerationParameters{MaxTokens: tc.maxTokens},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stream.Close()
+			if got := payload["reasoning_effort"]; got != tc.want {
+				t.Fatalf("reasoning_effort = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

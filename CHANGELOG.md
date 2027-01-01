@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Add the AI API (aiapi.network) Provider preset (`https://api.aiapi.network/v1`, Bearer key).
+
 ## 0.1.0-beta.32 - 2027-01-01
 
 ### Before upgrading

@@ -10,6 +10,7 @@ import (
 type catalogModel struct {
 	ID                  string          `json:"id"`
 	Name                string          `json:"name"`
+	Type                string          `json:"type"`
 	OwnedBy             string          `json:"owned_by"`
 	Description         string          `json:"description"`
 	IsReady             *bool           `json:"is_ready"`

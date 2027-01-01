@@ -2287,6 +2287,8 @@ try {
         const e=[...document.querySelectorAll('[role=option]')].find(e=>(e.querySelector("[data-model-id]")?.dataset.modelId===${JSON.stringify(label)} || e.textContent.trim()===${JSON.stringify(label)}) && e.getBoundingClientRect().width>0);
         if(!e)throw Error('Option missing');
         e.setAttribute('data-fixture-option','yes');
+        // A long option list scrolls; keep the option clear of the Select's scroll buttons.
+        e.scrollIntoView({block:'center'});
         let previous=e.getBoundingClientRect(),stable=0;
         for(let i=0;i<20 && stable<2;i++){
           await new Promise(requestAnimationFrame);
@@ -2378,7 +2380,7 @@ try {
     `document.querySelectorAll("#provider-settings [data-slot=select-trigger]").length >= 3`,
   );
   await click('#provider-settings [aria-label="Connection type"]');
-  for (const name of ["OpenRouter", "OpenAI", "MiniMax", "TrustedRouter", "Ollama", "LM Studio", "llama.cpp"]) {
+  for (const name of ["OpenRouter", "OpenAI", "MiniMax", "TrustedRouter", "AI API (aiapi.network)", "Ollama", "LM Studio", "llama.cpp"]) {
     assert(await evaluate(`[...document.querySelectorAll('[role=option]')].some(option=>option.textContent.trim()===${JSON.stringify(name)})`), `Missing Provider preset: ${name}`);
   }
   await snapshot("provider-presets-menu-1440");
@@ -2388,6 +2390,7 @@ try {
     ["OpenAI", "https://api.openai.com/v1", false],
     ["MiniMax", "https://api.minimax.cn/v1", false],
     ["TrustedRouter", "https://api.trustedrouter.com/v1", false],
+    ["AI API (aiapi.network)", "https://api.aiapi.network/v1", false],
     ["Ollama", "http://127.0.0.1:11434/v1", true],
     ["LM Studio", "http://127.0.0.1:1234/v1", true],
     ["llama.cpp", "http://127.0.0.1:8080/v1", true],

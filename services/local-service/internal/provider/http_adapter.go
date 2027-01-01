@@ -200,6 +200,7 @@ func (adapter *HTTPAdapter) stream(ctx context.Context, input CompletionInput, i
 		Stream              bool                `json:"stream"`
 		Tools               []Tool              `json:"tools,omitempty"`
 		ChatTemplateKwargs  map[string]bool     `json:"chat_template_kwargs,omitempty"`
+		ReasoningEffort     string              `json:"reasoning_effort,omitempty"`
 		StreamOptions       *struct {
 			IncludeUsage bool `json:"include_usage"`
 		} `json:"stream_options,omitempty"`
@@ -210,6 +211,7 @@ func (adapter *HTTPAdapter) stream(ctx context.Context, input CompletionInput, i
 	if input.Speculative {
 		payload.ChatTemplateKwargs = predictionTemplateOptions(profile)
 	}
+	payload.ReasoningEffort = shortAnswerEffort(profile, input.GenerationParameters.MaxTokens)
 	payload.Tools = input.Tools
 	payload.ResponseFormat = input.StructuredOutput
 	if includeUsage {
@@ -363,6 +365,10 @@ func (adapter *HTTPAdapter) listModelMetadata(ctx context.Context, profile Profi
 	isTrustedRouter := p.ID == "trustedrouter"
 	for _, model := range payload.Data {
 		if (model.IsReady != nil && !*model.IsReady) || strings.TrimSpace(model.ID) == "" {
+			continue
+		}
+		// AI API lists image, video, speech and embedding models beside text models.
+		if p.ID == "aiapi-network" && model.Type != "" && model.Type != "text" {
 			continue
 		}
 		var details trustedRouterModel

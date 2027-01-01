@@ -209,6 +209,12 @@ test("TrustedRouter test defaults to a routing preset instead of a NearAI model"
   ).toBe("openai/gpt-4.1-mini");
 });
 
+test("AI API test selects its default instead of the first catalog entry", () => {
+  expect(
+    defaultModelAfterTest(["claude-haiku-5.5", "deepseek-v4.1-flash"], "", "aiapi-network"),
+  ).toBe("deepseek-v4.1-flash");
+});
+
 test("an ordinary snapshot's catalog classification does not enable private verification", () => {
   expect(
     inferenceModeForSnapshot({

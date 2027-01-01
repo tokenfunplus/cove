@@ -112,7 +112,7 @@ export function ProviderSettings({
   const keyless = authMethod === "none";
   const preset = providerPresets.find(item => item.id === providerPresetId({ kind, endpoint }));
   const localServer = kind === "openai_compatible" && allowsNoAuthentication(endpoint);
-  const canRefreshCatalog = selectedProfile && (preset?.id === "trustedrouter" || localServer);
+  const canRefreshCatalog = selectedProfile && (preset?.id === "trustedrouter" || preset?.id === "aiapi-network" || localServer);
   const connectionDraft = useMemo(
     () => Symbol(),
     [selectedProfile?.id, kind, endpoint, authMethod, model, secret],

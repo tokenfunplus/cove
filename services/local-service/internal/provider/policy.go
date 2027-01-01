@@ -34,6 +34,23 @@ func predictionTemplateOptions(profile Profile) map[string]bool {
 	return options
 }
 
+// shortAnswerEffort turns thinking off for the AI API models known to accept
+// "none" when the answer limit is small, such as a Debate turn. They think by
+// default, and the thinking counts against the limit.
+func shortAnswerEffort(profile Profile, maxTokens *int) string {
+	if maxTokens == nil || *maxTokens > 2048 {
+		return ""
+	}
+	if p, ok := presetFor(profile); !ok || p.ID != "aiapi-network" {
+		return ""
+	}
+	switch profile.Model {
+	case "deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6.1-terra":
+		return "none"
+	}
+	return ""
+}
+
 // Normalize advertised modalities and transport against the configured
 // provider. A compatible endpoint cannot opt itself into verified inference.
 type Capabilities struct {

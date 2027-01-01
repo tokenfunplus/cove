@@ -104,6 +104,7 @@ test.each([
   ["OpenAI", "https://api.openai.com/v1", "bearer"],
   ["MiniMax", "https://api.minimax.cn/v1", "bearer"],
   ["TrustedRouter", "https://api.trustedrouter.com/v1", "bearer"],
+  ["AI API (aiapi.network)", "https://api.aiapi.network/v1", "bearer"],
   ["Ollama", "http://127.0.0.1:11434/v1", "none"],
   ["LM Studio", "http://127.0.0.1:1234/v1", "none"],
   ["llama.cpp", "http://127.0.0.1:8080/v1", "none"],
@@ -286,6 +287,29 @@ test("a rejected TrustedRouter catalog refresh keeps the saved selection", async
   expect(probe).toHaveBeenCalledTimes(1);
   expect((screen.getByRole("combobox", { name: "Model" }) as HTMLInputElement).value).toBe(profile.model_id);
   expect(screen.queryByText("Connection verified")).toBeNull();
+});
+
+test("a saved AI API Provider can refresh its model list to replace a removed model", async () => {
+  const profile = { ...createWorkspaceFixture().profile, endpoint: "https://api.aiapi.network/v1", model_id: "removed-model" };
+  const probe = vi.fn().mockResolvedValue({ models: ["deepseek-v4.1-flash", "glm-5.3-flash"] });
+  const save = vi.fn().mockResolvedValue({ ...profile, model_id: "glm-5.3-flash" });
+  render(<ProviderSettings profiles={[profile]} onTest={probe} onSave={save} onDelete={vi.fn()} onDeleteKey={vi.fn()} />);
+  const user = userEvent.setup();
+  const model = screen.getByRole("combobox", { name: "Model" }) as HTMLInputElement;
+  expect(model.value).toBe("removed-model");
+  await user.click(screen.getByRole("button", { name: "Refresh model list" }));
+  await screen.findByText(/Model list refreshed/);
+  expect(probe).toHaveBeenCalledTimes(1);
+  const draft = probe.mock.calls[0][0];
+  expect(draft.secret).toBeUndefined();
+  expect(model.value).toBe("deepseek-v4.1-flash");
+  await user.click(model);
+  expect(screen.queryByRole("option", { name: /removed-model/ })).toBeNull();
+  await user.click(await screen.findByRole("option", { name: /glm-5\.3-flash/ }));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Save Provider" }));
+  await screen.findByText("Provider saved");
+  expect(save).toHaveBeenCalledWith({ ...draft, model_id: "glm-5.3-flash" });
 });
 
 function deferredResult<T>() {
