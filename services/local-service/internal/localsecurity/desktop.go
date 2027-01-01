@@ -195,7 +195,7 @@ var ErrDesktopCapability = errors.New("unknown or repeated desktop capability")
 func (a *DesktopAccess) Issue(label string, capabilities ...string) (DesktopConnection, string, error) {
 	for i, capability := range capabilities {
 		switch capability {
-		case "ocr", "transcribe", "image", "search":
+		case "ocr", "transcribe", "image", "search", "speech", "vision", "timing":
 		default:
 			return DesktopConnection{}, "", ErrDesktopCapability
 		}

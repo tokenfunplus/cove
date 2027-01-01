@@ -1,6 +1,6 @@
 import { request } from "./client";
 
-export type DesktopCapability = "ocr" | "transcribe" | "image" | "search";
+export type DesktopCapability = "ocr" | "transcribe" | "image" | "search" | "speech" | "vision" | "timing";
 export type DesktopConnection = {
   id: string;
   label: string;
