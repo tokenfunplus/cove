@@ -1,18 +1,13 @@
 package api
 
 import (
-	"context"
 	"net/http"
-
-	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 )
 
 func (s *Server) browserReadWebpage(w http.ResponseWriter, r *http.Request) {
 	rt := s.browserAppsRuntime
-	host, ok := s.chat.(interface {
-		ReadAppWebpage(context.Context, string) (chat.AppWebpage, error)
-	})
-	if rt == nil || !ok {
+	host := s.features.Webpage
+	if rt == nil || host == nil {
 		writeError(w, 503, "unavailable", "Webpage reading is unavailable.")
 		return
 	}

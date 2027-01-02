@@ -70,7 +70,7 @@ func TestDesktopMedia(t *testing.T) {
 	const image = `{"model_id":"sd-turbo","prompt":"Forest"}`
 
 	worker := &desktopMediaChat{}
-	server := NewServer(Config{Chat: worker})
+	server := NewServer(Config{Chat: worker, Features: &Features{ModelCatalog: worker, Files: worker, Images: worker}})
 	requestWithGrant := func(grantCtx context.Context, handler desktopHandlerFunc, body string, want int) string {
 		t.Helper()
 		r := httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader(body))
@@ -161,7 +161,8 @@ func TestDesktopMedia(t *testing.T) {
 }
 
 func TestDesktopToolCancellation(t *testing.T) {
-	server := NewServer(Config{Chat: &desktopMediaChat{}})
+	service := &desktopMediaChat{}
+	server := NewServer(Config{Chat: service, Features: &Features{ModelCatalog: service, Files: service, Images: service}})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r := httptest.NewRequestWithContext(ctx, "POST", "/", nil)

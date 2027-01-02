@@ -8,36 +8,43 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/tokenfunplus/cove/services/local-service/internal/appcatalog"
-	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
-	"github.com/tokenfunplus/cove/services/local-service/internal/miniapps"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
-	"reflect"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/appcatalog"
+	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
+	"github.com/tokenfunplus/cove/services/local-service/internal/miniapps"
+
 	"github.com/google/uuid"
+
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
 	"github.com/tokenfunplus/cove/services/local-service/internal/intentupdate"
 	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
+	"github.com/tokenfunplus/cove/services/local-service/internal/library"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/phone"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
+	"github.com/tokenfunplus/cove/services/local-service/internal/studio"
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
+	"github.com/tokenfunplus/cove/services/local-service/internal/workspace"
 )
 
 const maxNvidiaEvidenceBytes = 2 << 20
 
 type Config struct {
+	Features               *Features
+	Studio                 *studio.Service
+	Library                *library.Service
 	Privacy                *chat.Privacy
 	ClearKeyCache          func()
 	ExtensionGrants        localsecurity.GrantStorage
@@ -54,7 +61,7 @@ type Config struct {
 	Clock                  func() time.Time
 	Shutdown               func()
 	Store                  persistence.ChatStore
-	Settings               persistence.SettingsStore
+	Settings               workspace.Store
 	Chat                   chat.Chat
 	ProviderSetup          *providerconfig.Service
 	NearAIProxy            *provider.NearAIProxy
@@ -62,6 +69,9 @@ type Config struct {
 }
 
 type Server struct {
+	features               Features
+	studio                 *studio.Service
+	library                *library.Service
 	privacy                *chat.Privacy
 	clearKeyCache          func()
 	phones                 *phone.Manager
@@ -79,7 +89,7 @@ type Server struct {
 	extensionAccess        *localsecurity.ExtensionAccess
 	controlToken           string
 	shutdown               func()
-	settings               persistence.SettingsStore
+	preferences            *workspace.Service
 	chat                   chat.Chat
 	providerSetup          *providerconfig.Service
 	nearAIProxy            *provider.NearAIProxy
@@ -111,7 +121,7 @@ func NewServer(config Config) *Server {
 	}
 	settings := config.Settings
 	if settings == nil {
-		settings, _ = config.Store.(persistence.SettingsStore)
+		settings, _ = config.Store.(workspace.Store)
 	}
 	chatService := config.Chat
 	if chatService == nil && config.Store != nil {
@@ -121,25 +131,67 @@ func NewServer(config Config) *Server {
 	if nvidiaNRASProxy == nil {
 		nvidiaNRASProxy = provider.NewNvidiaNRASProxy(nil)
 	}
+	phoneChat, _ := chatService.(*chat.Service)
 	appStore, _ := config.Store.(*persistence.SQLiteStore)
 	var apps *miniapps.Service
 	if appStore != nil && config.BrowserApps == nil && !config.BrowserAppsUnavailable {
 		apps = miniapps.New(appStore)
-		if chatHost, ok := chatService.(*chat.Service); ok && config.BrowserApps == nil {
-			chatHost.SetAppActions(apps)
+		if phoneChat != nil {
+			phoneChat.SetAppActions(apps)
 		}
 	}
 	if config.AppCatalog == nil {
 		config.AppCatalog, _ = appcatalog.Open("", appcatalog.Catalog{})
 	}
-	phoneChat, _ := chatService.(*chat.Service)
+
+	var features Features
+	if config.Features != nil {
+		features = *config.Features
+	} else if phoneChat != nil {
+		features = FeaturesFor(phoneChat)
+	}
 	if phoneChat != nil && config.Privacy != nil {
 		phoneChat.SetPrivacy(config.Privacy)
 	}
 	if phoneChat != nil && config.BrowserApps != nil && !config.BrowserAppsUnavailable {
 		phoneChat.SetSuggestionApps(config.BrowserApps)
 	}
-	return &Server{privacy: config.Privacy, clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, intentUpdates: config.IntentUpdates, security: security, desktopAccess: localsecurity.NewDesktopAccess(config.Clock), extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	var preferences *workspace.Service
+	if settings != nil {
+		admit := func(change func(bool) error) error {
+			return change(chatService != nil && chatService.ActiveModelSetInUse())
+		}
+		if phoneChat != nil {
+			admit = phoneChat.WithModelSelection
+		}
+		preferences = workspace.New(settings, admit)
+	}
+	return &Server{
+		studio:                 config.Studio,
+		library:                config.Library,
+		preferences:            preferences,
+		privacy:                config.Privacy,
+		clearKeyCache:          config.ClearKeyCache,
+		phones:                 phone.New(phoneChat, config.BrowserApps),
+		browserAppsUnavailable: config.BrowserAppsUnavailable,
+		browserAppsRuntime:     config.BrowserApps,
+		apps:                   apps,
+		appStore:               appStore,
+		catalog:                config.AppCatalog,
+		searchService:          config.SearchService,
+		downloadNetwork:        config.DownloadNetwork,
+		intentUpdates:          config.IntentUpdates,
+		security:               security,
+		desktopAccess:          localsecurity.NewDesktopAccess(config.Clock),
+		extensionAccess:        localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort),
+		controlToken:           config.ControlToken,
+		shutdown:               shutdown,
+		features:               features,
+		chat:                   chatService,
+		providerSetup:          config.ProviderSetup,
+		nearAIProxy:            config.NearAIProxy,
+		nvidiaNRASProxy:        nvidiaNRASProxy,
+	}
 }
 
 func (server *Server) Handler() http.Handler {
@@ -435,50 +487,6 @@ func (server *Server) session(writer http.ResponseWriter, request *http.Request)
 	writeJSON(writer, http.StatusOK, response)
 }
 
-func (server *Server) getSettings(writer http.ResponseWriter, request *http.Request) {
-	if server.settings == nil {
-		writeError(writer, http.StatusInternalServerError, "internal_error", "Workspace settings are unavailable.")
-		return
-	}
-	settings, err := server.settings.GetSettings(request.Context())
-	if err != nil {
-		writeError(writer, http.StatusInternalServerError, "internal_error", "Workspace settings are unavailable.")
-		return
-	}
-	writeJSON(writer, http.StatusOK, settings)
-}
-
-func (server *Server) updateSettings(writer http.ResponseWriter, request *http.Request) {
-	if server.settings == nil {
-		writeError(writer, http.StatusInternalServerError, "internal_error", "Workspace settings are unavailable.")
-		return
-	}
-	var settings persistence.Settings
-	if err := decodeJSON(request, &settings); err != nil {
-		writeError(writer, http.StatusBadRequest, "validation", "The workspace settings are invalid.")
-		return
-	}
-	current, err := server.settings.GetSettings(request.Context())
-	if err != nil {
-		writeError(writer, http.StatusInternalServerError, "internal_error", "Workspace settings are unavailable.")
-		return
-	}
-	if server.chat != nil && server.chat.ActiveModelSetInUse() && !reflect.DeepEqual(current.ActiveModelSet, settings.ActiveModelSet) {
-		writeError(writer, http.StatusConflict, "generation_batch_in_progress", "Wait for the active Generation Batch to finish before changing the Active Model Set.")
-		return
-	}
-	if err := server.settings.UpdateSettings(request.Context(), settings); err != nil {
-		writeError(writer, http.StatusBadRequest, "validation", "The workspace settings are invalid.")
-		return
-	}
-	updated, err := server.settings.GetSettings(request.Context())
-	if err != nil {
-		writeError(writer, http.StatusInternalServerError, "internal_error", "Workspace settings are unavailable.")
-		return
-	}
-	writeJSON(writer, http.StatusOK, updated)
-}
-
 func (server *Server) health(writer http.ResponseWriter, _ *http.Request) {
 	writeJSON(writer, http.StatusOK, map[string]string{"status": "ok", "schema_version": "v1"})
 }
@@ -520,8 +528,8 @@ func (server *Server) listConversations(writer http.ResponseWriter, request *htt
 			return
 		}
 	} else if request.URL.Query().Has("project_id") {
-		p, ok := server.chat.(chat.ProjectChat)
-		if !ok {
+		p := server.features.Projects
+		if p == nil {
 			writeError(writer, 503, "unavailable", "Project history is unavailable.")
 			return
 		}
@@ -572,7 +580,7 @@ func (server *Server) createConversation(writer http.ResponseWriter, request *ht
 		}
 	}
 	if input.ProjectID != nil || input.SourceConversationID != nil {
-		if p, ok := server.chat.(chat.ProjectChat); ok {
+		if p := server.features.Projects; p != nil {
 			conversation, err = p.CreateProjectConversation(request.Context(), input.Title, projectID, sourceID)
 		} else {
 			err = persistence.ErrInvalidProject
@@ -625,8 +633,8 @@ func (server *Server) searchConversations(writer http.ResponseWriter, request *h
 	}
 	var results []persistence.ConversationSearchResult
 	if filter.Kind != "" || filter.UpdatedAfter != nil || filter.ProjectID != nil {
-		service, ok := server.chat.(persistence.FilteredConversationSearcher)
-		if !ok {
+		service := server.features.Search
+		if service == nil {
 			writeError(writer, http.StatusServiceUnavailable, "service_unavailable", "Filtered local history is unavailable.")
 			return
 		}
@@ -768,6 +776,10 @@ func (server *Server) clearChatData(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	if err := server.chat.ClearChatData(request.Context()); err != nil {
+		if errors.Is(err, chat.ErrGenerationSavePending) {
+			writeGenerationError(writer, err)
+			return
+		}
 		writeError(writer, http.StatusInternalServerError, "internal_error", "Chat history could not be cleared.")
 		return
 	}
@@ -1423,6 +1435,10 @@ func (server *Server) loadConversation(request *http.Request) (persistence.Conve
 }
 
 func writeConversationError(writer http.ResponseWriter, err error) {
+	if errors.Is(err, chat.ErrGenerationSavePending) {
+		writeGenerationError(writer, err)
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(writer, http.StatusNotFound, "not_found", "The requested conversation does not exist.")
 		return
@@ -1433,6 +1449,8 @@ func writeConversationError(writer http.ResponseWriter, err error) {
 func writeGenerationError(writer http.ResponseWriter, err error) {
 	var review *chat.ReviewRequired
 	switch {
+	case errors.Is(err, chat.ErrGenerationSavePending):
+		writeError(writer, 409, "generation_save_pending", "This result is still being saved on this Mac. Cove will retry automatically.")
 	case errors.As(err, &review):
 		writer.Header().Set("X-Cove-Review", review.Token)
 		writeError(writer, 409, "review_required", review.Prompt)
@@ -1527,6 +1545,12 @@ func writeProviderError(writer http.ResponseWriter, err error) {
 	}
 }
 
+func validJSONBody(r *http.Request, target any) bool {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(target) == nil && decoder.Decode(&struct{}{}) == io.EOF
+}
+
 func decodeJSON(request *http.Request, target any) error {
 	decoder := json.NewDecoder(request.Body)
 	return decoder.Decode(target)
@@ -1563,10 +1587,8 @@ func writeError(writer http.ResponseWriter, status int, code, message string) {
 }
 
 func (s *Server) browserAppTurn(w http.ResponseWriter, r *http.Request) {
-	host, ok := s.chat.(interface {
-		BrowserAppTurn(context.Context, string) (chat.BrowserAppTurn, error)
-	})
-	if !ok {
+	host := s.features.AppTurns
+	if host == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "App actions are unavailable.")
 		return
 	}

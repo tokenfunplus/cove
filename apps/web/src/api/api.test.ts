@@ -178,6 +178,7 @@ test("web transport reads and updates persisted workspace settings", async () =>
     .mockResolvedValueOnce(
       new Response(
         JSON.stringify({
+          revision: "a".repeat(64),
           theme: "system",
           locale: "system",
           system_prompt: "",
@@ -192,6 +193,7 @@ test("web transport reads and updates persisted workspace settings", async () =>
     .mockResolvedValueOnce(
       new Response(
         JSON.stringify({
+          revision: "b".repeat(64),
           theme: "dark",
           locale: "zh",
           system_prompt: "Be concise.",
@@ -206,18 +208,22 @@ test("web transport reads and updates persisted workspace settings", async () =>
   vi.stubGlobal("fetch", fetch);
 
   await getSession();
-  await expect(getSettings()).resolves.toMatchObject({ theme: "system" });
+  const settings = await getSettings();
+  expect(settings.theme).toBe("system");
   await expect(
     updateSettings({
+      ...settings,
       theme: "dark",
       locale: "zh",
       system_prompt: "Be concise.",
       temperature: 0.4,
       top_p: 0.9,
       max_tokens: 1024,
-      active_model_set: [],
-    }),
+    }, settings),
   ).resolves.toMatchObject({ locale: "zh", max_tokens: 1024 });
+  const patch = JSON.parse(fetch.mock.calls[2]?.[1]?.body);
+  expect(patch.revision).toBe(settings.revision);
+  expect(patch).not.toHaveProperty("active_model_set");
   expect(fetch.mock.calls[1]?.[0]).toBe("/api/settings");
   expect(fetch.mock.calls[2]?.[0]).toBe("/api/settings");
   expect(

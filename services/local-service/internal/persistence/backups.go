@@ -25,6 +25,7 @@ const BackupDirectory = "Cove Backups"
 func sharedStoreNames() []string {
 	return []string{
 		"cove.sqlite", "cove.sqlite-wal", "cove.sqlite-shm", "cove.sqlite-journal",
+		"cove.sqlite.pending",
 		"privacy-policy.json", "browser-app-tasks.sqlite",
 		"browser-app-tasks.sqlite-wal", "browser-app-tasks.sqlite-shm",
 		"browser-app-tasks.sqlite-journal", "browser-app-tasks.sqlite.pending",
@@ -96,8 +97,12 @@ func syncDirectory(dir string) error {
 }
 
 func writeBackupMetadata(path string, data []byte) error {
+	return writePrivateFile(path, ".metadata-*", data)
+}
+
+func writePrivateFile(path, pattern string, data []byte) error {
 	dir := filepath.Dir(path)
-	file, err := os.CreateTemp(dir, ".metadata-*")
+	file, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return err
 	}

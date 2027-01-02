@@ -1,4 +1,5 @@
-package chat
+// Package studio ranks and verifies scoped, local search results.
+package studio
 
 import (
 	"context"
@@ -7,53 +8,91 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/searchworker"
 )
 
-var ErrStudioQuery = errors.New("invalid Studio search")
+type Query struct {
+	Query     string `json:"query"`
+	Archived  bool   `json:"archived"`
+	ProjectID string `json:"project_id"`
+	Source    string `json:"source"`
+}
 
-type StudioRanker interface {
+type Item struct {
+	*StudioTiming
+	Kind      string `json:"kind"`
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id,omitempty"`
+	Title     string `json:"title"`
+	Excerpt   string `json:"excerpt,omitempty"`
+	MessageID string `json:"message_id,omitempty"`
+	Revision  int64  `json:"revision,omitempty"`
+}
+
+// A pointer distinguishes a recording's first interval (index and start
+// may both be zero) from a result without a timeline.
+type StudioTiming struct {
+	SegmentIndex int     `json:"segment_index"`
+	Start        float64 `json:"start"`
+	End          float64 `json:"end"`
+}
+
+type Candidate struct {
+	Item
+	RankingTitle string
+	Literal      bool
+	UpdatedAt    int64
+}
+
+type Store interface {
+	StudioCandidates(context.Context, Query, []string) ([]Candidate, error)
+	CurrentStudioCandidates(context.Context, Query, []Candidate) ([]bool, error)
+}
+
+var ErrQuery = errors.New("invalid Studio search")
+
+type Ranker interface {
 	Terms(context.Context, string) ([]string, error)
 	Lexical(context.Context, string, []string) ([]searchworker.Match, error)
 }
 
-// SetStudioRanker installs the offline keyword worker at startup. Studio
-// remains usable without the model manager or a downloaded embedding model.
-func (s *Service) SetStudioRanker(ranker StudioRanker) { s.studioRanker = ranker }
+type Service struct {
+	store  Store
+	ranker Ranker
+}
 
-type StudioHit struct {
-	persistence.StudioItem
+// New always requires a scoped store. A missing ranker enables literal search.
+func New(store Store, ranker Ranker) *Service { return &Service{store: store, ranker: ranker} }
+
+type Hit struct {
+	Item
 	MatchedBy string `json:"matched_by"`
 }
 
-type StudioResults struct {
-	Hits               []StudioHit `json:"hits"`
-	RankingUnavailable bool        `json:"ranking_unavailable,omitempty"`
+type Results struct {
+	Hits               []Hit `json:"hits"`
+	RankingUnavailable bool  `json:"ranking_unavailable,omitempty"`
 }
 
-func (s *Service) SearchStudio(ctx context.Context, input persistence.StudioQuery) (StudioResults, error) {
-	result := StudioResults{Hits: []StudioHit{}}
+func (s *Service) Search(ctx context.Context, input Query) (Results, error) {
+	result := Results{Hits: []Hit{}}
 	input.Query = strings.TrimSpace(input.Query)
 	if input.Query == "" || utf8.RuneCountInString(input.Query) > 256 || len(input.ProjectID) > 128 || strings.ContainsRune(input.ProjectID, 0) {
-		return result, ErrStudioQuery
+		return result, ErrQuery
 	}
 	switch input.Source {
 	case "", "all", "chat", "memory", "canvas", "audio":
 	default:
-		return result, ErrStudioQuery
+		return result, ErrQuery
 	}
-	store, ok := s.store.(persistence.StudioStore)
-	if !ok {
-		return result, ErrHistoryUnavailable
-	}
+	store := s.store
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var terms []string
-	result.RankingUnavailable = s.studioRanker == nil
-	if s.studioRanker != nil {
+	result.RankingUnavailable = s.ranker == nil
+	if s.ranker != nil {
 		var err error
-		terms, err = s.studioRanker.Terms(ctx, input.Query)
+		terms, err = s.ranker.Terms(ctx, input.Query)
 		if ctx.Err() != nil {
 			return result, ctx.Err()
 		}
@@ -72,7 +111,7 @@ func (s *Service) SearchStudio(ctx context.Context, input persistence.StudioQuer
 		for i, c := range candidates {
 			texts[i] = studioPassage(c)
 		}
-		matches, err = s.studioRanker.Lexical(ctx, input.Query, texts)
+		matches, err = s.ranker.Lexical(ctx, input.Query, texts)
 		if ctx.Err() != nil {
 			return result, ctx.Err()
 		}
@@ -92,7 +131,7 @@ func (s *Service) SearchStudio(ctx context.Context, input persistence.StudioQuer
 	return result, nil
 }
 
-func studioPassage(c persistence.StudioCandidate) string {
+func studioPassage(c Candidate) string {
 	if c.RankingTitle == "" {
 		// Titles compete separately. Repeating them on each turn would
 		// attribute title matches to unrelated messages.
@@ -108,8 +147,8 @@ func studioPassage(c persistence.StudioCandidate) string {
 // An exact ID wins over a longer ID containing it. Rank full phrases before
 // individual keywords and keep literal substrings that are not whole tokens.
 // A title and a turn can qualify independently, but open each chat only once.
-func studioHits(candidates []persistence.StudioCandidate, current []bool, matches []searchworker.Match) []StudioHit {
-	hits := []StudioHit{}
+func studioHits(candidates []Candidate, current []bool, matches []searchworker.Match) []Hit {
+	hits := []Hit{}
 	type location struct {
 		kind, id string
 		segment  int
@@ -129,7 +168,7 @@ func studioHits(candidates []persistence.StudioCandidate, current []bool, matche
 			// Keep the winning rank, but navigate to a matching turn
 			// when both it and the title qualified in the same tier.
 			if hits[previous].MatchedBy == reason && hits[previous].MessageID == "" && c.MessageID != "" {
-				hits[previous].StudioItem = c.StudioItem
+				hits[previous].Item = c.Item
 			}
 			return
 		}
@@ -138,7 +177,7 @@ func studioHits(candidates []persistence.StudioCandidate, current []bool, matche
 		}
 		seen[key] = len(hits)
 		counts[c.Kind]++
-		hits = append(hits, StudioHit{StudioItem: c.StudioItem, MatchedBy: reason})
+		hits = append(hits, Hit{Item: c.Item, MatchedBy: reason})
 	}
 	for _, m := range matches {
 		if m.Exact {

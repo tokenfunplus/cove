@@ -44,7 +44,7 @@ func TestLauncherModelTasksAndVoiceNotesUseControlToken(t *testing.T) {
 		{Model: localmodels.Model{ID: "voice-unavailable", Role: "transcription"}, State: "installed"},
 		{Model: localmodels.Model{ID: localmodels.WhisperSmallID, Name: "Synthetic transcription", Role: "transcription"}, State: "installed", RuntimeReady: true},
 	}}
-	server := NewServer(Config{Chat: fixture, ControlToken: "fixture-control"})
+	server := NewServer(Config{Chat: fixture, Features: &Features{Downloads: fixture, Files: fixture}, ControlToken: "fixture-control"})
 	post := func(path, controlToken, body, contentType string) *httptest.ResponseRecorder {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47123"+path, strings.NewReader(body))

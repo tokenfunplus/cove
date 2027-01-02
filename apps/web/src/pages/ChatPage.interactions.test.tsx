@@ -206,6 +206,9 @@ function configureNearAITarget(
   for (const batch of [fixture.pendingBatch, fixture.completedBatch]) {
     const target = batch.targets[targetIndex]!;
     target.provider_id = nearAI.id;
+    target.generation.verification = {
+      status: batch.state === "pending" ? "pending" : mode === "private_tee" ? "verified_model" : "verified_gateway",
+    };
     Object.assign(target.generation.snapshot, {
       provider_id: nearAI.id,
       provider_kind: nearAI.kind,
@@ -313,7 +316,7 @@ async function sendPrompt() {
   );
   await waitFor(() =>
     expect(transport.subscribeGenerationBatch).toHaveBeenCalledWith(
-      fixture.pendingBatch.id,
+      fixture.pendingBatch.id, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ),
   );
   return workspace;
@@ -1327,7 +1330,8 @@ test("commands cannot submit during the same tick as a context change or while i
     refresh();
     await saving;
   });
-  expect(result.current.contextChangePending).toBe(false);
+  expect(queryClient.getQueryData(conversationKeys.contextChange(fixture.conversation.id))).toBeNull();
+  await waitFor(() => expect(result.current.contextChangePending).toBe(false));
   expect(failure).toHaveBeenCalledTimes(2);
   expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
@@ -1364,7 +1368,7 @@ test("retrying a stopped answer addresses its original target and renders the ne
   await user.click(screen.getByRole("button", { name: "Retry generation" }));
   await waitFor(() =>
     expect(transport.subscribeGenerationBatch).toHaveBeenCalledWith(
-      fixture.pendingBatch.id,
+      fixture.pendingBatch.id, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ),
   );
   expect(transport.retryGenerationTarget).toHaveBeenCalledWith(
@@ -2639,7 +2643,7 @@ test("a second workspace observes a running private generation without cancellin
     active_generation_batch: fixture.pendingBatch,
   });
   await openWorkspace();
-  await waitFor(() => expect(transport.subscribeGenerationBatch).toHaveBeenCalledWith(fixture.pendingBatch.id));
+  await waitFor(() => expect(transport.subscribeGenerationBatch).toHaveBeenCalledWith(fixture.pendingBatch.id, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) })));
   expect(screen.getByRole("button", { name: "Stop generation" })).toBeTruthy();
   expect(transport.cancelGeneration).not.toHaveBeenCalled();
   expect(transport.cancelGenerationBatch).not.toHaveBeenCalled();
@@ -3138,7 +3142,7 @@ test("a side conversation keeps the quoted answer's project origin after navigat
 
 test.each(["private_tee", "incognito"] as const)("%s inference uses the server's frozen project fragments once", async mode => {
   configureNearAITarget(0, mode);
-  const project = {project_id:"project-original",project_revision:2,membership_revision:1,project_name:"Saved project",rendering_version:1,instructions:"Saved project rule",background:"Saved project facts",reference_prefix:'Project reference data: {"background":"Saved project facts"}\nCurrent user question:\n',sources:[]};
+  const project = {project_id:"project-original",project_revision:2,membership_revision:1,project_name:"Saved project",rendering_version:1 as const,instructions:"Saved project rule",background:"Saved project facts",background_characters:19,reference_prefix:'Project reference data: {"background":"Saved project facts"}\nCurrent user question:\n',sources:[]};
   fixture.pendingBatch.project_context = {...project, instructions:"Stale local fragment",reference_prefix:"Stale local prefix"};
   fixture.pendingBatch.input_content = "Question with frozen turn attachment";
   const history = [{role:"user" as const,content:"Prior question without project input"},{role:"assistant" as const,content:"Prior selected answer"}];
@@ -3159,7 +3163,7 @@ test.each(["private_tee", "incognito"] as const)("%s inference uses the server's
 
 test("a missing required project snapshot prevents NearAI inference", async () => {
   configureNearAITarget(0,"private_tee");
-  fixture.pendingBatch.project_context = {project_id:"project",project_revision:1,membership_revision:0,project_name:"Project",rendering_version:1,instructions:"Saved rule",background:"",reference_prefix:"",sources:[]};
+  fixture.pendingBatch.project_context = {project_id:"project",project_revision:1,membership_revision:0,project_name:"Project",rendering_version:1,instructions:"Saved rule",background:"",background_characters:0,reference_prefix:"",sources:[]};
   vi.mocked(transport.getProjectBatchContext).mockResolvedValue({history:[],project_context:null});
   const {composer,user} = await openWorkspace();
   await user.type(composer,"Question");
@@ -4349,4 +4353,169 @@ test("preserves a save from another tab before its storage event arrives", async
   } finally {
     localStorage.removeItem(key);
   }
+});
+
+test("switching chats during a pending retry waits for the exact attempt and does not start private inference", async () => {
+  const generation = configureNearAITarget(0, "incognito");
+  const prior = fixture.completedBatch;
+  const next = { ...generation, id: "retried-attempt", state: "pending" as const };
+  vi.mocked(transport.getConversation).mockImplementation(async id =>
+    id === fixture.secondConversation.id ? fixture.secondConversation : fixture.completedView,
+  );
+  let admit!: (value: Generation) => void;
+  vi.mocked(transport.retryGenerationTarget).mockReturnValueOnce(new Promise(resolve => { admit = resolve; }));
+  vi.mocked(transport.cancelGeneration).mockResolvedValue({ ...next, state: "stopped" });
+  const { result } = mountWorkspaceController();
+  await waitFor(() => {
+    expect(result.current.selectionStatus).toBe("ready");
+    expect(result.current.conversationView?.id).toBe(fixture.conversation.id);
+  });
+  let retry!: Promise<void>;
+  act(() => {
+    const workspace = result.current;
+    retry = workspace.handleRetry(prior.id, prior.targets[0]!.id);
+    void workspace.handleRetry(prior.id, prior.targets[0]!.id);
+    void workspace.handleSelectConversation(fixture.secondConversation.id);
+  });
+  expect(result.current.confirmation?.stopGeneration).toBe(true);
+  let switching!: Promise<void>;
+  act(() => { switching = result.current.confirmRequestedAction(); });
+  await waitFor(() => expect(result.current.generationPhase).toBe("stopping"));
+  expect(result.current.selectedId).toBe(fixture.conversation.id);
+  expect(transport.retryGenerationTarget).toHaveBeenCalledTimes(1);
+  expect(transport.cancelGeneration).not.toHaveBeenCalled();
+  await act(async () => {
+    admit(next);
+    await Promise.all([switching, retry]);
+  });
+  expect(result.current.selectedId).toBe(fixture.secondConversation.id);
+  expect(result.current.isSending).toBe(false);
+  expect(transport.cancelGeneration).toHaveBeenCalledWith(next.id);
+  expect(transport.cancelGenerationBatch).not.toHaveBeenCalled();
+  expect(transport.subscribeGenerationBatch).not.toHaveBeenCalled();
+  expect(privateInference.generate).not.toHaveBeenCalled();
+});
+
+test("a saved private answer survives failed history reads without repeating inference", async () => {
+  const generation = configureNearAITarget(0, "incognito");
+  const reads = vi.fn().mockRejectedValue(new Error("Synthetic history outage"));
+  vi.mocked(transport.settleSecureGeneration).mockImplementation(async () => {
+    vi.mocked(transport.getConversation).mockImplementation(reads);
+    return generation;
+  });
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
+  await act(async () => { await result.current.handleSend({ body: "A test prompt" }); });
+  expect(reads).toHaveBeenCalledTimes(2);
+  expect(result.current.isSending).toBe(false);
+  expect(result.current.generationBatch?.state).toBe("completed");
+  expect(result.current.liveStream.get()?.targets?.[0]).toMatchObject({
+    phase: "completed", assistantBody: "Synthetic private answer",
+  });
+  expect(transport.createGenerationBatch).toHaveBeenCalledTimes(1);
+  expect(privateInference.generate).toHaveBeenCalledTimes(1);
+  expect(transport.settleSecureGeneration).toHaveBeenCalledTimes(1);
+  expect(transport.subscribeGenerationBatch).not.toHaveBeenCalled();
+});
+
+test("a delayed save remains visible and its old stream cannot finish a newer send", async () => {
+  const first = fixture.pendingBatch;
+  const target = first.targets[0]!;
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(transport.subscribeGenerationBatch).mockImplementationOnce(async function* () {
+    const event = { batch_id: first.id, target_id: target.id, generation_id: target.generation.id };
+    yield { ...event, event_id: "1", type: "activity", activity: "saving" };
+    await waiting;
+    yield { ...event, event_id: "2", type: "completed" };
+  });
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
+  let sending!: Promise<void>;
+  act(() => { sending = result.current.handleSend({ body: "First" }); });
+  await waitFor(() => expect(result.current.liveStream.get()?.targets?.[0].activity)
+    .toBe("Waiting to save on this Mac. Cove will retry automatically."));
+  expect(result.current.isSending).toBe(true);
+  const signal = vi.mocked(transport.subscribeGenerationBatch).mock.calls[0]![2]!.signal;
+  vi.mocked(transport.cancelGenerationBatch).mockResolvedValue({ ...first, state: "stopped" });
+  await act(async () => {
+    const stops = await Promise.all([result.current.handleCancel(), result.current.handleCancel()]);
+    expect(stops).toEqual([true, true]);
+  });
+  expect(transport.cancelGenerationBatch).toHaveBeenCalledTimes(1);
+  expect(signal.aborted).toBe(true);
+  const next = { ...fixture.pendingBatch, id: "next-batch" };
+  vi.mocked(transport.createGenerationBatch).mockResolvedValue(next);
+  vi.mocked(transport.getGenerationBatch).mockResolvedValue({ ...fixture.completedBatch, id: next.id });
+  let newer!: Promise<void>;
+  act(() => { newer = result.current.handleSend({ body: "Second" }); });
+  await waitFor(() => expect(result.current.generationBatch?.id).toBe(next.id));
+  await act(async () => { release(); await sending; });
+  expect(result.current.isSending).toBe(true);
+  expect(result.current.liveStream.get()?.batchId).toBe(next.id);
+  await act(async () => { feed.close(); await newer; });
+  expect(result.current.generationBatch?.state).toBe("completed");
+  expect(result.current.isSending).toBe(false);
+});
+
+test("restoring an interrupted private batch observes events without launching another browser request", async () => {
+  configureNearAITarget(0, "incognito");
+  const batch = fixture.pendingBatch;
+  vi.mocked(transport.getConversation).mockResolvedValue({
+    ...fixture.conversation, active_generation_batch: batch, generation_batches: [batch],
+  });
+  vi.mocked(transport.subscribeGenerationBatch).mockImplementationOnce(async function* () {
+    throw new Error("Synthetic service outage");
+  });
+  vi.mocked(transport.getGenerationBatch).mockResolvedValueOnce(batch);
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.liveStream.get()?.targets?.[0].phase).toBe("unknown"));
+  act(() => { window.dispatchEvent(new Event("online")); });
+  await waitFor(() => expect(transport.subscribeGenerationBatch).toHaveBeenCalledTimes(2));
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  await act(async () => { feed.emit(0, "completed"); feed.close(); });
+  await waitFor(() => expect(result.current.isSending).toBe(false));
+  expect(result.current.generationBatch?.state).toBe("completed");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+  expect(transport.retryGenerationTarget).not.toHaveBeenCalled();
+  expect(privateInference.generate).not.toHaveBeenCalled();
+});
+
+test("a lost private settlement acknowledgement recovers from Chat without a second write", async () => {
+  configureNearAITarget(0, "incognito");
+  vi.mocked(transport.settleSecureGeneration).mockImplementation(async () => {
+    vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+    throw new Error("Synthetic lost acknowledgement");
+  });
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
+  await act(async () => { await result.current.handleSend({ body: "A test prompt" }); });
+  expect(result.current.generationBatch?.state).toBe("completed");
+  expect(result.current.isSending).toBe(false);
+  expect(transport.getGenerationBatch).toHaveBeenCalledTimes(1);
+  expect(transport.settleSecureGeneration).toHaveBeenCalledTimes(1);
+  expect(privateInference.generate).toHaveBeenCalledTimes(1);
+});
+
+test("an unconfirmed stop during admission resumes observation without launching private inference", async () => {
+  configureNearAITarget(0, "incognito");
+  let admit!: (batch: typeof fixture.pendingBatch) => void;
+  vi.mocked(transport.createGenerationBatch).mockReturnValueOnce(new Promise(resolve => { admit = resolve; }));
+  vi.mocked(transport.cancelGenerationBatch).mockRejectedValueOnce(new Error("Synthetic lost stop response"));
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
+  let sending!: Promise<void>;
+  act(() => { sending = result.current.handleSend({ body: "Changed my mind" }); });
+  await waitFor(() => expect(transport.createGenerationBatch).toHaveBeenCalledOnce());
+  let stopping!: Promise<boolean>;
+  act(() => { stopping = result.current.handleCancel(); });
+  await waitFor(() => expect(result.current.generationPhase).toBe("stopping"));
+  await act(async () => { admit(fixture.pendingBatch); expect(await stopping).toBe(false); });
+  await waitFor(() => expect(transport.subscribeGenerationBatch).toHaveBeenCalledOnce());
+  expect(result.current.isSending).toBe(true);
+  expect(privateInference.generate).not.toHaveBeenCalled();
+  vi.mocked(transport.getGenerationBatch).mockResolvedValue({ ...fixture.pendingBatch, state: "stopped" });
+  await act(async () => { feed.close(); await sending; });
+  expect(result.current.isSending).toBe(false);
+  expect(result.current.generationBatch?.state).toBe("stopped");
 });

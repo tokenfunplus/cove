@@ -1,26 +1,17 @@
 package api
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
-func validStudioInput(r *http.Request, target any) bool {
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(target) == nil && decoder.Decode(&struct{}{}) == io.EOF
-}
-
 func (s *Server) chatLibrary(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	library, ok := s.chat.(persistence.LibraryStore)
-	if !ok {
+	library := s.library
+	if library == nil {
 		writeError(w, 503, "unavailable", "Library unavailable.")
 		return
 	}
@@ -31,7 +22,7 @@ func (s *Server) chatLibrary(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		var item persistence.LibraryItem
-		if !validStudioInput(r, &item) {
+		if !validJSONBody(r, &item) {
 			err = persistence.ErrLibraryInput
 		} else {
 			result, err = library.SaveLibraryItem(r.Context(), item)
@@ -41,7 +32,7 @@ func (s *Server) chatLibrary(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Revision int64 `json:"revision"`
 		}
-		if !validStudioInput(r, &input) {
+		if !validJSONBody(r, &input) {
 			err = persistence.ErrLibraryInput
 		} else {
 			err = library.DeleteLibraryItem(r.Context(), id, input.Revision)
@@ -68,10 +59,8 @@ func (s *Server) chatLibrary(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) temporaryChat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	service, ok := s.chat.(interface {
-		TemporaryChat(context.Context, string, []string) (string, error)
-	})
-	if !ok {
+	service := s.features.Temporary
+	if service == nil {
 		writeError(w, 503, "unavailable", "Temporary chat unavailable.")
 		return
 	}
@@ -80,7 +69,7 @@ func (s *Server) temporaryChat(w http.ResponseWriter, r *http.Request) {
 		Model string   `json:"model"`
 		Turns []string `json:"turns"`
 	}
-	if !validStudioInput(r, &input) {
+	if !validJSONBody(r, &input) {
 		writeError(w, 400, "invalid_input", "Check the message length.")
 		return
 	}

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
@@ -222,10 +223,10 @@ func (s *Server) requireExtension(next func(http.ResponseWriter, *http.Request, 
 }
 
 func (s *Server) extensionModel(ctx context.Context) (persistence.ActiveModelTarget, string, error) {
-	if s.settings == nil {
+	if s.preferences == nil {
 		return persistence.ActiveModelTarget{}, "", errors.New("workspace settings are unavailable")
 	}
-	settings, err := s.settings.GetSettings(ctx)
+	settings, err := s.preferences.Read(ctx)
 	if err != nil {
 		return persistence.ActiveModelTarget{}, "", err
 	}

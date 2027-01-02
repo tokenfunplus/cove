@@ -22,6 +22,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
 	"github.com/tokenfunplus/cove/services/local-service/internal/intentupdate"
+	"github.com/tokenfunplus/cove/services/local-service/internal/library"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
@@ -31,6 +32,7 @@ import (
 	localruntime "github.com/tokenfunplus/cove/services/local-service/internal/runtime"
 	"github.com/tokenfunplus/cove/services/local-service/internal/searchworker"
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
+	"github.com/tokenfunplus/cove/services/local-service/internal/studio"
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
 )
 
@@ -190,8 +192,8 @@ func run() error {
 	vectors := &searchworker.Vector{Executable: searchExecutable}
 	defer vectors.Close()
 	defer chatService.ShutdownTransient()
+	defer chatService.ShutdownGenerations()
 	chatService.SetLocalModels(localModels, store, searchworker.New(searchExecutable), vectors)
-	chatService.SetStudioRanker(searchworker.NewStudio(searchExecutable))
 	chatService.SetWebSourceNetwork(network)
 	speechDirectory := os.Getenv("COVE_SPEECH_RUNTIME")
 	if speechDirectory == "" {
@@ -257,6 +259,8 @@ func run() error {
 	}
 	intentUpdates := intentupdate.New(persistence.IntentModelFile{Root: applicationDataDirectory}, network, chatService.SetIntentModel)
 	localAPI := api.NewServer(api.Config{
+		Studio:          studio.New(store, searchworker.NewStudio(searchExecutable)),
+		Library:         library.New(store, chatService),
 		IntentUpdates:   intentUpdates,
 		Privacy:         privacy,
 		ClearKeyCache:   keychain.ClearCache,

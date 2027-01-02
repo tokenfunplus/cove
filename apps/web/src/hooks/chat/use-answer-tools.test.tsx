@@ -289,13 +289,14 @@ test("only visible prose from an eligible attempt can be reviewed and applied", 
   await waitFor(() => expect(result.current.sideConversation?.messages).toHaveLength(1));
   const side = result.current.sideConversation!;
   const message = { ...side.messages[0], body: "<think>Hidden notes</think>Shorter text" };
-  const panel = (status?: "pending" | "failed") => {
+  const panel = (status?: "pending" | "failed" | "unsupported") => {
     const saved = side.generation_batches![0];
     const target = saved.targets[0];
-    const updated = {
-      ...target,
-      generation: { ...target.generation, verification: status && { status } },
-    };
+    const generation = { ...target.generation };
+    if (status) generation.verification = { status };
+    // Older saved answers could omit verification entirely.
+    else Reflect.deleteProperty(generation, "verification");
+    const updated = { ...target, generation };
     const sideConversation = {
       ...side, messages: [message], generation_batches: [{ ...saved, targets: [updated] }],
     };
@@ -304,6 +305,8 @@ test("only visible prose from an eligible attempt can be reviewed and applied", 
   const ui = render(panel("pending"));
   const review = () => ui.getByRole("button", { name: "Review changes" }) as HTMLButtonElement;
   expect(review().disabled).toBe(true);
+  ui.rerender(panel("unsupported"));
+  expect(review().disabled).toBe(false);
   ui.rerender(panel());
   fireEvent.click(review());
   expect(result.current.candidate).toBe("Shorter text");

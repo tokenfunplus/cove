@@ -13,8 +13,8 @@ import (
 )
 
 func (server *Server) debateChat(writer http.ResponseWriter) chat.Debates {
-	service, ok := server.chat.(chat.Debates)
-	if !ok {
+	service := server.features.Debates
+	if service == nil {
 		writeError(writer, http.StatusServiceUnavailable, "service_unavailable", "Debate mode is unavailable.")
 		return nil
 	}

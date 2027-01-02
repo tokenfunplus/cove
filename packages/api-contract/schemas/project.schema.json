@@ -43,6 +43,7 @@
       "type": "integer",
       "minimum": 0
     },
+    "library_token": { "type": "string" },
     "membership_token": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"

@@ -7,8 +7,8 @@ import (
 )
 
 func (s *Server) appProposals(w http.ResponseWriter, r *http.Request) {
-	executor, ok := s.chat.(miniapps.ModelExecutor)
-	if !ok || s.appStore == nil {
+	executor := s.features.AppModel
+	if executor == nil || s.appStore == nil {
 		writeError(w, 503, "model_unavailable", "Model proposals are unavailable. Choose an app action manually.")
 		return
 	}

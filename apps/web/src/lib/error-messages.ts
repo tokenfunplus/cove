@@ -2,10 +2,15 @@ import { LocalServiceError } from "@/api";
 import { secureInferenceFailureReason } from "@/lib/inference/secure-inference-errors";
 import { type ApplicationCopy } from "@/messages";
 
+export function generationSavePending(error: unknown): boolean {
+  return error instanceof LocalServiceError && error.envelope.error.code === "generation_save_pending";
+}
+
 export function generationErrorMessage(
   error: unknown,
   copy: ApplicationCopy,
 ): string {
+  if (generationSavePending(error)) return copy.generationSaving;
   if (error instanceof LocalServiceError) {
     if (error.envelope.error.code === "task_save_pending")
       return "An app result is waiting to be saved. Open Activity to retry saving or discard its unsaved output before starting another task in this app.";

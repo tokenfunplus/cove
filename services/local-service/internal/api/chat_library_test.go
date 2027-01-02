@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
+	"github.com/tokenfunplus/cove/services/local-service/internal/library"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -17,7 +18,7 @@ func TestChatLibrarySessionAndVersions(t *testing.T) {
 	}
 	defer store.Close()
 	service := chat.NewServiceWithSettings(store, nil, nil, store)
-	server := NewServer(Config{LaunchToken: "launch-token", Chat: service})
+	server := NewServer(Config{Library: library.New(store, service), LaunchToken: "launch-token", Chat: service})
 	token, csrf := launchBrowserSession(t, server)
 	call := func(method, path string, body any, session, mutation bool) *httptest.ResponseRecorder {
 		t.Helper()
@@ -84,7 +85,7 @@ func TestStudioInputRequiresOneObject(t *testing.T) {
 		var input struct {
 			Model string `json:"model"`
 		}
-		if validStudioInput(r, &input) {
+		if validJSONBody(r, &input) {
 			t.Fatal("unexpected fields or extra data accepted")
 		}
 	}

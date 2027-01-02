@@ -13,8 +13,10 @@ import (
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
+	"github.com/tokenfunplus/cove/services/local-service/internal/library"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/searchworker"
+	"github.com/tokenfunplus/cove/services/local-service/internal/studio"
 )
 
 func TestStudioSearchSurface(t *testing.T) {
@@ -25,7 +27,7 @@ func TestStudioSearchSurface(t *testing.T) {
 	}
 	defer store.Close()
 	service := chat.NewServiceWithSettings(store, nil, nil, store)
-	server := NewServer(Config{LaunchToken: "launch-token", Chat: service})
+	server := NewServer(Config{Library: library.New(store, service), Studio: studio.New(store, nil), LaunchToken: "launch-token", Chat: service})
 	token, csrf := launchBrowserSession(t, server)
 	call := func(body string, session, mutation bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47123/api/studio/search", strings.NewReader(body))
@@ -56,7 +58,7 @@ func TestStudioSearchSurface(t *testing.T) {
 	}
 	save := func(kind, project, title, text string, paused bool) persistence.LibraryItem {
 		t.Helper()
-		v, e := service.SaveLibraryItem(ctx, persistence.LibraryItem{Kind: kind, ProjectID: project, Title: title, Body: text, Paused: paused})
+		v, e := server.library.SaveLibraryItem(ctx, persistence.LibraryItem{Kind: kind, ProjectID: project, Title: title, Body: text, Paused: paused})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -73,14 +75,14 @@ func TestStudioSearchSurface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	search := func(q, source, project string, archived bool) chat.StudioResults {
+	search := func(q, source, project string, archived bool) studio.Results {
 		t.Helper()
 		payload, err := json.Marshal(persistence.StudioQuery{Query: q, Source: source, ProjectID: project, Archived: archived})
 		if err != nil {
 			t.Fatal(err)
 		}
 		w := call(string(payload), true, true)
-		var results chat.StudioResults
+		var results studio.Results
 		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(w.Body.Bytes(), &results) != nil || results.Hits == nil {
 			t.Fatal("search response", w.Code, err)
 		}
@@ -134,7 +136,7 @@ func TestStudioSearchSurface(t *testing.T) {
 		if worker == "" {
 			t.Skip("set COVE_TEST_SEARCH_WORKER for Rust integration")
 		}
-		service.SetStudioRanker(searchworker.NewStudio(worker))
+		server.studio = studio.New(store, searchworker.NewStudio(worker))
 		ranked := search("COVE-128", "all", project.ID, true)
 		if ranked.RankingUnavailable || len(ranked.Hits) != 3 || ranked.Hits[0].ID != canvas.ID || ranked.Hits[0].MatchedBy != "exact" || ranked.Hits[0].Revision != canvas.Revision || !strings.Contains(ranked.Hits[0].Excerpt, "COVE-128") || utf8.RuneCountInString(ranked.Hits[0].Excerpt) > 402 {
 			t.Fatal("exact ID must outrank near matches across sources")

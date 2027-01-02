@@ -332,6 +332,9 @@ func (store *SQLiteStore) TerminateGeneration(ctx context.Context, input Termina
 }
 
 func (store *SQLiteStore) RecoverInterruptedGenerations(ctx context.Context) error {
+	if err := store.replayGenerationSettlements(ctx); err != nil {
+		return fmt.Errorf("recover pending generation results: %w", err)
+	}
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin interrupted generation recovery: %w", err)

@@ -25,7 +25,7 @@ func extensionSelectionText(w http.ResponseWriter, r *http.Request) string {
 	var input struct {
 		Text string `json:"text"`
 	}
-	if validStudioInput(r, &input) {
+	if validJSONBody(r, &input) {
 		text := strings.TrimSpace(input.Text)
 		if text != "" && !strings.ContainsRune(text, 0) && utf8.RuneCountInString(text) <= 6000 {
 			return text
@@ -40,8 +40,8 @@ func (s *Server) extensionSelectionMemory(w http.ResponseWriter, r *http.Request
 	if text == "" {
 		return
 	}
-	service, ok := s.chat.(*chat.Service)
-	if !ok {
+	service := s.features.Suggestions
+	if service == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Personal memories are unavailable.")
 		return
 	}

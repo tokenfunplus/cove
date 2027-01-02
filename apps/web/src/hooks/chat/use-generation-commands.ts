@@ -23,7 +23,8 @@ import {
   type ProviderSelectionStatus,
 } from "@/components/providers/model-selection";
 import { type BatchEvents } from "@/hooks/chat/use-batch-events";
-import { type GenerationState, type PendingSubmission } from "@/hooks/chat/use-generation-state";
+import { terminalBatch, sameAttempts, type GenerationOperation } from "@/lib/chat/generation-flow";
+import { type GenerationState } from "@/hooks/chat/use-generation-state";
 import { type PrivateGeneration } from "@/hooks/chat/use-private-generation";
 import { type ConversationActions } from "@/hooks/conversations/use-conversation-actions";
 import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
@@ -35,6 +36,7 @@ import {
   replaceLiveTargetAttempt,
 } from "@/lib/chat/live-turn";
 import { generationErrorMessage } from "@/lib/error-messages";
+import { replaceBatchGeneration } from "@/lib/generation";
 import { type ApplicationCopy } from "@/messages";
 import { type GenerationBatch } from "@cove/api-contract";
 import { type AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
@@ -50,12 +52,11 @@ type Dependencies = Pick<
 > &
   Pick<
     GenerationState,
-    | "ownedBatchRef"
+    | "flow"
     | "isSending"
     | "pendingSubmissionRef"
     | "draft"
     | "setDraft"
-    | "setIsSending"
     | "setLiveTurn"
     | "setGenerationBatch"
     | "generationBatch"
@@ -73,7 +74,7 @@ type Dependencies = Pick<
     attachmentDraft: AttachmentDraft;
     interactiveEnabled?: boolean;
     visualReplies?: boolean;
-    onPredictFollowUp?: PendingSubmission["onPredictFollowUp"];
+    onPredictFollowUp?: GenerationOperation["onPredictFollowUp"];
     webSearchEnabled?: boolean;
     expectedWebSearch?: GenerationInput["expected_web_search"];
     invalidateWebSearch?: () => void;
@@ -92,7 +93,7 @@ export function useGenerationCommands({
   attachmentDraft,
   setSelectedId,
   pendingSubmissionRef,
-  ownedBatchRef,
+  flow,
   activeModelSet,
   providerProfiles,
   isSending,
@@ -101,7 +102,6 @@ export function useGenerationCommands({
   selectionStatus,
   setDraft,
   setFeedback,
-  setIsSending,
   setLiveTurn,
   selectedIdRef,
   setGenerationBatch,
@@ -181,7 +181,7 @@ export function useGenerationCommands({
     );
     if (
       isSending ||
-      pendingSubmissionRef.current ||
+      flow.busy ||
       (!override?.interaction && !attachmentDraft.validateAttachments()) ||
       !conversationId ||
       (!submittedBody && !override?.interaction && (override?.editOfBatchId || !attachmentDraft.hasImage)) ||
@@ -235,11 +235,11 @@ export function useGenerationCommands({
       ? []
       : originalAttachments;
     const clientRequestId = crypto.randomUUID();
-    const submission: PendingSubmission = { cancelRequested: false, onPredictFollowUp };
-    pendingSubmissionRef.current = submission;
+    const submission = flow.begin("send", conversationId);
+    if (!submission) return;
+    submission.onPredictFollowUp = onPredictFollowUp;
     if (!override?.preserveDraft) setDraft("");
     setFeedback(undefined);
-    setIsSending(true);
     setLiveTurn(
       createLiveTurn(
         conversationId,
@@ -262,7 +262,7 @@ export function useGenerationCommands({
           : undefined;
       const { release, ...cardReference } = preparedReference ?? {};
       releaseCardReference = release;
-      if (submission.cancelRequested)
+      if (submission.stop || !flow.owns(submission, selectedIdRef.current))
         throw new Error("Sending was cancelled before contacting the model.");
       const interaction =
         override?.interaction ??
@@ -328,7 +328,7 @@ export function useGenerationCommands({
           selection: selection,
         });
       } catch (error) {
-        if (error instanceof LocalServiceError) throw error;
+        if (error instanceof LocalServiceError || submission.stop || !flow.owns(submission, selectedIdRef.current)) throw error;
         next = await createGenerationBatch({
           conversationId: conversationId,
           selection: selection,
@@ -374,7 +374,7 @@ export function useGenerationCommands({
           },
         });
       }
-      if (selectedIdRef.current !== conversationId) {
+      if (!flow.owns(submission, selectedIdRef.current)) {
         await cancelGenerationBatch(next.id).catch(() => undefined);
         return;
       }
@@ -382,8 +382,8 @@ export function useGenerationCommands({
         ? generationBatch : conversationView?.generation_batches?.at(-1);
       observeSubmission(next.id, !override?.editOfBatchId && previous?.conversation_id === next.conversation_id
         ? previous.id : undefined);
-      submission.batchId = next.id;
-      ownedBatchRef.current = next.id;
+      submission.admit(next.id);
+      submission.conversationId = next.conversation_id;
       accepted = true;
       override?.onAccepted?.();
       if (override?.editOfBatchId && next.conversation_id !== conversationId) {
@@ -394,7 +394,6 @@ export function useGenerationCommands({
         conversationId = next.conversation_id;
         flushSync(() => setSelectedId(conversationId));
         selectedIdRef.current = conversationId;
-        setIsSending(true);
         setLiveTurn(
           createLiveTurn(
             conversationId,
@@ -411,19 +410,19 @@ export function useGenerationCommands({
         try {
           branchView = await getConversation(conversationId);
         } catch (error) {
+          if (submission.stop || !flow.owns(submission, selectedIdRef.current)) return;
           const stopped = await cancelGenerationBatch(next.id);
-          if (selectedIdRef.current === conversationId) {
+          if (flow.owns(submission, selectedIdRef.current)) {
             setGenerationBatch(stopped);
             setLiveTurn((current) =>
               current ? hydrateLiveTurnBatch(current, stopped) : current,
             );
-            setIsSending(false);
             setFeedback(generationErrorMessage(error, copy));
           }
           return;
         }
-        if (selectedIdRef.current !== conversationId) {
-          await cancelGenerationBatch(next.id);
+        if (!flow.owns(submission, selectedIdRef.current)) {
+          if (!submission.stop) await cancelGenerationBatch(next.id);
           return;
         }
         setConversationView(branchView);
@@ -436,47 +435,22 @@ export function useGenerationCommands({
       setLiveTurn((current) =>
         current ? hydrateLiveTurnBatch(current, next) : current,
       );
-      if (pendingSubmissionRef.current === submission)
-        pendingSubmissionRef.current = undefined;
-      if (submission.cancelRequested) {
-        const stopped = await cancelGenerationBatch(next.id);
-        setGenerationBatch(stopped);
-        setLiveTurn((current) =>
-          current ? hydrateLiveTurnBatch(current, stopped) : current,
-        );
-        setIsSending(false);
-        await refreshCurrentConversation();
-        return;
-      }
+      if (submission.stop && await submission.stop) return;
+      if (!flow.owns(submission, selectedIdRef.current)) return;
       // A branch first changes the selection, which clears the previous chat's prediction.
       if (predictFollowUp && next.targets.length === 1) {
         submission.onPredictFollowUp?.(next.targets[0]!.generation.id);
       }
       void getConversation(conversationId, { syncList: showingArchived })
         .then((view) => {
-          if (selectedIdRef.current === conversationId) {
+          if (flow.owns(submission, selectedIdRef.current)) {
             setConversationView(view);
           }
         })
         .catch(() => undefined);
-      const secureTargets = next.targets.filter((target) =>
-        inferenceModeForSnapshot(target.generation.snapshot),
-      );
-      const hasNonSecureTargets = secureTargets.length < next.targets.length;
-      const secureRuns = secureTargets.flatMap((target) => {
-        const profile = providerProfiles.find(
-          (candidate) => candidate.id === target.provider_id,
-        );
-        return profile
-          ? [streamSecureGeneration(next, target, profile, body)]
-          : [];
-      });
-      await Promise.all([
-        hasNonSecureTargets ? streamGenerationBatch(next) : Promise.resolve(),
-        ...secureRuns,
-      ]);
+      await observeBatch(submission, next, body);
     } catch (error) {
-      if (selectedIdRef.current !== conversationId) return;
+      if (!flow.owns(submission, selectedIdRef.current)) return;
       if (!override?.preserveDraft && !override?.editOfBatchId) {
         const restored = override?.draftOnFailure ?? body;
         setDraft(current => current && restored ? `${restored}\n\n${current}` : restored || current);
@@ -489,7 +463,6 @@ export function useGenerationCommands({
         attachmentDraft.restoreAttachments(originalAttachments);
         sourcesRestored = true;
       }
-      setIsSending(false);
       if (error instanceof LocalServiceError && ["review_cancelled", "private_project", "review_required"].includes(error.envelope.error.code)) {
         if (error.envelope.error.code === "private_project") void cache.invalidateQueries({ queryKey: ["projects"] });
         setLiveTurn(undefined);
@@ -519,7 +492,7 @@ export function useGenerationCommands({
           cache.invalidateQueries({ queryKey: ["projects"] }),
         ]);
         if (
-          selectedIdRef.current === conversationId &&
+          flow.owns(submission, selectedIdRef.current) &&
           refreshed.some((result) => result.status === "rejected")
         ) {
           setFeedback(
@@ -536,54 +509,25 @@ export function useGenerationCommands({
           }
         }
       }
-      if (pendingSubmissionRef.current === submission)
-        pendingSubmissionRef.current = undefined;
+      flow.finish(submission);
     }
   }
 
+  function observeBatch(operation: GenerationOperation, batch: GenerationBatch, body: string) {
+    if (!operation.startBrowserInference) return streamGenerationBatch(operation, batch);
+    const browserRuns = batch.targets.flatMap(target => {
+      if (target.generation.state !== "pending" ||
+          (operation.kind === "retry" && target.generation.id !== operation.retryGenerationId) ||
+          !inferenceModeForSnapshot(target.generation.snapshot)) return [];
+      const profile = providerProfiles.find(item => item.id === target.provider_id);
+      return profile
+        ? [() => streamSecureGeneration(operation, batch, target, profile, body)]
+        : [];
+    });
+    return streamGenerationBatch(operation, batch, browserRuns);
+  }
+
   async function handleCancel(): Promise<boolean> {
-    // File parsing may still be settling the creation command. Stop that new
-    // Batch as soon as its identity arrives, rather than cancelling an older turn.
-    if (pendingSubmissionRef.current) {
-      const submission = pendingSubmissionRef.current;
-      submission.cancelRequested = true;
-      if (!submission.batchId) return true;
-      try {
-        const stopped = await cancelGenerationBatch(submission.batchId);
-        if (pendingSubmissionRef.current === submission) {
-          setGenerationBatch(stopped);
-          setLiveTurn((current) =>
-            current?.batchId === stopped.id
-              ? hydrateLiveTurnBatch(current, stopped)
-              : current,
-          );
-        }
-        return true;
-      } catch (error) {
-        setFeedback(generationErrorMessage(error, copy));
-        return false;
-      }
-    }
-    const activeBatchID = generationBatch?.id;
-    const runs = [...secureGenerationRunsRef.current.values()].filter(
-      (run) => run.batchID === activeBatchID,
-    );
-    if (runs.length > 0) {
-      for (const run of runs) run.controller.abort();
-      const batchCancellation = generationBatch
-        ? cancelGenerationBatch(generationBatch.id)
-            .then(() => true)
-            .catch((error) => {
-              setFeedback(generationErrorMessage(error, copy));
-              return false;
-            })
-        : Promise.resolve(true);
-      await Promise.allSettled([
-        ...runs.map((run) => run.finished),
-        batchCancellation,
-      ]);
-      return batchCancellation;
-    }
     if (secureInferenceAbortRef.current) {
       secureInferenceAbortRef.current.abort();
       try {
@@ -594,20 +538,65 @@ export function useGenerationCommands({
         return false;
       }
     }
-    if (!generationBatch) {
-      return true;
+    const operation = flow.current;
+    if (!operation) {
+      // The event channel may have gone away while Chat still owns work.
+      const batch = flow.read().batch;
+      if (!batch || terminalBatch(batch) || batch.conversation_id !== selectedIdRef.current) return true;
+      try {
+        const stopped = await cancelGenerationBatch(batch.id);
+        if (!flow.current && flow.read().batch === batch) setGenerationBatch(stopped);
+        return terminalBatch(stopped);
+      } catch (error) {
+        setFeedback(generationErrorMessage(error, copy));
+        return false;
+      }
     }
-    try {
-      const stopped = await cancelGenerationBatch(generationBatch.id);
-      setGenerationBatch(stopped);
-      return true;
-    } catch (error) {
-      setFeedback(generationErrorMessage(error, copy));
-      return false;
-    }
+    if (flow.read().phase === "refreshing") return true;
+    const admitting = flow.read().phase === "admitting";
+    return flow.stop(operation, async () => {
+      if (!operation.batchId) return true;
+      const batchId = operation.batchId;
+      const owns = () => flow.owns(operation, selectedIdRef.current);
+      const runs = [...secureGenerationRunsRef.current.values()].filter(run => run.batchID === batchId);
+      for (const run of runs) run.controller.abort();
+      try {
+        let stopped: GenerationBatch;
+        if (admitting && operation.retryGenerationId) {
+          // Stop precisely this attempt, even if another window has started
+          // work on the same Batch since the retry response was sent.
+          const result = await cancelGeneration(operation.retryGenerationId);
+          const batch = flow.read().batch;
+          const target = batch?.targets.find(t => t.generation.id === result.id);
+          if (!batch || !target || !owns()) return false;
+          stopped = replaceBatchGeneration(batch, target.id, result);
+        } else {
+          stopped = await cancelGenerationBatch(batchId);
+        }
+        await Promise.allSettled(runs.map(run => run.finished));
+        if (!terminalBatch(stopped)) {
+          if (owns()) setFeedback(copy.generationInProgress);
+          return false;
+        }
+        if (owns()) {
+          setGenerationBatch(stopped);
+          setLiveTurn(current => current && hydrateLiveTurnBatch(current, stopped));
+          flow.finish(operation);
+          void getConversation(stopped.conversation_id, {
+            includeBatch: batchId, requireFresh: true, syncList: showingArchived,
+          }).catch(() => undefined);
+        }
+        return true;
+      } catch (error) {
+        if (owns()) setFeedback(generationErrorMessage(error, copy));
+        return false;
+      }
+    });
   }
 
   async function handleCancelTarget(batchID: string, generationID: string) {
+    const operation = flow.current;
+    if (!operation || operation.batchId !== batchID) return;
     try {
       const secureRun = secureGenerationRunsRef.current.get(generationID);
       if (secureRun) {
@@ -616,81 +605,92 @@ export function useGenerationCommands({
         return;
       }
       await cancelGeneration(generationID);
-      const batch = await getGenerationBatch(batchID);
-      if (generationBatch?.id === batchID) setGenerationBatch(batch);
-      setLiveTurn((current) =>
-        current?.batchId === batchID
-          ? hydrateLiveTurnBatch(current, batch)
-          : current,
-      );
+      const batch = await getGenerationBatch(batchID, true);
+      const current = flow.read().batch;
+      if (!flow.owns(operation, selectedIdRef.current) || !current || !sameAttempts(current, batch)) return;
+      setGenerationBatch(batch);
+      setLiveTurn(turn => turn && hydrateLiveTurnBatch(turn, batch));
     } catch (error) {
-      setFeedback(generationErrorMessage(error, copy));
+      if (flow.owns(operation, selectedIdRef.current))
+        setFeedback(generationErrorMessage(error, copy));
     }
   }
 
   async function handleRetry(batchID: string, targetID: string) {
-    if (isSending || (selectedId && contextChange(selectedId))) return;
-    const target = [
+    if (isSending || !selectedId || contextChange(selectedId)) return;
+    const prior = [
       generationBatch,
       ...(conversationView?.generation_batches ?? []),
-    ]
-      .find((batch) => batch?.id === batchID)
-      ?.targets.find((target) => target.id === targetID);
-    if (localOnly && (!target || target.provider_id !== "cove-local")) {
+    ].find(batch => batch?.id === batchID && batch.conversation_id === selectedId);
+    const target = prior?.targets.find(target => target.id === targetID);
+    if (!prior || !target || selectedIdRef.current !== selectedId) return;
+    if (localOnly && target.provider_id !== "cove-local") {
       setFeedback(
         "Only on this Mac cannot retry a remote model. Turn off the restriction to retry this answer.",
       );
       return;
     }
+    const operation = flow.begin("retry", selectedId);
+    if (!operation) return;
     setFeedback(undefined);
-    const clientRequestId = crypto.randomUUID();
-    setIsSending(true);
+    const owns = () => flow.owns(operation, selectedIdRef.current);
     try {
       const next = await retryGenerationTarget({
         targetId: targetID,
         ...(localOnly ? { localOnly: true } : {}),
-        clientRequestId: clientRequestId,
+        clientRequestId: crypto.randomUUID(),
       });
-      const batch = await getGenerationBatch(batchID);
-      setGenerationBatch(batch);
-      const userBody =
-        conversationView?.messages.find(
-          (message) => message.id === batch.user_message_id,
-        )?.body ?? "";
-      setLiveTurn((current) =>
-        current?.batchId === batchID
-          ? replaceLiveTargetAttempt(current, targetID, next)
-          : replaceLiveTargetAttempt(
-              liveTurnFromBatch(batch.conversation_id, userBody, batch),
-              targetID,
-              next,
-            ),
-      );
-      const retryTarget = batch.targets.find(
-        (target) => target.id === targetID,
-      );
-      const retryProfile = providerProfiles.find(
-        (profile) => profile.id === retryTarget?.provider_id,
-      );
-      if (
-        retryTarget &&
-        retryProfile &&
-        next.state === "pending" &&
-        inferenceModeForSnapshot(next.snapshot)
-      ) {
-        await Promise.all([
-          streamGenerationBatch(batch),
-          streamSecureGeneration(batch, retryTarget, retryProfile, userBody),
-        ]);
-      } else {
-        await streamGenerationBatch(batch);
+      operation.admit(batchID, next.id);
+      const admitted: GenerationBatch = {
+        ...prior,
+        state: "pending",
+        targets: prior.targets.map(t => t === target ? { ...t, generation: next } : t),
+      };
+      if (owns()) setGenerationBatch(admitted);
+      if (operation.stop && await operation.stop) return;
+      if (!owns()) {
+        await cancelGeneration(next.id).catch(() => undefined);
+        return;
       }
+      // Never replay a retry to recover the Batch or its submitted prompt.
+      const snapshot = await getGenerationBatch(batchID, true)
+        .catch(() => getGenerationBatch(batchID))
+        .catch(() => undefined);
+      if (operation.stop && await operation.stop) return;
+      if (!owns()) return;
+      if (!snapshot && inferenceModeForSnapshot(next.snapshot)) {
+        // A history page can omit attachments and project context. A browser
+        // request must never be reconstructed from a partial prompt.
+        const stopped = await cancelGeneration(next.id);
+        if (owns()) {
+          setGenerationBatch(replaceBatchGeneration(admitted, targetID, stopped));
+          setFeedback(copy.generationUnavailable);
+        }
+        return;
+      }
+      // Chat already launched ordinary work. It can still be observed by ID.
+      const batch = snapshot ?? admitted;
+      const retryTarget = batch.targets.find(item => item.id === targetID);
+      if (batch.conversation_id !== selectedId || retryTarget?.generation.id !== next.id) {
+        await refreshCurrentConversation();
+        return;
+      }
+      const userBody = batch.submitted_prompt ?? conversationView?.messages.find(
+        message => message.id === batch.user_message_id,
+      )?.body ?? "";
+      setLiveTurn(current => current?.batchId === batchID
+        ? replaceLiveTargetAttempt(current, targetID, retryTarget.generation)
+        : liveTurnFromBatch(selectedId, userBody, batch),
+      );
+      await observeBatch(operation, batch, userBody);
     } catch (error) {
+      if (!owns()) return;
       if (error instanceof LocalServiceError && error.envelope.error.code === "private_project") {
         void cache.invalidateQueries({ queryKey: ["projects"] });
       }
-      setIsSending(false);
       setFeedback(generationErrorMessage(error, copy));
+    } finally {
+      flow.finish(operation);
     }
   }
 

@@ -38,9 +38,8 @@ type ChatStore interface {
 	MarkGenerationStreaming(ctx context.Context, id string) error
 	MarkGenerationVerifyingEnvironment(ctx context.Context, id string) error
 	MarkGenerationVerifyingResponse(ctx context.Context, id string) error
-	CompleteGeneration(ctx context.Context, input CompleteGenerationInput) error
+	GenerationWriter
 	SettleSecureGeneration(ctx context.Context, input SecureGenerationSettlementInput) error
-	TerminateGeneration(ctx context.Context, input TerminateGenerationInput) error
 	RecoverInterruptedGenerations(ctx context.Context) error
 	BeginGenerationBatch(ctx context.Context, input BeginGenerationBatchInput) (GenerationBatch, error)
 	GetGenerationBatch(ctx context.Context, id string) (GenerationBatch, error)

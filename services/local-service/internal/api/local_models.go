@@ -21,10 +21,8 @@ type localChatOption struct {
 }
 
 func (s *Server) localChatOptions() ([]localChatOption, error) {
-	service, ok := s.chat.(interface {
-		LocalModels() ([]localmodels.Status, error)
-	})
-	if !ok {
+	service := s.features.ModelCatalog
+	if service == nil {
 		return nil, errors.New("local models are unavailable")
 	}
 	models, err := service.LocalModels()
@@ -48,12 +46,15 @@ type projectLocalChat interface {
 	SetProjectSourceUsage(context.Context, string, string, int64, string) (persistence.Project, error)
 }
 
-type localChat interface {
+type modelManagement interface {
 	LocalModels() ([]localmodels.Status, error)
 	WordTimingLocales(context.Context) []string
 	InstallLocalModel(string) error
 	CancelLocalModel(context.Context, string) error
 	RemoveLocalModel(context.Context, string) error
+}
+
+type localDocuments interface {
 	ListLocalDocuments(context.Context) ([]persistence.LocalDocument, error)
 	ImportLocalDocumentWithModel(context.Context, documents.Input, string, bool) error
 	ReindexLocalDocumentWithModel(context.Context, string, string) error
@@ -63,8 +64,8 @@ type localChat interface {
 }
 
 func (server *Server) localModelCommand(writer http.ResponseWriter, request *http.Request) {
-	service, ok := server.chat.(localChat)
-	if !ok {
+	service := server.features.ModelManagement
+	if service == nil {
 		writeError(writer, 503, "unavailable", "Local inference is unavailable.")
 		return
 	}
@@ -103,8 +104,8 @@ func (server *Server) localModelCommand(writer http.ResponseWriter, request *htt
 }
 
 func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *http.Request) {
-	service, ok := server.chat.(localChat)
-	if !ok {
+	service := server.features.LocalDocuments
+	if service == nil {
 		writeError(writer, 503, "unavailable", "Local documents are unavailable.")
 		return
 	}
@@ -112,8 +113,8 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 	var err error
 	project := request.URL.Query().Get("project_id")
 	model := request.URL.Query().Get("embedding_model")
-	projectService, projectSupported := server.chat.(projectLocalChat)
-	if project != "" && !projectSupported {
+	projectService := server.features.ProjectDocuments
+	if project != "" && projectService == nil {
 		writeError(writer, 503, "unavailable", "Project document search is unavailable.")
 		return
 	}
@@ -214,8 +215,8 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 }
 
 func (server *Server) projectSourceUsage(writer http.ResponseWriter, request *http.Request) {
-	service, ok := server.chat.(projectLocalChat)
-	if !ok {
+	service := server.features.ProjectDocuments
+	if service == nil {
 		writeError(writer, 503, "unavailable", "Project materials are unavailable.")
 		return
 	}
@@ -236,10 +237,8 @@ func (server *Server) projectSourceUsage(writer http.ResponseWriter, request *ht
 }
 
 func (server *Server) generateLocalImage(writer http.ResponseWriter, request *http.Request) {
-	service, ok := server.chat.(interface {
-		GenerateLocalImage(context.Context, string, string) ([]byte, error)
-	})
-	if !ok {
+	service := server.features.Images
+	if service == nil {
 		writeError(writer, http.StatusServiceUnavailable, "unavailable", "Local image generation is unavailable.")
 		return
 	}

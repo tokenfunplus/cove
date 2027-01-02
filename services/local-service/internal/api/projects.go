@@ -14,8 +14,8 @@ import (
 )
 
 func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.chat.(chat.ProjectChat)
-	if !ok {
+	p := s.features.Projects
+	if p == nil {
 		writeError(w, 503, "unavailable", "Projects are unavailable.")
 		return
 	}
@@ -103,8 +103,8 @@ func writeProjectError(w http.ResponseWriter, err error) {
 	}
 }
 func (s *Server) moveProjectConversation(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.chat.(chat.ProjectChat)
-	if !ok {
+	p := s.features.Projects
+	if p == nil {
 		writeProjectError(w, persistence.ErrInvalidProject)
 		return
 	}
@@ -171,8 +171,8 @@ func previewEnvelope(preview chat.ProjectPreview) any {
 func (s *Server) projectPrivacy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id := r.PathValue("project")
-	projects, ok := s.chat.(chat.ProjectChat)
-	if !ok || s.privacy == nil || len(id) > 128 {
+	projects := s.features.Projects
+	if projects == nil || s.privacy == nil || len(id) > 128 {
 		writeError(w, 404, "not_found", "Project policy unavailable.")
 		return
 	}

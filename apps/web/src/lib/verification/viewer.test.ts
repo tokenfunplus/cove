@@ -5,7 +5,7 @@ import {
   verificationReports,
   VERIFICATION_VIEWER_URL,
 } from "./viewer";
-import type { VerificationEvidence } from "@cove/api-contract";
+import type { GenerationVerification, VerificationEvidence } from "@cove/api-contract";
 
 const evidence: VerificationEvidence = {
   kind: "model",
@@ -72,7 +72,7 @@ test("incomplete historical evidence never becomes a positive report", () => {
   ).toBe("unverifiable");
 });
 test("response reports require matching identities and hash-only signed content", () => {
-  const verification = {
+  const verification: GenerationVerification = {
     status: "verified_model",
     signature_kind: "provider_tee",
     signing_address: "0xfixture",

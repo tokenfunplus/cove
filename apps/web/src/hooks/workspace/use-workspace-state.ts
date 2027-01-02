@@ -35,7 +35,7 @@ export function useWorkspaceState(showingArchived: boolean, quickPanel = false, 
     recoveredConnection ??
     (bootQueries.some((query) => query.isPending)
       ? "loading"
-      : bootQueries.some((query) => query.isError) || !session.data
+      : bootQueries.some((query) => query.isError && query.data === undefined) || !session.data
         ? "unavailable"
         : "ready");
 
@@ -50,20 +50,15 @@ export function useWorkspaceState(showingArchived: boolean, quickPanel = false, 
       return;
     initialized.current = true;
     setSelectedId(list.data.find(conversation => !conversation.project_id)?.id);
-    setActiveModelSet(
-      activeModelSetFromWorkspaceSettings(preferences.data, providers.data),
-    );
     setInitialSelectionReady(true);
   }, [connection, list.data, providers.data, preferences.data, quickPanel]);
 
   useEffect(() => {
-    if (
-      !quickPanel || connection !== "ready" || !providers.data || !preferences.data
-    ) return;
-    setActiveModelSet(
-      activeModelSetFromWorkspaceSettings(preferences.data, providers.data),
-    );
-  }, [connection, providers.data, preferences.data, quickPanel]);
+    if (connection !== "ready" || !providers.data || !preferences.data) return;
+    const saved = activeModelSetFromWorkspaceSettings(preferences.data, providers.data);
+    // Preserve an unfinished provider picker while adopting changes from other windows.
+    setActiveModelSet(current => current.some(target => !target.modelId) ? current : saved);
+  }, [connection, providers.data, preferences.data?.active_model_set]);
 
   function setConversationView(view: ConversationView | undefined) {
     if (view) cache.setQueryData(conversationKeys.detail(view.id), view);

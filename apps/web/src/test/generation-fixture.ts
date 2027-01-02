@@ -53,7 +53,7 @@ export function privacyBatch(
           configuration_snapshot: fixtureGenerationConfiguration,
           assistant_message_id:
             options.messageId ?? `message-${providerId}-${modelId}`,
-          verification: options.verification,
+          verification: options.verification ?? { status: "unsupported" },
           ...overrides,
         },
       },

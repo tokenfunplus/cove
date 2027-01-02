@@ -48,7 +48,7 @@ func TestMiniAppProcessingUsesCurrentGrantsAndSelectedScope(t *testing.T) {
 	}
 	defer store.Close()
 	processing := &testAppProcessing{Service: chat.NewService(store, nil, nil), owners: map[string]string{}}
-	server := NewServer(Config{Store: store, Chat: processing, LaunchToken: "launch-token"})
+	server := NewServer(Config{Store: store, Chat: processing, Features: &Features{AppSearch: processing, AppSpeech: processing}, LaunchToken: "launch-token"})
 	token, csrf := launchBrowserSession(t, server)
 	handler := server.Handler()
 	request := func(method, path, body string, status int) string {

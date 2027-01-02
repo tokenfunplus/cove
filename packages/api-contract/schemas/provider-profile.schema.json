@@ -6,7 +6,31 @@
   "properties": {
     "id": { "type": "string" },
     "kind": { "enum": ["nearai", "openai_compatible", "local"] },
-    "local_model": {"type":"object","required":["revision","sha256","runtime_version"],"properties":{"revision":{"type":"string"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"runtime_version":{"type":"string"}},"additionalProperties":false},
+    "local_model": {
+      "type": "object",
+      "required": [
+        "revision",
+        "sha256",
+        "runtime_version"
+      ],
+      "properties": {
+        "revision": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "runtime_version": {
+          "type": "string"
+        },
+        "projector_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
     "name": { "type": "string" },
     "endpoint": { "type": "string", "format": "uri" },
     "model_id": { "type": "string" },

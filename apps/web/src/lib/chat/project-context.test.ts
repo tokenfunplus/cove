@@ -12,6 +12,7 @@ test("project input composes one user turn without changing the replayable quest
     rendering_version: 1,
     instructions: "Original project instruction",
     background: "Reference only",
+    background_characters: 14,
     reference_prefix:
       'Project reference data: {"background":"Reference only"}\nCurrent user question:\n',
     sources: [],

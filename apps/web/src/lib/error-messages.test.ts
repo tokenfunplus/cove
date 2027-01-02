@@ -30,3 +30,11 @@ test("a busy conversation displays the scoped service message", () => {
   });
   expect(generationErrorMessage(error, applicationMessages("en"))).toBe(message);
 });
+
+test("a waiting ordinary save keeps the same explanation when stop is refused", () => {
+  const error = new LocalServiceError({
+    error: { code: "generation_save_pending", message: "Pending", details: null, request_id: "fixture" },
+  });
+  const copy = applicationMessages("ja");
+  expect(generationErrorMessage(error, copy)).toBe(copy.generationSaving);
+});

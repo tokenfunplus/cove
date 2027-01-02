@@ -12,7 +12,6 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/miniapps"
-	"github.com/tokenfunplus/cove/services/local-service/internal/retrieval"
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
 )
 
@@ -48,10 +47,8 @@ func (s *Server) appDocumentSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "validation", "Select one to four documents and enter up to 400 characters.")
 		return
 	}
-	service, ok := s.chat.(interface {
-		SearchLocalDocuments(context.Context, []string, string, ...float64) (retrieval.Results, error)
-	})
-	if !ok {
+	service := s.features.AppSearch
+	if service == nil {
 		writeError(w, 503, "unavailable", "Local document search is unavailable.")
 		return
 	}
@@ -74,6 +71,7 @@ func (s *Server) appDocumentSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 type appSpeechService interface {
+	RevokeAppSpeech(context.Context, string) error
 	ReadMiniAppText(context.Context, string, string, string, string) (speech.JobStatus, error)
 	SpeechStatus(string, string) (speech.JobStatus, error)
 	SpeechAudio(string, string, int) ([]byte, error)
@@ -104,8 +102,8 @@ func (s *Server) appSpeech(w http.ResponseWriter, r *http.Request) {
 		appReply(w, nil, err)
 		return
 	}
-	service, ok := s.chat.(appSpeechService)
-	if !ok {
+	service := s.features.AppSpeech
+	if service == nil {
 		writeError(w, 503, "unavailable", "Local speech is unavailable.")
 		return
 	}
@@ -142,9 +140,7 @@ func (s *Server) appSpeech(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 func (s *Server) stopAppSpeech(ctx context.Context, id string) {
-	if svc, ok := s.chat.(interface {
-		RevokeAppSpeech(context.Context, string) error
-	}); ok {
+	if svc := s.features.AppSpeech; svc != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_ = svc.RevokeAppSpeech(cleanup, id)

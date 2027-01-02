@@ -64,6 +64,8 @@ Set generation parameters and appearance in **Settings → General**. The Local 
 
 Provider/model support may be narrower than Cove's accepted parameter ranges. Configuration changes apply to new submissions. Retries retain their saved configuration and Context Snapshot; changing current settings does not rewrite earlier Generations.
 
+The Local Service returns a `revision` with `GET /api/settings`. Send that revision and the changed fields in `PATCH /api/settings`. An omitted field keeps its saved value. Sending `null` for a sampling parameter restores its Provider default. Missing revisions return 400. On a 409 `settings_changed` response, read the current settings and review overlapping changes before saving. See [shared preference updates](adr/0141-compare-workspace-settings-on-write.md).
+
 See the [settings schema](../packages/api-contract/schemas/settings.schema.json), [shared types](../packages/api-contract/src/index.ts), and [settings validation](../services/local-service/internal/persistence/store.go) for implementation details.
 
 ## Web search
@@ -114,6 +116,8 @@ Browser preferences, manual rates, combinations, and bookmarks are not part of a
 The Mac menu bar offers **Backups → Back Up Now…** and **Restore Backup…**. Save drafts and finish active work first. Cove stops its service during the operation. It also backs up existing data before the first startup with this feature and on a release or schema change. Restoring replaces saved work, project privacy settings and Mini App permissions. Cove keeps the previous data as a separate backup. See [scope and recovery](adr/0118-back-up-and-restore-local-work.md).
 
 Local copies stay under **Cove Backups** beside the database and survive history deletion. Keychain credentials, model downloads and browser bookmarks are excluded. The default database, local backups and exported conversations are unencrypted. Optional [macOS data protection](development.md#encrypted-data-volume) covers the databases and local copies. Keep an independent copy on another device. Quit Cove and confirm all Local Services have exited before [copying or restoring entire data directories](user-guide.md#install-and-upgrade).
+
+The current source build uses schema 42 for [shared Context Snapshot prefixes](adr/0139-share-immutable-context-prefixes.md). It retains existing selections, including snapshots that differ from the current Conversation. SQLite reuses freed pages, so a migrated database may keep its original file size.
 
 Beta 32 uses schema 41 with [Studio search](adr/0134-index-studio-search.md), [saved audio](adr/0135-save-searchable-audio.md) and [optional vector graphs](adr/0136-add-approximate-vector-search.md). Beta 31 retains schema 38 from Betas 29 and 30. Upgrading from Beta 27 or 28 migrates schema 37 to 38 for local tasks and shared memories. [Back up each data directory before first launch](releases/0.1.0-beta.32.md#before-upgrading). Existing history is retained. Missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
 

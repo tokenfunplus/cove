@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -33,10 +32,8 @@ func (s *Server) desktopSpeech(w http.ResponseWriter, r *http.Request, g localse
 	if !s.requireDesktopModel(w, r, g, body.Model, "speech") {
 		return
 	}
-	host, ok := s.chat.(interface {
-		SynthesizeDesktopSpeech(context.Context, string, string, string, string) ([]byte, error)
-	})
-	if !ok {
+	host := s.features.DesktopSpeech
+	if host == nil {
 		writeError(w, 503, "unavailable", "Local speech is unavailable.")
 		return
 	}
@@ -65,10 +62,8 @@ func (s *Server) desktopVision(w http.ResponseWriter, r *http.Request, g localse
 	if !s.requireDesktopModel(w, r, g, body.Model, "vision") {
 		return
 	}
-	host, ok := s.chat.(interface {
-		RecognizeLocalImage(context.Context, string, string, []byte) (string, error)
-	})
-	if !ok {
+	host := s.features.Vision
+	if host == nil {
 		writeError(w, 503, "unavailable", "Local image understanding is unavailable.")
 		return
 	}
@@ -90,10 +85,8 @@ func (s *Server) desktopTiming(w http.ResponseWriter, r *http.Request, g localse
 	if !s.requireDesktopModel(w, r, g, f.Model, "timing") {
 		return
 	}
-	host, ok := s.chat.(interface {
-		RunLocalTool(context.Context, string, localmodels.ToolInput) (localmodels.ToolResult, error)
-	})
-	if !ok {
+	host := s.features.Tools
+	if host == nil {
 		writeError(w, 503, "unavailable", "Local word timing is unavailable.")
 		return
 	}

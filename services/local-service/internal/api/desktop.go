@@ -232,14 +232,12 @@ func (s *Server) desktopGenerate(w http.ResponseWriter, r *http.Request, grant l
 		writeError(w, 400, "invalid_prompt", "Enter a prompt of up to 12,000 characters.")
 		return
 	}
-	service, ok := s.chat.(interface {
-		StreamLocalText(context.Context, string, string, func(string, bool) error) error
-	})
+	service := s.features.LocalText
 	models, err := s.localChatOptions()
 	if !desktopRequestActive(w, r, grant) {
 		return
 	}
-	if err != nil || !ok {
+	if err != nil || service == nil {
 		writeError(w, 503, "unavailable", "Local generation is unavailable.")
 		return
 	}

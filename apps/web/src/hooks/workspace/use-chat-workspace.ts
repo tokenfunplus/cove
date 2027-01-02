@@ -29,6 +29,7 @@ import { usePrivateVerification } from "@/hooks/verification/use-private-verific
 import { useWorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { useWorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import { useLauncherNavigation } from "@/hooks/workspace/use-launcher-navigation";
+import { terminalBatch, sameAttempts } from "@/lib/chat/generation-flow";
 import { liveTurnFromBatch } from "@/lib/chat/live-turn";
 import { useWorkspaceCopy } from "@/messages/use-application-copy";
 import { useDocumentTheme } from "@/theme/use-document-theme";
@@ -84,12 +85,10 @@ export function useChatWorkspace({
     workspaceUi.setFeedback,
   );
   const {
-    setGenerationBatch,
+    flow,
     setDraft,
     setLiveTurn,
     setIsSending,
-    resumeGenerationBatch,
-    setResumeGenerationBatch,
     secureInferenceAbortRef,
     secureGenerationRunsRef,
   } = generationState;
@@ -126,13 +125,6 @@ export function useChatWorkspace({
     (interactiveContext == null || interactiveContext >= 8192);
 
   useEffect(() => {
-    const active = conversationView?.active_generation_batch;
-    setResumeGenerationBatch(
-      active?.id === generationState.ownedBatchRef.current ? undefined : active,
-    );
-  }, [conversationView?.id]);
-
-  useEffect(() => {
     // Keep the actionable operation error when a recovery read also fails.
     if (conversationError && workspaceUi.feedback?.tone !== "error")
       setFeedback(copy.unavailable);
@@ -141,9 +133,10 @@ export function useChatWorkspace({
   useEffect(() => {
     // The first Quick Panel send attaches its in-memory draft to a new conversation.
     if (quickPanel && selectedId) return;
-    setGenerationBatch(undefined);
+    // An edit command moves its owner to the new branch before navigation.
+    if (flow.current && flow.current.conversationId === selectedId) return;
+    flow.reset();
     setLiveTurn(undefined);
-    setResumeGenerationBatch(undefined);
     if (!quickChatDraftWasReset.current) setDraft("");
     quickChatDraftWasReset.current = false;
     setIsSending(false);
@@ -161,6 +154,7 @@ export function useChatWorkspace({
 
   useEffect(
     () => () => {
+      flow.reset();
       secureInferenceAbortRef.current?.abort();
       for (const run of secureGenerationRunsRef.current.values())
         run.controller.abort();
@@ -168,33 +162,6 @@ export function useChatWorkspace({
     },
     [],
   );
-
-  useEffect(() => {
-    if (
-      !resumeGenerationBatch ||
-      !conversationView ||
-      resumeGenerationBatch.conversation_id !== conversationView.id
-    ) {
-      return;
-    }
-    const userBody =
-      conversationView.messages.find(
-        (message) => message.id === resumeGenerationBatch.user_message_id,
-      )?.body ?? "";
-    setLiveTurn({
-      ...liveTurnFromBatch(
-        conversationView.id,
-        userBody,
-        resumeGenerationBatch,
-      ),
-      restored: true,
-    });
-    setGenerationBatch(resumeGenerationBatch);
-    setIsSending(true);
-    setResumeGenerationBatch(undefined);
-    // Private work may still be running in the Quick Panel or another window.
-    void streamGenerationBatch(resumeGenerationBatch);
-  }, [conversationView, resumeGenerationBatch]);
 
   const conversationActions = useConversationActions({
     onConversationCreated: (id, body, projectId) => {
@@ -218,6 +185,37 @@ export function useChatWorkspace({
     copy,
   });
   const { flushPendingBatchEvents, streamGenerationBatch } = batchEvents;
+  const activeBatch = conversationView?.active_generation_batch;
+  const activeAttempts = activeBatch?.targets.map(target => target.generation.id).join(",");
+  useEffect(() => {
+    if (!selectedId || selectedId !== conversationView?.id) return;
+    function restore(batch: typeof activeBatch) {
+      if (!batch || flow.current || batch.conversation_id !== workspaceState.selectedIdRef.current) return;
+      const previous = flow.read().batch;
+      if (previous && sameAttempts(previous, batch) && terminalBatch(previous)) return;
+      const operation = flow.begin("restore", batch.conversation_id);
+      if (!operation) return;
+      operation.admit(batch.id);
+      const userBody = batch.submitted_prompt ?? conversationView?.messages.find(
+        message => message.id === batch.user_message_id,
+      )?.body ?? "";
+      setLiveTurn({ ...liveTurnFromBatch(batch.conversation_id, userBody, batch), restored: true });
+      // Only observe. Another window may own the private inference transport.
+      void streamGenerationBatch(operation, batch);
+    }
+    restore(activeBatch);
+    const resumeInterrupted = () => {
+      const batch = flow.read().batch;
+      if (batch && !terminalBatch(batch)) restore(batch);
+    };
+    window.addEventListener("focus", resumeInterrupted);
+    window.addEventListener("online", resumeInterrupted);
+    return () => {
+      window.removeEventListener("focus", resumeInterrupted);
+      window.removeEventListener("online", resumeInterrupted);
+    };
+  }, [selectedId, conversationView?.id, activeBatch?.id, activeAttempts]);
+
   const privateVerification = usePrivateVerification({
     ...workspaceState,
     ...workspaceUi,

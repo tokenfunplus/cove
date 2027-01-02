@@ -14,7 +14,7 @@ test("raw background and reference framing partition the assembled Unicode input
     project_revision: 1,
     membership_revision: 0,
     project_name: "Saved",
-    rendering_version: 1,
+    rendering_version: 1 as const,
     instructions: "Rule",
     background,
     reference_prefix,

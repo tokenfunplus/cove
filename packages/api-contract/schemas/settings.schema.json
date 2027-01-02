@@ -2,8 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "WorkspaceSettings",
   "type": "object",
-  "required": ["theme", "locale", "system_prompt", "temperature", "top_p", "max_tokens", "active_model_set"],
+  "required": ["revision", "theme", "locale", "system_prompt", "temperature", "top_p", "max_tokens", "active_model_set"],
   "properties": {
+    "revision": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
     "theme": { "enum": ["system", "light", "dark"] },
     "locale": { "enum": ["system", "en", "zh", "ja"] },
     "system_prompt": { "type": "string", "maxLength": 8192 },

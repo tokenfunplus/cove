@@ -1,4 +1,6 @@
 import { useDraftProtection } from "@/hooks/chat/use-composer-draft";
+import { generationSavePending } from "@/lib/error-messages";
+import { terminalBatch } from "@/lib/chat/generation-flow";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { useGenerationCache } from "@/api/hooks/useGenerations";
 import {
@@ -26,7 +28,7 @@ type Dependencies = Pick<
 > &
   Pick<
     GenerationState,
-    | "generationBatch"
+    | "flow"
     | "isSending"
     | "secureInferenceAbortRef"
     | "secureGenerationRunsRef"
@@ -68,7 +70,7 @@ export function useConversationLifecycle({
   onConversationDeleted,
   onChatDataCleared,
   selectedId,
-  generationBatch,
+  flow,
   isSending,
   setConfirmation,
   setSelectedId,
@@ -109,11 +111,11 @@ export function useConversationLifecycle({
   const otherDirty = interactiveDirty || attachmentDraft.attachments.length > 0;
   useDraftProtection(draft, otherDirty);
   const hasDraft = () => otherDirty || Boolean(draft.get().trim());
-  const activeGeneration = Boolean(
-    isSending ||
-      generationBatch?.state === "pending" ||
-      generationBatch?.state === "streaming",
-  );
+  // A retry or send can start before React commits the next render.
+  function activeGeneration() {
+    const batch = flow.read().batch;
+    return isSending || flow.busy || Boolean(batch && !terminalBatch(batch));
+  }
 
   async function withNavigationBusy<T>(action: () => Promise<T>) {
     setIsNavigating(true);
@@ -130,14 +132,14 @@ export function useConversationLifecycle({
     onSelected?: () => void,
   ) {
     if (isNavigating) return;
-    if (hasDraft() || activeGeneration) {
+    if (hasDraft() || activeGeneration()) {
       setConfirmation({
         kind: "new",
         projectId,
         initialDraft,
         onSelected,
         discardDraft: hasDraft(),
-        stopGeneration: activeGeneration,
+        stopGeneration: activeGeneration(),
       });
       return;
     }
@@ -150,11 +152,11 @@ export function useConversationLifecycle({
 
   async function guardNavigation(navigationAction: () => Promise<void>) {
     if (isNavigating) return;
-    if (hasDraft() || activeGeneration) {
+    if (hasDraft() || activeGeneration()) {
       setConfirmation({
         kind: "navigate",
         discardDraft: hasDraft(),
-        stopGeneration: activeGeneration,
+        stopGeneration: activeGeneration(),
         navigationAction,
       });
     } else await withNavigationBusy(navigationAction);
@@ -174,11 +176,11 @@ export function useConversationLifecycle({
       id === selectedId &&
       input.archived !== undefined &&
       input.archived !== showingArchived;
-    if (changesSelection && (hasDraft() || activeGeneration)) {
+    if (changesSelection && (hasDraft() || activeGeneration())) {
       setConfirmation({
         kind: "navigate",
         discardDraft: hasDraft(),
-        stopGeneration: activeGeneration,
+        stopGeneration: activeGeneration(),
         navigationAction: () => updateConversation(id, input),
       });
     } else if (!isSending) {
@@ -206,14 +208,14 @@ export function useConversationLifecycle({
       onSelected?.();
       return;
     }
-    if (activeGeneration || hasDraft()) {
+    if (activeGeneration() || hasDraft()) {
       setConfirmation({
         kind: "switch",
         conversationId: id,
         messageId,
         onSelected,
         discardDraft: hasDraft(),
-        stopGeneration: activeGeneration,
+        stopGeneration: activeGeneration(),
       });
       return;
     }
@@ -231,7 +233,7 @@ export function useConversationLifecycle({
       setConfirmation({
         kind: "navigate",
         discardDraft: true,
-        stopGeneration: activeGeneration,
+        stopGeneration: activeGeneration(),
         navigationAction: open,
       });
       return;
@@ -240,7 +242,7 @@ export function useConversationLifecycle({
   }
 
   function handleDeleteConversation(id: string) {
-    if (isSending) return;
+    if (activeGeneration()) return;
     setConfirmation({ kind: "delete", conversationId: id });
   }
 
@@ -256,8 +258,8 @@ export function useConversationLifecycle({
           refreshed.find((conversation) => !conversation.project_id)?.id,
         );
       }
-    } catch {
-      setFeedback(copy.deleteFailed);
+    } catch (error) {
+      setFeedback(generationSavePending(error) ? copy.generationSaving : copy.deleteFailed);
     }
   }
 
@@ -270,14 +272,13 @@ export function useConversationLifecycle({
     setFeedback(undefined);
     try {
       if (
-        isSending ||
-        generationBatch?.state === "pending" ||
-        generationBatch?.state === "streaming" ||
+        activeGeneration() ||
         secureInferenceAbortRef.current ||
         secureGenerationRunsRef.current.size > 0
       ) {
-        if (!(await handleCancel()))
-          throw new Error("Generation cancellation failed");
+        // Preserve the stop command's explanation, including a pending save.
+        if (!(await handleCancel())) return;
+        const generationBatch = flow.read().batch;
         if (generationBatch) {
           const stopped = await loadBatch(generationBatch.id);
           if (stopped.state === "pending" || stopped.state === "streaming")
@@ -297,9 +298,9 @@ export function useConversationLifecycle({
       setIsSending(false);
       setDraft("");
       setFeedback(copy.chatDataCleared, "success");
-    } catch {
+    } catch (error) {
       selectedIdRef.current = selectedId;
-      setFeedback(copy.clearChatDataFailed);
+      setFeedback(generationSavePending(error) ? copy.generationSaving : copy.clearChatDataFailed);
     } finally {
       setIsClearingChatData(false);
     }
@@ -318,9 +319,7 @@ export function useConversationLifecycle({
         const needsStop = Boolean(
           secureInferenceAbortRef.current ||
             secureGenerationRunsRef.current.size > 0 ||
-            generationBatch?.state === "pending" ||
-            generationBatch?.state === "streaming" ||
-            isSending,
+            activeGeneration(),
         );
         if (needsStop && !(await handleCancel())) return;
         if (request.kind === "navigate") await request.navigationAction?.();

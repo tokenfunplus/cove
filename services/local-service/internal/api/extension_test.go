@@ -472,7 +472,7 @@ func testChromeExtensionAccess(t *testing.T, extensionOrigin string) {
 	}
 	t.Cleanup(func() { store.Close() })
 	service := &extensionChatFixture{Chat: chat.NewService(store, nil, nil)}
-	server := NewServer(Config{LaunchToken: "launch-token", Store: store, Chat: service})
+	server := NewServer(Config{LaunchToken: "launch-token", Store: store, Chat: service, Features: &Features{ModelCatalog: service, BrowserTools: service}})
 	browserToken, csrf := launchBrowserSession(t, server)
 	handler := server.Handler()
 

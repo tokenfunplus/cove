@@ -2,11 +2,11 @@ package api
 
 import (
 	"context"
-	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
-	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
-	"github.com/tokenfunplus/cove/services/local-service/internal/miniapps"
 	"net/http"
 	"slices"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
+	"github.com/tokenfunplus/cove/services/local-service/internal/miniapps"
 )
 
 func (s *Server) appCapabilities(w http.ResponseWriter, r *http.Request) {
@@ -29,7 +29,7 @@ func (s *Server) appCapabilities(w http.ResponseWriter, r *http.Request) {
 		}
 		if cap == "speech.speak" && p.Package.SpeechLanguage == "ja" {
 			states[cap] = "setup_required"
-			if reader, ok := s.chat.(interface{ JapaneseSpeechAvailable(context.Context) bool }); ok && reader.JapaneseSpeechAvailable(ctx) {
+			if reader := s.features.Languages; reader != nil && reader.JapaneseSpeechAvailable(ctx) {
 				states[cap] = "available"
 			}
 			continue
@@ -65,10 +65,8 @@ func (s *Server) capabilityStatus(ctx context.Context, cap string, localOnly boo
 				}
 			}
 		}
-		models, ok := s.chat.(interface {
-			LocalModels() ([]localmodels.Status, error)
-		})
-		if !ok {
+		models := s.features.ModelCatalog
+		if models == nil {
 			return "unsupported"
 		}
 		statuses, err := models.LocalModels()
@@ -86,10 +84,8 @@ func (s *Server) capabilityStatus(ctx context.Context, cap string, localOnly boo
 		}
 		return "setup_required"
 	case "speech.speak":
-		reader, ok := s.chat.(interface {
-			SpeechSettings(context.Context) (chat.SpeechConfiguration, error)
-		})
-		if !ok {
+		reader := s.features.Speech
+		if reader == nil {
 			return "unsupported"
 		}
 		config, err := reader.SpeechSettings(ctx)

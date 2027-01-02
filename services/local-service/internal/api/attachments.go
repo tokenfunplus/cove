@@ -36,7 +36,7 @@ func (server *Server) previewGenerationContext(writer http.ResponseWriter, reque
 	session, _ := localsecurity.SessionFromRequest(request)
 	send := chat.SendInput{Card: input.Card, Interactive: input.Interactive, VisualReplies: input.VisualReplies, ConversationID: request.PathValue("id"), Body: strings.TrimSpace(input.Body), Attachments: input.Attachments, WebSourceTokens: input.WebSourceTokens, WebSourceOwner: session.ID}
 	if request.URL.Query().Get("format") == "project-v1" {
-		if p, ok := server.chat.(chat.ProjectChat); ok {
+		if p := server.features.Projects; p != nil {
 			preview, e := p.PreviewProjectGenerationContext(request.Context(), send)
 			if e != nil {
 				writeProjectError(writer, e)

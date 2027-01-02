@@ -262,16 +262,18 @@ try {
   });
   assert.equal(profileResponse.status, 201);
   const profile = await profileResponse.json();
-  await fetch(ready.url + "/api/settings", {
+  const settingsURL = ready.url + "/api/settings";
+  const settings = await (await fetch(settingsURL, { headers })).json();
+  const updated = await fetch(settingsURL, {
     method: "PATCH",
     headers: mutation,
     body: JSON.stringify({
-      theme: "system",
+      revision: settings.revision,
       locale: "en",
-      system_prompt: "",
       active_model_set: [{ provider_id: profile.id, model_id: modelID }],
     }),
   });
+  assert.equal(updated.status, 200);
   await cdp("Page.navigate", { url: ready.url + location });
   await until(
     () =>

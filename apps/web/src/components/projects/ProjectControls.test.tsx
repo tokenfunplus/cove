@@ -4,7 +4,7 @@ import { highlightPrefix } from "@/lib/chat/answer-highlights";
 import { setupControlTests, chooseOption } from "@/test/control-helpers";
 import { afterEach, expect, test, vi } from "vitest";
 import { useState } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -35,8 +35,12 @@ vi.mock("@/api/projects", async (original) => ({
 const browserMethods: string[] = [];
 setupControlTests();
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Let Radix restore focus while the dialog's DOM and event types still exist.
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
   localStorage.clear();
   for (const name of browserMethods.splice(0)) Reflect.deleteProperty(Element.prototype, name);
   vi.unstubAllGlobals();

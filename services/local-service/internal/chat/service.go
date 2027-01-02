@@ -184,7 +184,6 @@ type Service struct {
 	localModels    *localmodels.Manager
 	localDocuments retrieval.Store
 	retrieval      *retrieval.Service
-	studioRanker   StudioRanker
 	searchService  *websearch.Service
 	webToolCancels sync.Map
 	debateMu       sync.Mutex
@@ -215,8 +214,9 @@ type Service struct {
 	timeout        time.Duration
 	settings       persistence.SettingsStore
 
-	debateAdmissionClosed    bool // guarded by startMu
-	transientAdmissionClosed bool // guarded by startMu, shared by app tasks, predictions and local exchanges
+	generationShutdown       chan struct{} // closed under startMu
+	debateAdmissionClosed    bool          // guarded by startMu
+	transientAdmissionClosed bool          // guarded by startMu, shared by app tasks, predictions and local exchanges
 }
 
 type activeGeneration struct {
@@ -226,8 +226,7 @@ type activeGeneration struct {
 	usesActiveSet  bool
 	cancel         context.CancelFunc
 	done           chan struct{}
-	terminalMu     sync.Mutex
-	terminalSet    bool
+	savePending    chan struct{} // guarded by activeMu, closed on delay and cleared before publication
 }
 
 func NewService(store persistence.ChatStore, profiles ProviderSource, upstream provider.Provider) *Service {
@@ -241,7 +240,8 @@ func NewServiceWithTimeout(store persistence.ChatStore, profiles ProviderSource,
 		store:       store, profiles: profiles, provider: upstream,
 		hub: newEventHub(), batchHub: newBatchEventHub(),
 		active: make(map[string]*activeGeneration), secureActive: make(map[string]*secureGeneration),
-		timeout: timeout, secureTimeout: timeout + 30*time.Second,
+		generationShutdown: make(chan struct{}),
+		timeout:            timeout, secureTimeout: timeout + 30*time.Second,
 	}
 }
 
@@ -293,8 +293,6 @@ func (service *Service) StartGeneration(ctx context.Context, input SendInput) (G
 
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
-	service.secureMu.Lock()
-	defer service.secureMu.Unlock()
 	if existing, err := service.checkSingleStart(ctx, input); err != nil || existing.ID != "" {
 		return GenerationStart{Generation: existing}, err
 	}
@@ -316,6 +314,8 @@ func (service *Service) StartGeneration(ctx context.Context, input SendInput) (G
 		return GenerationStart{}, err
 	}
 	snapshot := snapshotFor(profile, "")
+	service.secureMu.Lock()
+	defer service.secureMu.Unlock()
 	generation, err := service.store.BeginGeneration(ctx, persistence.BeginGenerationInput{
 		ConversationID: input.ConversationID, ClientRequestID: input.ClientRequestID,
 		Body: input.Body, Snapshot: snapshot,
@@ -331,7 +331,7 @@ func (service *Service) StartGeneration(ctx context.Context, input SendInput) (G
 	service.activeMu.Lock()
 	service.active[generation.ID] = newActiveGeneration(generation, cancel, true)
 	service.activeMu.Unlock()
-	go service.runGeneration(runContext, generation, profile, secret, generation.ConfigurationSnapshot)
+	go service.runGeneration(runContext, generation, profile, secret, nil, false)
 	return GenerationStart{Generation: generation}, nil
 }
 
@@ -442,18 +442,19 @@ func (service *Service) ClearChatData(ctx context.Context) error {
 func (service *Service) CancelGeneration(ctx context.Context, generationID string) (persistence.Generation, error) {
 	defer service.cancelWebTools(generationID)
 	service.cancelWebTools(generationID)
+	// Admission holds secureMu from the initial write through worker
+	// registration. A concurrent stop must see the worker for that row.
+	service.secureMu.Lock()
 	service.activeMu.Lock()
 	active := service.active[generationID]
 	service.activeMu.Unlock()
 	if active != nil {
+		service.secureMu.Unlock()
 		active.cancel()
-		select {
-		case <-active.done:
-		case <-ctx.Done():
-			return persistence.Generation{}, ctx.Err()
+		if err := service.waitGeneration(ctx, active); err != nil {
+			return persistence.Generation{}, err
 		}
 	} else {
-		service.secureMu.Lock()
 		defer service.secureMu.Unlock()
 		generation, err := service.store.GetGeneration(ctx, generationID)
 		if err != nil {
@@ -529,143 +530,6 @@ func (service *Service) settleSecureGeneration(ctx context.Context, input persis
 		service.publishBatchTerminal(generation.GenerationBatchID, GenerationEvent{BatchID: generation.GenerationBatchID, TargetID: generation.GenerationTargetID, GenerationID: generation.ID, Type: eventType, ErrorCode: generation.ErrorCode, ErrorMessage: generation.ErrorMessage})
 	}
 	return generation, err
-}
-
-func (service *Service) runGeneration(ctx context.Context, generation persistence.Generation, profile provider.Profile, secret credentials.Secret, configuration persistence.GenerationConfigurationSnapshot) {
-	defer service.finishGeneration(generation.ID)
-	measurement := generationMeasurement{started: time.Now()}
-	view, err := service.store.LoadConversation(ctx, generation.ConversationID)
-	if err != nil {
-		service.terminate(generation.ID, persistence.GenerationFailed, "internal_error", "The conversation could not be loaded.")
-		return
-	}
-	messages := make([]provider.ProviderMessage, 0, len(view.Messages)+1)
-	if strings.TrimSpace(configuration.SystemPrompt) != "" {
-		messages = append(messages, provider.ProviderMessage{Role: "system", Content: configuration.SystemPrompt})
-	}
-	for _, message := range view.Messages {
-		messages = append(messages, provider.ProviderMessage{Role: message.Role, Content: message.Body})
-	}
-	if ctx.Err() != nil {
-		service.terminateForContext(generation.ID, ctx)
-		return
-	}
-	stream, err := service.provider.Stream(ctx, provider.CompletionInput{
-		Profile: profile, Secret: secret, Messages: messages,
-		GenerationParameters: providerGenerationParameters(configuration.GenerationParameters),
-		Activity: func(activity string) {
-			service.publish(GenerationEvent{GenerationID: generation.ID, Type: EventActivity, Activity: activity})
-		},
-	})
-	if err != nil {
-		if ctx.Err() != nil {
-			service.terminateForContext(generation.ID, ctx)
-			return
-		}
-		service.terminate(generation.ID, persistence.GenerationFailed, provider.StreamErrorCode(err), "Provider could not start the generation.")
-		return
-	}
-	defer stream.Close()
-	var body, reasoning strings.Builder
-	var finishReason string
-	for {
-		event, err := stream.Recv(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				service.terminateForContext(generation.ID, ctx)
-				return
-			}
-			service.terminate(generation.ID, persistence.GenerationFailed, "protocol_error", "The Provider stream ended without completion.")
-			return
-		}
-		if ctx.Err() != nil {
-			service.terminateForContext(generation.ID, ctx)
-			return
-		}
-		measurement.observe(event)
-		switch event.Type {
-		case provider.EventStarted:
-			_ = service.store.MarkGenerationStreaming(context.Background(), generation.ID)
-			service.publish(GenerationEvent{GenerationID: generation.ID, Type: EventStarted, Snapshot: &generation.Snapshot})
-		case provider.EventDelta:
-			if len(event.Delta)+len(event.ReasoningDelta) > provider.MaxCompletionBytes-body.Len()-reasoning.Len() {
-				service.terminate(generation.ID, persistence.GenerationFailed, "protocol_error", "The Provider response exceeded the size limit.")
-				return
-			}
-			body.WriteString(event.Delta)
-			reasoning.WriteString(event.ReasoningDelta)
-			if event.FinishReason != "" {
-				finishReason = event.FinishReason
-			}
-			service.publish(GenerationEvent{GenerationID: generation.ID, Type: EventDelta, Delta: event.Delta, ReasoningDelta: event.ReasoningDelta})
-		case provider.EventCompleted:
-			if event.FinishReason != "" {
-				finishReason = event.FinishReason
-			}
-			if strings.TrimSpace(body.String()) == "" {
-				code, message := emptyProviderResponseFailure(finishReason)
-				service.terminate(generation.ID, persistence.GenerationFailed, code, message)
-				return
-			}
-			if !service.claimTerminal(generation.ID) {
-				return
-			}
-			if err := service.store.CompleteGeneration(context.Background(), persistence.CompleteGenerationInput{GenerationID: generation.ID, Body: body.String(), Reasoning: reasoning.String(), Metrics: measurement.snapshot()}); err != nil {
-				_ = service.store.TerminateGeneration(context.Background(), persistence.TerminateGenerationInput{GenerationID: generation.ID, State: persistence.GenerationFailed, ErrorCode: "internal_error", ErrorMessage: "The completed response could not be saved."})
-				service.publish(GenerationEvent{GenerationID: generation.ID, Type: EventFailed, ErrorCode: "internal_error", ErrorMessage: "The completed response could not be saved."})
-				return
-			}
-			service.publish(GenerationEvent{GenerationID: generation.ID, Type: EventCompleted})
-			return
-		case provider.EventStopped:
-			service.terminate(generation.ID, persistence.GenerationStopped, "stopped", "Generation stopped.")
-			return
-		case provider.EventFailed:
-			service.terminate(generation.ID, persistence.GenerationFailed, "provider_error", "The Provider rejected the generation request.")
-			return
-		default:
-			service.terminate(generation.ID, persistence.GenerationFailed, "protocol_error", "The Provider returned an unknown event.")
-			return
-		}
-	}
-}
-
-func (service *Service) terminate(id string, state persistence.GenerationState, code, message string) {
-	if !service.claimTerminal(id) {
-		return
-	}
-	_ = service.store.TerminateGeneration(context.Background(), persistence.TerminateGenerationInput{
-		GenerationID: id, State: state, ErrorCode: code, ErrorMessage: message,
-	})
-	eventType := EventFailed
-	if state == persistence.GenerationStopped {
-		eventType = EventStopped
-	}
-	service.publish(GenerationEvent{GenerationID: id, Type: eventType, ErrorCode: code, ErrorMessage: message})
-}
-
-func (service *Service) claimTerminal(id string) bool {
-	service.activeMu.Lock()
-	active := service.active[id]
-	service.activeMu.Unlock()
-	if active == nil {
-		return false
-	}
-	active.terminalMu.Lock()
-	defer active.terminalMu.Unlock()
-	if active.terminalSet {
-		return false
-	}
-	active.terminalSet = true
-	return true
-}
-
-func (service *Service) terminateForContext(id string, ctx context.Context) {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		service.terminate(id, persistence.GenerationFailed, "timeout", "The Generation timed out.")
-		return
-	}
-	service.terminate(id, persistence.GenerationStopped, "stopped", "Generation stopped.")
 }
 
 func (service *Service) publish(event GenerationEvent) {

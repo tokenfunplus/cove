@@ -29,7 +29,7 @@ func TestGenerationTaskEndpointsExcludeProposals(t *testing.T) {
 	}
 	defer store.Close()
 	model := &appCancellationRecorder{Service: chat.NewService(store, nil, nil)}
-	s := NewServer(Config{Store: store, Chat: model, LaunchToken: "launch-token"})
+	s := NewServer(Config{Store: store, Chat: model, Features: &Features{AppModel: model}, LaunchToken: "launch-token"})
 	token, proof := launchBrowserSession(t, s)
 	raw, err := os.ReadFile("../appcatalog/testdata/legacy-releases/japanese-review-book.coveapp")
 	if err != nil {

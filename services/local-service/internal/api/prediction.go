@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
@@ -16,10 +15,8 @@ func (server *Server) predictFollowUp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Provide a conversation and completed generation.")
 		return
 	}
-	service, ok := server.chat.(interface {
-		PredictFollowUp(context.Context, string, string, chat.PredictionRequest) chat.Prediction
-	})
-	if !ok {
+	service := server.features.Prediction
+	if service == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

@@ -130,9 +130,9 @@ export function releaseWebSource(token: string): Promise<void> {
   });
 }
 
-export function getGenerationBatch(id: string): Promise<GenerationBatch> {
+export function getGenerationBatch(id: string, signal?: AbortSignal): Promise<GenerationBatch> {
   return request<GenerationBatch>(
-    `/api/generation-batches/${encodeURIComponent(id)}`,
+    `/api/generation-batches/${encodeURIComponent(id)}`, { signal },
   );
 }
 

@@ -119,8 +119,6 @@ export function useAnswerTools({
   const privateGeneration = usePrivateGeneration({
     ...events,
     ...shared,
-    providerProfiles,
-    refreshCurrentConversation,
   });
   const commands = useGenerationCommands({
     localOnly,
@@ -146,6 +144,7 @@ export function useAnswerTools({
   useEffect(
     () => () => {
       cancelledRef.current = true;
+      state.flow.reset();
       for (const run of state.secureGenerationRunsRef.current.values())
         run.controller.abort();
       events.flushPendingBatchEvents();
@@ -366,10 +365,6 @@ export function useAnswerTools({
     const stopped = await commands.handleCancel();
     if (!stopped) return false;
     await pendingRunRef.current;
-    if (stopped && state.generationBatch) {
-      // Cancellation of a pending creation is settled by handleSend itself.
-      await commands.handleCancel();
-    }
     return stopped;
   }
   function dispatch(action: WorkbenchAction) {

@@ -66,6 +66,7 @@ export function createWorkspaceFixture(targetCount = 1) {
       generation: {
         id: `generation-${position}`,
         state: "pending",
+        verification: { status: "unsupported" },
         snapshot: {
           provider_id: profile.id,
           provider_name: profile.name,

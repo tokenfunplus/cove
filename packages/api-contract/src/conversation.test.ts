@@ -32,6 +32,7 @@ test("the generation contract carries an immutable provider snapshot and stream 
     conversation_id: "conversation-1",
     client_request_id: "request-1",
     state: "pending",
+    verification: { status: "pending" },
     snapshot,
     configuration_snapshot: configurationSnapshot,
     events_url: "/api/generations/generation-1/events",
@@ -41,6 +42,7 @@ test("the generation contract carries an immutable provider snapshot and stream 
   const targetAttempt: GenerationTargetAttempt = {
     id: generation.id,
     state: generation.state,
+    verification: generation.verification,
     snapshot,
     configuration_snapshot: configurationSnapshot
   };

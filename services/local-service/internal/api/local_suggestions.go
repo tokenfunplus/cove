@@ -15,8 +15,8 @@ import (
 )
 
 func (s *Server) localSuggestions(w http.ResponseWriter, r *http.Request) {
-	service, ok := s.chat.(*chat.Service)
-	if !ok {
+	service := s.features.Suggestions
+	if service == nil {
 		writeError(w, 503, "service_unavailable", "Local suggestions are unavailable.")
 		return
 	}

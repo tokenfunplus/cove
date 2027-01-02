@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -51,11 +50,8 @@ func (s *Server) browserPixelModel(w http.ResponseWriter, r *http.Request) {
 // App frames have no session credentials and can only request a review.
 func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 	rt := s.browserAppsRuntime
-	host, ok := s.chat.(interface {
-		RecognizeLocalImage(context.Context, string, string, []byte) (string, error)
-		GenerateLocalImage(context.Context, string, string) ([]byte, error)
-	})
-	if rt == nil || !ok {
+	host := s.features.Vision
+	if rt == nil || host == nil || s.features.Images == nil {
 		writeError(w, 503, "unavailable", "Local image tools are unavailable.")
 		return
 	}
@@ -98,7 +94,7 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "stale_pixel_approval", persistence.ErrPixelModelApprovalChanged.Error())
 			return
 		}
-		png, err := host.GenerateLocalImage(r.Context(), model.ID, input.Prompt)
+		png, err := s.features.Images.GenerateLocalImage(r.Context(), model.ID, input.Prompt)
 		if err != nil {
 			browserReply(w, nil, err)
 			return
@@ -138,7 +134,7 @@ func (s *Server) browserImage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var png []byte
-		png, err = host.GenerateLocalImage(r.Context(), input.Model, input.Prompt)
+		png, err = s.features.Images.GenerateLocalImage(r.Context(), input.Model, input.Prompt)
 		result = map[string][]byte{"png_base64": png}
 	}
 	if err == nil {

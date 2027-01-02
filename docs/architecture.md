@@ -24,9 +24,12 @@ React Chat Surface
 | --- | --- |
 | `apps/macos/` | Launcher lifecycle, bundled process management, updates, menu-bar UI, Quick Panel |
 | `apps/web/` | React Chat Surface, transport, exports, NearAI verification |
-| `packages/api-contract/` | Shared types, JSON schemas, and fixtures |
+| `packages/api-contract/` | Wire schemas, generated response types, commands and fixtures |
 | `services/local-service/internal/api/` | Session-authorized HTTP adapter and static serving |
 | `services/local-service/internal/chat/` | Conversation and Generation Batch orchestration |
+| `services/local-service/internal/workspace/` | Shared preference revisions and partial updates |
+| `services/local-service/internal/studio/` | Search scope, ranking and final visibility |
+| `services/local-service/internal/library/` | Saved material, recordings, visuals, related memories and usage queries |
 | `services/local-service/internal/appruntime/` | Browser App execution, view lifetimes and permission checks |
 | `services/local-service/internal/phone/` | Paired device sessions and scoped requests |
 | `services/local-service/internal/modelexec/` | Cancellable access to the shared local inference runtime |
@@ -42,6 +45,8 @@ React Chat Surface
 | `services/local-service/internal/webassets/` | Embedded generated assets and setup fallback |
 
 ## Frontend boundaries
+
+[Application service bindings](adr/0142-bind-application-services-and-check-wire-contracts.md) give each HTTP route group a typed dependency. The service tests check actual response bodies and events against the same schemas that generate TypeScript response types.
 
 `App.tsx` mounts `pages/ChatPage.tsx`. The page composes the workspace shell, conversation surface, and overlays. Domain presentation lives in `components/chat`, `conversations`, `providers`, `settings`, and `verification`. `components/ui` contains generic controls.
 
@@ -59,7 +64,7 @@ The Launcher can also capture a user-selected screen area and recognize its text
 
 Small-model discovery uses typed, bundled records in `lib/local-model-catalog-data.ts` and local filtering in `lib/local-model-catalog.ts`. Its integration labels are separate from actual installed state returned by the Local Service. Explore-only entries never register a runtime or tool. See [task-based model discovery](adr/0051-expand-small-model-discovery-by-task.md).
 
-`hooks/workspace/use-chat-workspace.ts` composes UI state and focused domain controllers. Conversation actions, model selection, ordinary batch streaming, private inference, and private connection verification have separate hooks. Query data owns server records. Workspace UI state and the transient Live Turn remain separate from durable history. Session query data contains readiness only, while the CSRF proof stays in the HTTP client.
+`hooks/workspace/use-chat-workspace.ts` composes UI state and focused domain controllers. [GenerationFlow](adr/0140-coordinate-generation-presentation.md) binds each operation to its Conversation, Batch and attempts. Command, streaming and browser inference hooks share that operation. A reconnect only observes existing work. Query data owns server records. Workspace UI state and the transient Live Turn remain separate from durable history. Session query data contains readiness only, while the CSRF proof stays in the HTTP client.
 
 `lib/inference` isolates the browser SDK, protocol adapters, evidence conversion, and verifiers. `lib/chat` owns pure Live Turn and timeline projections. `messages` owns interface copy and `theme` owns system appearance resolution, skin selection, and semantic variables. Skin preferences and timeline bookmark references are browser-local presentation state; bookmark storage contains identifiers only, never message bodies or excerpts. Appearance continues to use the settings API.
 
@@ -71,11 +76,13 @@ Assistant Markdown protects math delimiters before parsing emphasis and uses loc
 
 Provider setup imports the same bundled defaults embedded by the HTTP Provider adapter for OpenRouter, OpenAI, MiniMax, TrustedRouter, Ollama, and LM Studio. They retain the compatible transport kind; loopback-only None authentication bypasses credentials, while NearAI retains its independent verified path. See [Provider setup presets](adr/0071-add-cloud-and-local-provider-setup-presets.md).
 
+[Shared preferences](adr/0141-compare-workspace-settings-on-write.md) use a revision and field-level PATCH requests. On focus the window refreshes saved values and retains incomplete choices and dirty defaults. `internal/workspace` compares the revision in a persistence transaction during Chat admission.
+
 Model selection preferences contain bounded browser-local identifiers and names; manual cost rates are also browser-local. Explicitly saved Debate rates are copied into the session for cumulative background budget estimates; see [Debate stage summaries and controls](adr/0041-add-debate-stage-summaries-and-run-controls.md). Model filter popovers and option menus use shared Radix primitives, including nested focus and Escape behavior in Provider settings. Conversation reading anchors and updated-answer counts remain transient presentation state. See [workspace experience and edited-prompt branches](adr/0035-improve-model-selection-reading-and-edited-prompt-branches.md).
 
 See [frontend organization decision](adr/0019-separate-frontend-presentation-and-api-hooks.md) and the [refactor acceptance baseline](frontend-refactor.md).
 
-`hooks/chat/use-answer-tools` composes the existing command, stream, and private-inference controllers for a separate side Conversation. The main workspace and answer tools coordinate active replies within the window and cancel them before navigation or data clearing. Working Drafts and undo history are window-local React state; only model revision requests/results enter ordinary SQLite history. `lib/chat/workbench` owns draft history, bounded line differences, and revision input construction. See [answer tools and Generation measurements](adr/0032-add-answer-tools-and-generation-measurements.md).
+`hooks/chat/use-answer-tools` uses a separate instance of the shared Generation controller for a separate side Conversation. The main workspace and answer tools coordinate active replies within the window and cancel them before navigation or data clearing. Working Drafts and undo history are window-local React state; only model revision requests/results enter ordinary SQLite history. `lib/chat/workbench` owns draft history, bounded line differences, and revision input construction. See [answer tools and Generation measurements](adr/0032-add-answer-tools-and-generation-measurements.md).
 
 The chat header uses a neutral privacy label during paged reads. Opening the privacy dialog requests a complete snapshot before reporting conversation-wide verification. The timeline prepares saved previews once per history or blind-mode change, then overlays the Live Turn without mutating previous frames. Settings mounts a section on its first visit and retains its form until the dialog closes. Over-limit System Prompt drafts remain editable in that dialog and cannot be saved.
 
@@ -95,7 +102,7 @@ The comparison switcher and next-turn controls share a viewing position per requ
 
 ## Conversation reads
 
-[Studio search](adr/0134-index-studio-search.md) combines saved chat titles and turns with current Canvas and Memory items and [saved transcript passages](adr/0135-save-searchable-audio.md). Only the recording detail route returns audio for timeline playback. Chat coordinates a bounded Rust query plan, a scoped SQLite read, Rust BM25 ranking and a final visibility check. Persistence maintains external-content FTS5 indexes transactionally. The existing sidebar search keeps its literal matching and history filters.
+[Studio search](adr/0134-index-studio-search.md) combines saved chat titles and turns with current Canvas and Memory items and [saved transcript passages](adr/0135-save-searchable-audio.md). Only the recording detail route returns audio for timeline playback. Studio coordinates a bounded Rust query plan, a scoped SQLite read, Rust BM25 ranking and a final visibility check. Persistence maintains external-content FTS5 indexes transactionally. The existing sidebar search keeps its literal matching and history filters.
 
 Persistence reads a Conversation View in one SQLite read transaction. One statement retrieves ordered Batches and their project payloads. A second joins the Targets to their latest Generations. If a retry has displaced a Selected Answer, one additional query resolves earlier selections across the conversation. The active Batch comes from the same ordered result. Only records belonging to the requested turns are hydrated on paged reads. Batch ownership keeps a late retry with its original question.
 
@@ -117,19 +124,19 @@ A submitted message creates one durable Generation Batch with one to four Target
 
 Chat tracks ordinary workers and browser watchdogs by Conversation. A phone lease protects its thread, and pinned phone and extension requests can run independently of the desktop model selection. Each App instance owns its active task and any pending result. Sidebar pagination goes through Chat to persistence. See [scoped model execution](adr/0126-scope-model-execution-to-shared-resources.md).
 
-Every attempt captures its Provider Snapshot and generation configuration. Completed assistant text becomes Conversation History; failed and stopped attempts retain diagnostics without persisting incomplete assistant content. Restart recovery marks interrupted attempts as failed.
+Every attempt captures its Provider Snapshot and generation configuration. Completed assistant text becomes Conversation History; failed and stopped attempts retain diagnostics without persisting incomplete assistant content. [Delayed saves](adr/0138-recover-generation-results.md) release the model, retain the result and retry persistence. A terminal SSE event follows durable settlement. Startup replays private pending results before marking the remaining interrupted attempts as failed.
 
 Completed attempts may also retain observed Generation Metrics. Chat measures ordinary stream timing and preserves Provider-reported usage; private inference reports browser observations through its existing settlement command. Metrics are additive optional API data. Historical or missing measurements remain unavailable, and user-supplied pricing is a browser-local display preference.
 
 Provider-declared reasoning uses a separate stream/Message field and is excluded from later Selected Answer context. The frontend folds it at the end of streaming without modifying raw verification entities. Legacy explicitly tagged blocks retain a presentation fallback. See [structured reasoning](adr/0033-separate-provider-reasoning-from-answer-text.md). Provider adapters also normalize optional catalog details for model selection; locally bundled brand icons remain presentation only. See [model catalog presentation](adr/0034-show-provider-model-catalog-details-and-local-brand-icons.md).
 
-File chat saves original bytes, extracted source sections, and the augmented user input atomically with the Batch. `internal/documents` owns parsing and text formatting under Chat; persistence owns immutable snapshots and original downloads. The runnable service isolates PDF decoding in a bounded child process without initializing credentials or storage. Browser inference reads the same saved `input_content` used by ordinary Providers. Selected prior turns include that augmented input in later Context Snapshots. Draft previews remain local and ephemeral. See [source document snapshots](adr/0025-snapshot-local-source-documents-for-file-chat.md) for limits, context inspection, and citation semantics.
+File chat saves original bytes, extracted source sections, and the augmented user input atomically with the Batch. `internal/documents` owns parsing and text formatting under Chat; persistence owns immutable snapshots and original downloads. Chat parses submitted files outside the shared admission locks and rechecks request identity, selection, policy and prepared sources before committing. The runnable service isolates PDF decoding in a bounded child process without initializing credentials or storage. Browser inference reads the same saved `input_content` used by ordinary Providers. Selected prior turns include that augmented input in later Context Snapshots. Draft previews remain local and ephemeral. See [source document snapshots](adr/0025-snapshot-local-source-documents-for-file-chat.md) for limits, context inspection, and citation semantics.
 
 Local search uses the same PDF extraction path. Refreshing an older PDF index uses its stored original and saves its extracted pages alongside the new vectors. Project indexes store a separately refreshed search snapshot with a reference to the existing Project original. See [PDF extraction and local search review](adr/0062-improve-pdf-extraction-and-local-search-review.md).
 
 Chat expires abandoned browser Generations after the inference timeout plus settlement grace. Slow SSE subscribers are disconnected without blocking Provider workers and can reconnect to reconcile persisted results. See [bounded lifetimes and event delivery](adr/0022-bound-browser-generation-lifetimes.md).
 
-Single-model turns select their completed answers automatically. Comparisons require the user to select one answer or skip the turn for later context. Later batches capture immutable Context Snapshots. Unselected answers remain local. Retries preserve original context, model targets, and any Private TEE requirement. The Chat Surface sends the selected target identities and its Private TEE requirements with a new turn. Chat checks them against one current catalog per Provider before saving the turn.
+Single-model turns select their completed answers automatically. Comparisons require the user to select one answer or skip the turn for later context. Later batches capture immutable Context Snapshots using [shared conversation prefixes](adr/0139-share-immutable-context-prefixes.md). Unselected answers remain local. Retries preserve original context, model targets, and any Private TEE requirement. The Chat Surface sends the selected target identities and its Private TEE requirements with a new turn. Chat checks them against one current catalog per Provider before saving the turn.
 
 Editing and resending a terminal user turn uses the existing submission command with `edit_of_batch_id`. Chat validates its source and selected active targets; persistence atomically copies the immutable context prefix and saved attachments into an independent Conversation before creating its new Batch. The returned Conversation ID owns ordinary streaming and browser inference. Source deletion cannot mutate the copy. See [edited-prompt branches](adr/0035-improve-model-selection-reading-and-edited-prompt-branches.md).
 

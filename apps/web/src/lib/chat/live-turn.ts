@@ -85,6 +85,9 @@ export function hydrateLiveTurnBatch(
       );
       return {
         ...liveTargetForGenerationTarget(target),
+        // A confirmed Batch stop supersedes in-flight target progress.
+        phase: batch.state === "stopped" && !settled(target.generation.state)
+          ? "stopped" : target.generation.state,
         // Status refreshes carry authoritative IDs and state. Keep the only
         // copy of incomplete streamed text that exists in the browser.
         assistantBody:

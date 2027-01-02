@@ -16,6 +16,8 @@ This guide covers [Beta 32](releases/0.1.0-beta.32.md). For Beta 31, see the [pr
 
 ## Install and upgrade
 
+**Source builds** upgrade to [schema 42](adr/0139-share-immutable-context-prefixes.md). Back up each data directory before running a source build. To return to Beta 32 or earlier, restore a compatible pre-upgrade backup.
+
 **Back up every data directory before opening Beta 32.** Beta 32 upgrades the database from schema 38 to 41. Beta 31 and earlier cannot open the upgraded database. To go back, restore a compatible backup.
 
 1. Quit Cove. Quitting the Mac app leaves separately started services running. Run `make stop-local` in **every checkout** where you used `make start-local`. Each checkout stops only its own service. Stop any manually launched services too.
@@ -45,6 +47,8 @@ On a new workspace, choose how to run your model.
 If the connection is saved but the model selection fails, choose **Retry model selection**. Your saved connection and key remain in place.
 
 After setup, type in the empty chat or choose **Summarize a document**, **Polish my writing**, or **Compare answers**. The document shortcut opens the file picker even in Focus mode. On narrow screens, open **Tools** for **Read webpage** and **Review context**. The three-dot menu in the header contains **New debate** and **Answer tools**. In Focus, **Tools** also contains **Attach files**. Review the draft before you send it. Suggestions disappear when you start typing or add an attachment.
+
+If you see **Waiting to save on this Mac**, leave Cove open while it retries the save. Check that the Mac has free disk space. Cove will not send your prompt again. The affected chat must finish saving before you can delete it or clear history. If the database and the recovery file are both unwritable, quitting can lose the unsaved answer.
 
 ## Switch workspace views
 
@@ -662,6 +666,8 @@ Use **Search settings** to find an option by name or task. For example, search f
 ![General settings with appearance controls and chat defaults](images/settings-general.png)
 
 Changes to theme, skin and app suggestions apply immediately. Choose **Save settings** to apply edits to the System Prompt or model parameters. Switching sections keeps those edits while Settings stays open.
+
+When you return to a window, Cove checks for preferences saved in another window. If both windows changed the same chat default, choose **Keep my edits** to keep editing your draft or **Use saved values** to adopt the saved change. Save your remaining changes when ready.
 
 Settings offers Continuum, Blueprint, Studio, and Grove workspace skins, with Light, Dark, and System appearance. Skin choice is saved in the browser for the Local Service address. Toggle light and dark appearance at the bottom of the sidebar or in the header when the sidebar is hidden. Continuum shows a daylight or moonlit lighthouse in an empty chat.
 

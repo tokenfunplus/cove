@@ -25,6 +25,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
+	"github.com/tokenfunplus/cove/services/local-service/internal/workspace"
 )
 
 func TestGenerationContextConflictsDistinguishActiveAndFrozenTurns(t *testing.T) {
@@ -408,7 +409,11 @@ func TestSettingsAPIRejectsActiveModelSetChangesWhileABatchIsRunning(t *testing.
 	}
 	server := NewServer(Config{LaunchToken: "launch-token", Settings: store, Chat: &fakeChat{activeBatch: true}})
 	token, csrf := launchBrowserSession(t, server)
-	request := httptest.NewRequest(http.MethodPatch, "http://127.0.0.1:47123/api/settings", bytes.NewBufferString(`{"theme":"system","locale":"system","system_prompt":"","active_model_set":[{"provider_id":"provider-b","model_id":"model-b"}]}`))
+	defaults, err := server.preferences.Read(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPatch, "http://127.0.0.1:47123/api/settings", bytes.NewBufferString(fmt.Sprintf(`{"revision":%q,"theme":"system","locale":"system","system_prompt":"","active_model_set":[{"provider_id":"provider-b","model_id":"model-b"}]}`, defaults.Revision)))
 	request.Host = "127.0.0.1:47123"
 	request.Header.Set("Origin", "http://127.0.0.1:47123")
 	request.Header.Set("X-Cove-CSRF-Token", csrf)
@@ -1246,7 +1251,7 @@ func TestSettingsAPIReadsAndUpdatesWorkspaceSettings(t *testing.T) {
 	if getResponse.Code != http.StatusOK {
 		t.Fatalf("get settings status = %d, want %d", getResponse.Code, http.StatusOK)
 	}
-	var defaults persistence.Settings
+	var defaults workspace.Snapshot
 	if err := json.NewDecoder(getResponse.Body).Decode(&defaults); err != nil {
 		t.Fatalf("decode default settings: %v", err)
 	}
@@ -1254,7 +1259,7 @@ func TestSettingsAPIReadsAndUpdatesWorkspaceSettings(t *testing.T) {
 		t.Fatalf("default settings = %#v, want system defaults", defaults)
 	}
 
-	patch := httptest.NewRequest(http.MethodPatch, "http://127.0.0.1:47123/api/settings", bytes.NewBufferString(`{"theme":"dark","locale":"zh","system_prompt":"Be concise.","temperature":0.4,"top_p":0.9,"max_tokens":1024}`))
+	patch := httptest.NewRequest(http.MethodPatch, "http://127.0.0.1:47123/api/settings", bytes.NewBufferString(fmt.Sprintf(`{"revision":%q,"theme":"dark","locale":"zh","system_prompt":"Be concise.","temperature":0.4,"top_p":0.9,"max_tokens":1024}`, defaults.Revision)))
 	patch.Host = "127.0.0.1:47123"
 	patch.Header.Set("Origin", "http://127.0.0.1:47123")
 	patch.Header.Set("X-Cove-CSRF-Token", csrf)

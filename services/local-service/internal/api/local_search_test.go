@@ -15,7 +15,7 @@ import (
 
 type searchChat struct {
 	fakeChat
-	localChat
+	localDocuments
 	projectLocalChat
 	project string
 	options retrieval.SearchOptions
@@ -37,7 +37,7 @@ func (c *searchChat) SearchLocalDocumentsWithModel(_ context.Context, ids []stri
 
 func TestSearchOptionsOnLibraryAndProjectRoutes(t *testing.T) {
 	host := &searchChat{}
-	server := NewServer(Config{Chat: host, LaunchToken: "launch-token"})
+	server := NewServer(Config{Chat: host, Features: &Features{LocalDocuments: host, ProjectDocuments: host}, LaunchToken: "launch-token"})
 	token, csrf := launchBrowserSession(t, server)
 	post := func(scope, payload string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47123/api/local-documents/search"+scope, strings.NewReader(payload))

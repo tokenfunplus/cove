@@ -75,7 +75,7 @@ func speechRequests(server *Server) func(method, path, body, session, nonce stri
 
 func TestSpeechAPIEnforcesSessionCSRFAndAudioOwnership(t *testing.T) {
 	service := &speechAPIChat{}
-	server := NewServer(Config{LaunchToken: "launch-token", Chat: service})
+	server := NewServer(Config{LaunchToken: "launch-token", Chat: service, Features: &Features{Speech: service}})
 	token, csrf := launchBrowserSession(t, server)
 	call := speechRequests(server)
 	if got := call("GET", "/api/speech/settings", "", "", ""); got.Code != 401 {
@@ -173,7 +173,7 @@ func TestSpeechProviderAPIProtectsSettingsAndKeys(t *testing.T) {
 	manager.SetCloudCredentials(secrets)
 	service := &speechProviderChat{Service: chat.NewService(store, nil, nil)}
 	service.SetSpeech(manager)
-	server := NewServer(Config{LaunchToken: "launch-token", Chat: service})
+	server := NewServer(Config{LaunchToken: "launch-token", Chat: service, Features: &Features{Speech: service, SpeechProviders: service}})
 	token, csrf := launchBrowserSession(t, server)
 	call := speechRequests(server)
 	const (
@@ -261,7 +261,7 @@ func TestSpeechProviderAPIProtectsSettingsAndKeys(t *testing.T) {
 
 func TestElevenLabsTuningRequiresAllFields(t *testing.T) {
 	service := &speechAPIChat{}
-	server := NewServer(Config{LaunchToken: "launch-token", Chat: service})
+	server := NewServer(Config{LaunchToken: "launch-token", Chat: service, Features: &Features{Speech: service}})
 	token, csrf := launchBrowserSession(t, server)
 	call := speechRequests(server)
 	const valid = `{"stability":0,"similarity_boost":0,"style":0,"use_speaker_boost":false}`

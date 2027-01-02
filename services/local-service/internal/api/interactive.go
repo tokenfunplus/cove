@@ -2,8 +2,9 @@ package api
 
 import (
 	"context"
-	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
 	"net/http"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/interactive"
 )
 
 type cardService interface {
@@ -12,8 +13,8 @@ type cardService interface {
 }
 
 func (s *Server) interactiveCard(w http.ResponseWriter, r *http.Request) {
-	service, ok := s.chat.(cardService)
-	if !ok {
+	service := s.features.Cards
+	if service == nil {
 		writeError(w, 404, "not_found", "Interactive replies are unavailable.")
 		return
 	}

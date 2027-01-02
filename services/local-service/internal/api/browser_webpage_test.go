@@ -43,7 +43,7 @@ func TestBrowserReadWebpageChecksGrantBeforeFetchAndDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := &webpageReviewChat{}
-	s := &Server{browserAppsRuntime: rt, chat: host}
+	s := &Server{browserAppsRuntime: rt, features: Features{Webpage: host}}
 	url := "https://example.org/article"
 	call := func() *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]any{"generation": app.Generation, "revision": app.Revision, "url": url})
