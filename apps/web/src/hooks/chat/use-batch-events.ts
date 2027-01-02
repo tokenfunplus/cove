@@ -8,6 +8,7 @@ import {
   applyLiveTurnEvent,
   interruptLiveTurn,
   hydrateLiveTurnBatch,
+  liveTurnFromBatch,
   reconcileLiveTurn,
 } from "@/lib/chat/live-turn";
 import { sameAttempts, terminalBatch, type GenerationOperation } from "@/lib/chat/generation-flow";
@@ -75,6 +76,26 @@ export function useBatchEvents({
     });
   }
 
+  function restoreGenerationBatch(batch: GenerationBatch, prompt?: string) {
+    if (flow.current || terminalBatch(batch) || batch.conversation_id !== selectedIdRef.current) return;
+    const previous = flow.read().batch;
+    const resume = previous && sameAttempts(previous, batch);
+    if (resume && terminalBatch(previous)) return;
+    const operation = flow.begin("restore", batch.conversation_id);
+    if (!operation) return;
+    operation.admit(batch.id);
+    // Replay is bounded. Keep the text and matching cursor together when
+    // reconnecting, but start a fresh view if another window retried.
+    setLiveTurn(current => ({
+      ...(resume && current?.batchId === batch.id
+        ? hydrateLiveTurnBatch(current, batch)
+        : liveTurnFromBatch(batch.conversation_id, batch.submitted_prompt ?? prompt ?? "", batch)),
+      restored: true,
+    }));
+    // Only observe. Another window may own the private inference transport.
+    void streamGenerationBatch(operation, batch);
+  }
+
   async function streamGenerationBatch(
     operation: GenerationOperation,
     next: GenerationBatch,
@@ -83,9 +104,12 @@ export function useBatchEvents({
     const owns = () => flow.owns(operation, selectedIdRef.current);
     if (!owns() || !flow.run(operation, next)) return;
 
+    let observedSnapshot: GenerationBatch | undefined;
     async function watch() {
-      for await (const event of subscribeGenerationBatch(next.id, undefined, {
+      const cursor = operation.kind === "restore" ? liveStream.get()?.lastEventId : undefined;
+      for await (const event of subscribeGenerationBatch(next.id, cursor, {
         signal: operation.observer.signal, initial: next,
+        onSnapshot: batch => { observedSnapshot = batch; },
       })) {
         if (!owns()) return;
         if (event.type === "delta") queueBatchDelta(event);
@@ -108,15 +132,23 @@ export function useBatchEvents({
     if (!owns()) return;
     flushPendingBatchEvents();
 
+    let replacement: GenerationBatch | undefined;
     const update = (batch: GenerationBatch) => {
+      if (batch.id !== next.id || batch.conversation_id !== next.conversation_id) return;
+      if (!sameAttempts(next, batch)) {
+        replacement = batch;
+        return;
+      }
       setGenerationBatch(batch);
       setLiveTurn(current => current && hydrateLiveTurnBatch(current, batch));
     };
     const saved = flow.read().batch;
     if (observe || !saved || !terminalBatch(saved)) {
-      const batch = await getGenerationBatch(next.id).catch(() => undefined);
+      // Reuse the authoritative status that closed the SSE observer. A
+      // second read can fail even though the service already confirmed it.
+      const batch = observedSnapshot ?? await getGenerationBatch(next.id).catch(() => undefined);
       if (!owns()) return;
-      if (batch && sameAttempts(next, batch)) update(batch);
+      if (batch) update(batch);
     }
 
     // A successful settlement is independent of history availability. Keep
@@ -130,9 +162,9 @@ export function useBatchEvents({
       if (view) {
         setConversationView(view);
         const batch = view.generation_batches?.find(item => item.id === next.id);
-        if (batch && sameAttempts(next, batch) && terminalBatch(batch)) {
+        if (batch && (terminalBatch(batch) || !sameAttempts(next, batch))) {
           update(batch);
-          setLiveTurn(current => current && reconcileLiveTurn(current, view));
+          if (!replacement) setLiveTurn(current => current && reconcileLiveTurn(current, view));
         }
         break;
       }
@@ -140,6 +172,16 @@ export function useBatchEvents({
       if (batch && terminalBatch(batch)) flow.refreshing(operation);
     }
 
+    if (replacement) {
+      // A retry keeps the Batch ID. Retire this observer before following
+      // the new attempts, without replaying the old text or inference.
+      const prompt = liveStream.get()?.userBody;
+      setLiveTurn(undefined);
+      setGenerationBatch(replacement);
+      flow.finish(operation);
+      restoreGenerationBatch(replacement, prompt);
+      return;
+    }
     const latest = flow.read().batch;
     if (!latest || !terminalBatch(latest)) {
       setFeedback(copy.generationUnavailable);
@@ -148,7 +190,7 @@ export function useBatchEvents({
     flow.finish(operation);
   }
 
-  return { flushPendingBatchEvents, queueBatchDelta, streamGenerationBatch };
+  return { flushPendingBatchEvents, queueBatchDelta, streamGenerationBatch, restoreGenerationBatch };
 }
 
 export type BatchEvents = ReturnType<typeof useBatchEvents>;

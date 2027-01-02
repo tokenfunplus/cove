@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
@@ -835,18 +834,17 @@ func providerGenerationParameters(parameters persistence.GenerationParameters) p
 }
 
 func (service *Service) publishBatch(event GenerationEvent) {
-	event.EventID = fmt.Sprintf("%d", service.nextID.Add(1))
 	service.batchHub.publish(event, false)
 }
 
 func (service *Service) publishBatchTerminal(batchID string, event GenerationEvent) {
-	event.EventID = fmt.Sprintf("%d", service.nextID.Add(1))
 	batch, err := service.store.GetGenerationBatch(context.Background(), batchID)
 	service.batchHub.publish(event, err == nil && isTerminalBatch(batch.State))
 }
 
 type batchEventHub struct {
 	mu      sync.Mutex
+	nextID  uint64
 	streams map[string]*batchEvents
 }
 
@@ -891,6 +889,10 @@ func (hub *batchEventHub) activate(batchID string, expectedTargets ...int) {
 func (hub *batchEventHub) publish(event GenerationEvent, terminal bool) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
+	// Concurrent targets must receive IDs in replay order, including when a
+	// terminal event waits for a batch read while another target streams.
+	hub.nextID++
+	event.EventID = strconv.FormatUint(hub.nextID, 10)
 	stream := hub.streams[event.BatchID]
 	if stream == nil {
 		stream = &batchEvents{subscribers: make(map[chan GenerationEvent]struct{}), terminalTargets: make(map[string]struct{})}

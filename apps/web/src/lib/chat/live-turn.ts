@@ -30,7 +30,6 @@ type LiveTarget = {
   phase: LiveTurnPhase;
   errorCode?: string;
   errorMessage?: string;
-  lastEventId?: string;
 };
 
 export type LiveTurn = {
@@ -41,6 +40,8 @@ export type LiveTurn = {
   userBody: string;
   userMessageId?: string;
   batchId?: string;
+  /** The event stream and its replay cursor are shared by all targets. */
+  lastEventId?: string;
   targets?: LiveTarget[];
   /** @deprecated Single-target fields retained while old saved tabs reload. */
   generationId?: string;
@@ -98,9 +99,9 @@ export function hydrateLiveTurnBatch(
           existing?.generationId === target.generation.id
             ? existing.reasoningBody
             : undefined,
-        lastEventId:
-          existing?.generationId === target.generation.id
-            ? existing.lastEventId
+        activity:
+          existing?.generationId === target.generation.id && !settled(target.generation.state)
+            ? existing.activity
             : undefined,
       };
     }),
@@ -149,7 +150,6 @@ export function applyLiveTurnEvent(turn: LiveTurn, event: AttemptEvent): LiveTur
     if (current.phase === event.phase) return turn;
     next.phase = event.phase;
   } else {
-    next.lastEventId = event.event_id || current.lastEventId;
     if (event.error_code) next.errorCode = event.error_code;
     if (event.error_message) next.errorMessage = event.error_message;
     switch (event.type) {
@@ -169,7 +169,8 @@ export function applyLiveTurnEvent(turn: LiveTurn, event: AttemptEvent): LiveTur
   }
   const targets = turn.targets.slice();
   targets[index] = next;
-  return { ...turn, targets };
+  const lastEventId = event.type === "phase" ? turn.lastEventId : event.event_id || turn.lastEventId;
+  return { ...turn, targets, lastEventId };
 }
 
 export function interruptLiveTurn(turn: LiveTurn, batchId: string) {
@@ -187,6 +188,7 @@ export function replaceLiveTargetAttempt(
 ): LiveTurn {
   return {
     ...turn,
+    lastEventId: undefined,
     targets: (turn.targets ?? []).map((target) =>
       target.targetId === targetId
         ? {
@@ -200,7 +202,6 @@ export function replaceLiveTargetAttempt(
             phase: generation.state,
             errorCode: generation.error_code,
             errorMessage: generation.error_message,
-            lastEventId: undefined,
           }
         : target,
     ),

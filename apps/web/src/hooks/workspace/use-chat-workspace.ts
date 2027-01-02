@@ -29,8 +29,6 @@ import { usePrivateVerification } from "@/hooks/verification/use-private-verific
 import { useWorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { useWorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import { useLauncherNavigation } from "@/hooks/workspace/use-launcher-navigation";
-import { terminalBatch, sameAttempts } from "@/lib/chat/generation-flow";
-import { liveTurnFromBatch } from "@/lib/chat/live-turn";
 import { useWorkspaceCopy } from "@/messages/use-application-copy";
 import { useDocumentTheme } from "@/theme/use-document-theme";
 import { useWebSearch } from "@/hooks/chat/use-web-search";
@@ -184,30 +182,19 @@ export function useChatWorkspace({
     ...generationState,
     copy,
   });
-  const { flushPendingBatchEvents, streamGenerationBatch } = batchEvents;
+  const { flushPendingBatchEvents, restoreGenerationBatch } = batchEvents;
   const activeBatch = conversationView?.active_generation_batch;
   const activeAttempts = activeBatch?.targets.map(target => target.generation.id).join(",");
   useEffect(() => {
     if (!selectedId || selectedId !== conversationView?.id) return;
     function restore(batch: typeof activeBatch) {
-      if (!batch || flow.current || batch.conversation_id !== workspaceState.selectedIdRef.current) return;
-      const previous = flow.read().batch;
-      if (previous && sameAttempts(previous, batch) && terminalBatch(previous)) return;
-      const operation = flow.begin("restore", batch.conversation_id);
-      if (!operation) return;
-      operation.admit(batch.id);
-      const userBody = batch.submitted_prompt ?? conversationView?.messages.find(
+      if (!batch) return;
+      restoreGenerationBatch(batch, conversationView?.messages.find(
         message => message.id === batch.user_message_id,
-      )?.body ?? "";
-      setLiveTurn({ ...liveTurnFromBatch(batch.conversation_id, userBody, batch), restored: true });
-      // Only observe. Another window may own the private inference transport.
-      void streamGenerationBatch(operation, batch);
+      )?.body);
     }
     restore(activeBatch);
-    const resumeInterrupted = () => {
-      const batch = flow.read().batch;
-      if (batch && !terminalBatch(batch)) restore(batch);
-    };
+    const resumeInterrupted = () => restore(flow.read().batch);
     window.addEventListener("focus", resumeInterrupted);
     window.addEventListener("online", resumeInterrupted);
     return () => {

@@ -28,8 +28,11 @@ both the event stream and browser settlements, including delayed verification.
 Restoring a conversation or reconnecting only observes existing work.
 The observer resumes from the last event ID, checks the saved attempt IDs
 and bounds consecutive failures to read status. A focus or online event
-can resume observation after an interruption. A delayed save keeps the
-answer visible while Chat retries persistence.
+can resume observation after an interruption. Restore the live text and
+its Batch event cursor together. When another window retries a target,
+discard the previous attempt's stream and observe the replacement from
+the start. A delayed save keeps the answer visible while Chat retries
+persistence.
 
 An acknowledged settlement can update presentation before the history read
 succeeds. If history is temporarily unavailable, keep the live answer and

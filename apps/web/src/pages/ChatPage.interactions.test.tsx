@@ -4519,3 +4519,91 @@ test("an unconfirmed stop during admission resumes observation without launching
   expect(result.current.isSending).toBe(false);
   expect(result.current.generationBatch?.state).toBe("stopped");
 });
+
+test("resuming a disconnected observer keeps the live answer and its batch replay cursor", async () => {
+  configureWorkspace(2);
+  const batch = fixture.pendingBatch;
+  vi.mocked(transport.getConversation).mockResolvedValue({
+    ...fixture.conversation, active_generation_batch: batch, generation_batches: [batch],
+  });
+  vi.mocked(transport.subscribeGenerationBatch).mockImplementationOnce(async function* () {
+    for (const target of batch.targets) {
+      yield {
+        type: "delta", event_id: String(target.position + 8), batch_id: batch.id,
+        generation_id: target.generation.id, target_id: target.id, delta: "Part " + target.position,
+      };
+    }
+    throw new Error("Synthetic service outage");
+  });
+  vi.mocked(transport.getGenerationBatch).mockResolvedValueOnce(batch);
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.liveStream.get()?.targets?.[0].phase).toBe("unknown"));
+  act(() => { window.dispatchEvent(new Event("online")); });
+  await waitFor(() => expect(transport.subscribeGenerationBatch).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(transport.subscribeGenerationBatch).mock.calls[1]![1]).toBe("9");
+  expect(result.current.liveStream.get()?.targets?.map(t => t.assistantBody)).toEqual(["Part 0", "Part 1"]);
+  act(() => { feed.emit(0, "delta", " continued"); });
+  await waitFor(() => expect(result.current.liveStream.get()?.targets?.[0].assistantBody).toBe("Part 0 continued"));
+  vi.mocked(transport.getConversation).mockResolvedValue(fixture.completedView);
+  act(() => { feed.close(); });
+  await waitFor(() => expect(result.current.generationPhase).toBe("idle"));
+});
+
+test("a terminal SSE status read survives failed follow-up history reads", async () => {
+  const { subscribeGenerationBatch } = await import("@/api/events");
+  vi.mocked(transport.subscribeGenerationBatch).mockImplementationOnce(subscribeGenerationBatch);
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
+  const batch = fixture.pendingBatch;
+  const target = batch.targets[0]!;
+  const frame = {
+    type: "delta", event_id: "5", batch_id: batch.id, target_id: target.id,
+    generation_id: target.generation.id, delta: "Already saved",
+  };
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(new Response(`data: ${JSON.stringify(frame)}\n\n`))
+    .mockResolvedValueOnce(Response.json(fixture.completedBatch));
+  vi.mocked(transport.getConversation).mockRejectedValue(new Error("Synthetic history outage"));
+  vi.mocked(transport.getGenerationBatch).mockRejectedValue(new Error("Synthetic status outage"));
+  await act(async () => { await result.current.handleSend({ body: "A test prompt" }); });
+  expect(result.current.generationBatch?.state).toBe("completed");
+  expect(result.current.liveStream.get()?.targets?.[0]).toMatchObject({
+    phase: "completed", assistantBody: "Already saved",
+  });
+  expect(transport.getGenerationBatch).not.toHaveBeenCalled();
+});
+
+test.each(["pending", "completed"] as const)("recovery follows a %s retry from another window and discards old deltas", async state => {
+  const initial = fixture.pendingBatch;
+  vi.mocked(transport.getConversation).mockResolvedValue({
+    ...fixture.conversation, active_generation_batch: initial, generation_batches: [initial],
+  });
+  const { result } = mountWorkspaceController();
+  await waitFor(() => expect(transport.subscribeGenerationBatch).toHaveBeenCalledOnce());
+  act(() => { feed.emit(0, "delta", "Old attempt"); });
+  await waitFor(() => expect(result.current.liveStream.get()?.targets?.[0].assistantBody).toBe("Old attempt"));
+  const replacement = structuredClone(state === "pending" ? initial : fixture.completedBatch);
+  replacement.targets[0]!.generation.id = "another-window";
+  vi.mocked(transport.getGenerationBatch).mockResolvedValue(replacement);
+  vi.mocked(transport.getConversation).mockResolvedValue({
+    ...(state === "pending" ? fixture.conversation : fixture.completedView),
+    active_generation_batch: state === "pending" ? replacement : undefined,
+    generation_batches: [replacement],
+  });
+  act(() => {
+    feed.close();
+    feed = createBatchEventFeed(replacement);
+  });
+  await waitFor(() => expect(result.current.generationBatch?.targets[0]!.generation.id).toBe("another-window"));
+  if (state === "pending") {
+    await waitFor(() => expect(transport.subscribeGenerationBatch).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(transport.subscribeGenerationBatch).mock.calls[1]![1]).toBeUndefined();
+    expect(result.current.liveStream.get()?.targets?.[0].assistantBody).toBe("");
+    act(() => { feed.emit(0, "delta", "New attempt"); });
+    await waitFor(() => expect(result.current.liveStream.get()?.targets?.[0].assistantBody).toBe("New attempt"));
+  } else {
+    expect(result.current.liveStream.get()).toBeUndefined();
+    expect(result.current.isSending).toBe(false);
+  }
+  expect(transport.retryGenerationTarget).not.toHaveBeenCalled();
+});

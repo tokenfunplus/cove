@@ -10,7 +10,11 @@ import {
 export async function* subscribeGenerationBatch(
   id: string,
   afterEventId?: string,
-  observer?: { signal: AbortSignal; initial: GenerationBatch },
+  observer?: {
+    signal: AbortSignal;
+    initial: GenerationBatch;
+    onSnapshot?: (batch: GenerationBatch) => void;
+  },
 ): AsyncGenerator<GenerationBatchEvent> {
   const signal = observer?.signal;
   let lastEventId = afterEventId;
@@ -27,14 +31,19 @@ export async function* subscribeGenerationBatch(
       if (signal?.aborted) return;
     }
     if (signal?.aborted) return;
+    let current: GenerationBatch | undefined;
     try {
-      const current = await getGenerationBatch(id, signal);
-      if (terminalBatch(current) || (observer && !sameAttempts(observer.initial, current))) return;
+      current = await getGenerationBatch(id, signal);
       readFailures = 0;
     } catch (error) {
       if (signal?.aborted) return;
       if ((error instanceof LocalServiceError && error.envelope.error.code !== "service_unavailable") ||
           ++readFailures >= 3) throw error;
+    }
+    if (signal?.aborted) return;
+    if (current && (terminalBatch(current) || (observer && !sameAttempts(observer.initial, current)))) {
+      observer?.onSnapshot?.(current);
+      return;
     }
     await new Promise(resolve => setTimeout(resolve, 100 * (1 + readFailures)));
   }
