@@ -1,5 +1,6 @@
 import { TextLink } from "@/components/ui/text-link";
 import { Button } from "@/components/ui/button";
+import { MermaidBlock } from "@/components/chat/MermaidBlock";
 import { CodeBlock } from "@/components/chat/CodeBlock";
 import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
@@ -85,7 +86,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
         ? chunks(content).map((text,index) => (
             <StreamingBlocks key={index} text={text} navigation={navigation}/>
           ))
-        : renderMarkdownBlocks(content, navigation)}
+        : renderMarkdownBlocks(content.replace(/\r\n?/g, "\n"), navigation)}
     </div>
   );
 });
@@ -125,11 +126,11 @@ function renderMarkdownBlocks(
         code.push(lines[index] ?? "");
         index += 1;
       }
-      if (index < lines.length) {
-        index += 1;
-      }
+      const closed = index < lines.length;
+      if (closed) index += 1;
+      const Block = closed && language.toLowerCase() === "mermaid" ? MermaidBlock : CodeBlock;
       blocks.push(
-        <CodeBlock
+        <Block
           key={`code-${blocks.length}`}
           content={code.join("\n")}
           language={language}
