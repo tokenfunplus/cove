@@ -27,8 +27,8 @@ type launcherDownload struct {
 
 func (server *Server) launcherModelTasks(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
-	service, ok := server.chat.(launcherModelTasks)
-	if !ok {
+	service := server.features.Downloads
+	if service == nil {
 		writeError(writer, http.StatusServiceUnavailable, "unavailable", "Local model tasks are unavailable.")
 		return
 	}
@@ -61,8 +61,8 @@ func (server *Server) launcherModelTasks(writer http.ResponseWriter, request *ht
 
 func (server *Server) launcherCancelDownload(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
-	service, ok := server.chat.(launcherModelTasks)
-	if !ok {
+	service := server.features.Downloads
+	if service == nil {
 		writeError(writer, http.StatusServiceUnavailable, "unavailable", "Local model tasks are unavailable.")
 		return
 	}
@@ -75,8 +75,8 @@ func (server *Server) launcherCancelDownload(writer http.ResponseWriter, request
 
 func (server *Server) launcherVoiceNote(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
-	service, ok := server.chat.(localFileProcessor)
-	if !ok {
+	service := server.features.Files
+	if service == nil {
 		writeError(writer, http.StatusServiceUnavailable, "unavailable", "Local transcription is unavailable.")
 		return
 	}

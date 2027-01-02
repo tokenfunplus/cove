@@ -1,4 +1,4 @@
-package chat
+package library
 
 import (
 	"context"
@@ -6,8 +6,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 )
 
 type Related struct {
@@ -70,24 +68,10 @@ func (s *Service) RelatedMemories(ctx context.Context, project, query string) (R
 	if len(matches) == 0 {
 		return result, nil
 	}
-	models, _ := s.LocalModels()
-	var model string
-	for _, m := range models {
-		if m.Role == "embedding" && m.State == "installed" && m.RuntimeReady {
-			model = m.ID
-			if model == localmodels.MultilingualEmbeddingID {
-				break
-			}
-		}
-	}
-	if model != "" && s.retrieval != nil {
-		if engine, e := s.retrieval.WithModel(model); e == nil {
-			if scores, e := engine.Similarities(ctx, texts); e == nil {
-				result.Model = model
-				for i, score := range scores {
-					matches[i].score = min(2, matches[i].score)*.12 + score - .38
-				}
-			}
+	if model, scores := s.host.MemorySimilarities(ctx, texts); model != "" && len(scores) == len(matches) {
+		result.Model = model
+		for i, score := range scores {
+			matches[i].score = min(2, matches[i].score)*.12 + score - .38
 		}
 	}
 	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })

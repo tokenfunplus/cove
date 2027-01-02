@@ -22,7 +22,7 @@ export function useProviders() {
     queryKey: providerKeys.list,
     queryFn: api.getProviderProfiles,
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -31,7 +31,8 @@ export function useSaveProvider() {
   return useMutation({
     mutationFn: api.saveProviderProfile,
     retry: false,
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
+      await cache.cancelQueries({ queryKey: providerKeys.list, exact: true });
       cache.setQueryData<ProviderProfile[]>(
         providerKeys.list,
         (current = []) => [
@@ -68,7 +69,8 @@ export function useDeleteProvider() {
   return useMutation({
     mutationFn: api.deleteProviderProfile,
     retry: false,
-    onSuccess: (_, id) => {
+    onSuccess: async (_, id) => {
+      await cache.cancelQueries({ queryKey: providerKeys.list, exact: true });
       cache.setQueryData<ProviderProfile[]>(providerKeys.list, (current = []) =>
         current.filter((profile) => profile.id !== id),
       );
@@ -82,7 +84,8 @@ export function useDeleteProviderKey() {
   return useMutation({
     mutationFn: api.deleteProviderKey,
     retry: false,
-    onSuccess: (_, id) => {
+    onSuccess: async (_, id) => {
+      await cache.cancelQueries({ queryKey: providerKeys.list, exact: true });
       cache.setQueryData<ProviderProfile[]>(providerKeys.list, (current = []) =>
         current.map((profile) =>
           profile.id === id ? { ...profile, configured: false } : profile,

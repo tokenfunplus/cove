@@ -7,7 +7,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
 )
 
-const schemaVersion = 41
+const schemaVersion = 42
 
 func (store *SQLiteStore) migrate() error {
 	version, err := readPragmaInt(store.db, "user_version")
@@ -463,6 +463,12 @@ PRAGMA user_version=22;`); err != nil {
 	if version == 40 {
 		if _, err = tx.Exec(searchGraphMigration); err != nil {
 			return fmt.Errorf("apply SQLite migration 41: %w", err)
+		}
+		version = 41
+	}
+	if version == 41 {
+		if _, err = tx.Exec(contextPrefixMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 42: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

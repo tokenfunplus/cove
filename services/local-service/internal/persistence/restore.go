@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -59,6 +60,9 @@ func checkStagedData(dir string) error {
 		return err
 	}
 	defer store.Close()
+	if err = store.replayGenerationSettlements(context.Background()); err != nil {
+		return err
+	}
 	var count int
 	if err = store.db.QueryRow("SELECT count(*) FROM conversations").Scan(&count); err != nil {
 		return err

@@ -16,8 +16,8 @@ func (s *Server) appVerifiedRoutes(register func(string, string, http.HandlerFun
 }
 func (s *Server) appBrowserStep(w http.ResponseWriter, r *http.Request, step string) {
 	id, task, ctx := r.PathValue("id"), r.PathValue("task"), r.Context()
-	model, ok := s.chat.(*chat.Service)
-	if !ok {
+	model := s.features.AppSettlement
+	if model == nil {
 		writeError(w, 503, "unavailable", "Browser inference is unavailable.")
 		return
 	}

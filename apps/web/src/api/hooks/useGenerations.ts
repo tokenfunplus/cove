@@ -175,12 +175,15 @@ export function useGenerationCache() {
         staleTime: Infinity,
         retry: false,
       }),
-    loadBatch: (id: string) =>
-      cache.fetchQuery({
-        queryKey: generationKeys.batch(id),
-        queryFn: () => api.getGenerationBatch(id),
+    loadBatch: async (id: string, requireFresh = false) => {
+      const queryKey = generationKeys.batch(id);
+      if (requireFresh) await cache.cancelQueries({ queryKey, exact: true });
+      return cache.fetchQuery({
+        queryKey,
+        queryFn: ({ signal }) => api.getGenerationBatch(id, signal),
         staleTime: 0,
         retry: false,
-      }),
+      });
+    },
   };
 }

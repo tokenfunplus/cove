@@ -81,10 +81,9 @@ func (store *SQLiteStore) LoadGenerationBatchImages(ctx context.Context, batchID
 }
 
 func loadGenerationBatchImages(ctx context.Context, db batchReader, batchID string, allowImages bool) (map[string][]string, error) {
-	rows, err := db.QueryContext(ctx, `
-WITH turns(id) AS (
-  SELECT g.generation_batch_id FROM batch_context_items i
-  JOIN generations g ON g.id=i.selected_generation_id WHERE i.generation_batch_id=?
+	rows, err := db.QueryContext(ctx, frozenContext+`, turns(id) AS (
+  SELECT g.generation_batch_id FROM frozen_items i
+  JOIN generations g ON g.id=i.selected_generation_id
   UNION ALL SELECT ?
 )
 SELECT b.id, b.user_message_id, a.key FROM turns

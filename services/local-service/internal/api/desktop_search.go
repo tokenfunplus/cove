@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"path"
@@ -12,7 +11,6 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
-	"github.com/tokenfunplus/cove/services/local-service/internal/retrieval"
 )
 
 func desktopSearchModel(model localmodels.Model) bool {
@@ -55,10 +53,8 @@ func (s *Server) desktopSearch(w http.ResponseWriter, r *http.Request, grant loc
 	if !s.requireDesktopModel(w, r, grant, in.Model, "search") {
 		return
 	}
-	service, ok := s.chat.(interface {
-		SearchDesktopDocument(context.Context, string, documents.Input, string) (retrieval.Results, error)
-	})
-	if !ok {
+	service := s.features.DesktopSearch
+	if service == nil {
 		writeError(w, 503, "unavailable", "Local document search is unavailable.")
 		return
 	}

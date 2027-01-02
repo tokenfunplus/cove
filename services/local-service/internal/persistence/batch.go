@@ -135,6 +135,10 @@ WHERE conversation_id = ? AND substr(client_request_id, 1, ?) = ? AND local_only
 	} else if err != nil {
 		return GenerationBatch{}, fmt.Errorf("check generation batch conversation: %w", err)
 	}
+	contextLength, err := freezeContextTx(ctx, tx, input.ConversationID)
+	if err != nil {
+		return GenerationBatch{}, err
+	}
 	batchID, err := newID()
 	if err != nil {
 		return GenerationBatch{}, fmt.Errorf("create generation batch ID: %w", err)
@@ -153,7 +157,7 @@ WHERE conversation_id = ? AND substr(client_request_id, 1, ?) = ? AND local_only
 	if _, err := tx.ExecContext(ctx, `INSERT INTO messages (id, conversation_id, role, body, provider_snapshot, created_at) VALUES (?, ?, 'user', ?, NULL, ?)`, userMessageID, input.ConversationID, input.Body, now.UnixNano()); err != nil {
 		return GenerationBatch{}, fmt.Errorf("save generation batch user message: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO generation_batches (id, conversation_id, client_request_id, user_message_id, system_prompt, temperature, top_p, max_tokens, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, batchID, input.ConversationID, input.ClientRequestID, userMessageID, input.SystemPrompt, input.GenerationParameters.Temperature, input.GenerationParameters.TopP, input.GenerationParameters.MaxTokens, GenerationBatchPending, now.UnixNano(), now.UnixNano()); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO generation_batches (id, conversation_id, client_request_id, user_message_id, system_prompt, temperature, top_p, max_tokens, state, created_at, updated_at, context_length) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, batchID, input.ConversationID, input.ClientRequestID, userMessageID, input.SystemPrompt, input.GenerationParameters.Temperature, input.GenerationParameters.TopP, input.GenerationParameters.MaxTokens, GenerationBatchPending, now.UnixNano(), now.UnixNano(), contextLength); err != nil {
 		return GenerationBatch{}, fmt.Errorf("save generation batch: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE generation_batches SET web_search_policy=?,local_only=?,interactive=? WHERE id=?`, webPolicyJSON(input.WebSearch), input.LocalOnly, input.Interactive, batchID); err != nil {
@@ -188,12 +192,6 @@ WHERE conversation_id = ? AND substr(client_request_id, 1, ?) = ? AND local_only
 		if _, e := tx.ExecContext(ctx, `UPDATE generation_batches SET input_content=? WHERE id=?`, input.InputContent, batchID); e != nil {
 			return GenerationBatch{}, e
 		}
-	}
-	if err := saveContextItemsTx(ctx, tx, batchID, input.ConversationID); err != nil {
-		return GenerationBatch{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE generation_batches SET context_frozen = 1 WHERE conversation_id = ? AND id != ?`, input.ConversationID, batchID); err != nil {
-		return GenerationBatch{}, fmt.Errorf("freeze earlier generation batch dispositions: %w", err)
 	}
 	for position, inputTarget := range input.Targets {
 		targetConfiguration := configuration
@@ -475,11 +473,12 @@ func (store *SQLiteStore) LoadBatchContext(ctx context.Context, conversationID s
 	rows, err := store.db.QueryContext(ctx, `
 SELECT b.user_message_id, b.selected_generation_id, COALESCE(NULLIF(b.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), b.interactive, instr(selected_generation.system_prompt, ?) > 0
 FROM generation_batches b
+LEFT JOIN conversation_context_items frozen ON frozen.user_message_id = b.user_message_id
 JOIN messages user_message ON user_message.id = b.user_message_id
 JOIN generations selected_generation ON selected_generation.id = b.selected_generation_id
 JOIN messages assistant_message ON assistant_message.id = selected_generation.assistant_message_id
 WHERE b.conversation_id = ? AND b.context_skipped = 0 AND b.selected_generation_id IS NOT NULL
-ORDER BY b.created_at ASC, b.id ASC`, interactive.VisualMarker, conversationID)
+ORDER BY frozen.position IS NULL, frozen.position, b.created_at, b.id`, interactive.VisualMarker, conversationID)
 	if err != nil {
 		return nil, fmt.Errorf("load batch context: %w", err)
 	}
@@ -500,15 +499,14 @@ func (store *SQLiteStore) LoadGenerationBatchContext(ctx context.Context, batchI
 }
 
 func loadGenerationBatchContext(ctx context.Context, db batchReader, batchID string) ([]ContextItem, error) {
-	rows, err := db.QueryContext(ctx, `
+	rows, err := db.QueryContext(ctx, frozenContext+`
 SELECT item.user_message_id, item.selected_generation_id, COALESCE(NULLIF(source_batch.input_content, ''), user_message.body), COALESCE(NULLIF(assistant_message.context_body,''),assistant_message.body), COALESCE(source_batch.interactive,0), instr(selected_generation.system_prompt, ?) > 0
-FROM batch_context_items item
+FROM frozen_items item
 JOIN messages user_message ON user_message.id = item.user_message_id
 LEFT JOIN generation_batches source_batch ON source_batch.user_message_id = item.user_message_id
 JOIN generations selected_generation ON selected_generation.id = item.selected_generation_id
 JOIN messages assistant_message ON assistant_message.id = selected_generation.assistant_message_id
-WHERE item.generation_batch_id = ?
-ORDER BY item.position ASC`, interactive.VisualMarker, batchID)
+ORDER BY item.position ASC`, batchID, interactive.VisualMarker)
 	if err != nil {
 		return nil, fmt.Errorf("load saved generation batch context: %w", err)
 	}
@@ -648,26 +646,6 @@ func ensureContextDispositionTx(ctx context.Context, tx *sql.Tx, conversationID 
 		return ErrContextDispositionRequired
 	}
 	return nil
-}
-
-func saveContextItemsTx(ctx context.Context, tx *sql.Tx, batchID, conversationID string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT user_message_id, selected_generation_id FROM generation_batches WHERE conversation_id = ? AND selected_generation_id IS NOT NULL AND context_skipped = 0 ORDER BY created_at ASC, id ASC`, conversationID)
-	if err != nil {
-		return fmt.Errorf("load generation batch context items: %w", err)
-	}
-	defer rows.Close()
-	position := 0
-	for rows.Next() {
-		var userMessageID, generationID string
-		if err := rows.Scan(&userMessageID, &generationID); err != nil {
-			return fmt.Errorf("scan generation batch context item: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO batch_context_items (generation_batch_id, position, user_message_id, selected_generation_id) VALUES (?, ?, ?, ?)`, batchID, position, userMessageID, generationID); err != nil {
-			return fmt.Errorf("save generation batch context item: %w", err)
-		}
-		position++
-	}
-	return rows.Err()
 }
 
 func boolToInt(value bool) int {

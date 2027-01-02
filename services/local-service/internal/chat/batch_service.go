@@ -4,13 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
@@ -125,13 +123,16 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	if input.Interactive && !interactiveResolvedTargets(resolved) {
 		input.Interactive = false
 	}
+	var files []documents.Prepared
+	var parseErr error
+	if resolveErr == nil {
+		files, parseErr = service.parseSubmittedFiles(ctx, input)
+	}
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
 	if err := service.checkPhoneLease(input); err != nil {
 		return GenerationBatchStart{}, err
 	}
-	service.secureMu.Lock()
-	defer service.secureMu.Unlock()
 	if input.Card != nil {
 		if b, replayed, e := service.store.(persistence.InteractiveStore).CardReplay(ctx, *input.Card, cardFingerprint, input.ClientRequestID); e != nil || replayed {
 			if e == nil && b.ConversationID != input.ConversationID {
@@ -143,7 +144,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	if batch, err := service.checkCardBatchStart(ctx, input, cardFingerprint); err != nil || batch.ID != "" {
 		return GenerationBatchStart{Batch: batch}, err
 	}
-	// A move or a policy change can complete during model discovery. Hold
+	// A move or a policy change can complete during discovery or parsing. Hold
 	// startMu from this second check through durable admission.
 	currentLocal, err := service.projectRequiresLocal(ctx, input.ConversationID, editedProject)
 	if err != nil {
@@ -216,7 +217,10 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 			systemPrompt += interactive.VisualPrompt()
 		}
 	}
-	attachments, inputContent, err := service.prepareAttachments(ctx, input)
+	if parseErr != nil {
+		return GenerationBatchStart{}, parseErr
+	}
+	attachments, inputContent, err := service.assembleAttachments(ctx, input, files)
 	if err != nil {
 		return GenerationBatchStart{}, err
 	}
@@ -224,6 +228,10 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	if _, err := service.projectForInput(ctx, input, attachments, inputContent, systemPrompt); err != nil {
 		return GenerationBatchStart{}, err
 	}
+	// Only the transition from a durable row to a registered owner must
+	// exclude browser settlement and cancellation.
+	service.secureMu.Lock()
+	defer service.secureMu.Unlock()
 	batch, err := service.store.BeginGenerationBatch(ctx, persistence.BeginGenerationBatchInput{
 		SteeringGenerationID: steeringID,
 		AllowImages:          targetsAllowImages(resolved),
@@ -253,15 +261,11 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	batch.InputImages = nil
 
 	type batchRun struct {
-		context       context.Context
-		batchID       string
-		targetID      string
-		generation    persistence.Generation
-		profile       provider.Profile
-		secret        credentials.Secret
-		messages      []provider.ProviderMessage
-		configuration persistence.GenerationConfigurationSnapshot
-		toolCapable   bool
+		context     context.Context
+		generation  persistence.Generation
+		profile     provider.Profile
+		secret      credentials.Secret
+		toolCapable bool
 	}
 	runs := make([]batchRun, 0, len(batch.Targets))
 	service.activeMu.Lock()
@@ -272,11 +276,11 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 		}
 		runContext, cancel := context.WithTimeout(context.Background(), service.timeout)
 		service.active[target.Generation.ID] = newActiveGeneration(target.Generation, cancel, input.phone == nil && input.LocalModelID == "")
-		runs = append(runs, batchRun{toolCapable: resolvedTarget.capabilities().Tools, context: runContext, batchID: batch.ID, targetID: target.ID, generation: target.Generation, profile: resolvedTarget.profile, secret: resolvedTarget.secret, messages: messages, configuration: target.Generation.ConfigurationSnapshot})
+		runs = append(runs, batchRun{toolCapable: resolvedTarget.capabilities().Tools, context: runContext, generation: target.Generation, profile: resolvedTarget.profile, secret: resolvedTarget.secret})
 	}
 	service.activeMu.Unlock()
 	for _, run := range runs {
-		go service.runBatchGeneration(run.context, run.batchID, run.targetID, run.generation, run.profile, run.secret, run.messages, run.configuration, run.toolCapable)
+		go service.runGeneration(run.context, run.generation, run.profile, run.secret, messages, run.toolCapable)
 	}
 	return GenerationBatchStart{Batch: batch}, nil
 }
@@ -318,6 +322,9 @@ func (service *Service) checkCardBatchStart(ctx context.Context, input SendInput
 }
 
 func (service *Service) checkBatchStart(ctx context.Context, conversationID, requestID string) (persistence.GenerationBatch, error) {
+	if service.generationsClosed() {
+		return persistence.GenerationBatch{}, context.Canceled
+	}
 	batch, err := service.GetGenerationBatchByClientRequestID(ctx, requestID)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return batch, err
@@ -451,13 +458,22 @@ func (service *Service) CancelGenerationBatch(ctx context.Context, batchID strin
 	if err != nil {
 		return persistence.GenerationBatch{}, err
 	}
+	var pending error
 	for _, target := range batch.Targets {
 		if isTerminal(target.Generation.State) {
 			continue
 		}
 		if _, err := service.CancelGeneration(ctx, target.Generation.ID); err != nil {
+			if errors.Is(err, ErrGenerationSavePending) {
+				// Stop the other targets even if this result is already frozen.
+				pending = err
+				continue
+			}
 			return persistence.GenerationBatch{}, err
 		}
+	}
+	if pending != nil {
+		return persistence.GenerationBatch{}, pending
 	}
 	return service.store.GetGenerationBatch(ctx, batchID)
 }
@@ -500,8 +516,6 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	resolved, resolveErr := service.resolveTargets(ctx, []persistence.ActiveModelTarget{{ProviderID: target.ProviderID, ModelID: target.ModelID}})
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
-	service.secureMu.Lock()
-	defer service.secureMu.Unlock()
 	current, existing, err := service.checkRetry(ctx, targetID, clientRequestID)
 	if service.phone != nil && priorBatch.ConversationID == service.phone.id {
 		return GenerationStart{}, ErrGenerationInProgress
@@ -599,6 +613,8 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 			Code: "target_unavailable", Message: "The original Provider target is no longer available for retry.",
 		}
 	}
+	service.secureMu.Lock()
+	defer service.secureMu.Unlock()
 	generation, err := service.store.BeginGenerationAttempt(ctx, attempt)
 	if err != nil {
 		return GenerationStart{}, err
@@ -622,11 +638,14 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	service.activeMu.Lock()
 	service.active[generation.ID] = newActiveGeneration(generation, cancel, true)
 	service.activeMu.Unlock()
-	go service.runBatchGeneration(runContext, batch.ID, target.ID, generation, connection.profile, connection.secret, messages, generation.ConfigurationSnapshot, connection.capabilities().Tools)
+	go service.runGeneration(runContext, generation, connection.profile, connection.secret, messages, connection.capabilities().Tools)
 	return GenerationStart{Generation: generation}, nil
 }
 
 func (service *Service) checkRetry(ctx context.Context, targetID, requestID string) (persistence.GenerationTarget, persistence.Generation, error) {
+	if service.generationsClosed() {
+		return persistence.GenerationTarget{}, persistence.Generation{}, context.Canceled
+	}
 	target, err := service.store.GetGenerationTarget(ctx, targetID)
 	if err != nil {
 		return target, persistence.Generation{}, err
@@ -806,139 +825,6 @@ func isTerminalBatch(state persistence.GenerationBatchState) bool {
 	return state == persistence.GenerationBatchCompleted || state == persistence.GenerationBatchCompletedWithErrors || state == persistence.GenerationBatchStopped || state == persistence.GenerationBatchFailed
 }
 
-func (service *Service) runBatchGeneration(ctx context.Context, batchID, targetID string, generation persistence.Generation, profile provider.Profile, secret credentials.Secret, messages []provider.ProviderMessage, configuration persistence.GenerationConfigurationSnapshot, toolCapable bool) {
-	defer service.finishGeneration(generation.ID)
-	measurement := generationMeasurement{started: time.Now()}
-	if ctx.Err() != nil {
-		service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationStopped, "stopped", "Generation stopped.")
-		return
-	}
-	completion := provider.CompletionInput{Profile: profile, Secret: secret, Messages: append([]provider.ProviderMessage(nil), messages...), GenerationParameters: providerGenerationParameters(configuration.GenerationParameters)}
-	if configuration.WebSearch != nil {
-		completion.Tools = websearch.Tools()
-	}
-	completion.Activity = func(activity string) {
-		service.publishBatch(GenerationEvent{BatchID: batchID, TargetID: targetID, GenerationID: generation.ID, Type: EventActivity, Activity: activity})
-	}
-	var stream provider.CompletionStream
-	var err error
-	if configuration.MiniApp != nil {
-		stream, err = service.openAppTurn(ctx, completion, *configuration.MiniApp, toolCapable)
-	} else {
-		stream, err = service.provider.Stream(ctx, completion)
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationStopped, "stopped", "Generation stopped.")
-		} else {
-			message := "Provider could not start the generation."
-			if errors.Is(err, provider.ErrProtocol) && slices.ContainsFunc(messages, func(m provider.ProviderMessage) bool { return len(m.PNGImages) > 0 }) {
-				message = "The Provider rejected the image request. Check that the selected model accepts PNG image input."
-			}
-			if configuration.WebSearch != nil {
-				message = "The Provider could not start a Web search response. Check tool calling support or turn Web search off."
-			}
-			code := provider.StreamErrorCode(err)
-			if configuration.WebSearch != nil && code == "provider_error" {
-				code = "web_research_failed"
-			}
-			service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationFailed, code, message)
-		}
-		return
-	}
-	defer stream.Close()
-	if configuration.WebSearch != nil {
-		stream = &webCompletionStream{service: service, generation: generation, input: completion, stream: stream}
-		defer stream.Close()
-	}
-	var body, reasoning strings.Builder
-	var finishReason string
-	for {
-		event, err := stream.Recv(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationStopped, "stopped", "Generation stopped.")
-			} else {
-				message := "The Provider stream ended without completion."
-				if configuration.WebSearch != nil {
-					message = "The Provider could not finish web research. Check tool calling support or turn Web search off."
-				}
-				code := "protocol_error"
-				if errors.Is(err, ErrAppProposalInvalid) {
-					code = "app_proposal_invalid"
-					message = "The model proposed an app action that could not be used. Choose an available action or continue with a normal reply."
-				}
-				if configuration.WebSearch != nil {
-					code = "web_research_failed"
-				}
-				service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationFailed, code, message)
-			}
-			return
-		}
-		measurement.observe(event)
-		switch event.Type {
-		case provider.EventWebActivity:
-			if event.Reset {
-				body.Reset()
-				reasoning.Reset()
-				finishReason = ""
-			}
-			service.publishBatch(GenerationEvent{BatchID: batchID, TargetID: targetID, GenerationID: generation.ID, Type: EventWebActivity, WebActivity: event.WebActivity, Reset: event.Reset})
-		case provider.EventStarted:
-			_ = service.store.MarkGenerationStreaming(context.Background(), generation.ID)
-			service.publishBatch(GenerationEvent{BatchID: batchID, TargetID: targetID, GenerationID: generation.ID, Type: EventStarted, Snapshot: &generation.Snapshot})
-		case provider.EventDelta:
-			if len(event.Delta)+len(event.ReasoningDelta) > provider.MaxCompletionBytes-body.Len()-reasoning.Len() {
-				service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationFailed, "protocol_error", "The Provider response exceeded the size limit.")
-				return
-			}
-			body.WriteString(event.Delta)
-			reasoning.WriteString(event.ReasoningDelta)
-			if event.Delta != "" && configuration.WebSearch == nil && configuration.MiniApp == nil {
-				// The builder shares its immutable prefix. Never include reasoning
-				// deltas or intermediate tool responses in automatic narration.
-				service.activeMu.Lock()
-				if active := service.active[generation.ID]; active != nil {
-					active.speechBody = body.String()
-				}
-				service.activeMu.Unlock()
-			}
-			if event.FinishReason != "" {
-				finishReason = event.FinishReason
-			}
-			service.publishBatch(GenerationEvent{BatchID: batchID, TargetID: targetID, GenerationID: generation.ID, Type: EventDelta, Delta: event.Delta, ReasoningDelta: event.ReasoningDelta})
-		case provider.EventCompleted:
-			if event.FinishReason != "" {
-				finishReason = event.FinishReason
-			}
-			if strings.TrimSpace(body.String()) == "" {
-				code, message := emptyProviderResponseFailure(finishReason)
-				service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationFailed, code, message)
-				return
-			}
-			if !service.claimTerminal(generation.ID) {
-				return
-			}
-			if err := service.store.CompleteGeneration(context.Background(), persistence.CompleteGenerationInput{GenerationID: generation.ID, Body: body.String(), Reasoning: reasoning.String(), Metrics: measurement.snapshot()}); err != nil {
-				_ = service.store.TerminateGeneration(context.Background(), persistence.TerminateGenerationInput{GenerationID: generation.ID, State: persistence.GenerationFailed, ErrorCode: "internal_error", ErrorMessage: "The completed response could not be saved."})
-				service.publishBatchTerminal(batchID, GenerationEvent{BatchID: batchID, TargetID: targetID, GenerationID: generation.ID, Type: EventFailed, ErrorCode: "internal_error", ErrorMessage: "The completed response could not be saved."})
-				return
-			}
-			service.publishBatchTerminal(batchID, GenerationEvent{BatchID: batchID, TargetID: targetID, GenerationID: generation.ID, Type: EventCompleted})
-			return
-		case provider.EventStopped:
-			service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationStopped, "stopped", "Generation stopped.")
-			return
-		case provider.EventFailed:
-			service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationFailed, "provider_error", "The Provider rejected the generation request.")
-			return
-		default:
-			service.terminateBatchGeneration(batchID, targetID, generation.ID, persistence.GenerationFailed, "protocol_error", "The Provider returned an unknown event.")
-			return
-		}
-	}
-}
-
 func providerGenerationParameters(parameters persistence.GenerationParameters) provider.GenerationParameters {
 	return provider.GenerationParameters{
 		Temperature: parameters.Temperature,
@@ -947,44 +833,18 @@ func providerGenerationParameters(parameters persistence.GenerationParameters) p
 	}
 }
 
-func (service *Service) terminateBatchGeneration(batchID, targetID, generationID string, state persistence.GenerationState, code, message string) {
-	if !service.claimTerminal(generationID) {
-		return
-	}
-	_ = service.store.TerminateGeneration(context.Background(), persistence.TerminateGenerationInput{GenerationID: generationID, State: state, ErrorCode: code, ErrorMessage: message})
-	eventType := EventFailed
-	if state == persistence.GenerationStopped {
-		eventType = EventStopped
-	}
-	service.publishBatchTerminal(batchID, GenerationEvent{BatchID: batchID, TargetID: targetID, GenerationID: generationID, Type: eventType, ErrorCode: code, ErrorMessage: message})
-}
-
-func (service *Service) finishGeneration(generationID string) {
-	service.activeMu.Lock()
-	active := service.active[generationID]
-	delete(service.active, generationID)
-	service.activeMu.Unlock()
-	if active != nil {
-		if active.cancel != nil {
-			active.cancel()
-		}
-		close(active.done)
-	}
-}
-
 func (service *Service) publishBatch(event GenerationEvent) {
-	event.EventID = fmt.Sprintf("%d", service.nextID.Add(1))
 	service.batchHub.publish(event, false)
 }
 
 func (service *Service) publishBatchTerminal(batchID string, event GenerationEvent) {
-	event.EventID = fmt.Sprintf("%d", service.nextID.Add(1))
 	batch, err := service.store.GetGenerationBatch(context.Background(), batchID)
 	service.batchHub.publish(event, err == nil && isTerminalBatch(batch.State))
 }
 
 type batchEventHub struct {
 	mu      sync.Mutex
+	nextID  uint64
 	streams map[string]*batchEvents
 }
 
@@ -1029,6 +889,10 @@ func (hub *batchEventHub) activate(batchID string, expectedTargets ...int) {
 func (hub *batchEventHub) publish(event GenerationEvent, terminal bool) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
+	// Concurrent targets must receive IDs in replay order, including when a
+	// terminal event waits for a batch read while another target streams.
+	hub.nextID++
+	event.EventID = strconv.FormatUint(hub.nextID, 10)
 	stream := hub.streams[event.BatchID]
 	if stream == nil {
 		stream = &batchEvents{subscribers: make(map[chan GenerationEvent]struct{}), terminalTargets: make(map[string]struct{})}

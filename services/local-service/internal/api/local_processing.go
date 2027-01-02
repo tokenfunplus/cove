@@ -18,8 +18,8 @@ type localProcessingInput struct {
 }
 
 func (server *Server) processLocalFile(writer http.ResponseWriter, request *http.Request) {
-	service, ok := server.chat.(localFileProcessor)
-	if !ok {
+	service := server.features.Files
+	if service == nil {
 		writeError(writer, http.StatusServiceUnavailable, "unavailable", "Local file processing is unavailable.")
 		return
 	}
@@ -45,8 +45,8 @@ func (server *Server) processLocalFile(writer http.ResponseWriter, request *http
 
 func (server *Server) browserProcessing(writer http.ResponseWriter, request *http.Request) {
 	runtime := server.browserAppsRuntime
-	service, ok := server.chat.(localFileProcessor)
-	if runtime == nil || !ok {
+	service := server.features.Files
+	if runtime == nil || service == nil {
 		writeError(writer, http.StatusServiceUnavailable, "unavailable", "Local file processing is unavailable.")
 		return
 	}
@@ -109,8 +109,8 @@ func (s *Server) runLocalTool(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "not_found", "Unknown local tool.")
 		return
 	}
-	service, ok := s.chat.(localToolRunner)
-	if !ok {
+	service := s.features.Tools
+	if service == nil {
 		writeError(w, 503, "unavailable", "Local tools are unavailable.")
 		return
 	}

@@ -29,8 +29,35 @@ import {
   type ThemePreference,
   type WorkspaceSettings,
 } from "@cove/api-contract";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, Monitor, Moon, Sun } from "lucide-react";
+
+type DefaultValue = string | number | null;
+
+function matchesSaved(text: string, saved: DefaultValue) {
+  if (typeof saved === "string") return text === saved;
+  return (text === "" ? null : Number(text)) === saved;
+}
+
+// A field owns its original value only while it has a local edit. Other
+// fields can follow the workspace revision independently on focus refresh.
+function useDefaultField(label: string, saved: DefaultValue) {
+  const [draft, setDraft] = useState<{ text: string; base: DefaultValue }>();
+  const refreshed = draft && draft.base !== saved;
+  const conflict = refreshed && !matchesSaved(draft.text, draft.base) && !matchesSaved(draft.text, saved);
+  const value = typeof saved === "string" ? saved : modelParameterFormValue(saved);
+  useEffect(() => {
+    if (refreshed && !conflict) setDraft(undefined);
+  }, [refreshed, conflict]);
+  return {
+    label,
+    conflict,
+    value: draft && (!refreshed || conflict) ? draft.text : value,
+    edit: (text: string) => setDraft({ text, base: conflict ? draft.base : saved }),
+    keep: () => draft && setDraft({ text: draft.text, base: saved }),
+    discard: () => setDraft(undefined),
+  };
+}
 
 export function WorkspaceSettingsPanel({
   settings,
@@ -44,42 +71,33 @@ export function WorkspaceSettingsPanel({
   const suggestApps = useAppSuggestionsPreference();
   const [theme, setTheme] = useState<ThemePreference>(settings.theme);
   const { locale } = settings;
-  const [systemPrompt, setSystemPrompt] = useState(settings.system_prompt);
-  const [temperature, setTemperature] = useState(
-    modelParameterFormValue(settings.temperature),
-  );
-  const [topP, setTopP] = useState(modelParameterFormValue(settings.top_p));
-  const [maxTokens, setMaxTokens] = useState(
-    modelParameterFormValue(settings.max_tokens),
-  );
+  const prompt = useDefaultField(copy.systemPrompt, settings.system_prompt);
+  const temperature = useDefaultField(copy.temperature, settings.temperature);
+  const topP = useDefaultField(copy.topP, settings.top_p);
+  const maxTokens = useDefaultField(copy.maxTokens, settings.max_tokens);
+  const conflicts = [prompt, temperature, topP, maxTokens].filter(field => field.conflict);
   const [feedback, setFeedback] = useState<ProviderFeedback>();
   const [languageError, setLanguageError] = useState(false);
 
   const [saving, setSaving] = useState<"appearance" | "defaults">();
   const { length: promptLength, tooLong: promptTooLong } = useMemo(
-    () => systemPromptSize(systemPrompt), [systemPrompt],
+    () => systemPromptSize(prompt.value), [prompt.value],
   );
-  const parameters = parseModelParameters({ temperature, topP, maxTokens });
+  const parameters = parseModelParameters({
+    temperature: temperature.value, topP: topP.value, maxTokens: maxTokens.value,
+  });
   const changed =
-    systemPrompt !== settings.system_prompt ||
+    prompt.value !== settings.system_prompt ||
     !parameters ||
     parameters.temperature !== settings.temperature ||
     parameters.top_p !== settings.top_p ||
     parameters.max_tokens !== settings.max_tokens;
 
+  const savedTheme = useRef(settings.theme);
   useEffect(() => {
-    setSystemPrompt(settings.system_prompt);
-    setTemperature(modelParameterFormValue(settings.temperature));
-    setTopP(modelParameterFormValue(settings.top_p));
-    setMaxTokens(modelParameterFormValue(settings.max_tokens));
-  }, [
-    settings.system_prompt,
-    settings.temperature,
-    settings.top_p,
-    settings.max_tokens,
-  ]);
-
-  useEffect(() => setTheme(settings.theme), [settings.theme]);
+    savedTheme.current = settings.theme;
+    setTheme(settings.theme);
+  }, [settings.theme]);
 
   async function persistAppearance(next: { theme?: ThemePreference; locale?: LocalePreference }) {
     if (saving) return;
@@ -94,8 +112,8 @@ export function WorkspaceSettingsPanel({
       await onSave({ ...settings, ...next });
     } catch {
       if (next.theme !== undefined) {
-        setTheme(settings.theme);
-        applyDocumentTheme(settings.theme);
+        setTheme(savedTheme.current);
+        applyDocumentTheme(savedTheme.current);
       }
       if (next.locale) setLanguageError(true);
       else setFeedback({ text: copy.settingsFailed, tone: "error" });
@@ -107,7 +125,7 @@ export function WorkspaceSettingsPanel({
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setLanguageError(false);
-    if (saving || promptTooLong) return;
+    if (saving || promptTooLong || conflicts.length) return;
     if (!parameters) {
       setFeedback({ text: copy.modelParametersInvalid, tone: "error" });
       return;
@@ -116,11 +134,9 @@ export function WorkspaceSettingsPanel({
     setFeedback(undefined);
     try {
       await onSave({
-        theme,
-        locale,
-        system_prompt: systemPrompt,
+        ...settings,
+        system_prompt: prompt.value,
         ...parameters,
-        active_model_set: settings.active_model_set,
       });
       setFeedback({
         text: copy.settingsSaved,
@@ -204,12 +220,12 @@ export function WorkspaceSettingsPanel({
           <Textarea
             data-setting="prompt"
             aria-label={copy.systemPrompt}
-            value={systemPrompt}
+            value={prompt.value}
             rows={4}
             readOnly={saving === "defaults"}
             aria-invalid={promptTooLong || undefined}
             aria-describedby={promptTooLong ? "system-prompt-error system-prompt-hint" : "system-prompt-hint"}
-            onChange={(event) => setSystemPrompt(event.target.value)}
+            onChange={(event) => prompt.edit(event.target.value)}
           />
           {promptTooLong && (
             <span id="system-prompt-error" role="alert" className="text-xs font-medium text-destructive">
@@ -230,10 +246,10 @@ export function WorkspaceSettingsPanel({
                 inputMode="decimal"
                 max="2"
                 min="0"
-                onChange={(event) => setTemperature(event.target.value)}
+                onChange={(event) => temperature.edit(event.target.value)}
                 step="0.1"
                 type="number"
-                value={temperature}
+                value={temperature.value}
               />
             </label>
             <label>
@@ -244,10 +260,10 @@ export function WorkspaceSettingsPanel({
                 inputMode="decimal"
                 max="1"
                 min="0"
-                onChange={(event) => setTopP(event.target.value)}
+                onChange={(event) => topP.edit(event.target.value)}
                 step="0.01"
                 type="number"
-                value={topP}
+                value={topP.value}
               />
             </label>
             <label>
@@ -257,17 +273,32 @@ export function WorkspaceSettingsPanel({
                 placeholder={copy.defaultValue}
                 inputMode="numeric"
                 min="1"
-                onChange={(event) => setMaxTokens(event.target.value)}
+                onChange={(event) => maxTokens.edit(event.target.value)}
                 step="1"
                 type="number"
-                value={maxTokens}
+                value={maxTokens.value}
               />
             </label>
           </div>
         </fieldset>
+        {conflicts.length > 0 && (
+          <div className="grid gap-2 py-3 text-sm" role="alert">
+            <p>{copy.settingsConflict} {conflicts.map(field => field.label).join(", ")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" type="button" disabled={!!saving}
+                onClick={() => { conflicts.forEach(field => field.keep()); setFeedback(undefined); }}>
+                {copy.keepSettingsDraft}
+              </Button>
+              <Button variant="outline" size="sm" type="button" disabled={!!saving}
+                onClick={() => { conflicts.forEach(field => field.discard()); setFeedback(undefined); }}>
+                {copy.useSavedSettings}
+              </Button>
+            </div>
+          </div>
+        )}
         <div className={settingsStyles.workspaceSettings_actions}>
           <p className="text-xs leading-relaxed text-muted-foreground">{copy.saveDefaultsHint}</p>
-          <Button variant="default" type="submit" disabled={!!saving || promptTooLong} aria-busy={saving === "defaults"}>
+          <Button variant="default" type="submit" disabled={!!saving || promptTooLong || !!conflicts.length} aria-busy={saving === "defaults"}>
             {saving === "defaults" ? copy.saving : copy.saveSettings}
           </Button>
         </div>

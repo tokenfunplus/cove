@@ -1,32 +1,28 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
-	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+	"github.com/tokenfunplus/cove/services/local-service/internal/studio"
 )
 
 func (s *Server) studioSearch(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	service, ok := s.chat.(interface {
-		SearchStudio(context.Context, persistence.StudioQuery) (chat.StudioResults, error)
-	})
-	if !ok {
+	service := s.studio
+	if service == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Studio search is unavailable.")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-	var input persistence.StudioQuery
-	if !validStudioInput(r, &input) {
+	var input studio.Query
+	if !validJSONBody(r, &input) {
 		writeError(w, http.StatusBadRequest, "validation", "Check the search request.")
 		return
 	}
-	results, err := service.SearchStudio(r.Context(), input)
+	results, err := service.Search(r.Context(), input)
 	switch {
-	case errors.Is(err, chat.ErrStudioQuery):
+	case errors.Is(err, studio.ErrQuery):
 		writeError(w, http.StatusBadRequest, "validation", "Choose a search source and enter up to 256 characters.")
 	case err != nil:
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Local search is unavailable. Try a more specific phrase.")

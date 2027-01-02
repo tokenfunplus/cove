@@ -18,6 +18,7 @@ const project: ProjectContext = {
   rendering_version: 1,
   instructions: "Rule",
   background: "Facts",
+  background_characters: 5,
   reference_prefix: "Saved prefix\n",
   sources: [],
 };

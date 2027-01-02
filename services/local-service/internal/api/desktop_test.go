@@ -63,7 +63,7 @@ func (c *desktopTestChat) StreamLocalText(ctx context.Context, model, prompt str
 
 func TestDesktopHTTP(t *testing.T) {
 	service := &desktopTestChat{}
-	server := NewServer(Config{Chat: service, LaunchToken: "launch-token"})
+	server := NewServer(Config{Chat: service, Features: &Features{ModelCatalog: service, LocalText: service}, LaunchToken: "launch-token"})
 	session, csrf := launchBrowserSession(t, server)
 	host := httptest.NewServer(server.Handler())
 	defer host.Close()
@@ -195,7 +195,7 @@ func TestDesktopStreamCancellation(t *testing.T) {
 	for _, mode := range []string{"disconnect", "revoke", "revoke-before-completion"} {
 		t.Run(mode, func(t *testing.T) {
 			service := &desktopTestChat{started: make(chan struct{}), stopped: make(chan struct{}), lateSuccess: mode == "revoke-before-completion"}
-			server := NewServer(Config{Chat: service})
+			server := NewServer(Config{Chat: service, Features: &Features{ModelCatalog: service, LocalText: service}})
 			host := httptest.NewServer(server.Handler())
 			defer host.Close()
 			info, code, err := server.desktopAccess.Issue("Test")
@@ -276,7 +276,7 @@ func TestDesktopRevokedDuringModelLookup(t *testing.T) {
 	} {
 		t.Run(tc.route, func(t *testing.T) {
 			service := &revokingDesktopChat{}
-			server := NewServer(Config{Chat: service})
+			server := NewServer(Config{Chat: service, Features: &Features{ModelCatalog: service, LocalText: service}})
 			info, code, err := server.desktopAccess.Issue("Test", "search")
 			if err != nil {
 				t.Fatal(err)
@@ -310,7 +310,8 @@ func TestDesktopRevokedDuringModelLookup(t *testing.T) {
 }
 
 func TestDesktopRevokeDuringUpload(t *testing.T) {
-	server := NewServer(Config{Chat: &desktopTestChat{}})
+	service := &desktopTestChat{}
+	server := NewServer(Config{Chat: service, Features: &Features{ModelCatalog: service, LocalText: service}})
 	host := httptest.NewServer(server.Handler())
 	defer host.Close()
 	info, code, err := server.desktopAccess.Issue("Writer")
@@ -353,7 +354,8 @@ func TestDesktopRevokeDuringUpload(t *testing.T) {
 }
 
 func TestDesktopPairConfirmation(t *testing.T) {
-	server := NewServer(Config{Chat: &desktopTestChat{}})
+	service := &desktopTestChat{}
+	server := NewServer(Config{Chat: service, Features: &Features{ModelCatalog: service, LocalText: service}})
 	host := httptest.NewServer(server.Handler())
 	defer host.Close()
 	chunked := false

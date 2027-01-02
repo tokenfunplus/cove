@@ -40,7 +40,8 @@ func (*studioChat) RunLocalTool(ctx context.Context, method string, input localm
 }
 
 func TestDesktopStudio(t *testing.T) {
-	s := NewServer(Config{Chat: &studioChat{}})
+	service := &studioChat{}
+	s := NewServer(Config{Chat: service, Features: &Features{ModelCatalog: service, Timing: service, DesktopSpeech: service, Vision: service, Tools: service}})
 	check := func(handler desktopHandlerFunc, body string, want int, fragment string) {
 		t.Helper()
 		req := httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader(body))

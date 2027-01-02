@@ -114,15 +114,30 @@ func (service *Service) buildGenerationPreview(ctx context.Context, input SendIn
 }
 
 func (service *Service) prepareAttachments(ctx context.Context, input SendInput) ([]documents.Prepared, string, error) {
-	if input.EditOfBatchID != "" {
-		return service.prepareEditedAttachments(ctx, input)
-	}
-	if len(input.Attachments)+len(input.WebSourceTokens) > documents.MaxFiles {
-		return nil, "", fmt.Errorf("%w: Attach at most four files or webpages per message.", documents.ErrInvalidDocument)
-	}
-	prepared, err := documents.PrepareWith(ctx, input.Attachments, service.parseChatAttachment)
+	files, err := service.parseSubmittedFiles(ctx, input)
 	if err != nil {
 		return nil, "", err
+	}
+	return service.assembleAttachments(ctx, input, files)
+}
+
+// Only the bytes supplied with this command can be prepared before admission.
+// A PDF parser can wait for a worker and run for several seconds per file.
+func (service *Service) parseSubmittedFiles(ctx context.Context, input SendInput) ([]documents.Prepared, error) {
+	if input.EditOfBatchID != "" {
+		return nil, nil
+	}
+	if len(input.Attachments)+len(input.WebSourceTokens) > documents.MaxFiles {
+		return nil, fmt.Errorf("%w: Attach at most four files or webpages per message.", documents.ErrInvalidDocument)
+	}
+	return documents.PrepareWith(ctx, input.Attachments, service.parseChatAttachment)
+}
+
+// Resolve mutable references against their current owners after admission
+// checks, including any that changed while parsing a submitted file.
+func (service *Service) assembleAttachments(ctx context.Context, input SendInput, prepared []documents.Prepared) ([]documents.Prepared, string, error) {
+	if input.EditOfBatchID != "" {
+		return service.prepareEditedAttachments(ctx, input)
 	}
 	web, err := service.preparedWebSources(input.WebSourceOwner, input.WebSourceTokens)
 	if err != nil {
@@ -133,7 +148,7 @@ func (service *Service) prepareAttachments(ctx context.Context, input SendInput)
 	}
 	for _, source := range web {
 		if source.Retrieval != nil && source.Retrieval.ProjectID != "" {
-			view, err := service.store.LoadConversation(ctx, input.ConversationID)
+			view, err := service.store.LoadConversationSummary(ctx, input.ConversationID)
 			if err != nil {
 				return nil, "", err
 			}

@@ -46,7 +46,7 @@ func (f *desktopSearchFixture) SearchDesktopDocument(ctx context.Context, model 
 
 func TestDesktopSearchPermissionInputAndResponse(t *testing.T) {
 	f := &desktopSearchFixture{}
-	s := NewServer(Config{Chat: f})
+	s := NewServer(Config{Chat: f, Features: &Features{ModelCatalog: f, DesktopSearch: f}})
 	pair := func(caps ...string) string {
 		info, code, err := s.desktopAccess.Issue("Search", caps...)
 		if err != nil {

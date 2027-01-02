@@ -42,6 +42,21 @@
     "extraction_version": {
       "type": "string"
     },
+    "deferred": { "type": "boolean" },
+    "section_ranges": {
+      "type": "array",
+      "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" } }
+    },
+    "memory": {
+      "type": "object",
+      "required": ["id", "scope", "revision"],
+      "properties": {
+        "id": { "type": "string" },
+        "scope": { "enum": ["global", "project", "conversation"] },
+        "revision": { "type": "integer" }
+      },
+      "additionalProperties": false
+    },
     "sections": {
       "type": "array",
       "maxItems": 4000,
@@ -210,18 +225,6 @@
         "result": {
           "type": "object",
           "additionalProperties": false,
-          "oneOf": [
-            {
-              "required": [
-                "text"
-              ]
-            },
-            {
-              "required": [
-                "items"
-              ]
-            }
-          ],
           "properties": {
             "text": {
               "type": "string"
@@ -246,6 +249,20 @@
                     "type": "string",
                     "maxLength": 2048
                   },
+                  "thumbnail": { "type": "string" },
+                  "previews": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["label", "image"],
+                      "properties": {
+                        "label": { "type": "string" },
+                        "image": { "type": "string" },
+                        "selected": { "type": "boolean" }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
                   "content": {
                     "type": "string",
                     "minLength": 1
@@ -258,6 +275,23 @@
       }
     }
   },
+  "allOf": [{
+    "if": { "required": ["deferred"], "properties": { "deferred": { "const": true } } },
+    "then": {
+      "properties": {
+        "sections": { "maxItems": 0 },
+        "app_context": { "properties": { "result": { "maxProperties": 0 } } }
+      }
+    },
+    "else": {
+      "properties": {
+        "section_ranges": false,
+        "app_context": { "properties": { "result": { "oneOf": [{ "required": ["text"] }, { "required": ["items"] }] } } }
+      },
+      "if": { "properties": { "media_type": { "const": "image/png" } } },
+      "else": { "properties": { "sections": { "minItems": 1 } } }
+    }
+  }],
   "if": { "properties": { "media_type": { "const": "image/png" } } },
   "then": {
     "required": ["image"],
@@ -270,8 +304,7 @@
   "else": {
     "properties": {
       "image": false,
-      "characters": { "minimum": 1 },
-      "sections": { "minItems": 1 }
+      "characters": { "minimum": 1 }
     }
   },
   "additionalProperties": false

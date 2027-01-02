@@ -48,33 +48,7 @@
     "sources": {
       "type": "array",
       "maxItems": 3,
-      "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "snapshot",
-          "blob_hash"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "snapshot": {
-            "$ref": "attachment.schema.json"
-          },
-          "blob_hash": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
-          },
-          "usage": {
-            "enum": [
-              "always",
-              "search"
-            ]
-          }
-        },
-        "additionalProperties": false
-      }
+      "items": { "$ref": "project.schema.json#/properties/sources/items" }
     }
   },
   "additionalProperties": false

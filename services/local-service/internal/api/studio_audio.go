@@ -19,7 +19,7 @@ func decodeStudioAudio(r *http.Request) (persistence.StudioAudioInput, error) {
 		Segments json.RawMessage `json:"segments"`
 	}
 	var save persistence.StudioAudioInput
-	if !validStudioInput(r, &in) {
+	if !validJSONBody(r, &in) {
 		return save, persistence.ErrAudioInput
 	}
 	decoder := json.NewDecoder(bytes.NewReader(in.Segments))
@@ -45,8 +45,8 @@ func decodeStudioAudio(r *http.Request) (persistence.StudioAudioInput, error) {
 // Only the detail route returns the original, as base64 in authenticated JSON.
 func (s *Server) studioAudio(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	service, ok := s.chat.(persistence.StudioAudioStore)
-	if !ok {
+	service := s.library
+	if service == nil {
 		writeError(w, 503, "unavailable", "Saved recordings are unavailable.")
 		return
 	}

@@ -63,14 +63,14 @@ func forkConversationTx(ctx context.Context, tx *sql.Tx, conversationID, sourceB
 		return "", err
 	}
 	for index, item := range items {
-		if err := copyBranchTurnTx(ctx, tx, id, item, now.Add(time.Duration(index*2)*time.Nanosecond)); err != nil {
+		if err := copyBranchTurnTx(ctx, tx, id, item, index, now.Add(time.Duration(index*2)*time.Nanosecond)); err != nil {
 			return "", err
 		}
 	}
 	return id, nil
 }
 
-func copyBranchTurnTx(ctx context.Context, tx *sql.Tx, conversationID string, item ContextItem, now time.Time) error {
+func copyBranchTurnTx(ctx context.Context, tx *sql.Tx, conversationID string, item ContextItem, position int, now time.Time) error {
 	ids := make([]string, 5)
 	for index := range ids {
 		id, err := newID()
@@ -91,8 +91,8 @@ func copyBranchTurnTx(ctx context.Context, tx *sql.Tx, conversationID string, it
 	if _, err := tx.ExecContext(ctx, `INSERT INTO messages (id, conversation_id, role, body, provider_snapshot, created_at, reasoning, web_sources, context_body) SELECT ?, ?, role, body, provider_snapshot, ?, reasoning, web_sources, context_body FROM messages WHERE id = ?`, answerID, conversationID, timestamp+1, generation.AssistantMessageID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO generation_batches (id, conversation_id, client_request_id, user_message_id, system_prompt, temperature, top_p, max_tokens, state, selected_generation_id, context_skipped, context_frozen, created_at, updated_at, input_content, attachments, attachment_data, web_search_policy)
- SELECT ?, ?, ?, ?, system_prompt, temperature, top_p, max_tokens, 'completed', ?, 0, 1, ?, ?, input_content, attachments, attachment_data, web_search_policy FROM generation_batches WHERE user_message_id = ?`, batchID, conversationID, "branch:"+batchID, userID, generationID, timestamp, timestamp, item.UserMessageID); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO generation_batches (id, conversation_id, client_request_id, user_message_id, system_prompt, temperature, top_p, max_tokens, state, selected_generation_id, context_skipped, context_frozen, created_at, updated_at, input_content, attachments, attachment_data, web_search_policy, context_length)
+ SELECT ?, ?, ?, ?, system_prompt, temperature, top_p, max_tokens, 'completed', ?, 0, 1, ?, ?, input_content, attachments, attachment_data, web_search_policy, ? FROM generation_batches WHERE user_message_id = ?`, batchID, conversationID, "branch:"+batchID, userID, generationID, timestamp, timestamp, position, item.UserMessageID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO generation_attachment_headers(batch_id,payload)
@@ -106,7 +106,7 @@ func copyBranchTurnTx(ctx context.Context, tx *sql.Tx, conversationID string, it
  SELECT ?, ?, ?, ?, 'completed', provider_snapshot, system_prompt, temperature, top_p, max_tokens, verification_snapshot, ?, ?, ?, ?, ?, metrics, web_search_policy, web_search_run, web_search_info, mini_app_scope FROM generations WHERE id = ?`, generationID, conversationID, "branch:"+generationID, userID, answerID, timestamp, timestamp, batchID, targetID, generation.ID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO batch_context_items (generation_batch_id, position, user_message_id, selected_generation_id) SELECT ?, ROW_NUMBER() OVER (ORDER BY created_at, id) - 1, user_message_id, selected_generation_id FROM generation_batches WHERE conversation_id = ? AND id != ?`, batchID, conversationID, batchID); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO conversation_context_items (conversation_id, position, user_message_id, selected_generation_id) VALUES (?, ?, ?, ?)`, conversationID, position, userID, generationID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE generation_batches SET project_context_required=(SELECT project_context_required FROM generation_batches WHERE id=?),local_only=(SELECT local_only FROM generation_batches WHERE id=?) WHERE id=?`, generation.GenerationBatchID, generation.GenerationBatchID, batchID); err != nil {

@@ -9,46 +9,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/studio"
 	"modernc.org/sqlite"
 )
 
-type StudioQuery struct {
-	Query     string `json:"query"`
-	Archived  bool   `json:"archived"`
-	ProjectID string `json:"project_id"`
-	Source    string `json:"source"`
-}
+// The Studio application owns the query and result shapes.
+type StudioQuery = studio.Query
+type StudioTiming = studio.StudioTiming
+type StudioCandidate = studio.Candidate
 
-type StudioItem struct {
-	*StudioTiming
-	Kind      string `json:"kind"`
-	ID        string `json:"id"`
-	ProjectID string `json:"project_id,omitempty"`
-	Title     string `json:"title"`
-	Excerpt   string `json:"excerpt,omitempty"`
-	MessageID string `json:"message_id,omitempty"`
-	Revision  int64  `json:"revision,omitempty"`
-}
-
-// A pointer distinguishes a recording's first interval (index and start
-// may both be zero) from a result without a timeline.
-type StudioTiming struct {
-	SegmentIndex int     `json:"segment_index"`
-	Start        float64 `json:"start"`
-	End          float64 `json:"end"`
-}
-
-type StudioCandidate struct {
-	StudioItem
-	RankingTitle string
-	Literal      bool
-	UpdatedAt    int64
-}
-
-type StudioStore interface {
-	StudioCandidates(context.Context, StudioQuery, []string) ([]StudioCandidate, error)
-	CurrentStudioCandidates(context.Context, StudioQuery, []StudioCandidate) ([]bool, error)
-}
+var _ studio.Store = (*SQLiteStore)(nil)
 
 // Match the Chat Surface's splitReasoning projection, including an unclosed
 // leading block. Keep both the stored message and the sidebar index intact.

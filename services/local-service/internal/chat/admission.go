@@ -14,7 +14,7 @@ var ErrGenerationRequestConflict = errors.New("this request ID belongs to a diff
 func newActiveGeneration(g persistence.Generation, cancel context.CancelFunc, usesActiveSet bool) *activeGeneration {
 	worker := &activeGeneration{
 		conversationID: g.ConversationID, usesActiveSet: usesActiveSet,
-		cancel: cancel, done: make(chan struct{}),
+		cancel: cancel, done: make(chan struct{}), savePending: make(chan struct{}),
 	}
 	if g.Snapshot.ProviderKind == provider.KindLocal {
 		worker.localModelID = g.Snapshot.ModelID
@@ -100,10 +100,8 @@ func (s *Service) generationInProgress(ctx context.Context, conversationID strin
 			return true, nil
 		}
 		if worker != nil {
-			select {
-			case <-worker.done:
-			case <-ctx.Done():
-				return false, ctx.Err()
+			if err := s.waitGeneration(ctx, worker); err != nil {
+				return false, err
 			}
 		}
 	}
@@ -111,6 +109,9 @@ func (s *Service) generationInProgress(ctx context.Context, conversationID strin
 }
 
 func (service *Service) checkSingleStart(ctx context.Context, input SendInput) (persistence.Generation, error) {
+	if service.generationsClosed() {
+		return persistence.Generation{}, context.Canceled
+	}
 	if err := service.checkPhoneLease(input); err != nil {
 		return persistence.Generation{}, err
 	}

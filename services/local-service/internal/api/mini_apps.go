@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
+
 	"github.com/tokenfunplus/cove/services/local-service/internal/appcatalog"
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
@@ -287,7 +288,7 @@ func (s *Server) appInstance(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		s.files.invalidate(id)
 		s.stopAppSpeech(ctx, id)
-		if model, ok := s.chat.(miniapps.ModelExecutor); ok {
+		if model := s.features.AppModel; model != nil {
 			model.StopAppTask(id, "")
 		}
 	}

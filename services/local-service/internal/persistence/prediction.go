@@ -12,10 +12,9 @@ import (
 // Exclude submissions inside the four-turn window: even the visible question
 // can be an automatic summary of values. The marker survives branch copies.
 func (store *SQLiteStore) LoadPredictionTurns(ctx context.Context, batchID, generationID string) ([]ContextItem, error) {
-	rows, err := store.db.QueryContext(ctx, `
-WITH recent AS (
-    SELECT position, user_message_id, selected_generation_id FROM batch_context_items
-    WHERE generation_batch_id = ? ORDER BY position DESC LIMIT 3
+	rows, err := store.db.QueryContext(ctx, frozenContext+`, recent AS (
+    SELECT position, user_message_id, selected_generation_id FROM frozen_items
+    ORDER BY position DESC LIMIT 3
 ), turns AS (
     SELECT 0 AS current_turn, position, user_message_id, selected_generation_id FROM recent
     UNION ALL

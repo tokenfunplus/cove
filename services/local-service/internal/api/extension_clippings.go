@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
@@ -33,8 +32,8 @@ func (s *Server) extensionClippingPDF(w http.ResponseWriter, r *http.Request, _ 
 }
 
 func (s *Server) extensionClippingProjects(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {
-	service, ok := s.chat.(chat.ProjectChat)
-	if !ok {
+	service := s.features.Projects
+	if service == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Projects are unavailable.")
 		return
 	}
@@ -57,8 +56,8 @@ func (s *Server) extensionClippingProjects(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) extensionAddClippingProjectSource(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {
-	service, ok := s.chat.(chat.ProjectChat)
-	if !ok {
+	service := s.features.Projects
+	if service == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Projects are unavailable.")
 		return
 	}

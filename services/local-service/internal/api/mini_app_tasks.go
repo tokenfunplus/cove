@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
@@ -10,8 +9,8 @@ import (
 )
 
 func (s *Server) appTasks(w http.ResponseWriter, r *http.Request) {
-	model, ok := s.chat.(miniapps.ModelExecutor)
-	if !ok || s.appStore == nil {
+	model := s.features.AppModel
+	if model == nil || s.appStore == nil {
 		writeError(w, 503, "model_unavailable", "Mini App model execution is unavailable.")
 		return
 	}
@@ -58,9 +57,7 @@ func (s *Server) appTasks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) projectAppTask(instance string, task persistence.AppTask) persistence.AppTask {
-	if model, ok := s.chat.(interface {
-		ProjectAppTask(string, persistence.AppTask) persistence.AppTask
-	}); ok {
+	if model := s.features.TaskSaves; model != nil {
 		return model.ProjectAppTask(instance, task)
 	}
 	return task
@@ -70,10 +67,8 @@ func (s *Server) projectAppTask(instance string, task persistence.AppTask) persi
 // like exporting a disabled instance. It grants no model access and returns no
 // output, so an owner can recover the save after revoking generation permission.
 func (s *Server) appRetryTaskSave(w http.ResponseWriter, r *http.Request) {
-	model, ok := s.chat.(interface {
-		RetryAppTaskSave(context.Context, string, string) error
-	})
-	if !ok || s.appStore == nil {
+	model := s.features.TaskSaves
+	if model == nil || s.appStore == nil {
 		writeError(w, 503, "model_unavailable", "Mini App task saving is unavailable.")
 		return
 	}
@@ -99,10 +94,8 @@ func (s *Server) appRetryTaskSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) appDiscardTaskResult(w http.ResponseWriter, r *http.Request) {
-	model, ok := s.chat.(interface {
-		DiscardAppTaskResult(context.Context, string, string) error
-	})
-	if !ok || s.appStore == nil {
+	model := s.features.TaskSaves
+	if model == nil || s.appStore == nil {
 		writeError(w, 503, "model_unavailable", "Mini App task recovery is unavailable.")
 		return
 	}

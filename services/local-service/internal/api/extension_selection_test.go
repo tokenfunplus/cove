@@ -77,7 +77,7 @@ func TestChromeSelectionActions(t *testing.T) {
 	if !ok || task.Text != "revised\ntext" {
 		t.Fatal("The task must contain only the reviewed selection")
 	}
-	items, err := service.Library(t.Context(), "", "memory")
+	items, err := store.Library(t.Context(), "", "memory")
 	if err != nil || len(items) != 1 || items[0].ProjectID != "" || items[0].Body != task.Text || items[0].Title != "revised text" {
 		t.Fatal("Only the reviewed memory should appear in Studio")
 	}

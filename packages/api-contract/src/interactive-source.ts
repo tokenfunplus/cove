@@ -1,4 +1,4 @@
-import { parseCardJSON } from "./interactive";
+import { parseCardJSON } from "./interactive-json";
 export interface CardBlock {
   version: string;
   source: string;

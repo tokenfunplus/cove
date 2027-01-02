@@ -28,8 +28,8 @@ type speechChat interface {
 
 func (server *Server) speechCommand(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
-	service, ok := server.chat.(speechChat)
-	if !ok {
+	service := server.features.Speech
+	if service == nil {
 		writeError(writer, 503, "speech_unavailable", "Local speech is unavailable.")
 		return
 	}
@@ -128,8 +128,8 @@ func (server *Server) encodeSpeechM4A(w http.ResponseWriter, r *http.Request) {
 
 func (server *Server) speechAudio(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
-	service, ok := server.chat.(speechChat)
-	if !ok {
+	service := server.features.Speech
+	if service == nil {
 		writeError(writer, 503, "speech_unavailable", "Local speech is unavailable.")
 		return
 	}
@@ -191,10 +191,8 @@ func writeSpeechError(writer http.ResponseWriter, err error) {
 
 func (server *Server) speechDiagnostic(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	service, ok := server.chat.(interface {
-		DiagnoseSpeech(context.Context, string) (speech.Diagnostic, error)
-	})
-	if !ok {
+	service := server.features.Diagnostics
+	if service == nil {
 		writeError(w, 503, "speech_unavailable", "Speech providers are unavailable.")
 		return
 	}
@@ -208,11 +206,8 @@ func (server *Server) speechDiagnostic(w http.ResponseWriter, r *http.Request) {
 
 func (server *Server) speechProvider(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	service, ok := server.chat.(interface {
-		ConnectSpeech(context.Context, string, string, bool) ([]speech.Voice, error)
-		DeleteSpeechKey(context.Context, string) error
-	})
-	if !ok {
+	service := server.features.SpeechProviders
+	if service == nil {
 		writeError(w, 503, "speech_unavailable", "Speech providers are unavailable.")
 		return
 	}

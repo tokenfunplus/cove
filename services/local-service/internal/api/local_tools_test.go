@@ -25,7 +25,7 @@ func TestAppToolRequiresCurrentGrantBeforeAndAfterInference(t *testing.T) {
 	runtime, app := installImageReviewApp(t, "local.table")
 	calls := 0
 	host := &reviewedToolChat{run: func() { calls++ }}
-	server := &Server{browserAppsRuntime: runtime, chat: host}
+	server := &Server{browserAppsRuntime: runtime, features: Features{Tools: host}}
 	call := func(method string) *httptest.ResponseRecorder {
 		data, _ := json.Marshal(map[string]any{"generation": app.Generation, "revision": app.Revision})
 		r := httptest.NewRequest("POST", "/", bytes.NewReader(data))

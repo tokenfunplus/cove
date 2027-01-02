@@ -1,31 +1,27 @@
 import { createComposerDraft } from "@/hooks/chat/use-composer-draft";
+import { GenerationFlow, type GenerationOperation } from "@/lib/chat/generation-flow";
 import { createLiveStream } from "./use-live-stream";
 import {
-  type GenerationBatch,
   type GenerationBatchEvent,
 } from "@cove/api-contract";
 import { useRef, useState, useSyncExternalStore } from "react";
 
-export type PendingSubmission = {
-  cancelRequested: boolean;
-  batchId?: string;
-  onPredictFollowUp?: (generationId: string) => void;
-};
-
 export function useGenerationState() {
-  const ownedBatchRef = useRef<string | undefined>(undefined);
-  const [generationBatch, setGenerationBatch] = useState<GenerationBatch>();
+  const [flow] = useState(() => new GenerationFlow());
+  const { phase, batch: generationBatch } = useSyncExternalStore(flow.subscribe, flow.read, flow.read);
+  const [pendingSubmissionRef] = useState(() => ({
+    get current(): GenerationOperation | undefined {
+      return flow.busy ? flow.current : undefined;
+    },
+  }));
 
   const [draft] = useState(createComposerDraft);
 
   const [liveStream] = useState(createLiveStream);
   const liveTurn = useSyncExternalStore(liveStream.subscribe, liveStream.getStatus, liveStream.getStatus);
 
-  const [isSending, setIsSending] = useState(false);
-  const pendingSubmissionRef = useRef<PendingSubmission | undefined>(undefined);
-
-  const [resumeGenerationBatch, setResumeGenerationBatch] =
-    useState<GenerationBatch>();
+  // A connection probe has no Batch and cannot release an in-progress turn.
+  const [probing, setIsSending] = useState(false);
 
   const secureInferenceAbortRef = useRef<AbortController | undefined>(
     undefined,
@@ -47,19 +43,18 @@ export function useGenerationState() {
   const streamingFrameRef = useRef<number | undefined>(undefined);
 
   return {
-    ownedBatchRef,
+    flow,
+    generationPhase: phase,
     generationBatch,
-    setGenerationBatch,
+    setGenerationBatch: flow.setBatch,
     draft,
     setDraft: draft.set,
     liveTurn,
     liveStream,
     setLiveTurn: liveStream.set,
-    isSending,
+    isSending: probing || flow.busy,
     pendingSubmissionRef,
     setIsSending,
-    resumeGenerationBatch,
-    setResumeGenerationBatch,
     secureInferenceAbortRef,
     secureInferenceFinishedRef,
     secureGenerationRunsRef,

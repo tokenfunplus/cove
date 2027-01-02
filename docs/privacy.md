@@ -19,6 +19,7 @@ An eligible Mini App can request a separate five-minute Wi-Fi transfer from an i
 | Information | Location or destination |
 | --- | --- |
 | History, settings, snapshots, completed verification records | Local SQLite database under `~/Library/Application Support/cove/` |
+| Results waiting for a database write | Private files under `cove.sqlite.pending/` beside the database. A completed result may include the answer, reasoning and measurements. These files follow the database backup and protection settings and are removed after recovery. |
 | Structured reasoning, Generation Metrics, and edited-prompt branches | The same local SQLite database; completed assistant reasoning remains separate from the answer body |
 | Submitted original files and extracted source text | The same local SQLite database; original bytes are excluded from conversation exports |
 | Provider Keys | macOS Keychain by default |

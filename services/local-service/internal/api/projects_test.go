@@ -262,7 +262,7 @@ func TestScopedConversationListSkipsUnscopedRead(t *testing.T) {
 	}
 	defer store.Close()
 	service := &scopedProjectChat{Service: chat.NewService(store, nil, nil)}
-	server := NewServer(Config{Chat: service})
+	server := NewServer(Config{Chat: service, Features: &Features{Projects: service}})
 	for _, query := range []string{"project_id=", "project_id=project"} {
 		w := httptest.NewRecorder()
 		server.listConversations(w, httptest.NewRequest("GET", "/api/conversations?"+query, nil))

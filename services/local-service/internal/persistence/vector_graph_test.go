@@ -10,7 +10,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 )
 
-const removeSearchGraphSchema = `
+const removeSearchGraphSchema = removeContextPrefixSchema + `
 DROP TRIGGER local_graph_model;
 DROP TRIGGER local_graph_insert;
 DROP TRIGGER local_graph_update;

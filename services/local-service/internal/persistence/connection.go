@@ -13,8 +13,9 @@ import (
 )
 
 type SQLiteStore struct {
-	db     *sql.DB
-	reader *sql.DB
+	db                 *sql.DB
+	reader             *sql.DB
+	pendingGenerations string
 }
 
 func OpenSQLite(path string) (*SQLiteStore, error) {
@@ -63,6 +64,7 @@ func OpenSQLite(path string) (*SQLiteStore, error) {
 			return nil, fmt.Errorf("open history reader: %w", err)
 		}
 		store.reader = reader
+		store.pendingGenerations = absolute + ".pending"
 	}
 	return store, nil
 }

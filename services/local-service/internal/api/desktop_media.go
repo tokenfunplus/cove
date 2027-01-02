@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/base64"
 	"net/http"
 	"path"
@@ -112,8 +111,8 @@ func (s *Server) desktopProcessFile(w http.ResponseWriter, r *http.Request, gran
 	if !s.requireDesktopModel(w, r, grant, file.Model, capability) {
 		return
 	}
-	service, ok := s.chat.(localFileProcessor)
-	if !ok {
+	service := s.features.Files
+	if service == nil {
 		writeError(w, 503, "unavailable", "Local file processing is unavailable.")
 		return
 	}
@@ -137,10 +136,8 @@ func (s *Server) desktopImage(w http.ResponseWriter, r *http.Request, grant loca
 	if !s.requireDesktopModel(w, r, grant, input.Model, "image") {
 		return
 	}
-	service, ok := s.chat.(interface {
-		GenerateLocalImage(context.Context, string, string) ([]byte, error)
-	})
-	if !ok {
+	service := s.features.Images
+	if service == nil {
 		writeError(w, 503, "unavailable", "Local image generation is unavailable.")
 		return
 	}

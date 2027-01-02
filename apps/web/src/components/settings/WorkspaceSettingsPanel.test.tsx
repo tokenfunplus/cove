@@ -75,3 +75,63 @@ test("a pending save prevents duplicate writes and a failed save keeps the draft
   expect(input).toHaveProperty("readOnly", false);
   expect(screen.getByRole("button", { name: "Save settings" })).toHaveProperty("disabled", false);
 });
+
+test("refresh keeps dirty defaults and adopts equivalent numeric fields from another window", async () => {
+  const user = userEvent.setup();
+  const initial = { ...defaultWorkspaceSettings, temperature: 1 };
+  const current = { ...initial, temperature: 0.8, max_tokens: 64, revision: "b".repeat(64) };
+  const onSave = vi.fn().mockResolvedValue(undefined);
+  const { rerender } = render(<WorkspaceSettingsPanel settings={initial} onSave={onSave} />);
+  const prompt = screen.getByRole("textbox", { name: "System Prompt" });
+  const temperature = screen.getByRole("spinbutton", { name: "Temperature" });
+  fireEvent.change(prompt, { target: { value: "Draft" } });
+  fireEvent.change(temperature, { target: { value: "1.0" } });
+  rerender(<WorkspaceSettingsPanel settings={current} onSave={onSave} />);
+  expect(temperature).toHaveProperty("value", "0.8");
+  expect(screen.getByRole("spinbutton", { name: "Max tokens" })).toHaveProperty("value", "64");
+  expect(prompt).toHaveProperty("value", "Draft");
+  await user.click(screen.getByRole("button", { name: "Save settings" }));
+  expect(onSave).toHaveBeenCalledWith({ ...current, system_prompt: "Draft" });
+});
+
+test.each(["Keep my edits", "Use saved values"])(
+  "concurrent edits to the same default require an explicit choice (%s)",
+  async choice => {
+    const user = userEvent.setup();
+    const current = { ...defaultWorkspaceSettings, system_prompt: "Remote", revision: "b".repeat(64) };
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(<WorkspaceSettingsPanel settings={defaultWorkspaceSettings} onSave={onSave} />);
+    const prompt = screen.getByRole("textbox", { name: "System Prompt" });
+    fireEvent.change(prompt, { target: { value: "Draft" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Temperature" }), { target: { value: "0.7" } });
+    rerender(<WorkspaceSettingsPanel settings={current} onSave={onSave} />);
+    expect(screen.getByRole("alert").textContent).toContain("System Prompt");
+    expect(screen.getByRole("alert").textContent).not.toContain("Temperature");
+    expect(prompt).toHaveProperty("value", "Draft");
+    const save = screen.getByRole("button", { name: "Save settings" });
+    expect(save).toHaveProperty("disabled", true);
+    fireEvent.submit(prompt.closest("form")!);
+    expect(onSave).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: choice }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(save);
+    expect(onSave).toHaveBeenCalledWith({
+      ...current, system_prompt: choice === "Keep my edits" ? "Draft" : "Remote", temperature: 0.7,
+    });
+  },
+);
+
+test("an unsuccessful appearance change restores the latest theme and preserves the draft", async () => {
+  const user = userEvent.setup();
+  let reject!: () => void;
+  const onSave = vi.fn(() => new Promise<void>((_, fail) => { reject = () => fail(new Error("Conflict")); }));
+  const { rerender } = render(<WorkspaceSettingsPanel settings={defaultWorkspaceSettings} onSave={onSave} />);
+  const prompt = screen.getByRole("textbox", { name: "System Prompt" });
+  fireEvent.change(prompt, { target: { value: "Draft" } });
+  await user.click(screen.getByRole("button", { name: "Dark" }));
+  rerender(<WorkspaceSettingsPanel settings={{ ...defaultWorkspaceSettings, theme: "light" }} onSave={onSave} />);
+  reject();
+  await screen.findByText("Could not save settings");
+  expect(screen.getByRole("button", { name: "Light" }).getAttribute("aria-pressed")).toBe("true");
+  expect(prompt).toHaveProperty("value", "Draft");
+});

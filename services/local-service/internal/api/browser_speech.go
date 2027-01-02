@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -37,12 +36,9 @@ func (s *Server) browserSpeechAutoplay(w http.ResponseWriter, r *http.Request) {
 func (s *Server) browserSpeech(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	rt := s.browserAppsRuntime
-	host, ok := s.chat.(interface {
-		StartBrowserAppSpeech(context.Context, string, string, speech.Request) (speech.JobStatus, error)
-		FinishBrowserAppSpeech(context.Context, string, string, string) ([]byte, error)
-	})
+	host := s.features.BrowserSpeech
 	session, signedIn := localsecurity.SessionFromRequest(r)
-	if rt == nil || !ok || !signedIn {
+	if rt == nil || host == nil || !signedIn {
 		writeError(w, 503, "unavailable", "Local speech is unavailable.")
 		return
 	}

@@ -75,7 +75,7 @@ func TestAppTaskSaveRetryIsBoundToItsOwnerAndWorksAfterGrantRevocation(t *testin
 			}
 			t.Cleanup(func() { _ = store.Close() })
 			model := &pendingSaveRecorder{Service: chat.NewService(store, nil, nil), store: store, id: "pending-task"}
-			server := NewServer(Config{Store: store, Chat: model, LaunchToken: "launch-token"})
+			server := NewServer(Config{Store: store, Chat: model, Features: &Features{TaskSaves: model, AppModel: model}, LaunchToken: "launch-token"})
 			token, csrf := launchBrowserSession(t, server)
 			raw, err := os.ReadFile("../appcatalog/testdata/legacy-releases/japanese-review-book.coveapp")
 			if err != nil {

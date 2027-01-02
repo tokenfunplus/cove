@@ -57,6 +57,7 @@ export function providerErrorMessage(
       return copy.authenticationFailed;
     case "author_preview_only":
     case "provider_destination_changed":
+    case "settings_changed":
     case "provider_profile_changed":
       return error.envelope.error.message;
     case "validation":

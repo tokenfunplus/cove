@@ -48,7 +48,7 @@ func (f *extensionSpeechFixture) ReadBrowserText(_ context.Context, _, _ string)
 
 func TestChromeSpeechGrant(t *testing.T) {
 	fixture := &extensionSpeechFixture{}
-	server := NewServer(Config{Chat: fixture})
+	server := NewServer(Config{Chat: fixture, Features: &Features{Reader: fixture}})
 	code, err := server.extensionAccess.IssueCode()
 	if err != nil {
 		t.Fatal(err)

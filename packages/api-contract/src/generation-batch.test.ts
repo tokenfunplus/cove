@@ -51,6 +51,7 @@ test("versioned fixtures remain compatible with the Batch contract", () => {
       ...target,
       generation: {
         ...target.generation,
+        verification: target.generation.verification as GenerationVerification,
         state: target.generation.state as GenerationBatch["targets"][number]["generation"]["state"],
         snapshot: {
           ...target.generation.snapshot,

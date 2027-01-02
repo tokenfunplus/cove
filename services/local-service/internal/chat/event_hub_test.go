@@ -6,7 +6,50 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
+
+type delayedTerminalBatchRead struct {
+	persistence.ChatStore
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *delayedTerminalBatchRead) GetGenerationBatch(context.Context, string) (persistence.GenerationBatch, error) {
+	close(s.entered)
+	<-s.release
+	return persistence.GenerationBatch{State: persistence.GenerationBatchStreaming}, nil
+}
+
+func TestBatchReplayFollowsPublicationOrderAcrossTargets(t *testing.T) {
+	store := &delayedTerminalBatchRead{entered: make(chan struct{}), release: make(chan struct{})}
+	s := NewService(store, nil, nil)
+	s.batchHub.activate("batch", 2)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.publishBatchTerminal("batch", GenerationEvent{BatchID: "batch", TargetID: "one", Type: EventCompleted})
+	}()
+	<-store.entered
+	s.publishBatch(GenerationEvent{BatchID: "batch", TargetID: "two", Type: EventDelta, Delta: "x"})
+	close(store.release)
+	<-done
+
+	first := <-s.batchHub.subscribe(t.Context(), "batch", "", false)
+	if first.Type != EventDelta {
+		t.Fatal("expected the other target to stream during the terminal read")
+	}
+	replay := s.batchHub.subscribe(t.Context(), "batch", first.EventID, false)
+	select {
+	case event := <-replay:
+		if event.Type != EventCompleted || event.TargetID != "one" {
+			t.Fatal("unexpected event after resuming the comparison")
+		}
+	default:
+		t.Fatal("resuming from the delta skipped a later terminal event")
+	}
+}
 
 func TestSlowSubscriberDoesNotBlockGenerationOrHealthySubscribers(t *testing.T) {
 	for _, kind := range []string{"generation", "batch"} {

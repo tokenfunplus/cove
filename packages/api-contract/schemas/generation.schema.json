@@ -206,27 +206,7 @@
             "local"
           ]
         },
-        "local_model": {
-          "type": "object",
-          "required": [
-            "revision",
-            "sha256",
-            "runtime_version"
-          ],
-          "properties": {
-            "revision": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "runtime_version": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
-        },
+        "local_model": { "$ref": "provider-profile.schema.json#/properties/local_model" },
         "provider_name": {
           "type": "string"
         },
@@ -268,6 +248,17 @@
         "max_tokens"
       ],
       "properties": {
+        "mini_app": {
+          "type": "object",
+          "required": ["instance", "release", "revision", "actions"],
+          "properties": {
+            "instance": { "type": "string" },
+            "release": { "type": "string" },
+            "revision": { "type": "integer" },
+            "actions": { "type": "array", "items": { "type": "string" } }
+          },
+          "additionalProperties": false
+        },
         "web_search": {
           "$ref": "#/$defs/webSearchPolicy"
         },

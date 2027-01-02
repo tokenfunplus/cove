@@ -1,6 +1,5 @@
 import { getBrowserAppTurn } from "@/api";
 import { projectSystemPrompt, projectUserInput } from "@/lib/chat/project-context";
-import { useConversationCache } from "@/api/hooks/useConversations";
 import {
   useGenerationCache,
   useCancelGeneration,
@@ -12,22 +11,23 @@ import {
 
 import { inferenceModeForSnapshot } from "@/components/providers/model-selection";
 import { type GenerationState } from "@/hooks/chat/use-generation-state";
-import { type ConversationActions } from "@/hooks/conversations/use-conversation-actions";
 import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
-import { type WorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import { applyLiveTurnEvent, type LiveTurnPhase } from "@/lib/chat/live-turn";
 import { replaceBatchGeneration } from "@/lib/generation";
-import { type SecureInferenceVerificationEvent } from "@/lib/inference/secure-inference";
+import { type SecureInferenceEvent } from "@/lib/inference/secure-inference";
 import {
   failedVerificationForContract,
   keepUnverifiedGatewayAnswer,
   secureVerificationForContract,
 } from "@/lib/inference/verification-record";
 import {
+  type Generation,
   type GenerationBatch,
   type GenerationMetrics,
+  type GenerationVerification,
   type ProviderProfile,
 } from "@cove/api-contract";
+import type { GenerationOperation } from "@/lib/chat/generation-flow";
 import type { BatchEvents } from "./use-batch-events";
 
 const PRIVATE_GENERATION_TIMEOUT_MS = 2 * 60 * 1000;
@@ -36,27 +36,17 @@ type Dependencies = Pick<BatchEvents, "queueBatchDelta" | "flushPendingBatchEven
   GenerationState,
   | "setLiveTurn"
   | "setGenerationBatch"
-  | "setIsSending"
+  | "flow"
   | "secureGenerationRunsRef"
-> &
-  Pick<
-    WorkspaceState,
-    "selectedIdRef" | "setConversationView" | "providerProfiles"
-  > &
-  Pick<ConversationActions, "refreshCurrentConversation"> &
-  Pick<WorkspaceUi, "showingArchived">;
+> & Pick<WorkspaceState, "selectedIdRef">;
 
 export function usePrivateGeneration({
   queueBatchDelta,
   flushPendingBatchEvents,
   setLiveTurn,
   setGenerationBatch,
-  refreshCurrentConversation,
-  showingArchived,
+  flow,
   selectedIdRef,
-  setConversationView,
-  providerProfiles,
-  setIsSending,
   secureGenerationRunsRef,
 }: Dependencies) {
   const { loadContext, loadProjectContext } = useGenerationCache();
@@ -68,17 +58,22 @@ export function usePrivateGeneration({
   const markSecureGenerationStreaming =
     useMarkSecureGenerationStreaming().mutateAsync;
   const settleSecureGeneration = useSettleSecureGeneration().mutateAsync;
-  const {
-    loadConversation: getConversation,
-  } = useConversationCache();
 
   async function streamSecureGeneration(
+    operation: GenerationOperation,
     next: GenerationBatch,
     target: GenerationBatch["targets"][number],
     profile: ProviderProfile,
     body: string,
   ): Promise<void> {
-    if (!target) return;
+    const owns = () => flow.owns(operation, selectedIdRef.current);
+    if (!owns()) return;
+    const record = (generation: Generation) => {
+      if (!owns()) return;
+      setGenerationBatch(current =>
+        current?.id === next.id ? replaceBatchGeneration(current, target.id, generation) : current,
+      );
+    };
     const measuredAt = performance.now();
     let reasoningBody = "";
     let firstDeltaAt: number | undefined;
@@ -118,10 +113,6 @@ export function usePrivateGeneration({
       timedOut = true;
       controller.abort();
     }, PRIVATE_GENERATION_TIMEOUT_MS);
-    let releaseReady!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      releaseReady = resolve;
-    });
     let releaseVerification!: () => void;
     const verificationFinished = new Promise<void>((resolve) => {
       releaseVerification = resolve;
@@ -135,64 +126,44 @@ export function usePrivateGeneration({
       once: true,
     });
     let verificationPending = false;
-    let run: Promise<void>;
-    run = (async () => {
+    const run = (async () => {
       let assistantBody = "";
-      let settled = false;
+      let settlement: Promise<void> | undefined;
       const mode = inferenceModeForSnapshot(target.generation.snapshot);
       const updatePhase = (phase: LiveTurnPhase) => {
+        if (!owns()) return;
         flushPendingBatchEvents();
         setLiveTurn(current => current && applyLiveTurnEvent(current, {
           type: "phase", phase, batch_id: next.id, target_id: target.id, generation_id: generationID,
         }));
       };
+      // Both inline and detached verification finish through the same write.
+      // A lost acknowledgement is reconciled by status and history reads.
+      const settle = (body: string, verification: GenerationVerification) => {
+        settlement ??= settleMeasured({ id: generationID, body, verification }).then(
+          result => {
+            record(result);
+            updatePhase(result.state);
+          },
+          () => updatePhase("unknown"),
+        );
+        return settlement;
+      };
+      const fail = (code: string, reason: string) => settle(
+        keepUnverifiedGatewayAnswer(mode, assistantBody) ? assistantBody : "",
+        failedVerificationForContract(mode, code, reason, Boolean(assistantBody)),
+      );
       const settleAborted = async () => {
-        if (!controller.signal.aborted || settled) return;
-        if (timedOut) {
-          const keepAnswer = keepUnverifiedGatewayAnswer(mode, assistantBody);
-          const failedGeneration = await settleMeasured({
-            id: generationID,
-            body: keepAnswer ? assistantBody : "",
-            verification: failedVerificationForContract(
-              mode,
-              "timeout",
-              "Private response verification timed out.",
-              Boolean(assistantBody),
-            ),
-          }).catch(() => undefined);
-          if (failedGeneration)
-            setGenerationBatch((current) =>
-              current?.id === next.id
-                ? replaceBatchGeneration(current, target.id, failedGeneration)
-                : current,
-            );
-          updatePhase(
-            failedGeneration?.state === "completed" ? "completed" : "failed",
-          );
-          settled = Boolean(failedGeneration);
-        } else {
-          await cancelGeneration(generationID).catch(() => undefined);
-          updatePhase("stopped");
-        }
+        if (!controller.signal.aborted) return;
+        if (settlement) return settlement;
+        if (timedOut) return fail("timeout", "Private response verification timed out.");
+        const stopped = await cancelGeneration(generationID).catch(() => undefined);
+        if (stopped) record(stopped);
+        updatePhase(stopped?.state ?? "unknown");
       };
       try {
         if (!mode) {
-          const failedGeneration = await settleMeasured({
-            id: generationID,
-            body: "",
-            verification: failedVerificationForContract(
-              undefined,
-              "environment_verification_failed",
-              "This model does not have a supported verification mode.",
-            ),
-          });
-          settled = true;
-          setGenerationBatch((current) =>
-            current?.id === next.id
-              ? replaceBatchGeneration(current, target.id, failedGeneration)
-              : current,
-          );
-          updatePhase("failed");
+          await fail("environment_verification_failed", "This model does not have a supported verification mode.");
           return;
         }
         await markSecureGenerationEnvironment(generationID);
@@ -222,107 +193,22 @@ export function usePrivateGeneration({
         );
         const transport = createSecureInferenceTransport();
         const settleVerification = async (
-          event: SecureInferenceVerificationEvent,
+          event: Extract<SecureInferenceEvent, { type: "completed" | "failed" }>,
         ) => {
-          if (settled || controller.signal.aborted) {
-            releaseVerification();
-            return;
-          }
           try {
-            if (event.type === "completed") {
-              const verification = await secureVerificationForContract(
-                event.verification,
-                mode,
-              );
-              if (controller.signal.aborted) return;
-              const settledGeneration = await settleMeasured({
-                id: generationID,
-                body: assistantBody,
-                verification: verification,
-              });
-              settled = true;
-              setGenerationBatch((current) =>
-                current?.id === next.id
-                  ? replaceBatchGeneration(
-                      current,
-                      target.id,
-                      settledGeneration,
-                    )
-                  : current,
-              );
-              updatePhase(
-                settledGeneration.state === "completed"
-                  ? "completed"
-                  : "failed",
-              );
-            } else {
-              const failureCode = timedOut
-                ? "timeout"
-                : controller.signal.aborted
-                  ? "verification_stopped"
-                  : event.code;
-              const keepAnswer = keepUnverifiedGatewayAnswer(
-                mode,
-                assistantBody,
-              );
-              const settledGeneration = await settleMeasured({
-                id: generationID,
-                body: keepAnswer ? assistantBody : "",
-                verification: failedVerificationForContract(
-                  mode,
-                  failureCode,
-                  timedOut
-                    ? "Private response verification timed out."
-                    : controller.signal.aborted
-                      ? "Private response verification was stopped."
-                      : (event.reason ??
-                        "Private response verification failed."),
-                  Boolean(assistantBody),
-                ),
-              });
-              settled = true;
-              setGenerationBatch((current) =>
-                current?.id === next.id
-                  ? replaceBatchGeneration(
-                      current,
-                      target.id,
-                      settledGeneration,
-                    )
-                  : current,
-              );
-              updatePhase(
-                settledGeneration.state === "completed"
-                  ? "completed"
-                  : "failed",
-              );
+            if (controller.signal.aborted || !owns()) return;
+            if (event.type === "failed") {
+              await fail(event.code, event.reason ?? "Private response verification failed.");
+              return;
             }
+            const verification = await secureVerificationForContract(event.verification, mode);
+            if (controller.signal.aborted || !owns()) return;
+            await settle(assistantBody, verification);
           } catch {
-            const failedGeneration = await settleMeasured({
-              id: generationID,
-              body: "",
-              verification: failedVerificationForContract(
-                mode,
-                timedOut ? "timeout" : "secure_transport_error",
-                timedOut
-                  ? "Private response verification timed out."
-                  : "Private response verification failed.",
-                Boolean(assistantBody),
-              ),
-            }).catch(() => undefined);
-            if (failedGeneration) {
-              settled = true;
-              setGenerationBatch((current) =>
-                current?.id === next.id
-                  ? replaceBatchGeneration(current, target.id, failedGeneration)
-                  : current,
-              );
-              updatePhase(
-                failedGeneration.state === "completed" ? "completed" : "failed",
-              );
-            }
+            if (!controller.signal.aborted)
+              await fail("secure_transport_error", "Private response verification failed.");
           } finally {
             releaseVerification();
-            void refreshCurrentConversation().catch(() => undefined);
           }
         };
         const inferenceInput = {
@@ -346,7 +232,7 @@ export function usePrivateGeneration({
           ? (await import("@/lib/inference/web-search")).generateWithWebSearch(transport, inferenceInput, configuration.web_search, generationID, controller.signal)
           : transport.generate(inferenceInput, controller.signal, { onVerification: event => { void settleVerification(event); } });
         for await (const event of stream) {
-          if (controller.signal.aborted) break;
+          if (controller.signal.aborted || !owns()) break;
           if (event.type === "verifying_environment") {
             updatePhase("verifying_environment");
           } else if (event.type === "streaming") {
@@ -380,85 +266,20 @@ export function usePrivateGeneration({
             updatePhase("verifying_response");
           } else if (event.type === "verifying_response") {
             updatePhase("verifying_response");
-          } else if (event.type === "completed") {
-            const verification = await secureVerificationForContract(
-              event.verification,
-              mode,
-            );
-            const settledGeneration = await settleMeasured({
-              id: generationID,
-              body: assistantBody,
-              verification: verification,
-            });
-            settled = true;
-            releaseVerification();
-            setGenerationBatch((current) =>
-              current?.id === next.id
-                ? replaceBatchGeneration(current, target.id, settledGeneration)
-                : current,
-            );
-            updatePhase(
-              settledGeneration.state === "completed" ? "completed" : "failed",
-            );
-          } else if (event.type === "failed") {
-            const keepAnswer = keepUnverifiedGatewayAnswer(mode, assistantBody);
-            const failedGeneration = await settleMeasured({
-              id: generationID,
-              body: keepAnswer ? assistantBody : "",
-              verification: failedVerificationForContract(
-                mode,
-                timedOut ? "timeout" : event.code,
-                timedOut
-                  ? "Private response verification timed out."
-                  : (event.reason ?? "Private response verification failed."),
-                Boolean(assistantBody),
-              ),
-            });
-            settled = true;
-            releaseVerification();
-            setGenerationBatch((current) =>
-              current?.id === next.id
-                ? replaceBatchGeneration(current, target.id, failedGeneration)
-                : current,
-            );
-            updatePhase(
-              failedGeneration.state === "completed" ? "completed" : "failed",
-            );
+          } else if (event.type === "completed" || event.type === "failed") {
+            await settleVerification(event);
           }
         }
-        releaseReady();
-        if (verificationPending) {
-          await verificationFinished;
-        } else {
-          releaseVerification();
-        }
+        if (verificationPending) await verificationFinished;
         await settleAborted();
       } catch (error) {
-        await settleAborted();
-        if (!controller.signal.aborted) {
-          const failedGeneration = await settleMeasured({
-            id: generationID,
-            body: keepUnverifiedGatewayAnswer(mode, assistantBody)
-              ? assistantBody
-              : "",
-            verification: failedVerificationForContract(
-              mode,
-              "secure_transport_error",
-              error instanceof Error
-                ? error.message
-                : "Private response verification failed.",
-              Boolean(assistantBody),
-            ),
-          }).catch(() => undefined);
-          updatePhase(
-            failedGeneration?.state === "completed" ? "completed" : "failed",
-          );
-        }
-        releaseReady();
-        releaseVerification();
+        if (controller.signal.aborted) await settleAborted();
+        else await fail(
+          "secure_transport_error",
+          error instanceof Error ? error.message : "Private response verification failed.",
+        );
       } finally {
         flushPendingBatchEvents();
-        releaseReady();
         releaseVerification();
         controller.signal.removeEventListener(
           "abort",
@@ -466,31 +287,8 @@ export function usePrivateGeneration({
         );
         interruptContextRead = undefined;
         clearTimeout(timeout);
-        const view = await getConversation(next.conversation_id, {
-          includeBatch: next.id, requireFresh: true, syncList: showingArchived,
-        }).catch(() => undefined);
-        if (view && selectedIdRef.current === next.conversation_id)
-          setConversationView(view);
-
-        const finalBatch = view?.generation_batches?.find(
-          (batch) => batch.id === next.id,
-        );
-        if (
-          finalBatch &&
-          (finalBatch.state === "completed" ||
-            finalBatch.state === "completed_with_errors" ||
-            finalBatch.state === "stopped" ||
-            finalBatch.state === "failed") &&
-          next.targets.every(
-            (candidate) =>
-              providerProfiles.find(
-                (profile) => profile.id === candidate.provider_id,
-              )?.kind === "nearai",
-          )
-        ) {
-          setIsSending(false);
-        }
-        secureGenerationRunsRef.current.delete(generationID);
+        if (secureGenerationRunsRef.current.get(generationID)?.controller === controller)
+          secureGenerationRunsRef.current.delete(generationID);
       }
     })();
     secureGenerationRunsRef.current.set(generationID, {
@@ -498,7 +296,7 @@ export function usePrivateGeneration({
       controller,
       finished: run,
     });
-    await ready;
+    await run;
   }
 
   return { streamSecureGeneration };

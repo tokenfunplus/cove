@@ -20,7 +20,7 @@ For workspace field values, defaults, storage, Local Service flags, and environm
 | `make version VERSION=x.y.z[-beta.N]` | Synchronize release metadata and increment the build number |
 | `make start-local` / `make stop-local` | Build and open the Chat Surface / stop its service |
 | `make build` | Build web assets, Go service, and Swift Launcher |
-| `make check` | Repository conventions, TypeScript, Go formatting, and analysis |
+| `make check` | Repository conventions, generated types, TypeScript, Go formatting and analysis, Rust formatting and Clippy |
 | `make build-search` | Build the locked Rust worker beside the Local Service in `.artifacts/` |
 | `make check-search test-search` | Check formatting and Clippy, then run the Rust tokenization, ranking and protocol tests |
 | `make test` | Contract, web, Rust search, Go race and Swift tests |
@@ -45,6 +45,21 @@ See [local dependency patches](dependency-patches.md) before updating picomatch,
 When updating `modernc.org/sqlite`, match `modernc.org/libc` to the exact version in that SQLite release's `go.mod`. Cove uses the low-level SQLite callback API for phone access. Follow the [driver's version guidance](https://pkg.go.dev/modernc.org/sqlite#hdr-Fragile_modernc_org_libc_dependency) and run the persistence tests after changing either module.
 
 For project-specific browser acceptance, use `COVE_BROWSER_SCENARIO=projects make test-web-browser`. The scenario checks creation, fixed-file upload, conversation moves, comparison inputs, immutable snapshots, preserved revision-conflict drafts, and reference-safe deletion with disposable data.
+
+## Local API contracts
+
+Edit the response schemas in `packages/api-contract/schemas/` and run
+`pnpm run generate:contract`. Commit the corresponding `src/generated.ts`
+changes with the schema. The generator covers settings, speech preferences,
+Providers, attachments, Projects, Generation results and contexts, Batch
+events and error envelopes. Keep command inputs and UI-only types in
+`src/index.ts`. The Mini App manifest has a separate package validator.
+
+`make check` compares generated types with the checked-in file.
+`make test-contract` exercises the shared package. `make test-service` also
+validates the HTTP responses, SSE payloads and fixtures against local
+schemas. Extend `internal/api/contracts_test.go` when exposing new variants.
+See [the service and contract decision](adr/0142-bind-application-services-and-check-wire-contracts.md).
 
 ## Phone runtime
 

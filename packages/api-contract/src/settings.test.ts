@@ -11,6 +11,7 @@ test("the workspace settings fixture remains compatible with the typed contract"
   } satisfies WorkspaceSettings;
 
   expect(settings).toEqual({
+    revision: "0".repeat(64),
     theme: "system",
     locale: "system",
     system_prompt: "",

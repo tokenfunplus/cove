@@ -14,6 +14,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
 	"github.com/tokenfunplus/cove/services/local-service/internal/intentupdate"
+	"github.com/tokenfunplus/cove/services/local-service/internal/library"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -32,7 +33,7 @@ func newSuggestionBrowser(t *testing.T) suggestionBrowser {
 	}
 	t.Cleanup(func() { store.Close() })
 	service := chat.NewServiceWithSettings(store, nil, nil, store)
-	server := NewServer(Config{LaunchToken: "launch-token", Chat: service})
+	server := NewServer(Config{Library: library.New(store, service), LaunchToken: "launch-token", Chat: service})
 	token, csrf := launchBrowserSession(t, server)
 	return suggestionBrowser{t, store, server, token, csrf}
 }
@@ -301,7 +302,7 @@ func TestLocalSuggestionsPrepareRequiresExplicitSelectionAndCurrentRevision(t *t
 func TestStudioAndSuggestionsShareMemoryAndInvalidatePreparedSources(t *testing.T) {
 	b := newSuggestionBrowser(t)
 	b.server.chat.(*chat.Service).SetIntentModel(intent.Bundled())
-	service := b.server.chat.(*chat.Service)
+	service := b.server.library
 	ctx := t.Context()
 	c, err := b.store.CreateConversation(ctx, "")
 	if err != nil {

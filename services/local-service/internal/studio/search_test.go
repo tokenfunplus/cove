@@ -1,4 +1,4 @@
-package chat
+package studio_test
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/searchworker"
+	"github.com/tokenfunplus/cove/services/local-service/internal/studio"
 )
 
 type studioFixture struct {
@@ -30,7 +31,7 @@ func TestStudioSearchRechecksScopeAfterRanking(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := NewService(db, nil, nil)
+	s := studio.New(db, nil)
 	conversation, err := db.CreateConversation(ctx, "Report")
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +41,7 @@ func TestStudioSearchRechecksScopeAfterRanking(t *testing.T) {
 	}
 	save := func(item persistence.LibraryItem) persistence.LibraryItem {
 		t.Helper()
-		v, err := s.SaveLibraryItem(ctx, item)
+		v, err := db.SaveLibraryItem(ctx, item)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +50,7 @@ func TestStudioSearchRechecksScopeAfterRanking(t *testing.T) {
 	canvas := save(persistence.LibraryItem{Kind: "canvas", Title: "One", Body: "Report old"})
 	memory := save(persistence.LibraryItem{Kind: "memory", Title: "Two", Body: "Report pause"})
 	gone := save(persistence.LibraryItem{Kind: "memory", Title: "Three", Body: "Report delete"})
-	audio, err := s.SaveStudioAudio(ctx, persistence.StudioAudioInput{
+	audio, err := db.SaveStudioAudio(ctx, persistence.StudioAudioInput{
 		File:     documents.Input{Name: "review.wav", Data: []byte("RIFF....WAVEfmt ")},
 		Segments: []persistence.AudioSegment{{End: 1, Text: "Report recording"}},
 	})
@@ -65,31 +66,31 @@ func TestStudioSearchRechecksScopeAfterRanking(t *testing.T) {
 	if _, err := db.SaveMemory(ctx, conversation.ID, persistence.Memory{Scope: "conversation", Text: "Report hidden"}); err != nil {
 		t.Fatal(err)
 	}
-	s.SetStudioRanker(studioFixture{score: func(texts []string) ([]searchworker.Match, error) {
+	s = studio.New(db, studioFixture{score: func(texts []string) ([]searchworker.Match, error) {
 		if len(texts) != 6 || strings.Contains(strings.Join(texts, " "), "hidden") {
 			t.Fatal("unexpected scope sent to worker")
 		}
-		if err := s.DeleteStudioAudio(ctx, audio.ID); err != nil {
+		if err := db.DeleteStudioAudio(ctx, audio.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.SetConversationArchived(ctx, conversation.ID, true); err != nil {
+		if err := db.SetConversationArchived(ctx, conversation.ID, true); err != nil {
 			t.Fatal(err)
 		}
 		canvas.Body = "Report new"
 		save(canvas)
 		memory.Paused = true
 		save(memory)
-		if err := s.DeleteLibraryItem(ctx, gone.ID, gone.Revision); err != nil {
+		if err := db.DeleteLibraryItem(ctx, gone.ID, gone.Revision); err != nil {
 			t.Fatal(err)
 		}
 		return nil, nil
 	}})
-	got, err := s.SearchStudio(ctx, persistence.StudioQuery{Query: "report"})
+	got, err := s.Search(ctx, persistence.StudioQuery{Query: "report"})
 	if err != nil || len(got.Hits) != 0 {
 		t.Fatal("stale results after concurrent changes", err)
 	}
-	s.SetStudioRanker(nil)
-	got, err = s.SearchStudio(ctx, persistence.StudioQuery{Query: "report"})
+	s = studio.New(db, nil)
+	got, err = s.Search(ctx, persistence.StudioQuery{Query: "report"})
 	if err != nil || len(got.Hits) != 1 || got.Hits[0].Revision != 2 || got.Hits[0].Excerpt != "Report new" {
 		t.Fatal("saved canvas was stale", err)
 	}
@@ -102,7 +103,7 @@ func TestStudioSearchFallbackAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := NewService(db, nil, nil)
+	s := studio.New(db, nil)
 	for _, title := range []string{"orange", "orange apple"} {
 		if _, err := db.CreateConversation(ctx, title); err != nil {
 			t.Fatal(err)
@@ -119,16 +120,16 @@ func TestStudioSearchFallbackAndCancellation(t *testing.T) {
 			return nil, failed
 		}},
 	} {
-		s.SetStudioRanker(worker)
-		got, err := s.SearchStudio(ctx, input)
+		s = studio.New(db, worker)
+		got, err := s.Search(ctx, input)
 		if err != nil || !got.RankingUnavailable || len(got.Hits) != 1 || got.Hits[0].Title != "orange apple" || got.Hits[0].MatchedBy != "literal" {
 			t.Fatal("fallback exposed a partial hit", err)
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s.SetStudioRanker(studioFixture{score: func([]string) ([]searchworker.Match, error) { cancel(); return nil, failed }})
-	if _, err := s.SearchStudio(ctx, input); !errors.Is(err, context.Canceled) {
+	s = studio.New(db, studioFixture{score: func([]string) ([]searchworker.Match, error) { cancel(); return nil, failed }})
+	if _, err := s.Search(ctx, input); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancellation triggered fallback", err)
 	}
 }
@@ -144,8 +145,7 @@ func TestStudioSearchNavigatesToMatchingTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	s := NewService(store, nil, nil)
-	s.SetStudioRanker(searchworker.NewStudio(worker))
+	s := studio.New(store, searchworker.NewStudio(worker))
 	c, err := store.CreateConversation(ctx, "COVE-128")
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func TestStudioSearchNavigatesToMatchingTurn(t *testing.T) {
 	for _, tc := range []struct{ query, match string }{
 		{"COVE-128", "exact"}, {"blue apples", "keyword"}, {"review", "literal"},
 	} {
-		got, e := s.SearchStudio(ctx, persistence.StudioQuery{Query: tc.query})
+		got, e := s.Search(ctx, persistence.StudioQuery{Query: tc.query})
 		if e != nil || got.RankingUnavailable || len(got.Hits) != 1 || got.Hits[0].MessageID != correct || got.Hits[0].MatchedBy != tc.match {
 			t.Fatal("incorrect turn or duplicate chat", tc.query, e)
 		}
@@ -171,7 +171,7 @@ func TestStudioSearchNavigatesToMatchingTurn(t *testing.T) {
 	if _, err := store.SaveLibraryItem(ctx, persistence.LibraryItem{Kind: "canvas", Title: "Details", Body: "COVE-1280 " + strings.Repeat("more ", 180) + " COVE-128."}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.SearchStudio(ctx, persistence.StudioQuery{Query: "COVE-128", Source: "canvas"})
+	got, err := s.Search(ctx, persistence.StudioQuery{Query: "COVE-128", Source: "canvas"})
 	if err != nil || len(got.Hits) != 1 || got.Hits[0].MatchedBy != "exact" || !strings.Contains(got.Hits[0].Excerpt, "COVE-128.") {
 		t.Fatal("later identifier obscured by near match", err)
 	}
@@ -184,7 +184,7 @@ func TestStudioSearchNavigatesToMatchingTurn(t *testing.T) {
 		if _, err := store.SaveLibraryItem(ctx, persistence.LibraryItem{Kind: "canvas", Title: "Notes", Body: body}); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.SearchStudio(ctx, persistence.StudioQuery{Query: tc.query, Source: "canvas"})
+		got, err := s.Search(ctx, persistence.StudioQuery{Query: tc.query, Source: "canvas"})
 		if err != nil || len(got.Hits) != 1 || got.Hits[0].MatchedBy != tc.reason || !strings.Contains(got.Hits[0].Excerpt, tc.target+".") {
 			t.Errorf("earlier substring hid a later %s match for %s: %v", tc.reason, tc.query, err)
 		}
@@ -194,7 +194,7 @@ func TestStudioSearchNavigatesToMatchingTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	for query, reason := range map[string]string{"CASE-123": "literal", "CASE-789": "exact", "missing CASE-789": "keyword"} {
-		got, err := s.SearchStudio(ctx, persistence.StudioQuery{Query: query, Source: "chat"})
+		got, err := s.Search(ctx, persistence.StudioQuery{Query: query, Source: "chat"})
 		if err != nil || got.RankingUnavailable || len(got.Hits) != 1 || got.Hits[0].MatchedBy != reason || got.Hits[0].Title != longTitle {
 			t.Errorf("clipping the title changed the %s match for %s: %v", reason, query, err)
 		}

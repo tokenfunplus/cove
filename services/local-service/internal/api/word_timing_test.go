@@ -14,7 +14,7 @@ import (
 
 type timingReviewChat struct {
 	fakeChat
-	localChat
+	modelManagement
 	probes int
 }
 
@@ -32,7 +32,7 @@ func (c *timingReviewChat) WordTimingLocales(context.Context) []string {
 
 func TestWordTimingDiscoveryRequiresExplicitBrowserRequest(t *testing.T) {
 	host := &timingReviewChat{}
-	server := NewServer(Config{Chat: host, LaunchToken: "launch-token"})
+	server := NewServer(Config{Chat: host, Features: &Features{ModelManagement: host}, LaunchToken: "launch-token"})
 	token, _ := launchBrowserSession(t, server)
 	get := func(query, session string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47123/api/local-models"+query, nil)

@@ -35,10 +35,8 @@ func (s *Server) extensionReader(w http.ResponseWriter, r *http.Request, _ local
 }
 
 func (s *Server) extensionTranscribers() []string {
-	service, ok := s.chat.(interface {
-		LocalModels() ([]localmodels.Status, error)
-	})
-	if !ok {
+	service := s.features.ModelCatalog
+	if service == nil {
 		return nil
 	}
 	statuses, _ := service.LocalModels()
@@ -52,14 +50,12 @@ func (s *Server) extensionTranscribers() []string {
 }
 
 func (s *Server) extensionSpeech(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
-	service, ok := s.chat.(interface {
-		ReadBrowserText(context.Context, string, string) ([]byte, error)
-	})
+	service := s.features.Reader
 	var input struct {
 		Text string `json:"text"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
-	if !ok || decodeJSON(r, &input) != nil {
+	if service == nil || decodeJSON(r, &input) != nil {
 		writeError(w, 400, "invalid_speech", "Choose text for reading.")
 		return
 	}
@@ -73,10 +69,8 @@ func (s *Server) extensionSpeech(w http.ResponseWriter, r *http.Request, grant l
 
 func (s *Server) extensionSpeechOptions(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {
 	w.Header().Set("Cache-Control", "no-store")
-	service, ok := s.chat.(interface {
-		BrowserSpeechOptions(context.Context) (speech.BrowserOptions, error)
-	})
-	if ok {
+	service := s.features.Reader
+	if service != nil {
 		options, err := service.BrowserSpeechOptions(r.Context())
 		if err == nil {
 			writeJSON(w, http.StatusOK, options)
@@ -88,15 +82,13 @@ func (s *Server) extensionSpeechOptions(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) extensionCloudSpeech(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
 	w.Header().Set("Cache-Control", "no-store")
-	service, ok := s.chat.(interface {
-		ReadBrowserCloud(context.Context, string, string, speech.BrowserChoice) ([]byte, float64, error)
-	})
+	service := s.features.Reader
 	var input struct {
 		Text string `json:"text"`
 		speech.BrowserChoice
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
-	if !ok || !validStudioInput(r, &input) || !input.Confirmed || input.Provider == "" || input.Model == "" || input.Revision == "" || input.Speed <= 0 {
+	if service == nil || !validJSONBody(r, &input) || !input.Confirmed || input.Provider == "" || input.Model == "" || input.Revision == "" || input.Speed <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid_speech", "Choose a voice and confirm this reading in Ask Cove.")
 		return
 	}
@@ -127,10 +119,8 @@ func (s *Server) extensionToolText(w http.ResponseWriter, r *http.Request, _ loc
 			input.Model = target.ModelID
 		}
 	}
-	service, ok := s.chat.(interface {
-		BrowserTool(context.Context, string, string) (string, error)
-	})
-	if !ok || !localmodels.IsChatModel(input.Model) {
+	service := s.features.BrowserTools
+	if service == nil || !localmodels.IsChatModel(input.Model) {
 		writeError(w, http.StatusConflict, "local_model_required", "Choose an installed Cove chat model.")
 		return
 	}

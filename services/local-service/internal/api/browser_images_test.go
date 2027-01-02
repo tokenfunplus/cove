@@ -53,7 +53,7 @@ func installImageReviewApp(t *testing.T, extraGrants ...string) (*appruntime.Ser
 func TestBrowserImageRejectsMissingGrantAndChangedReview(t *testing.T) {
 	rt, app := installImageReviewApp(t)
 	host := &imageReviewChat{}
-	s := &Server{browserAppsRuntime: rt, chat: host}
+	s := &Server{browserAppsRuntime: rt, features: Features{Vision: host, Images: host}}
 	call := func(op string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]any{"generation": app.Generation, "revision": app.Revision, "model": "sd-turbo", "prompt": "A boat"})
 		r := httptest.NewRequest("POST", "/", strings.NewReader(string(body)))
@@ -124,7 +124,7 @@ func TestBrowserPixelGenerationChecksApprovalAfterInference(t *testing.T) {
 				}
 				return []byte("private result"), nil
 			}}
-			s := &Server{browserAppsRuntime: rt, chat: host}
+			s := &Server{browserAppsRuntime: rt, features: Features{Vision: host, Images: host}}
 			body, _ := json.Marshal(map[string]any{
 				"generation": app.Generation, "revision": app.Revision, "model": model,
 				"approvalRevision": approval, "prompt": "A boat",

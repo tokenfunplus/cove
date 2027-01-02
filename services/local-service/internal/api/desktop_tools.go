@@ -8,7 +8,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
 )
 
@@ -50,10 +49,8 @@ func (s *Server) desktopModels(ctx context.Context, capabilities []string) ([]de
 	if len(capabilities) == 0 {
 		return options, nil
 	}
-	host, ok := s.chat.(interface {
-		LocalModels() ([]localmodels.Status, error)
-	})
-	if !ok {
+	host := s.features.ModelCatalog
+	if host == nil {
 		return nil, errors.New("local models are unavailable")
 	}
 	models, err := host.LocalModels()
@@ -79,9 +76,7 @@ func (s *Server) desktopModels(ctx context.Context, capabilities []string) ([]de
 		}
 	}
 	if slices.Contains(capabilities, "timing") {
-		if available, ok := s.chat.(interface {
-			WordTimingLocales(context.Context) []string
-		}); ok {
+		if available := s.features.Timing; available != nil {
 			for _, locale := range available.WordTimingLocales(ctx) {
 				options = append(options, desktopToolModel{ID: "word-timing-" + locale, Name: "Word timing (" + locale + ")", Capability: "timing"})
 			}

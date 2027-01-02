@@ -57,7 +57,7 @@ func TestCameraSpeechUsesRegisteredModelsAndBothGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat := &cameraSpeechChat{}
-	server := NewServer(Config{BrowserApps: rt, Chat: chat, LaunchToken: "launch-token"})
+	server := NewServer(Config{BrowserApps: rt, Chat: chat, Features: &Features{BrowserSpeech: chat}, LaunchToken: "launch-token"})
 	token, csrf := launchBrowserSession(t, server)
 	call := func(fields map[string]any) *httptest.ResponseRecorder {
 		t.Helper()

@@ -1,4 +1,5 @@
 import { fetchLocalService, LocalServiceError } from "@/api/client";
+import { terminalBatch, sameAttempts } from "@/lib/chat/generation-flow";
 import { getGenerationBatch } from "@/api/generations";
 import {
   type ErrorEnvelope,
@@ -9,38 +10,55 @@ import {
 export async function* subscribeGenerationBatch(
   id: string,
   afterEventId?: string,
+  observer?: {
+    signal: AbortSignal;
+    initial: GenerationBatch;
+    onSnapshot?: (batch: GenerationBatch) => void;
+  },
 ): AsyncGenerator<GenerationBatchEvent> {
+  const signal = observer?.signal;
   let lastEventId = afterEventId;
-  while (true) {
+  let readFailures = 0;
+  while (!signal?.aborted) {
     try {
-      for await (const event of openGenerationBatchEvents(id, lastEventId)) {
-        if (event.event_id) {
-          lastEventId = event.event_id;
-        }
+      for await (const event of openGenerationBatchEvents(id, lastEventId, signal)) {
+        if (signal?.aborted) return;
+        if (event.event_id) lastEventId = event.event_id;
         yield event;
       }
-    } catch (error) {
-      const current = await getGenerationBatch(id).catch(() => undefined);
-      if (!current) throw error;
-      if (isTerminalGenerationBatch(current)) return;
-      await waitForGenerationReconnect();
-      continue;
+    } catch {
+      // A dropped response can still represent a committed turn.
+      if (signal?.aborted) return;
     }
-    const current = await getGenerationBatch(id);
-    if (isTerminalGenerationBatch(current)) return;
-    await waitForGenerationReconnect();
+    if (signal?.aborted) return;
+    let current: GenerationBatch | undefined;
+    try {
+      current = await getGenerationBatch(id, signal);
+      readFailures = 0;
+    } catch (error) {
+      if (signal?.aborted) return;
+      if ((error instanceof LocalServiceError && error.envelope.error.code !== "service_unavailable") ||
+          ++readFailures >= 3) throw error;
+    }
+    if (signal?.aborted) return;
+    if (current && (terminalBatch(current) || (observer && !sameAttempts(observer.initial, current)))) {
+      observer?.onSnapshot?.(current);
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100 * (1 + readFailures)));
   }
 }
 
 async function* openGenerationBatchEvents(
   id: string,
   afterEventId?: string,
+  signal?: AbortSignal,
 ): AsyncGenerator<GenerationBatchEvent> {
   const headers = new Headers({ Accept: "text/event-stream" });
   if (afterEventId) headers.set("Last-Event-ID", afterEventId);
   const response = await fetchLocalService(
     `/api/generation-batches/${encodeURIComponent(id)}/events`,
-    { headers },
+    { headers, signal },
   );
   if (!response.ok) {
     const payload = (await response.json()) as ErrorEnvelope;
@@ -51,19 +69,6 @@ async function* openGenerationBatchEvents(
   for await (const event of decodeSSE(response.body)) {
     yield event;
   }
-}
-
-function isTerminalGenerationBatch(batch: GenerationBatch): boolean {
-  return (
-    batch.state === "completed" ||
-    batch.state === "completed_with_errors" ||
-    batch.state === "stopped" ||
-    batch.state === "failed"
-  );
-}
-
-function waitForGenerationReconnect(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 100));
 }
 
 async function* decodeSSE(
