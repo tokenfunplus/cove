@@ -29,9 +29,12 @@ with code `settings_changed`. A window from an older build must reload.
 Local API clients must GET the settings before editing. No database migration
 or persistent browser storage is needed for the revision.
 
-The Chat Surface refreshes on focus. It retries a rejected patch once when
-every edited value is unchanged in the latest snapshot. It never retries
-a request after an ambiguous transport failure. If a refresh conflicts with
-unsaved defaults, the user can keep the edits or adopt the saved values.
+The Chat Surface refreshes settings and the Provider list on focus and
+after a conflict. This keeps new model selections usable across windows
+without reading Provider Keys to refresh model catalogs. It retries a
+rejected patch once when every edited value is unchanged in the latest
+snapshot. It never retries a request after an ambiguous transport failure.
+If a refresh conflicts with unsaved defaults, the user can keep the edits
+or adopt the saved values.
 Incomplete model choices stay local. This extends the independent language
 and chat defaults in [ADR 0132](0132-select-chat-interface-language.md).

@@ -8,7 +8,7 @@ import { useModelSelection } from "./use-model-selection";
 import { useProviderActions } from "./use-provider-actions";
 import type { ActiveModelSet } from "@/components/providers/model-selection";
 import { useWorkspaceState } from "@/hooks/workspace/use-workspace-state";
-import { settingsKey } from "@/api/queryKeys";
+import { providerKeys, settingsKey } from "@/api/queryKeys";
 import { createWorkspaceFixture } from "@/test/workspace-fixture";
 import { englishConversationCopy } from "@/messages";
 import type { WorkspaceSettings } from "@cove/api-contract";
@@ -158,7 +158,7 @@ async function renderSelection(quickPanel: boolean, empty = false) {
     act(() => window.dispatchEvent(new Event("focus")));
     await waitFor(() => expect(result.current.settings).toEqual(next));
   };
-  return { result, profile, other, initial, remote, feedback, refresh, close: () => { unmount(); cache.clear(); } };
+  return { result, profile, other, initial, remote, feedback, refresh, cache, close: () => { unmount(); cache.clear(); } };
 }
 
 test.each([true, false])("focus refresh adopts saved models without discarding an unfinished picker (quick panel %s)", async quickPanel => {
@@ -193,6 +193,77 @@ test("a delayed settings response cannot roll back a newer focus read", async ()
   await act(async () => { complete(first); await pending; });
   expect(result.current.settings).toEqual(current);
   expect(api.updateSettings).toHaveBeenCalledOnce();
+  close();
+});
+
+test("focus can adopt a provider added and selected in another window", async () => {
+  const { result, initial, profile, refresh, close } = await renderSelection(true);
+  const added = { ...profile, id: "new-provider", name: "New connection" };
+  vi.mocked(api.getProviderProfiles).mockResolvedValue([profile, added]);
+  await refresh({
+    ...initial, revision: "b".repeat(64),
+    active_model_set: [{ provider_id: added.id, model_id: added.model_id }],
+  });
+  await waitFor(() => expect(result.current.providerProfiles).toContainEqual(added));
+  expect(result.current.activeModelSet[0]?.providerId).toBe(added.id);
+  close();
+});
+
+test("a delayed settings write cannot cancel a newer in-flight focus refresh", async () => {
+  const { result, initial, remote, close } = await renderSelection(false);
+  const saved = { ...initial, system_prompt: "Saved", revision: "c".repeat(64) };
+  const current = { ...remote, system_prompt: saved.system_prompt };
+  let complete!: (value: WorkspaceSettings) => void;
+  vi.mocked(api.updateSettings).mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+  let pending!: Promise<void>;
+  act(() => { pending = result.current.handleSaveSettings(saved); });
+  await waitFor(() => expect(api.updateSettings).toHaveBeenCalledOnce());
+  let finishRead!: (value: WorkspaceSettings) => void;
+  vi.mocked(api.getSettings)
+    .mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }))
+    .mockResolvedValue(current);
+  act(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(api.getSettings).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    complete(saved);
+    await pending;
+    finishRead(current);
+  });
+  await waitFor(() => expect(result.current.settings).toEqual(current));
+  expect(api.updateSettings).toHaveBeenCalledOnce();
+  close();
+});
+
+test("a failed follow-up read does not report a confirmed save as failed", async () => {
+  const { result, initial, remote, refresh, close } = await renderSelection(false);
+  const saved = { ...initial, system_prompt: "Saved", revision: "c".repeat(64) };
+  let complete!: (value: WorkspaceSettings) => void;
+  vi.mocked(api.updateSettings).mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+  let pending!: Promise<void>;
+  act(() => { pending = result.current.handleSaveSettings(saved); });
+  await waitFor(() => expect(api.updateSettings).toHaveBeenCalledOnce());
+  const newer = { ...remote, system_prompt: saved.system_prompt };
+  await refresh(newer);
+  vi.mocked(api.getSettings).mockRejectedValueOnce(new Error("Read unavailable"));
+  await act(async () => { complete(saved); await pending; });
+  expect(result.current.settings).toEqual(newer);
+  expect(api.updateSettings).toHaveBeenCalledOnce();
+  close();
+});
+
+test("an earlier focus read cannot restore a deleted Provider", async () => {
+  const { result, profile, other, cache, close } = await renderSelection(false, true);
+  let finishRead!: () => void;
+  vi.mocked(api.getProviderProfiles).mockReturnValueOnce(new Promise(resolve => {
+    finishRead = () => resolve([profile, other]);
+  }));
+  act(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(api.getProviderProfiles).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    await result.current.handleDeleteProvider(profile.id);
+    finishRead();
+  });
+  expect(cache.getQueryData(providerKeys.list)).toEqual([other]);
   close();
 });
 

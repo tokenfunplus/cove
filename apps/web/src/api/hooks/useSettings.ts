@@ -1,14 +1,23 @@
 import * as api from "@/api";
-import { settingsKey } from "@/api/queryKeys";
+import { providerKeys, settingsKey } from "@/api/queryKeys";
 import type { WorkspaceSettings } from "@cove/api-contract";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+
+// The selection may refer to a profile configured in the other window.
+// Refresh only the profile list. Catalog reads can prompt for Keychain access.
+function refreshWorkspace(cache: QueryClient) {
+  return Promise.all([
+    cache.invalidateQueries({ queryKey: settingsKey, exact: true }),
+    cache.invalidateQueries({ queryKey: providerKeys.list, exact: true }),
+  ]);
+}
 
 export function useSettings() {
   const cache = useQueryClient();
   useEffect(() => {
     // A native panel can take focus without a visibility change in the browser.
-    const refresh = () => void cache.invalidateQueries({ queryKey: settingsKey });
+    const refresh = () => void refreshWorkspace(cache);
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [cache]);
@@ -27,18 +36,26 @@ export function useUpdateSettings(base: WorkspaceSettings) {
   const mutation = useMutation({
     mutationFn: async ({ next, original }: { next: WorkspaceSettings; original: WorkspaceSettings }) => {
       const saved = await api.updateSettings(next, original);
-      await cache.cancelQueries({ queryKey: settingsKey });
+      const pending = cache.isFetching({ queryKey: settingsKey, exact: true }) > 0;
+      if (pending) await cache.cancelQueries({ queryKey: settingsKey, exact: true });
       const current = cache.getQueryData<WorkspaceSettings>(settingsKey);
-      // A completed focus read may already contain a later commit. Revisions
-      // are opaque, so read the current state before publishing either result.
-      if (current?.revision && current.revision !== original.revision && current.revision !== saved.revision) {
-        return cache.fetchQuery({ queryKey: settingsKey, queryFn: api.getSettings, staleTime: 0, retry: false });
+      // A focus read can overlap the write on either side of its commit.
+      // Revisions are opaque, so replace an overlapping read with a fresh one.
+      const changed = current?.revision && current.revision !== original.revision;
+      if (pending || (changed && current.revision !== saved.revision)) {
+        try {
+          return await cache.fetchQuery({ queryKey: settingsKey, queryFn: api.getSettings, staleTime: 0, retry: false });
+        } catch {
+          // The PATCH succeeded. Keep any independently refreshed snapshot
+          // and let the next focus retry the read without repeating the write.
+          return changed ? current : saved;
+        }
       }
       return saved;
     },
     retry: false,
     onError: (error) => {
-      if (api.settingsChanged(error)) return cache.invalidateQueries({ queryKey: settingsKey });
+      if (api.settingsChanged(error)) return refreshWorkspace(cache);
     },
   });
   return (next: WorkspaceSettings, original = base) => mutation.mutateAsync({ next, original });
