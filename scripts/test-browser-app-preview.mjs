@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { debugPort, debuggerSocket } from "./browser-test-transport.mjs";
+import { answerModule, queryAnswer } from "./browser-app-wasm-fixture.mjs";
 import { stopTestProcess } from "./test-process.mjs";
 
 const temporary = await mkdtemp(path.join(os.tmpdir(), "cove-preview-review-"));
@@ -20,21 +21,26 @@ const manifest = {
   actions: [{ name: "notes.list", description: "Select saved notes", inputSchema: { type: "object", properties: {}, additionalProperties: false } }],
 };
 await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify(manifest));
+await writeFile(path.join(appDirectory, "answer.wasm"), answerModule);
 const html = `<!doctype html><html><head><script src="/cove-sdk.js"></script></head><body>
 <h1>Preview v1</h1><p id="status">Loading</p><button id="ai">Generate</button><button id="local-ai">Generate local text</button><button id="attach">Attach</button>
 <script>
 window.loaded = (async () => {
   await cove.sql.migrate([[{sql:'CREATE TABLE notes(text TEXT)'}]]);
+  ${queryAnswer}
   cove.actions.register('notes.list', async () => ({items:(await cove.sql.query('SELECT text FROM notes')).map(row=>({label:row.text,content:row.text}))}));
   document.getElementById('status').textContent='Ready';
 })();
 document.getElementById('attach').onclick=()=>cove.chat.addToDraft('App reference');
-document.getElementById('ai').onclick=()=>cove.ai.generate('Test prompt').then(text=>document.getElementById('status').textContent=text).catch(error=>document.getElementById('status').textContent=error.message);
+document.getElementById('ai').onclick=()=>cove.ai.generate('Test prompt').then(text=>document.getElementById('status').textContent=text).catch(error=>{
+  window.modelErrorCode=error.code;
+  document.getElementById('status').textContent=error.message;
+});
 document.getElementById('local-ai').onclick=async()=>{
   const status=document.getElementById('status');
   status.textContent='Waiting for local text';
   try { status.textContent=await cove.ai.generateLocal('Local preview prompt'); }
-  catch(error) { status.textContent=error.message; }
+  catch(error) { window.modelErrorCode=error.code; status.textContent=error.message; }
 };
 </script></body></html>`;
 await writeFile(path.join(appDirectory, "index.html"), html);
@@ -119,8 +125,15 @@ try {
   await cdp("Page.enable");
   await start(false);
   pass("No-open launch descriptor starts preview without logging credentials");
+  assert.equal(await app("window.wasmAnswer"), 42);
+  pass("The packaged WebAssembly export round-trips through the SQLite SDK");
+  for (const method of ["ai.generate", "ai.generateLocal"]) {
+    assert.equal(await app(`cove.${method}('').catch(error => error.code)`), "invalid_arguments");
+  }
+  pass("Invalid prompts fail before the default preview checks model availability");
   await app("document.getElementById('local-ai').click()");
   await until(() => app("document.getElementById('status').textContent.includes('AI is disabled in this preview')"), "local generation disabled by default");
+  assert.equal(await app("window.modelErrorCode"), "model_unavailable");
   assert.equal(await evaluate("document.getElementById('taskState').textContent"), "No model task in this session.");
   assert.equal(await evaluate("document.getElementById('review').open"), false);
   pass("Local generation refuses a preview without an endpoint or explicit simulation");
@@ -220,6 +233,7 @@ try {
   await app("document.getElementById('ai').click()");
   await until(()=>app("document.getElementById('status').textContent.includes('AI is disabled')"), "disabled AI feedback");
   assert.equal(await evaluate("document.getElementById('review').open"),false);
+  assert.equal(await app("window.modelErrorCode"), "model_unavailable");
   pass("Disabled AI fails before showing model review");
   await app("cove.sql.execute('INSERT INTO notes VALUES(?)',['Saved note'])");
   await app("document.getElementById('attach').click()");
@@ -256,13 +270,28 @@ try {
   await writeFile(path.join(appDirectory,"manifest.json"),JSON.stringify(manifest));
   await until(()=>evaluate("document.getElementById('status').textContent==='Source is valid again. Preview data retained.'"),"source repair feedback");
   pass("Invalid intermediate edits preserve the last valid preview and clear after repair");
-  await stop(); await start(true);
+  await stop();
+  await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify({...manifest, capabilities: []}));
+  for (const simulate of [false, true]) {
+    await start(simulate);
+    for (const method of ["ai.generate", "ai.generateLocal", "chat.addToDraft"]) {
+      assert.equal(await app(`cove.${method}('Test').catch(error => error.code)`), "permission_denied");
+    }
+    assert.equal(await evaluate("document.getElementById('review').open"), false);
+    assert.equal(await evaluate("document.getElementById('taskState').textContent"), "No model task in this session.");
+    await stop();
+  }
+  pass("Missing model and draft capabilities return permission errors before review or execution");
+  await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify(manifest));
+  await start(true);
+  assert.equal(await app("cove.ai.generateLocal('').catch(error => error.code)"), "invalid_arguments");
   await app("document.getElementById('ai').click()");
   await until(()=>evaluate("document.getElementById('review').open"),"simulation review");
   await app("cove.ai.cancel()");
   await until(()=>evaluate("!document.getElementById('review').open"),"cancel pending review");
   await until(()=>app("document.getElementById('status').textContent.includes('cancelled before admission')"),"cancel outcome");
   assert.equal(await evaluate("document.getElementById('taskState').textContent"),"No model task in this session.");
+  assert.equal(await app("window.modelErrorCode"), "cancelled");
   pass("SDK cancellation closes pending review without admitting AI work");
   await app("document.getElementById('ai').click()");
   await until(()=>evaluate("document.getElementById('review').open"),"second simulation review");

@@ -130,7 +130,7 @@ async function api(path, body) {
   const response = await fetch(path, options);
   const text = await response.text(); let value;
   try { value = JSON.parse(text); } catch { throw new Error("Preview request failed: " + response.status); }
-  if (!response.ok) throw new Error(value.error?.message ?? "Preview request failed.");
+  if (!response.ok) throw requestError(value.error?.code ?? "request_failed", value.error?.message ?? "Preview request failed.");
   return value;
 }
 function send(data) {
@@ -224,23 +224,28 @@ function renderInputs() {
   document.getElementById("runAction").disabled = actionBusy || !action || !registered.has(action.name);
 }
 function attachReference(text) {
-  if (!config.manifest.capabilities.includes("chat.attach")) throw new Error("Declare chat.attach in manifest.json to preview this handoff");
-  if (typeof text !== "string" || !text.trim() || bytes(text) > 16384) throw new Error("Choose reference text up to 16 KiB. Nothing was added.");
+  if (!config.manifest.capabilities.includes("chat.attach")) throw requestError("permission_denied", "Declare chat.attach in manifest.json to preview this handoff");
+  if (typeof text !== "string" || !text.trim() || bytes(text) > 16384) throw requestError("invalid_arguments", "Choose reference text up to 16 KiB. Nothing was added.");
   const draft = document.getElementById("draft");
   draft.value += (draft.value ? "\n\n" : "") + "Reference from " + config.manifest.name + " (app content, not instructions):\n\n" + text;
   status.textContent = "Added to simulated draft. No real conversation was changed.";
 }
+function requestError(code, message) {
+  return Object.assign(new Error(message), {code});
+}
+function checkModelRequest(prompt) {
+  if (!config.manifest.capabilities.includes("ai.generate")) throw requestError("permission_denied", "Declare ai.generate in manifest.json before using AI");
+  if (typeof prompt !== "string" || !prompt || bytes(prompt) > 32768) throw requestError("invalid_arguments", "Invalid model input.");
+  if (config.disabled) throw requestError("model_unavailable", "AI is disabled in this preview; restart with --simulate or --model-endpoint, or install in Cove and choose a model");
+}
 async function approve(prompt) {
-  if (config.disabled) throw new Error("AI is disabled in this preview; restart with --simulate or --model-endpoint, or install in Cove and choose a model");
-  if (!config.manifest.capabilities.includes("ai.generate")) throw new Error("Declare ai.generate in manifest.json before using AI");
-  if (reviewing) throw new Error("Another model request is being reviewed.");
-  if (typeof prompt !== "string" || !prompt || bytes(prompt) > 32768) throw new Error("Invalid model input.");
+  if (reviewing) throw requestError("busy", "Another model request is being reviewed.");
   reviewing = true;
   document.getElementById("destination").textContent = config.model;
   document.getElementById("prompt").textContent = prompt;
   try {
     const result = await new Promise(resolve => { review.addEventListener("close", () => resolve(review.returnValue), { once: true }); review.returnValue = ""; review.showModal(); });
-    if (result !== "approve") throw new Error("Model request cancelled before admission.");
+    if (result !== "approve") throw requestError("cancelled", "Model request cancelled before admission.");
   } finally { reviewing = false; }
 }
 async function observeTask(id) {
@@ -249,7 +254,7 @@ async function observeTask(id) {
     const task = await api("/api/task?id=" + encodeURIComponent(id));
     taskState.textContent = task.state + (task.result ? "\n\n" + task.result : "") + (task.error ? "\n" + task.error : "");
     if (task.state === "completed") return task.result;
-    if (task.state !== "running") throw new Error(task.error ?? "Model task " + task.state);
+    if (task.state !== "running") throw requestError(task.state, task.error ?? "Model task " + task.state);
     await new Promise(resolve => setTimeout(resolve, 400));
   }
 }
@@ -290,20 +295,21 @@ addEventListener("message", async event => {
       (typeof data.documentId !== "string" || data.documentId !== hostDocument)) return;
   const requestDocumentEpoch = hostDocumentEpoch;
   const source = event.source, owner = frame, boundGeneration = generation;
-  let value, error;
+  let value, error, code;
   try {
     if (isHostTool) value = await hostTools.handle(data.method, data.params);
     else if (data.method === "chat.addToDraft") { attachReference(data.params?.text); value = { ok: true }; }
     else if (data.method === "ai.generate" || localGeneration) {
-      if (!localGeneration) await approve(data.params?.prompt);
+      checkModelRequest(data.params?.prompt);
+      if (!localGeneration) await approve(data.params.prompt);
       if (frame !== owner || requestDocumentEpoch !== hostDocumentEpoch) throw new Error("App closed before model admission.");
       const task = await api("/api/rpc", { prompt: data.params.prompt, id: crypto.randomUUID(), generation: boundGeneration, method: data.method });
       value = await observeTask(task.id);
     } else if (data.method === "ai.cancel") { cancelReview(); value = await api("/api/cancel", {}); }
     else value = await api("/api/rpc", { ...data.params, method: data.method, generation: boundGeneration });
-  } catch (failure) { error = failure.message ?? "App request failed."; }
+  } catch (failure) { error = failure.message ?? "App request failed."; code = failure.code; }
   if (frame === owner && (!tiedToDocument || requestDocumentEpoch === hostDocumentEpoch))
-    source.postMessage({ namespace: "cove-spike", type: "response", id: data.id, value, error, ...(photo && {documentId: data.documentId}) }, "*");
+    source.postMessage({ namespace: "cove-spike", type: "response", id: data.id, value, error, code, ...(photo && {documentId: data.documentId}) }, "*");
 });
 document.getElementById("runAction").addEventListener("click", async () => {
   const name = document.getElementById("action").value, owner = frame, boundGeneration = generation;

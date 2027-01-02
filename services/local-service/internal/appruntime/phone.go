@@ -24,6 +24,16 @@ type PhoneCopy struct {
 	PhotoSession          string
 }
 
+// The phone sandbox cannot load packaged WebAssembly. Use the immutable
+// release flag both when offering a copy and when validating a grant.
+func (s *Service) phoneRelease(row persistence.BrowserInstance) (persistence.BrowserRelease, bool) {
+	if !row.Enabled || row.PendingUpgrade {
+		return persistence.BrowserRelease{}, false
+	}
+	release, err := s.Store.Release(row.ReleaseID)
+	return release, err == nil && !release.HasWasm
+}
+
 func (s *Service) PhoneCopies() []PhoneCopy {
 	if s == nil || s.Store == nil {
 		return nil
@@ -31,20 +41,18 @@ func (s *Service) PhoneCopies() []PhoneCopy {
 	var copies []PhoneCopy
 	names := make(map[string]int)
 	for _, row := range s.Store.List() {
-		if !row.Enabled || row.PendingUpgrade {
-			continue
-		}
-		app, err := s.Describe(row)
-		if err != nil {
+		release, ok := s.phoneRelease(row)
+		var manifest Manifest
+		if !ok || decodeStrict(release.Manifest, &manifest) != nil {
 			continue
 		}
 		name := row.Name
-		if !strings.EqualFold(row.Name, app.Manifest.Name) {
-			name = app.Manifest.Name + " · " + row.Name
+		if !strings.EqualFold(row.Name, manifest.Name) {
+			name = manifest.Name + " · " + row.Name
 		}
 		names[name]++
 		allowed := func(method string) bool {
-			return HasCapability(app.Manifest, method) && slices.Contains(row.Grants, method)
+			return HasCapability(manifest, method) && slices.Contains(row.Grants, method)
 		}
 		copies = append(copies, PhoneCopy{ID: row.ID, Name: name, Release: row.ReleaseID, Generation: row.Generation, Revision: row.Revision,
 			CanExport:  allowed("files.save"),
@@ -63,8 +71,11 @@ func (s *Service) PhoneCopyValid(c PhoneCopy) bool {
 		return false
 	}
 	row, err := s.Store.Instance(c.ID)
-	return err == nil && row.Enabled && !row.PendingUpgrade && row.ReleaseID == c.Release &&
-		row.Revision == c.Revision && row.Generation == c.Generation
+	if err != nil || row.ReleaseID != c.Release || row.Revision != c.Revision || row.Generation != c.Generation {
+		return false
+	}
+	_, ok := s.phoneRelease(row)
+	return ok
 }
 
 type phoneBundle struct {

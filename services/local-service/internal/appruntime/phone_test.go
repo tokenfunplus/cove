@@ -107,6 +107,39 @@ func TestPhoneBundleIncludesOnlyPageResourcesAndSDK(t *testing.T) {
 	}
 }
 
+func TestPhoneExcludesDesktopWasmReleases(t *testing.T) {
+	service, copies := phoneFixture(t, "Notes")
+	pkg, err := FromFiles(map[string][]byte{
+		"manifest.json": []byte(`{"format":"cove.browser-app/1","publisher":"personal","app":"compiled","name":"Compiled","version":"1.0.0","entry":"index.html"}`),
+		"index.html":    []byte(`<script type="module">import "./app.wasm?cove-bytes"</script>`),
+		"app.wasm":      []byte("\x00asm\x01\x00\x00\x00"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.Preview("owner", pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := service.Install(t.Context(), "owner", preview.ID, "", "Compiled", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := service.PhoneCopies(); len(got) != 1 || got[0] != copies[0] {
+		t.Error("pairing must offer only the compatible copy")
+	}
+	grant := PhoneCopy{ID: row.ID, Release: row.ReleaseID, Generation: row.Generation, Revision: row.Revision}
+	if service.PhoneCopyValid(grant) {
+		t.Error("desktop-only release accepted for a phone grant")
+	}
+	if page, err := service.PhonePage(t.Context(), grant, false, PhoneModels{}); !errors.Is(err, persistence.ErrAppGeneration) || page != nil {
+		t.Errorf("phone received a desktop-only package or unexpected error: %v", err)
+	}
+	if _, err := service.PhoneRPC(t.Context(), grant, []byte(`{"method":"sql.dataVersion"}`)); !errors.Is(err, persistence.ErrAppGeneration) {
+		t.Errorf("phone RPC did not reject a desktop-only grant: %v", err)
+	}
+}
+
 func TestPhoneCameraNeedsAnInstalledGrantButNoModel(t *testing.T) {
 	service, copies := phoneFixture(t, "Notes")
 	if copies[0].CanCapture || copies[0].CanExport {

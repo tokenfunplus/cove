@@ -335,6 +335,28 @@ export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
    needed migrations, and increase `version`. Import the new package and choose
    Update for the existing copy. Test that its previous data remains available.
 
+## Load a compiled module
+
+Build the App outside Cove. Package the generated JavaScript, any required
+runtime files and local `.wasm` modules alongside the manifest and HTML.
+The desktop host checks the module header, section and function boundaries
+and declaration counts at import. It enables WebAssembly compilation only
+for pages in releases that include a packaged module. The browser validates
+instructions and types when it compiles the module. JavaScript string
+evaluation and network access remain blocked. A package containing any `.wasm`
+file runs on desktop only and is excluded from phone pairing, even when
+it also has a JavaScript entry point.
+
+Use a local ES module import to read the packaged bytes inside the sandbox.
+For a file named `math.wasm` next to the entry page, the default export of
+`await import(new URL("./math.wasm?cove-bytes", document.baseURI).href)`
+is a Base64 string. Decode it with `Uint8Array.from(atob(encoded), c => c.charCodeAt(0))`
+and pass the bytes and your runtime imports to `WebAssembly.instantiate`.
+Use the page SDK for host calls. Existing grants and prompt review still apply.
+
+Each function can declare up to 50,000 locals. Across all modules, the
+package limit is 1,048,576 locals and 524,288 top-level section vector entries.
+
 ## Design for Chat and full-page use
 
 Cove can open an installed copy in the right-hand Chat panel or at its stable

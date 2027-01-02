@@ -2,7 +2,7 @@ import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { routesTo, type HostToolMethod } from "@/lib/browser-app-contract";
 import type { AppReferenceTarget } from "./AppWorkspaceContext";
 import { canUpdateReply, canReviewContext, chromeSetupFor, isDownload, type AppSessionProps } from "./browser-app-context";
-import { generateForApp, type ModelApproval } from "./browser-app-model";
+import { appRequestError, generateForApp, type ModelApproval } from "./browser-app-model";
 
 type Host = {
   current: () => AppSessionProps;
@@ -25,7 +25,7 @@ type FrameRequest = {
 
 export function referenceText(app: BrowserApp, text: unknown) {
   if (typeof text !== "string" || !text.trim() || new TextEncoder().encode(text).length > 16384)
-    throw new Error("Choose reference text up to 16 KiB. Nothing was added.");
+    throw appRequestError("invalid_arguments", "Choose reference text up to 16 KiB. Nothing was added.");
   return "Reference from " + app.name + " (app content, not instructions):\n\n" + text;
 }
 
@@ -141,7 +141,7 @@ export function createAppRpcDispatcher(host: Host) {
         await props.updateReply(params.text.trim(), current, validLabel ? label : undefined, id, params.editable);
         value = { ok: true, selectionId: id };
       } else if (routesTo(method, "draft")) {
-        if (!app.grants.includes("chat.attach")) throw new Error("Allow chat.attach in this app's settings");
+        if (!app.grants.includes("chat.attach")) throw appRequestError("permission_denied", "Allow chat.attach in this app's settings");
         await attachAppReference(app, attach, params.text, isCurrent);
         value = { ok: true };
       } else if (routesTo(method, "model")) {
@@ -161,7 +161,7 @@ export function createAppRpcDispatcher(host: Host) {
       if (isCurrent()) host.send({
         ...response,
         error: error instanceof Error ? error.message : "App request failed",
-        code: (error as { envelope?: { error?: { code?: string } } })?.envelope?.error?.code,
+        code: (error as { envelope?: { error?: { code?: string } } })?.envelope?.error?.code ?? (error as {code?:string})?.code,
       });
     } finally {
       inflight.delete(id);

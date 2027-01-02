@@ -51,8 +51,8 @@
     else parent.postMessage(message, "*");
   };
   const announce = () => send({type: "sdk-ready", documentId});
-  function interruptionError(request, message) {
-    if (request.method !== "browser.tabs.commit") return new Error(message);
+  function interruptionError(request, message, code) {
+    if (request.method !== "browser.tabs.commit") return Object.assign(new Error(message), {code});
     // Chrome may have applied the approved action before the reply was lost.
     const error = new Error("The tab action's outcome is unknown. Refresh tabs in this copy and check for a pending return before retrying.");
     error.code = "tab_commit_unknown";
@@ -69,10 +69,12 @@
       hostContext = Object.freeze(remaining);
     }
     for (const [id, request] of pending) {
-      if (!request.hostTool) continue;
+      // The dispatcher stops observing these requests when the document
+      // closes, even though their wire format omits the document ID.
+      if (!request.hostTool && request.method !== "ai.generate" && request.method !== "chat.addToDraft") continue;
       pending.delete(id);
       clearTimeout(request.timer);
-      request.reject(interruptionError(request, "App document closed; the host request was cancelled."));
+      request.reject(interruptionError(request, "App document closed; the host request was cancelled.", "cancelled"));
     }
   });
   addEventListener("pageshow", event => {
@@ -88,7 +90,7 @@
       const request = pending.get(id);
       if (!request || request.timer !== timer) return;
       pending.delete(id);
-      request.reject(interruptionError(request, "Request interrupted. Inspect saved data before retrying."));
+      request.reject(interruptionError(request, "Request interrupted. Inspect saved data before retrying.", "timeout"));
     }, delay);
     return timer;
   }
@@ -342,7 +344,13 @@
       getContext: () => hostContext,
       onContextChange: listener => {
         if (typeof listener !== "function") throw new Error("Provide a host context listener");
-        contextListeners.add(listener); listener(hostContext);
+        const alreadyRegistered = contextListeners.has(listener);
+        contextListeners.add(listener);
+        try { listener(hostContext); }
+        catch (error) {
+          if (!alreadyRegistered) contextListeners.delete(listener);
+          throw error;
+        }
         return () => contextListeners.delete(listener);
       },
       acceptBrowserTable: id => rpc("ui.acceptBrowserTable", {id}),

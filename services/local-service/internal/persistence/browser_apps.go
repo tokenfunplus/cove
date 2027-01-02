@@ -24,6 +24,7 @@ var ErrBrowserAppStartup = errors.New("the app must finish its startup migration
 var ErrPixelModelApprovalChanged = errors.New("The pixel model approval changed. Open a new review.")
 
 type BrowserRelease struct {
+	HasWasm      bool            `json:"hasWasm,omitempty"`
 	PublisherKey string          `json:"publisherKey,omitempty"`
 	ID           string          `json:"id"`
 	Publisher    string          `json:"publisher"`

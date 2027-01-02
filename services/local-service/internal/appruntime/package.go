@@ -62,6 +62,7 @@ type Manifest struct {
 }
 
 type Package struct {
+	HasWasm      bool
 	Warnings     []string
 	Manifest     Manifest
 	Files        map[string][]byte
@@ -89,6 +90,14 @@ func finderMetadata(name string) bool {
 
 func safeArchivePath(name string) bool {
 	return name != "" && fs.ValidPath(name) && !strings.ContainsAny(name, "\\\x00:?#")
+}
+
+func supportedResource(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".html", ".js", ".mjs", ".wasm", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff", ".woff2", ".txt", ".md", ".mp3":
+		return true
+	}
+	return false
 }
 
 func safeResource(name string) bool {
@@ -162,9 +171,7 @@ func LoadDirectory(root string, excludedFiles ...os.FileInfo) (*Package, error) 
 		if len(pkg.Files) >= maxPackageFiles || info.Size() > maxPackageBytes-int64(total) {
 			return errors.New("app package exceeds file or size limit")
 		}
-		switch strings.ToLower(path.Ext(name)) {
-		case ".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff", ".woff2", ".txt", ".md", ".mp3":
-		default:
+		if !supportedResource(name) {
 			return fmt.Errorf("unsupported app resource type %q", name)
 		}
 		fileHandle, err := os.Open(file)
@@ -217,14 +224,19 @@ func validatePackage(pkg *Package) (*Package, error) {
 	if err := checkHostVersion(header.Minimum); err != nil {
 		return nil, err
 	}
+	var budget wasmBudget
 	for name, raw := range pkg.Files {
 		if path.Ext(name) == ".html" && regexp.MustCompile(`(?i)<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["']?(?:https?:|//)`).Match(raw) {
 			return nil, fmt.Errorf("%s loads remote code or styles; bundle dependencies locally instead of using a CDN", name)
 		}
-		switch strings.ToLower(path.Ext(name)) {
-		case ".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff", ".woff2", ".txt", ".md", ".mp3":
-		default:
+		if !supportedResource(name) {
 			return nil, fmt.Errorf("unsupported app resource type %q", name)
+		}
+		if strings.EqualFold(path.Ext(name), ".wasm") {
+			if err := budget.checkModule(raw); err != nil {
+				return nil, fmt.Errorf("invalid WebAssembly module %q: %w", name, err)
+			}
+			pkg.HasWasm = true
 		}
 	}
 	if err := decodeStrict(pkg.Files["manifest.json"], &pkg.Manifest); err != nil {

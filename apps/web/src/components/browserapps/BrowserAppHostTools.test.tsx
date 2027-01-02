@@ -66,9 +66,11 @@ test("media export formats follow the current surface on initial and updated met
   expect(context().mediaExportFormats).toEqual(formats);
 });
 test("media export keeps file contents in the workspace until reviewed", async () => {
+  vi.useFakeTimers();
+  const revoke = vi.fn();
   const authorize = vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
   const create = vi.fn().mockReturnValue("blob:download");
-  vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = vi.fn(); });
+  vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = revoke; });
   const download = vi.spyOn(HTMLAnchorElement.prototype,"click").mockImplementation(() => {});
   const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
   const dataUrl = "data:application/pdf;base64," + btoa("%PDF-1.7\n");
@@ -86,12 +88,17 @@ test("media export keeps file contents in the workspace until reviewed", async (
   emit({...req, documentId:"stale"});
   expect(authorize).not.toHaveBeenCalled();
   emit(req);
-  await view.findByText("proof.pdf");
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(view.getByText("proof.pdf")).toBeTruthy();
   expect(create).not.toHaveBeenCalled();
-  fireEvent.click(view.getByRole("button",{name:"Download file"}));
-  await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:"media.export",value:{downloaded:true}}),window.location.origin));
+  await act(async () => { fireEvent.click(view.getByRole("button",{name:"Download file"})); });
+  expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:"media.export",value:{downloaded:true}}),window.location.origin);
   expect(create).toHaveBeenCalledWith(expect.objectContaining({type:"application/pdf"}));
   expect(download).toHaveBeenCalledOnce();
+  await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+  expect(revoke).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:download");
   expect(authorize).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(authorize.mock.calls)).not.toContain(dataUrl);
 });

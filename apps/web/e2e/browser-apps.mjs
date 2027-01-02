@@ -1,6 +1,7 @@
 import { runLivePanel } from "./live-chat-panel.mjs";
 import previews from "./fixtures/record-previews.json" with { type: "json" };
 import { chooseFrontOption } from "./controls.mjs";
+import { answerModule, queryAnswer } from "../../../scripts/browser-app-wasm-fixture.mjs";
 import {
   boundedCDP,
   callBrowserFunction,
@@ -57,11 +58,13 @@ export async function runBrowserAppsAcceptance({
     const steps=[[{sql:"CREATE TABLE notes(text TEXT)"}]];
     ${version === "1.1.0" ? "steps.push([{sql:\"ALTER TABLE notes ADD COLUMN label TEXT DEFAULT ''\"}]);" : ""}
     await cove.sql.migrate(steps);
+    ${version === "1.1.0" ? queryAnswer : ""}
     async function refresh(){const rows=await cove.sql.query("SELECT text FROM notes");document.getElementById("state").textContent=rows.map(row=>row.text).join(", ")||"Ready";return rows;}
     cove.actions.register("notes.list",async()=>({items:(await refresh()).map(row=>({label:row.text,content:row.text,previews:[{label:"Day",image:${JSON.stringify(previews.png)}},{label:"Night",image:${JSON.stringify(previews.webp)}}]}))}));
     document.getElementById("save").onclick=async()=>{await cove.sql.execute("INSERT INTO notes VALUES(${version === "1.1.0" ? "?,?" : "?"})",${version === "1.1.0" ? '["A saved note",""]' : '["A saved note"]'});await refresh()};
     await refresh();</script>${missingScript ? '<script src="missing-bootstrap.js"></script>' : ''}`;
     const form = new FormData();
+    if (version === "1.1.0") form.set("file:answer.wasm", new Blob([answerModule]), "answer.wasm");
     for (const [name, bytes] of [
       ["manifest.json", JSON.stringify(manifest)],
       ["index.html", html],
@@ -147,6 +150,9 @@ export async function runBrowserAppsAcceptance({
       "App startup or state timed out",
     );
   const first = await install("1.0.0");
+  const entry = await fetch(origin + "/browser-app-assets/" + first.releaseId + "/index.html");
+  assert.equal(entry.status, 200);
+  assert.doesNotMatch(entry.headers.get("content-security-policy"), /unsafe-eval/);
   await loadPage("Page.navigate", { url: origin + "/apps" });
   const librarySearch = 'input[role="searchbox"][aria-label="Find an installed app"]';
   await until(`!!document.querySelector(${JSON.stringify(librarySearch)})`);
@@ -352,6 +358,7 @@ export async function runBrowserAppsAcceptance({
     (await app("cove.sql.query('SELECT label FROM notes')"))[0].label,
     "",
   );
+  assert.equal(await app("window.wasmAnswer"), 42);
   await snapshot("browser-app-retained-update");
   // Starting from /apps exercises the cold Chat draft bridge as well.
   await app("void cove.chat.addToDraft('A saved note'); true");

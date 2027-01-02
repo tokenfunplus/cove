@@ -31,9 +31,12 @@ export async function generateForApp({
   app, method, localOnly, params, isCurrent, ask, reportError, signal,
 }: ModelRequest) {
   if (!app.manifest.capabilities.includes("ai.generate"))
-    throw new Error("This app must declare ai.generate in its manifest");
+    throw appRequestError("permission_denied", "This app must declare ai.generate in its manifest");
   if (!app.grants.includes("ai.generate"))
-    throw new Error("Allow ai.generate in App settings");
+    throw appRequestError("permission_denied", "Allow ai.generate in App settings");
+  const { prompt } = params;
+  if (typeof prompt !== "string" || !prompt || prompt.length > 32768 || new TextEncoder().encode(prompt).length > 32768)
+    throw appRequestError("invalid_arguments", "Invalid model input.");
 
   // Keep the requested role when Chat restricts an ordinary call to this Mac.
   const role = method === "ai.generate" ? resolveModelRole(app, params.role) : undefined;
@@ -43,9 +46,9 @@ export async function generateForApp({
     ? { provider_id: selection.providerId, model_id: selection.modelId }
     : (await getSettings()).active_model_set[0];
   if (!target?.provider_id || !target.model_id)
-    throw new Error("Choose a model in Chat or App settings before using AI");
+    throw appRequestError("model_unavailable", "Choose a model in Chat or App settings before using AI");
   if (local && target.provider_id !== "cove-local")
-    throw new Error("Choose a managed on-device model in Chat or App settings");
+    throw appRequestError("model_unavailable", "Choose a managed on-device model in Chat or App settings");
 
   let approved = false;
   let destination = "";
@@ -54,20 +57,20 @@ export async function generateForApp({
       "/api/models/" + encodeURIComponent(target.provider_id),
     );
     destination = profile.endpoint;
-    if (!app.cloudEnabled) throw new Error("Enable external AI in app settings first");
+    if (!app.cloudEnabled) throw appRequestError("permission_denied", "Enable external AI in app settings first");
     if (!isCurrent()) throw new Error("App changed before prompt review");
     approved = await ask({
       title: "Send prompt to " + profile.name + "?",
       confirmLabel: "Send prompt",
-      description: `${app.name}${role ? " (" + role.id + ")" : ""} will send this prompt to ${target.model_id} at ${destination}.\n\n${String(params.prompt)}`,
+      description: `${app.name}${role ? " (" + role.id + ")" : ""} will send this prompt to ${target.model_id} at ${destination}.\n\n${prompt}`,
     });
     if (!isCurrent()) throw new Error("App changed before prompt approval");
-    if (!approved) throw new Error("Model request declined");
+    if (!approved) throw appRequestError("cancelled", "Model request declined");
   }
   if (!isCurrent()) throw new Error("App changed before model execution");
   const id = crypto.randomUUID();
   const task = await browserApps.rpc<Task>(app, local ? "ai.generateLocal" : method, {
-    prompt: params.prompt, id, expectedTarget: target,
+    prompt, id, expectedTarget: target,
     ...(!local && { approved, destination }), ...(role && { role: role.id }),
   });
   if (task.browser) {
@@ -84,7 +87,7 @@ async function observeTask(app: BrowserApp, id: string, task: Task, signal: Abor
   while (task.state === "running") {
     signal.throwIfAborted();
     if (Date.now() - start > 175_000)
-      throw new Error("Model result is still pending in Cove; do not repeat the request blindly");
+      throw appRequestError("timeout", "Model result is still pending in Cove; do not repeat the request blindly");
     await new Promise(resolve => setTimeout(resolve, 700));
     signal.throwIfAborted();
     try {
@@ -94,6 +97,10 @@ async function observeTask(app: BrowserApp, id: string, task: Task, signal: Abor
       continue;
     }
   }
-  if (task.state !== "completed") throw new Error(task.error ?? "Model task did not complete");
+  if (task.state !== "completed") throw appRequestError(task.state, task.error ?? "Model task did not complete");
   return task.result ?? "";
+}
+
+export function appRequestError(code: string, message: string) {
+  return Object.assign(new Error(message), { code });
 }

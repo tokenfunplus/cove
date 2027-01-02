@@ -524,6 +524,53 @@ test("SDK cancels pending host tools on pagehide and starts a new host session a
  assert.equal(f.sent.filter(message => message.type === "request").length, 1);
 });
 
+test("a cached desktop App cancels model and draft observations but retains service requests", async () => {
+  for (const phone of [false, true]) {
+    const f = await fixture(phone);
+    const model = f.cove.ai.generate("Test");
+    const draft = f.cove.chat.addToDraft("Test");
+    const cancel = f.cove.ai.cancel();
+    const sql = f.cove.sql.dataVersion();
+    const requests = f.sent.filter(message => message.type === "request");
+    assert.deepEqual(requests.map(request => request.method), ["ai.generate", "chat.addToDraft", "ai.cancel", "sql.dataVersion"]);
+    assert.ok(requests.every(request => request.documentId === undefined));
+    f.listeners.get("pagehide")({persisted: true});
+    f.listeners.get("pageshow")({persisted: true});
+    // Late replies must not complete stale desktop observations. The paired
+    // phone retains its private port across cache restoration.
+    for (const {id} of requests) await f.emit({type: "response", id, value: "done"});
+    for (const pending of [model, draft]) {
+      if (phone) assert.equal(await pending, "done");
+      else await assert.rejects(pending, {code: "cancelled"});
+    }
+    assert.equal(await cancel, "done");
+    assert.equal(await sql, "done");
+  }
+});
+
+test("failed initial context delivery rolls back only a newly registered listener", async () => {
+  const f = await fixture();
+  let calls = 0, fail = true;
+  function listener() {
+    calls++;
+    if (fail) throw new Error("Initial context rejected");
+  }
+  const subscribe = () => f.cove.ui.onContextChange(listener);
+  assert.throws(subscribe, /Initial context rejected/);
+  await f.emit({type: "host-context", value: {width: 100}});
+  assert.equal(calls, 1);
+  fail = false;
+  const stop = subscribe();
+  fail = true;
+  assert.throws(subscribe, /Initial context rejected/);
+  fail = false;
+  await f.emit({type: "host-context", value: {width: 200}});
+  assert.equal(calls, 4);
+  stop();
+  await f.emit({type: "host-context", value: {width: 300}});
+  assert.equal(calls, 4);
+});
+
 test("SDK requests automatic speech only from a host that offers view approval", async () => {
  const f = await fixture();
  const options = {text: "A new reply", language: "en-US", autoplay: true};
@@ -1173,7 +1220,9 @@ test("only unacknowledged tab commits report an unknown outcome on pagehide or t
     await f.emit({type:"response", id, documentId:"other", value:{ok:true}});
     if (reason === "pagehide") f.listeners.get("pagehide")({persisted:true});
     else for (const expire of timers) expire();
-    const expected = reason === "pagehide" ? /cancelled/ : /interrupted/;
+    const expected = reason === "pagehide"
+      ? {code:"cancelled", message:/cancelled/}
+      : {code:"timeout", message:/interrupted/};
     await assert.rejects(list, expected);
     await assert.rejects(review, expected);
     await assert.rejects(commit, {code:"tab_commit_unknown", message:/unknown.*this copy.*pending return/});
