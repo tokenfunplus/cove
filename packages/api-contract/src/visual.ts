@@ -1,4 +1,4 @@
-import { parseCardJSON } from "./interactive";
+import { parseCardJSON } from "./interactive-json";
 
 // Wire representation after Local Service validation. Every node has an ID,
 // including unnamed leaves. Only explicit author IDs may be referenced.
