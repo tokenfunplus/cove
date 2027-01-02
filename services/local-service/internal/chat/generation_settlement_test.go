@@ -228,6 +228,12 @@ func TestGenerationSaveSurvivesShutdownAndRestart(t *testing.T) {
 }
 
 func TestGenerationStopStillCancelsOtherTargetsWhileSaving(t *testing.T) {
+	for _, operation := range []string{"stop batch", "delete conversation", "clear chat data"} {
+		t.Run(operation, func(t *testing.T) { testGenerationStopWhileSaving(t, operation) })
+	}
+}
+
+func testGenerationStopWhileSaving(t *testing.T, operation string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	db, err := persistence.OpenSQLite(":memory:")
@@ -241,6 +247,7 @@ func TestGenerationStopStillCancelsOtherTargetsWhileSaving(t *testing.T) {
 		Theme: "system", Locale: "system", ActiveModelSet: []persistence.ActiveModelTarget{
 			{ProviderID: "one", ModelID: "first"},
 			{ProviderID: "two", ModelID: "second"},
+			{ProviderID: "three", ModelID: "third"},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -252,8 +259,9 @@ func TestGenerationStopStillCancelsOtherTargetsWhileSaving(t *testing.T) {
 	upstream := &modelStreamsProvider{streams: map[string][]provider.CompletionStream{
 		"first":  {&fakeStream{events: []provider.Event{{Type: provider.EventDelta, Delta: "A"}, {Type: provider.EventCompleted}}}},
 		"second": {&blockingStream{}},
+		"third":  {&blockingStream{}},
 	}}
-	s := NewServiceWithSettings(st, fakeProviderProfiles("one", "two"), upstream, st)
+	s := NewServiceWithSettings(st, fakeProviderProfiles("one", "two", "three"), upstream, st)
 	defer s.ShutdownGenerations()
 	started, err := s.StartGenerationBatch(ctx, SendInput{ConversationID: c.ID, ClientRequestID: "compare", Body: "Question"})
 	if err != nil {
@@ -268,14 +276,65 @@ func TestGenerationStopStillCancelsOtherTargetsWhileSaving(t *testing.T) {
 			break
 		}
 	}
-	if _, err = s.CancelGenerationBatch(ctx, started.Batch.ID); !errors.Is(err, ErrGenerationSavePending) {
+	switch operation {
+	case "stop batch":
+		_, err = s.CancelGenerationBatch(ctx, started.Batch.ID)
+	case "delete conversation":
+		err = s.DeleteConversation(ctx, c.ID)
+	case "clear chat data":
+		err = s.ClearChatData(ctx)
+	}
+	if !errors.Is(err, ErrGenerationSavePending) {
 		t.Fatal("stop did not preserve the pending answer", err)
+	}
+	for _, worker := range s.conversationWorkers(c.ID) {
+		select {
+		case <-worker.savePending:
+		default:
+			t.Fatal("stop left a provider running while another target was saving")
+		}
 	}
 	st.blocked.Store(false)
 	for range events {
 	}
 	batch, err := st.GetGenerationBatch(ctx, started.Batch.ID)
-	if err != nil || batch.Targets[0].Generation.State != persistence.GenerationCompleted || batch.Targets[1].Generation.State != persistence.GenerationStopped {
-		t.Fatal("failed to preserve the completed target or stop the remaining target", err)
+	if err != nil || len(batch.Targets) != 3 || batch.Targets[0].Generation.State != persistence.GenerationCompleted {
+		t.Fatal("failed to preserve the completed target", err)
+	}
+	for _, target := range batch.Targets[1:] {
+		if target.Generation.State != persistence.GenerationStopped {
+			t.Fatal("another target continued generating after cancellation")
+		}
+	}
+}
+
+func TestProjectDeletionStopsAllConversationsWhenSavesArePending(t *testing.T) {
+	ctx := t.Context()
+	db, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := NewService(db, nil, nil)
+	p, err := db.SaveProject(ctx, "", persistence.ProjectInput{Name: "Pending saves"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := 0
+	for range 2 {
+		c, err := db.CreateProjectConversation(ctx, "", p.ID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker := newActiveGeneration(persistence.Generation{ConversationID: c.ID}, func() { stopped++ }, false)
+		close(worker.savePending)
+		s.active[c.ID] = worker
+	}
+	err = s.DeleteProject(ctx, p.ID, p.Revision, true, projectDeletionToken(t, db, p.ID), "")
+	if !errors.Is(err, ErrGenerationSavePending) || stopped != 2 {
+		t.Fatalf("expected both conversations to stop before refusing deletion, stopped %d, error %v", stopped, err)
+	}
+	if items, err := db.ListProjectConversations(ctx, false, p.ID); err != nil || len(items) != 2 {
+		t.Fatal("pending writes must preserve project history", err)
 	}
 }

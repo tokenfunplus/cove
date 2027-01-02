@@ -12,7 +12,9 @@ that records a failure or stop can itself fail.
 Chat uses one worker per ordinary Generation for both a single request
 and a Batch Target. It consumes the stream once, freezes the outcome,
 and closes the stream before saving. A completed outcome includes the
-answer, reasoning and measurements. Failed and stopped outcomes carry
+answer, reasoning and measurements. If tool rounds together exceed the
+storage limit for a token count, omit that count and retain the answer
+and other measurements. Failed and stopped outcomes carry
 only a code and a user-facing message. Partial output stays out of
 storage. Browser-owned verification retains its separate receipt path.
 
@@ -23,7 +25,8 @@ two seconds. Delayed saves release the model and desktop selection but
 keep their conversation reserved. A late stop cannot change a frozen
 outcome. In keeping with [ADR 0006](0006-stop-before-clearing-chat-history.md),
 deletion and history clearing return an error while a result still
-needs saving. Terminal events follow the durable write and journal cleanup.
+needs saving. Other affected streams still receive a stop request.
+Terminal events follow the durable write and journal cleanup.
 
 After an unsuccessful SQLite write, persistence writes a private file
 per Generation in `cove.sqlite.pending` beside the database. The atomic

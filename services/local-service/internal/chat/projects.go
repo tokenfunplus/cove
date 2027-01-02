@@ -213,6 +213,7 @@ func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, remov
 	if !removeConversations && s.privacy.Local(id) && !confirmedLocalExit(confirmLocalExit) {
 		return ErrProjectLocalExit
 	}
+	var pending error
 	for _, archived := range []bool{false, true} {
 		items, err := p.ListProjectConversations(ctx, archived, id)
 		if err != nil {
@@ -221,6 +222,10 @@ func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, remov
 		for _, c := range items {
 			if removeConversations {
 				err = s.stopConversationWork(ctx, c.ID)
+				if errors.Is(err, ErrGenerationSavePending) {
+					pending = err
+					continue
+				}
 			} else {
 				err = s.requireConversationIdle(ctx, c.ID)
 			}
@@ -228,6 +233,9 @@ func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, remov
 				return err
 			}
 		}
+	}
+	if pending != nil {
+		return pending
 	}
 	if e := p.DeleteProject(ctx, id, rev, removeConversations, membershipToken, libraryToken); e != nil {
 		return e

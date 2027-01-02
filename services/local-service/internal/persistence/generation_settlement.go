@@ -35,7 +35,7 @@ type GenerationSettlement struct {
 // Save uses the same idempotent transactions both live and during recovery.
 func (v GenerationSettlement) Save(ctx context.Context, w GenerationWriter) error {
 	if v.State == GenerationCompleted {
-		return w.CompleteGeneration(ctx, CompleteGenerationInput{GenerationID: v.GenerationID, Body: v.Body, Reasoning: v.Reasoning, Metrics: v.Metrics})
+		return w.CompleteGeneration(ctx, CompleteGenerationInput{GenerationID: v.GenerationID, Body: v.Body, Reasoning: v.Reasoning, Metrics: v.Metrics.forSettlement()})
 	}
 	return w.TerminateGeneration(ctx, TerminateGenerationInput{GenerationID: v.GenerationID, State: v.State, ErrorCode: v.ErrorCode, ErrorMessage: v.ErrorMessage})
 }
@@ -69,6 +69,7 @@ func (s *SQLiteStore) StageGenerationSettlement(ctx context.Context, v Generatio
 	if err = checkSettlementDirectory(dir); err != nil {
 		return err
 	}
+	v.Metrics = v.Metrics.forSettlement()
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -106,6 +107,10 @@ func (s *SQLiteStore) ClearGenerationSettlement(id string) error {
 	if _, err = os.Lstat(path); os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
+		// A regular file at the directory path prevented staging any entry.
+		if info, statErr := os.Lstat(s.pendingGenerations); statErr == nil && info.Mode().IsRegular() {
+			return nil
+		}
 		return err
 	}
 	if err = checkSettlementDirectory(s.pendingGenerations); err != nil {

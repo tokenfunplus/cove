@@ -110,3 +110,63 @@ func TestGenerationRecoveryPreservesInvalidJournal(t *testing.T) {
 		t.Fatal("marked the pending generation interrupted", err)
 	}
 }
+
+func TestGenerationSettlementOmitsExcessAggregateUsage(t *testing.T) {
+	for _, mode := range []string{"live", "recovery"} {
+		t.Run(mode, func(t *testing.T) {
+			s, err := OpenSQLite(filepath.Join(t.TempDir(), "cove.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			ctx := t.Context()
+			g := stageTestCompletion(t, s, mode)
+			// Valid per-round counts can exceed the storage limit once added.
+			input, output := int64(1_000_000_001), int64(42)
+			v := GenerationSettlement{GenerationID: g.ID, State: GenerationCompleted, Body: "Final", Metrics: &GenerationMetrics{
+				Source: "service", DurationMS: 50, InputTokens: &input, OutputTokens: &output,
+			}}
+			if mode == "live" {
+				err = v.Save(ctx, s)
+			} else {
+				if err = s.StageGenerationSettlement(ctx, v); err != nil {
+					t.Fatal(err)
+				}
+				err = s.RecoverInterruptedGenerations(ctx)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.GetGeneration(ctx, g.ID)
+			if err != nil || got.State != GenerationCompleted || got.Metrics == nil ||
+				got.Metrics.InputTokens != nil || got.Metrics.OutputTokens == nil ||
+				*got.Metrics.OutputTokens != output || got.Metrics.DurationMS != 50 {
+				t.Fatal("valid answer or measurements lost", err)
+			}
+			if v.Metrics.InputTokens != &input {
+				t.Fatal("mutated the frozen measurements")
+			}
+		})
+	}
+}
+
+func TestGenerationJournalBlockedBeforeCreationDoesNotHoldCommit(t *testing.T) {
+	s, err := OpenSQLite(filepath.Join(t.TempDir(), "cove.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = os.WriteFile(s.pendingGenerations, []byte("occupied"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := "00000000-0000-4000-8000-000000000001"
+	if err = s.StageGenerationSettlement(t.Context(), GenerationSettlement{GenerationID: id, State: GenerationCompleted, Body: "Final"}); err == nil {
+		t.Fatal("wrote a journal under a regular file")
+	}
+	if err = s.ClearGenerationSettlement(id); err != nil {
+		t.Fatal("nonexistent journal blocked settlement", err)
+	}
+	if data, err := os.ReadFile(s.pendingGenerations); err != nil || string(data) != "occupied" {
+		t.Fatal("modified the unrelated file", err)
+	}
+}

@@ -382,12 +382,22 @@ func (service *Service) stopConversationWork(ctx context.Context, conversationID
 	if err := service.stopDebateForDataChange(ctx, conversationID); err != nil {
 		return err
 	}
+	return service.stopConversationGenerations(ctx, conversationID)
+}
+
+func (service *Service) stopConversationGenerations(ctx context.Context, conversationID string) error {
+	var pending error
 	for id := range service.conversationWorkers(conversationID) {
 		if _, err := service.CancelGeneration(ctx, id); err != nil {
+			// A pending save prevents deletion, but other streams must still stop.
+			if errors.Is(err, ErrGenerationSavePending) {
+				pending = err
+				continue
+			}
 			return err
 		}
 	}
-	return nil
+	return pending
 }
 
 func (service *Service) ClearChatData(ctx context.Context) error {
@@ -410,10 +420,8 @@ func (service *Service) ClearChatData(ctx context.Context) error {
 	if err := service.stopDebateForDataChange(ctx, ""); err != nil {
 		return err
 	}
-	for id := range service.conversationWorkers("") {
-		if _, err := service.CancelGeneration(ctx, id); err != nil {
-			return err
-		}
+	if err := service.stopConversationGenerations(ctx, ""); err != nil {
+		return err
 	}
 	clearData := func() error {
 		if err := service.store.ClearChatData(ctx); err != nil {
