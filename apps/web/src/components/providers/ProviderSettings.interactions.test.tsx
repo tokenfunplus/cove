@@ -104,6 +104,7 @@ test.each([
   ["OpenAI", "https://api.openai.com/v1", "bearer"],
   ["MiniMax", "https://api.minimax.cn/v1", "bearer"],
   ["TrustedRouter", "https://api.trustedrouter.com/v1", "bearer"],
+  ["MartLLM", "https://api.martllm.com/v1", "bearer"],
   ["Ollama", "http://127.0.0.1:11434/v1", "none"],
   ["LM Studio", "http://127.0.0.1:1234/v1", "none"],
   ["llama.cpp", "http://127.0.0.1:8080/v1", "none"],
@@ -286,6 +287,16 @@ test("a rejected TrustedRouter catalog refresh keeps the saved selection", async
   expect(probe).toHaveBeenCalledTimes(1);
   expect((screen.getByRole("combobox", { name: "Model" }) as HTMLInputElement).value).toBe(profile.model_id);
   expect(screen.queryByText("Connection verified")).toBeNull();
+});
+
+test("a saved MartLLM Provider can refresh its model list to replace a removed model", async () => {
+  const profile = { ...createWorkspaceFixture().profile, endpoint: "https://api.martllm.com/v1" };
+  const probe = vi.fn().mockResolvedValue({ models: ["z-ai/glm-5.3-flash", "fixture/replacement"] });
+  render(<ProviderSettings profiles={[profile]} onTest={probe} onSave={vi.fn()} onDelete={vi.fn()} onDeleteKey={vi.fn()} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Refresh model list" }));
+  await screen.findByText(/Model list refreshed/);
+  expect(probe).toHaveBeenCalledTimes(1);
+  expect(probe.mock.calls[0][0].secret).toBeUndefined();
 });
 
 function deferredResult<T>() {

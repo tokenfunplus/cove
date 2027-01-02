@@ -46,6 +46,10 @@
 - Saving desktop volume or starting another reading no longer interrupts a paid Ask Cove passage. A temporary Keychain error preserves the panel's voice choice.
 - Retry a failed local model status check without leaving Settings. Larger model downloads now support individual GGUF files over 2 GiB.
 
+### Added
+
+- Add the MartLLM Provider preset (`https://api.martllm.com/v1`, Bearer key).
+
 ## 0.1.0-beta.30 - 2026-12-26
 
 ### Before upgrading
